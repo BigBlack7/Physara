@@ -24,6 +24,7 @@ namespace Physara::Renderer::Detail
 
     inline constexpr std::size_t ForwardUploadBudget = 64 * 1024 * 1024;
     inline constexpr std::size_t ForwardUploadItems = 4096;
+    inline constexpr std::size_t CoverageWhiteBytes = 4;
     inline constexpr std::uint8_t VertexUv0 = 1, VertexUv1 = 2, VertexTangent = 4, VertexCoatTangent = 8;
     inline constexpr std::size_t NormalSlot = static_cast<std::size_t>(Asset::MaterialSlot::Normal);
     inline constexpr std::size_t CoatNormalSlot = static_cast<std::size_t>(Asset::MaterialSlot::ClearcoatNormal);
@@ -68,7 +69,11 @@ namespace Physara::Renderer::Detail
     {
         std::size_t bytes = 0;
         std::size_t entries = 0;
+        bool coverageWhite = false; ///< 跨 View 共用的白图申请, 不包含在私有字节数及条目数中.
     };
+
+    /// @brief 设备准入按存储来源计量. 独立资源计字节和条目, 页区间只计条目, 覆盖白图可与对端共用预留.
+    enum class ResidentStorage : std::uint8_t { Standalone, PageSlice, CoverageWhite };
 
     /// @brief 一代存储的逻辑预算与上传事实. accepted 允许后继有序读取, 不表示 GPU 已完成.
     /// @note 由派生类型的 shared_ptr 销毁, 最后一个缓存或帧槽引用释放时归还预算.
@@ -339,8 +344,6 @@ namespace Physara::Renderer::Detail
         void Clear() noexcept;
     };
 
-    /// @brief 主表面及常规阴影光栅角色. 每个角色使用自己对应的深度约定.
-    enum class SurfacePhase : std::uint8_t { Combined, Depth, ReadOnlyDepth, ShadowDepth };
     /// @brief 按实际资源形状选择颜色变体, 与每轮连续创作参数独立.
     enum class LightingProgram : std::uint8_t
     {
@@ -486,7 +489,7 @@ namespace Physara::Renderer::Detail
         std::vector<std::byte> contents;
     };
 
-    /// @brief 一个可见表面的有序绘制输入. 几何和对象保有其固定代, material 索引本 View 的 materialRows.
+    /// @brief 一个可见表面的有序绘制输入. 几何和对象保有其固定代, material 索引所属工作集的 materialRows.
     /// 实例块从对象和材质各自的驻留区间取得 Shader 所需的页内行号.
     /// 每批首项在本帧代确定后持有 Pipeline, 其余实例共享首项的状态.
     struct DrawRecord
@@ -498,8 +501,8 @@ namespace Physara::Renderer::Detail
         RHI::GraphicsPipelineHandle depthPipeline;
         RHI::GraphicsPipelineHandle surfacePipeline; ///< 请求表面时, 批首按同一材质路由持有对应 MRT.
         std::uint32_t pipelineKey;
-        double viewDepth;
-        std::uint32_t source; ///< 本 SceneFrame 的 Primitive 下标, 用作最终稳定排序键.
+        double viewDepth; ///< 包围盒中心的相机空间负 Z, 正值朝向相机前方.
+        std::uint32_t source; ///< 冻结 SceneFrame 的 Primitive 下标. 透明同深排序由它查回实体代和源槽.
         std::uint8_t attributes;
         bool mirrored;
         bool doubleSided;
@@ -515,7 +518,7 @@ namespace Physara::Renderer::Detail
         std::size_t instanceBlock;
         std::uint32_t firstCommand; ///< 参数缓冲中的记录下标.
         std::uint32_t commandCount;
-        RHI::BindingSetHandle renderables;
+        RHI::BindingSetHandle renderables; ///< 编码命令时留空, BindBatches 在实际实例块就绪后填入.
         MaterialBinding opaqueDepthMaterial; ///< 共享材质页, 以白图替代深度配方的基色绑定.
         MaterialBinding opaqueAuxiliaryMaterial; ///< 共享材质页, 将辅助表面的基色绑定指向其表面图像.
     };
@@ -536,12 +539,20 @@ namespace Physara::Renderer::Detail
         std::optional<RenderedEnvironment> applied;
     };
 
-    /// @brief 主表面或单个阴影层的静态批次及绑定. 实例行号相对本工作集内的块, 上传批由整个槽共享.
+    /// @brief 主表面, 排序透明或单个阴影层的静态批次及绑定. 上传批由整个槽共享.
     /// 当前 Draw 引用在安全复用时解除. 同形的常量和参数存储可在下次准备时比较或重写.
     struct StaticDrawWork
     {
         StaticDrawWork(UploadBatch &batch, ForwardEncodingCounts &counts) noexcept :
             uploads(batch), encodings(counts) {}
+
+        /// @brief 放开安全槽的私有实例块和间接缓冲. 收集 Draw 时可在压力下回收旧缓存, 稍后按实际批次重建.
+        /// @pre 当前工作集仍在绑定前, 或其准备已经撤回. GPU 在途槽各自持有提交引用.
+        void ReleaseDrawBuffers() noexcept
+        {
+            instanceBlocks.clear();
+            indirect.reset();
+        }
 
         std::shared_ptr<ConstantRow> view;
         std::optional<StaticAbi::ForwardView> viewValues;
@@ -591,7 +602,7 @@ namespace Physara::Renderer::Detail
     struct ForwardFrameData : StaticDrawWork
     {
         ForwardFrameData(UploadBatch &batch, ForwardEncodingCounts &counts) noexcept :
-            StaticDrawWork(batch, counts) {}
+            StaticDrawWork(batch, counts), blend(batch, counts) {}
 
         /// @brief 在已准备的可见材质中查找需要辅助深度和前向颜色的表面.
         [[nodiscard]] bool HasAuxiliarySurface() const noexcept
@@ -604,10 +615,11 @@ namespace Physara::Renderer::Detail
 
         ForwardWorkingSource source;
         ViewResourceNeeds needs;
+        StaticDrawWork blend; ///< 当前 View 独立排序的透明颜色, 借用同一份观察常量和灯光.
         // 附件不兼容的候选也保留在这里, 供选择阶段向对应请求报告具体失败.
         std::optional<OpaqueCandidate> alternate;
         std::vector<RHI::DrawIndexedIndirectArguments> indirectArguments; ///< 有效策略的待物化参数, 与实例块同序.
-        bool usesLighting = false; ///< 当前颜色存在受光表面, 包括核心屏幕光照及辅助前向光照.
+        bool usesLighting = false; ///< 不透明工作集含受光 Draw 时为真, 供策略选择 Froxel. 透明受光另取全灯表.
         bool opaqueResourcesReady = false; ///< 选定策略已物化私有资源, 可继续绑定同一程序代.
         std::uint64_t preparationStamp{}; ///< 与 Allocation::lastUse 配对, 零表示本槽无准备或已撤回.
         std::shared_ptr<LightTable> lightTable; ///< 本槽可复用的非空表.
@@ -623,7 +635,7 @@ namespace Physara::Renderer::Detail
         RHI::BindingLayoutHandle deferredSurfaceLayout;
         std::optional<FroxelUpload> froxelUpload; ///< 本路拥有的上传组, 已发工作按安全槽完成保留预算凭据.
         std::pair<std::size_t, std::size_t> opaqueUploadReservation{}; ///< 有效方案尚未物化的字节数和写入数.
-        std::optional<ResidencyDemand> effectiveOpaqueResidency; ///< 已有效策略尚待结算的设备驻留需求.
+        std::optional<ResidencyDemand> effectiveOpaqueResidency; ///< 有效策略已经准入但尚未物化的设备驻留.
         EnvironmentFrame environment;
         std::optional<ShadowFrame> shadow;
         PostProcess::DisplayFrame display;
@@ -648,7 +660,7 @@ namespace Physara::Renderer::Detail
         bool hasPreparedView = false;
     };
 
-    /// @brief 一代不透明几何、屏幕照明和天空程序的原生表. 每槽持有匹配的已准备 Pipeline.
+    /// @brief 一代几何颜色, 深度, 屏幕照明及天空程序的原生表. 透明和不透明颜色各用对应的光栅槽.
     struct ForwardPrograms
     {
         /// @brief 取得 ABI 约定的场景布局. 程序和 Pipeline 只在帧前按需求准备.
@@ -753,20 +765,28 @@ namespace Physara::Renderer::Detail
         /// @brief 按当前 SceneFrame 的完整模型版本表撤销旧几何代的命中资格.
         /// @note 空模型表撤销全部几何目录项, 在途 Draw 继续持有页区间直到其槽安全释放.
         void ObserveGeometry(const SceneFrame &scene);
-        /// @brief 开始独立 View 的工作集记账, 继续使用当前候选的共享写入.
-        void BeginView(std::size_t index);
-        /// @brief 回到先前已规划的同一路, 继续使用其额度和去重记录.
-        void ResumeView(std::size_t index) noexcept;
+        /// @brief 开始独立 View 的工作集记账, 为其它已规划策略保留尚待分配的容量.
+        void BeginView(std::size_t index, ResidencyDemand protectedResidency);
+        /// @brief 回到先前已规划的同一路, 继续使用去重记录, 并按此轮仍有效的对端需求更新分配上限.
+        void ResumeView(std::size_t index, ResidencyDemand peerResidency) noexcept;
         /// @brief 检查该代是否已接受或已在本轮登记使用. 共用待写代的调用方须确保本批已持有生产者.
         [[nodiscard]] bool Current(const Allocation &entry) const noexcept;
         /// @brief 每代每轮只计一次工作集占用, 超出单 View 硬预算时抛 ForwardFailure.
         void Use(Allocation &entry);
         /// @brief 分配前核对单 View 及全缓存容量, 尝试淘汰空闲代, 仍受占用时返回等待错误.
-        void Reserve(std::size_t bytes, bool paged = false);
+        void Reserve(std::size_t bytes, ResidentStorage storage = ResidentStorage::Standalone);
         /// @brief 核对一组未分配的设备驻留需求, 包括其它有效计划需要保留的余量.
         /// 仅淘汰空闲代. 实际字节和条目仍随分配对象寿命记账.
         void CheckDeviceResidency(ResidencyDemand demand);
+        /// @brief 扣除实际存储和有效预留后, 返回可供新申请使用的设备字节数和条目数. 不驱逐缓存.
+        [[nodiscard]] std::pair<std::size_t, std::size_t> AvailableResidency(ResidencyDemand reserved) const noexcept;
+        /// @brief 当前步骤是否须为其它有效 View 保留设备容量.
+        [[nodiscard]] bool HasProtectedResidency() const noexcept
+        {
+            return protectedResidency.entries != 0 || protectedResidency.coverageWhite;
+        }
         /// @brief 从兼容页中借出一个新代的区间. 失败由已有准备边界回收未发布区间.
+        /// @param tableRows 非零时按 ABI 的固定行数创建表页. 为零时按区间申请几何存储, 余量充足才扩页.
         void AllocateSlice(PageSlice &slice, const Allocation &owner, GraphUsage usage, std::uint8_t layout,
                            std::size_t bytes, std::size_t alignment, std::size_t tableRows = 0);
         /// @brief 只删除缓存独占且本轮未使用的代. 帧槽保有的引用阻止在途代被提前扣账.
@@ -808,6 +828,8 @@ namespace Physara::Renderer::Detail
         };
         std::array<ViewBudget, ForwardViewCount> viewBudgets;
         std::size_t preparingView = 0;
+        ResidencyDemand protectedResidency; ///< 当前步骤中其它有效策略尚未物化的设备需求.
+        ForwardFrameData *reclaimableDrawBuffers{}; ///< 只在收集当前安全槽 Draw 时借用, 私有绘制缓冲尚未绑定.
         std::uint64_t materialRequests = 0;
         std::uint64_t materialHits = 0;
         std::uint64_t materialGeneration = 0;
@@ -883,9 +905,7 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] OpaqueResourceDemand OpaqueRequirements(const ForwardDevice &device, const ForwardFrameData &frame,
         const PreparedView &view, bool coreLighting, LightingProgram program) noexcept;
     /// @brief 完成所选路径的批次、覆盖绑定、屏幕常量和 Froxel. 局部失败保留先前已准备的策略.
-    /// @param protectedResidency 候选准入时传入其它有效策略尚未分配的容量. 有效策略直接结算实际分配.
-    /// @pre 当前设备记账指向该 View, 上传批尚未封存.
+    /// @pre 当前设备记账已指向该 View 及此步骤须保护的对端驻留, 上传批尚未封存.
     void PrepareOpaqueResources(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view,
-        const ViewResourceNeeds &needs, LightingProgram program, const GraphBufferSupport &buffers,
-        const std::optional<ResidencyDemand> &protectedResidency);
+        const ViewResourceNeeds &needs, LightingProgram program, const GraphBufferSupport &buffers);
 }

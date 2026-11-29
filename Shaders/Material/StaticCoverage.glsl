@@ -1,4 +1,4 @@
-// 纹理和 sampler 固定在批次绑定中. 两个片元入口用同一 flat 行号取 UV 变换, 基色因子和覆盖阈值.
+// 纹理和 sampler 固定在批次绑定中. 颜色, 表面及深度入口用同一 flat 材质行取得 UV 变换和基色覆盖.
 #define PHYSARA_FORWARD_MATERIAL (materialRows.records[vMaterialRow])
 
 // dx 和 dy 分别沿屏幕 x 和 y 方向求导. 每个向量的 xy 属于 UV0, zw 属于 UV1.
@@ -55,10 +55,15 @@ vec4 SampleBaseColor(MaterialUvGradients gradients)
     return PHYSARA_FORWARD_MATERIAL.baseColor * vColor * texel;
 }
 
-// 同一阈值和真采样 alpha 同时控制 Depth 和 Color. 恰等于阈值的片元保留.
+bool IsMaskedCoverage()
+{
+    return PHYSARA_FORWARD_MATERIAL.alphaMode == AlphaModeMask;
+}
+
+// MASK 的阈值同时控制 Depth 和 Color. 恰等于阈值的片元保留.
 void ApplyCoverage(float alpha)
 {
-    if (PHYSARA_FORWARD_MATERIAL.masked != 0u && alpha < PHYSARA_FORWARD_MATERIAL.alphaCutoff)
+    if (IsMaskedCoverage() && alpha < PHYSARA_FORWARD_MATERIAL.alphaCutoff)
     {
         discard;
     }

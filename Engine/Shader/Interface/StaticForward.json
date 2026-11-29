@@ -2,6 +2,9 @@
   "version": 1,
   "name": "StaticForward",
   "uintConstants": {
+    "AlphaModeOpaque": 0,
+    "AlphaModeMask": 1,
+    "AlphaModeBlend": 2,
     "CoreDeferredEligible": 1,
     "SurfaceUnlit": 2,
     "SurfaceForwardExtension": 4,
@@ -181,7 +184,7 @@
         { "name": "uvX", "type": "float4", "array": 15 },
         { "name": "uvY", "type": "float4", "array": 15 },
         { "name": "alphaCutoff", "type": "float32" },
-        { "name": "masked", "type": "uint32" },
+        { "name": "alphaMode", "type": "uint32" },
         { "name": "unlit", "type": "uint32" },
         { "name": "ior", "type": "float32" },
         { "name": "specular", "type": "float4" },

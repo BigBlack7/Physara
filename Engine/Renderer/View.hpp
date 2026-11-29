@@ -282,7 +282,7 @@ namespace Physara::Renderer
     {
         std::array<char, 64> forwardColor{}, forwardExtensionColor{}, clearcoatColor{}, sky{}, earlyDepth{}, shadowDepth{},
             coreSurface{}, surfaceAux{}, deferredColor{}, sheenColor{}, sheenClearcoatColor{}, anisotropyColor{},
-            iridescenceColor{}, iridescenceClearcoatColor{};
+            iridescenceColor{}, iridescenceClearcoatColor{}, blendColor{};
         RHI::Format color = RHI::Format::UNKNOWN;
         RHI::Format depth = RHI::Format::UNKNOWN;
         std::uint32_t samples = 1;
@@ -327,6 +327,13 @@ namespace Physara::Renderer
         Core, IorSpecular, Clearcoat, Sheen, SheenClearcoat, Anisotropy, Iridescence, IridescenceClearcoat
     };
 
+    /// @brief 排序混合支持核心受光与 Unlit. 以实例覆盖合成后的颜色家族判断.
+    [[nodiscard]] inline bool SupportsSortedAlphaBlend(const Scene::EffectiveMaterial &material) noexcept
+    {
+        return material.values.unlit || !(material.iorSpecular || material.clearcoat || material.sheen ||
+                                          material.anisotropy || material.iridescence);
+    }
+
     [[nodiscard]] constexpr bool UsesSheen(MaterialColorProfile profile) noexcept
     {
         return profile == MaterialColorProfile::Sheen || profile == MaterialColorProfile::SheenClearcoat;
@@ -360,6 +367,7 @@ namespace Physara::Renderer
         MaterialColorProfile profile;
         bool iorSpecularBase;
         bool unlit;
+        bool sortedAlphaBlend = false; ///< 本次颜色计划将此 Draw 排入共享透明后段.
 
         /// @brief 判断本次 Draw 的程序家族或基底是否包含指定层. 清漆家族可保留零强度声明.
         [[nodiscard]] bool Uses(MaterialLayer layer) const noexcept;
@@ -388,11 +396,11 @@ namespace Physara::Renderer
     {
         RenderedLayerDraws plan;
         std::array<char, 64> clearcoat{}, sheen{}, sheenClearcoat{}, anisotropy{},
-            iridescence{}, iridescenceClearcoat{}, iorSpecular{}, forward{}, deferred{};
+            iridescence{}, iridescenceClearcoat{}, iorSpecular{}, forward{}, deferred{}, blend{};
 
         /// @return 借出匹配实体代、模型版本和源槽的 Draw, 未参绘时返回空. 共享 Draw 集释放后指针失效.
         [[nodiscard]] const RenderedLayerDraw *Find(const RenderedMaterialTarget &target) const noexcept;
-        /// @brief 以该 Draw 的家族和表面路由选择同次候选的程序摘要. 首字节为零表示没有生产记录.
+        /// @brief 按透明阶段或不透明表面家族选择同次候选的程序摘要. 首字节为零表示没有生产记录.
         /// @pre draw 来自本快照的 plan. 返回的引用随本 RenderedLayerColors 对象有效.
         [[nodiscard]] const std::array<char, 64> &Program(const RenderedLayerDraw &draw) const noexcept;
 
@@ -448,6 +456,7 @@ namespace Physara::Renderer
         bool unlit{};
         OpaquePath path{};
         std::uint64_t shaderGeneration{};
+        bool sortedAlphaBlend = false;
     };
 
     /// @brief 某 View 使用的完整深度数组. 物理层按实际消费的各组顺序紧排.

@@ -32,7 +32,7 @@ namespace Physara::Renderer
         }
         const auto &view = m_Data->views[index];
         const auto &lights = view.activeLights;
-        return {.draws = view.draws.size(),
+        return {.draws = view.draws.size() + view.blend.draws.size(),
                 .lights = lights ? std::size_t(lights->directionalCount) + lights->localCount : 0};
     }
 
@@ -64,6 +64,14 @@ namespace Physara::Renderer
         if (IsLivePass(plan, output.colorPass))
         {
             counts.color = work;
+        }
+        if (IsLivePass(plan, output.blendPass))
+        {
+            counts.color.batches += view.blend.batches.size();
+            for (const auto &batch : view.blend.batches)
+            {
+                counts.color.records += batch.commandCount;
+            }
         }
         return counts;
     }
@@ -110,7 +118,7 @@ namespace Physara::Renderer
 
         for (const auto &pass : plan.passes)
         {
-            if (!output.OwnsPass(pass.id) || pass.id.index > output.lastWorkingPass.index)
+            if (!output.OwnsPass(pass.id) || pass.id.index > output.lastOpaquePass.index)
             {
                 continue;
             }
@@ -151,6 +159,17 @@ namespace Physara::Renderer
         return m_Data ? std::pair{m_Data->uploads.writes, m_Data->uploads.bytes} : std::pair<std::size_t, std::size_t>{};
     }
 
+    bool ForwardFrame::HoldsOpaqueResidency(std::size_t index) const noexcept
+    {
+        if (!m_Data || !m_Data->planned[index])
+        {
+            return false;
+        }
+        const auto &view = m_Data->views[index];
+        return !view.opaqueResourcesReady && view.effectiveOpaqueResidency &&
+            (view.effectiveOpaqueResidency->entries != 0 || view.effectiveOpaqueResidency->coverageWhite);
+    }
+
     bool ForwardFrame::UsesFroxels(std::size_t index) const noexcept
     {
         return Detail::UsesFroxels(m_Data->views[index].environment.program);
@@ -180,10 +199,12 @@ namespace Physara::Renderer
         work.skippedMaterialDraws.clear();
     }
 
-    /// @brief 清理本轮主表面、阴影和显示候选. 帧槽已取得安全复用后才调用.
+    /// @brief 在安全帧槽中清理已结束的工作集, 也供提交前撤回单路候选.
     static void ResetView(Detail::ForwardFrameData &view) noexcept
     {
         ResetDrawWork(view);
+        ResetDrawWork(view.blend);
+        view.blend.view.reset();
         view.indirectArguments.clear();
         if (view.shadow)
         {
@@ -259,7 +280,7 @@ namespace Physara::Renderer
         return m_Data->views[index].layerDraws;
     }
 
-    /// @brief 从本路已绑定的批次收集不透明颜色, 表面及深度生产身份, 供 View 比较受光历史.
+    /// @brief 从本路已绑定的批次收集实际场景色及表面生产身份, 供 View 比较受光历史.
     static OpaqueProduction CollectProduction(const Detail::ForwardFrameData &view,
                                               const Detail::ForwardPrograms &programs) noexcept
     {
@@ -331,6 +352,13 @@ namespace Physara::Renderer
         {
             store(production.sky, Shader::ProductShader::ForwardSky);
         }
+        if (!view.blend.batches.empty())
+        {
+            // blendColor 记录共享后段实际用的全灯程序, 即使前面的不透明颜色使用 Froxel 或屏幕光照.
+            const auto key = Detail::GeometryRequest(0, false, false, Detail::SurfacePhase::AlphaBlend,
+                Detail::FullListProgram(view.environment.program));
+            store(production.blendColor, key.role);
+        }
         if (view.shadow && view.shadow->depth.variants.any())
         {
             store(production.shadowDepth, Shader::ProductShader::StaticShadowDepth);
@@ -342,22 +370,27 @@ namespace Physara::Renderer
     static RenderedLayerDraws CollectLayerDraws(const SceneFrame &scene, Detail::ForwardFrameData &view)
     try
     {
-        if (view.draws.empty() || view.needs.surfaceOnly || !IsLitPreview(view.source.mode) ||
+        if ((view.draws.empty() && view.blend.draws.empty()) || view.needs.surfaceOnly || !IsLitPreview(view.source.mode) ||
             view.source.directionalCascades || view.source.localShadow)
         {
             return {};
         }
         MaterialDrawPlan plan;
         // 一个间接批次可合并多个实例. 各 Draw 保留自己的目标和基底, 程序摘要则由该 View 的生产记录共享.
-        plan.draws.reserve(view.draws.size());
-        for (const auto &draw : view.draws)
+        plan.draws.reserve(view.draws.size() + view.blend.draws.size());
+        const auto collect = [&](const Detail::StaticDrawWork &work, bool blended)
         {
-            const auto &primitive = scene.primitives[draw.source];
-            const auto &model = *scene.models[primitive.model];
-            const bool unlit = view.materialRows[draw.material]->route == Detail::OpaqueSurfaceRoute::Unlit;
-            plan.draws.push_back({{scene.objects[primitive.object].entity, model.asset, model.revision,
-                                   primitive.sourceSlot}, draw.color, draw.iorSpecularBase, unlit});
-        }
+            for (const auto &draw : work.draws)
+            {
+                const auto &primitive = scene.primitives[draw.source];
+                const auto &model = *scene.models[primitive.model];
+                const bool unlit = work.materialRows[draw.material]->route == Detail::OpaqueSurfaceRoute::Unlit;
+                plan.draws.push_back({{scene.objects[primitive.object].entity, model.asset, model.revision,
+                                        primitive.sourceSlot}, draw.color, draw.iorSpecularBase, unlit, blended});
+            }
+        };
+        collect(view, false);
+        collect(view.blend, true);
         plan.skipped = std::move(view.skippedMaterialDraws);
         return std::make_shared<const MaterialDrawPlan>(std::move(plan));
     }
@@ -761,7 +794,10 @@ namespace Physara::Renderer
     static void RejectView(Detail::ForwardFrameStorage &frame, std::size_t index) noexcept
     {
         DiscardViewUploads(frame, index);
-        ResetView(frame.views[index]);
+        auto &view = frame.views[index];
+        ResetView(view);
+        // 被撤回的透明准备未入图. 当前安全槽可归还其私有存储, 不影响其它槽的提交.
+        view.blend.ReleaseDrawBuffers();
         frame.planned.reset(index);
         // 另一路可能已经登记了本批写入, 尚在等待 FinishView. 保留它所依赖的上传载荷和准备代.
         if (!frame.hasPreparedView && frame.planned.none())
@@ -817,6 +853,32 @@ namespace Physara::Renderer
             return failure;
         }
         return FinishView(frame, view, index, buffers);
+    }
+
+    /// @brief 汇总其它仍在准备的有效计划需要的新存储. 已物化或撤回的计划由现有容量计数反映.
+    static Detail::ResidencyDemand PendingEffectiveResidency(const Detail::ForwardFrameStorage &frame,
+                                                              std::size_t index) noexcept
+    {
+        Detail::ResidencyDemand demand{};
+        for (std::size_t peer = 0; peer < frame.views.size(); ++peer)
+        {
+            const auto &view = frame.views[peer];
+            if (peer != index && frame.planned[peer] && !view.opaqueResourcesReady && view.effectiveOpaqueResidency)
+            {
+                demand.bytes += view.effectiveOpaqueResidency->bytes;
+                demand.entries += view.effectiveOpaqueResidency->entries;
+                demand.coverageWhite |= view.effectiveOpaqueResidency->coverageWhite;
+            }
+        }
+        return demand;
+    }
+
+    std::pair<std::size_t, std::size_t> ForwardRenderer::AvailableResidency(const ForwardFrame &frame,
+        std::size_t index) const noexcept
+    {
+        return m_Resources && frame.m_Data
+            ? m_Resources->AvailableResidency(PendingEffectiveResidency(*frame.m_Data, index))
+            : std::pair<std::size_t, std::size_t>{};
     }
 
     std::optional<ForwardFailure> ForwardRenderer::PlanView(ForwardFrame &frame, const PreparedView &view,
@@ -908,7 +970,7 @@ namespace Physara::Renderer
             .mode = mode, .camera = *view.camera, .layout = view.layouts.render, .opaquePath = path};
         data.needs = needs;
         data.alternate = std::move(candidate);
-        m_Resources->BeginView(index);
+        m_Resources->BeginView(index, PendingEffectiveResidency(*frame.m_Data, index));
         data.preparationStamp = m_Resources->viewBudgets[index].stamp;
         Detail::PlanDraws(*m_Resources, data, view, mode, needs.surfaceOnly ? nullptr : view.previewShadow);
         if (!needs.surfaceOnly)
@@ -917,10 +979,22 @@ namespace Physara::Renderer
         }
         if (protectEffectiveResources)
         {
-            // 写入计入共享批次. 设备容量随实际分配记账, 待选策略须为尚未分配的有效计划留出余量.
             const auto demand = Detail::OpaqueRequirements(*m_Resources, data, view,
                 data.deferredColor.has_value(), data.environment.program);
-            data.effectiveOpaqueResidency = demand.residency;
+            if (demand.residency.entries != 0 || demand.residency.coverageWhite)
+            {
+                // 有效计划按规划次序准入. 新预留必须与已获准的对端预留同时容纳, 实际分配仍按物理寿命记账.
+                try
+                {
+                    m_Resources->CheckDeviceResidency(demand.residency);
+                    data.effectiveOpaqueResidency = demand.residency;
+                }
+                catch (const ForwardFailure &)
+                {
+                    // 本次预留未获准, 本路仍可进入收尾. 按选定策略重新检查实际需求, 仍受对端已获准的预留约束.
+                }
+            }
+            // 写入另计入共享批次, 用于保护有效策略实际未物化的写入.
             try
             {
                 frame.m_Data->uploads.ReserveWrites(demand.uploads.first, demand.uploads.second);
@@ -954,23 +1028,6 @@ namespace Physara::Renderer
         }
         return ForwardFailure{ViewSettingReason::ScenePreparationFailed,
                               Core::BoundedText("Forward plan allocation failed")};
-    }
-
-    /// @brief 汇总其它仍在准备的有效计划需要的新存储. 已物化或撤回的计划由现有容量计数反映.
-    static Detail::ResidencyDemand PendingEffectiveResidency(const Detail::ForwardFrameStorage &frame,
-                                                              std::size_t index) noexcept
-    {
-        Detail::ResidencyDemand demand{};
-        for (std::size_t peer = 0; peer < frame.views.size(); ++peer)
-        {
-            const auto &view = frame.views[peer];
-            if (peer != index && frame.planned[peer] && !view.opaqueResourcesReady && view.effectiveOpaqueResidency)
-            {
-                demand.bytes += view.effectiveOpaqueResidency->bytes;
-                demand.entries += view.effectiveOpaqueResidency->entries;
-            }
-        }
-        return demand;
     }
 
     std::optional<ForwardFailure> ForwardRenderer::SelectOpaquePath(ForwardFrame &frame, PreparedView &view,
@@ -1010,9 +1067,8 @@ namespace Physara::Renderer
             // 局部失败仍可交付已准备的有效策略. 路径和工作集在私有资源就绪后一起切换.
             try
             {
-                m_Resources->ResumeView(index);
-                Detail::PrepareOpaqueResources(*m_Resources, data, view, candidate.needs, program, buffers,
-                                               PendingEffectiveResidency(storage, index));
+                m_Resources->ResumeView(index, PendingEffectiveResidency(storage, index));
+                Detail::PrepareOpaqueResources(*m_Resources, data, view, candidate.needs, program, buffers);
                 view.opaquePath = data.source.opaquePath = candidate.path;
             }
             catch (const ForwardFailure &failure)
@@ -1065,13 +1121,11 @@ namespace Physara::Renderer
         {
             Detail::Reject(ViewSettingReason::ShaderPending, "Waiting for prepared display pipelines");
         }
-        m_Resources->ResumeView(index);
+        // 自己的预留随实物结算. 无论哪路先收尾, 分配都继续为对端已获准的预留留出余量.
+        m_Resources->ResumeView(index, PendingEffectiveResidency(*frame.m_Data, index));
         if (!data.opaqueResourcesReady)
         {
-            const auto protectedResidency = data.effectiveOpaqueResidency ? std::nullopt :
-                std::optional{PendingEffectiveResidency(*frame.m_Data, index)};
-            Detail::PrepareOpaqueResources(*m_Resources, data, view, data.needs, data.environment.program, buffers,
-                                           protectedResidency);
+            Detail::PrepareOpaqueResources(*m_Resources, data, view, data.needs, data.environment.program, buffers);
         }
         Detail::ApplyDrawShaders(*m_Resources, data, view);
         if (!data.needs.surfaceOnly)
@@ -1181,6 +1235,7 @@ namespace Physara::Renderer
                 }
             };
             collect(view);
+            collect(view.blend);
             if (view.shadow && !view.shadow->depth.retained)
             {
                 for (const auto &level : std::span(view.shadow->levels).first(view.shadow->depth.count))
@@ -2163,6 +2218,30 @@ namespace Physara::Renderer
             }, DrawScene, PrepareRasterBindings));
     }
 
+    /// @brief 三条不透明路径共用透明后段. 固定混合加载目的色, 深度只作遮挡测试.
+    static PassId AddSortedAlphaBlend(RenderGraph &graph, SceneGraphResources &versions,
+        const Detail::ForwardFrameData &frame, TextureId depth, TextureId &color, TextureId shadowDepth)
+    {
+        if (frame.blend.batches.empty())
+        {
+            return {};
+        }
+        RasterReads reads;
+        auto raster = RasterInputs(graph, versions, frame.blend, frame.source.layout.rect, reads, &frame, shadowDepth);
+        return TakeGraph(graph.AddPass<SceneRaster>("Sorted Alpha Blend",
+            [&](PassBuilder &builder, SceneRaster &data)
+            {
+                data = std::move(raster);
+                if (!DeclareRasterReads(builder, reads) ||
+                    !builder.Read(depth, GraphUsage::DepthStencilRead, OpaqueDepthRange))
+                {
+                    return false;
+                }
+                color = builder.Write(color, GraphUsage::ColorAttachment, {.load = LoadOp::Load});
+                return color.IsValid();
+            }, DrawScene, PrepareRasterBindings));
+    }
+
     /// @brief 前向深度与附加表面独立成版. 只有真实的早期深度消费者需要前置通道.
     static void PrepareForwardSurface(RenderGraph &graph, SceneGraphResources &resources,
                                       const Detail::ForwardFrameData &frame, ForwardOutput &output)
@@ -2206,7 +2285,7 @@ namespace Physara::Renderer
                                                       output.shadowDepth, froxels);
     }
 
-    /// @brief 由同一个已选路径定位配对阶段. 天空和显示只消费它们交付的工作色和深度.
+    /// @brief 将同一不透明策略的表面与着色入口配对, 输出的工作色和 D32 交给共享后段.
     struct OpaqueStrategy
     {
         decltype(&PrepareForwardSurface) prepareSurface;
@@ -2248,9 +2327,11 @@ namespace Physara::Renderer
         }
         strategy.shadeOpaque(graph, versions, frame, output, froxels);
         AddSky(graph, versions, frame, output.workingColor);
-        // Deferred 可以只有核心光照而没有辅助重画. 用声明区间的终点覆盖两种情况及可选天空.
+        output.lastOpaquePass = graph.Passes().back().id;
+        output.blendPass = AddSortedAlphaBlend(graph, versions, frame, output.depth, output.workingColor,
+                                              output.shadowDepth);
         output.lastWorkingPass = graph.Passes().back().id;
-        // 后处理只读天空合成后的版本. 比较或读回仍可在同图消费原工作色和 D32, 不必从显示色反推.
+        // 后处理与同图读回消费同一最终工作色. D32 仍对应原不透明表面.
         const auto first = uploads.size();
         output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.workingColor,
                                                               frame.display.UsesLut() ? lut : TextureId{}));

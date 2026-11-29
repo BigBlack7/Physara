@@ -108,17 +108,28 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 允许从导入的未绘制 BLEND 切到已支持的 profile; 恢复时仍沿其原语义显示.
+    /// @brief 按当前实例的有效着色家族列出覆盖模式. 恢复继承会清除该源槽上的模式覆盖.
+    /// 模式选项描述编辑请求. 实际参与透明合成的程序和票据由 DrawMaterialDelivery 读取.
     static void DrawAlpha(SurfaceTarget target, const Scene::MaterialOverride &overrides,
-                          Asset::ModelAlpha current, WorkspaceFrame &frame)
+                          const Scene::EffectiveMaterial &material, WorkspaceFrame &frame)
     {
         using enum Asset::ModelAlpha;
         constexpr auto label = "Alpha mode";
-        if (ImGui::BeginCombo(label, current == Mask ? "MASK" : current == Opaque ? "OPAQUE" : "BLEND (unsupported)"))
+        const auto current = material.values.alphaMode;
+        const bool supportsBlend = Renderer::SupportsSortedAlphaBlend(material);
+        const auto name = [](Asset::ModelAlpha value)
         {
-            for (const auto choice : {Opaque, Mask})
+            return value == Mask ? "MASK" : value == Blend ? "BLEND" : "OPAQUE";
+        };
+        if (ImGui::BeginCombo(label, name(current)))
+        {
+            for (const auto choice : {Opaque, Mask, Blend})
             {
-                if (ImGui::Selectable(choice == Mask ? "MASK" : "OPAQUE", current == choice) && current != choice)
+                if (choice == Blend && !supportsBlend)
+                {
+                    continue;
+                }
+                if (ImGui::Selectable(name(choice), current == choice) && current != choice)
                 {
                     frame.physicalEdits.push_back({MaterialEdit{target,
                         MaterialField<Asset::ModelAlpha>{&Scene::MaterialOverride::alphaMode, choice}}, label});
@@ -130,6 +141,12 @@ namespace Physara::Editor::Detail
         {
             frame.physicalEdits.push_back({MaterialEdit{target,
                 MaterialField<Asset::ModelAlpha>{&Scene::MaterialOverride::alphaMode, std::nullopt}}, label});
+        }
+        if (current == Blend)
+        {
+            ImGui::TextWrapped("%s", supportsBlend ?
+                "BLEND sorts whole primitives. Intersecting or self-overlapping surfaces may composite incorrectly." :
+                "BLEND is unavailable for this extended lighting profile.");
         }
     }
 
@@ -361,7 +378,7 @@ namespace Physara::Editor::Detail
                 using enum Renderer::MaterialDrawSkipReason;
                 switch (*reason)
                 {
-                case UnsupportedBlend: ImGui::TextUnformatted("alphaMode BLEND is unsupported"); break;
+                case UnsupportedBlend: ImGui::TextUnformatted("BLEND with an extended lighting profile is unsupported"); break;
                 case ObjectTransform: ImGui::TextUnformatted("Object transform is unsupported"); break;
                 case TangentFrame: ImGui::TextUnformatted("Required tangent frame is unavailable"); break;
                 }
@@ -370,7 +387,8 @@ namespace Physara::Editor::Detail
         if (last)
         {
             const auto *profile = last->unlit ? "Unlit base" : Profiles[std::size_t(last->profile)];
-            ImGui::Text("Last %s color: %.12s (frame %llu)", profile, last->program.data(),
+            ImGui::Text("Last %s%s color: %.12s (frame %llu)", profile,
+                        last->sortedAlphaBlend ? " / Sorted Alpha Blend" : "", last->program.data(),
                         static_cast<unsigned long long>(last->submission));
             ImGui::Text("%s / Shader generation %llu%s", Paths[std::size_t(last->path)],
                         static_cast<unsigned long long>(last->shaderGeneration),
@@ -467,7 +485,7 @@ namespace Physara::Editor::Detail
                 }
             }
         }
-        DrawAlpha(target, sparse, value.alphaMode, frame);
+        DrawAlpha(target, sparse, *effective, frame);
         if (value.alphaMode == Asset::ModelAlpha::Mask)
         {
             DrawMaterialField("Alpha cutoff", target, &Material::alphaCutoff, sparse, value.alphaCutoff, frame);

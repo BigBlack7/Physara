@@ -32,6 +32,10 @@ PhysaraAsset 使用 Core 的受控读取、SHA-256 和 CPU 作业, 通过私有�
 
 单样本 OPAQUE/MASK 材质支持核心 metallic-roughness、IOR/specular 基底，以及清漆、sheen、sheen 加清漆、各向异性、薄膜、薄膜加清漆。每个合法 lit 组合支持实际采样槽的 UV0/UV1 与 `KHR_texture_transform`，以及标准发射强度。Unlit 使用变换后的基色和覆盖。导入按规范拒绝相斥声明，按相应 required 或 optional 合同处理超出当前范围的同材质组合。Inspector 可查询固定源局部降级、当前准备原因和实际接受的颜色角色、路径、Shader 代及票据。[组合范围与验收](../openspec/changes/archive/2026-11-29-verify-opaque-material-combinations/tasks.md#local-capability-results)
 
+单样本 BLEND 支持核心 metallic-roughness 和标准 Unlit。Inspector 可为兼容实例将 `Alpha mode` 设为 BLEND，修改 `Base color (linear RGBA)` 的 A 分量，或恢复继承。覆盖率取基色因子 A、顶点 A 和基色纹理 A 的乘积。`Alpha cutoff` 只用于 MASK。Forward、Forward+ 和 Deferred 共用天空后的透明合成，以最终不透明深度测试片元，保留该深度和目的覆盖标记。受光 BLEND 接收灯光、环境和阴影，透明 Primitive 不产生影图深度。需要扩展着色的 BLEND 在 Inspector 显示受限原因。正常受光帧确认实际参与颜色合成后，Inspector 显示 `Sorted Alpha Blend` 角色和对应票据。[透明合成合同](Architecture.md#transparency)
+
+透明顺序以各 Primitive 的包围盒中心在当前相机中的深度为准，从远到近绘制。同深度按稳定实例身份和源槽排序。相交 Primitive 与同一 Primitive 内的自重叠可能出现排序伪影。
+
 产品从实际 exe 目录解析 Assets, 作业线程在首次有效请求时启动. 从任意工作目录启动时, 资产根和 UI Shader 包位置均以 exe 为基准.
 
 ## 静态场景文档
@@ -54,7 +58,7 @@ PhysaraShader 是 CPU 编译/包消费库, PUBLIC 使用 Core 的有界错误值
 
 运行期消费使用 [RhiProgram.hpp](../Engine/Shader/RhiProgram.hpp) 的 `LoadRhiProgram(device, packagePath, expectedAbiHash)`, 通常从生成 Data.hpp 的 `AbiHash` 传入期望值. 成功结果拥有 VS/PS RHI 句柄和包身份, 包原始 CPU 存储可释放; 返回前任一阶段失败不交付部分集合. 此入口只链接通用 RHI, 不反向依赖 native backend; 所用 Device 的 owner/context 前提由实际消费者满足. 原生 GL 的绑定展平、GLSL 460 编译/link 在 `CreateGraphicsPipeline` 中发生, 随后通过公共集合/Framebuffer、SetGraphicsState 和受支持的直接或固定数量 indexed indirect Draw 消费. 单样本执行及未交付命令见 [RHI](../RHI/README.md#opengl-原生消费边界).
 
-默认产品构建还生成 `StaticCoreGBuffer` 与 `StaticSurfaceAux`, 两包共用当前 `StaticForward` 生成接口. Renderer 按显式表面需求准备原生角色. 工作色合成沿用现有前向颜色包的只读深度状态. 部署时将与程序同配置生成的 Shader 包一同交付. [D11-T02](Developments/D08-D11-RenderPaths.md#d11-t02)
+默认产品构建还生成 `StaticCoreGBuffer` 与 `StaticSurfaceAux`，两包共用当前 `StaticForward` 生成接口。Renderer 按显式表面需求准备原生角色。透明合成复用核心前向颜色程序及独立的透明 Pipeline 状态。部署时将与程序同配置生成的 Shader 包一同交付。 [D11-T02](Developments/D08-D11-RenderPaths.md#d11-t02) · [D13-T01](Developments/D12-D13-Materials.md#d13-t01)
 
 `DeferredLighting` 产品包族沿用 `StaticForward` 生成接口. Renderer 在 Deferred 策略需要核心受光时准备对应的 Direct、DFG 或 IBL 角色, 各自按实际阴影需求选择版本. 屏幕角色采样最终 GBuffer 和 D32, 使用同 View 的光照资源. 启动与热重载沿用同配置包及原有的帧前准备预算. [D11-T04](Developments/D08-D11-RenderPaths.md#d11-t04)
 

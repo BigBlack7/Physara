@@ -937,10 +937,11 @@ namespace Physara::Renderer::Detail
             const auto mode = LightingIndex(role);
             colors[mode] = {};
             const auto begin = pipelines.begin() + mode * GeometryPipelineSlots;
-            std::fill_n(begin + std::size_t(SurfacePhase::Combined) * GeometryPhaseSlots, GeometryPhaseSlots,
-                        RHI::GraphicsPipelineHandle{});
-            std::fill_n(begin + std::size_t(SurfacePhase::ReadOnlyDepth) * GeometryPhaseSlots, GeometryPhaseSlots,
-                        RHI::GraphicsPipelineHandle{});
+            for (const auto phase : {SurfacePhase::Combined, SurfacePhase::ReadOnlyDepth, SurfacePhase::AlphaBlend})
+            {
+                std::fill_n(begin + std::size_t(phase) * GeometryPhaseSlots, GeometryPhaseSlots,
+                            RHI::GraphicsPipelineHandle{});
+            }
         }
     }
 
@@ -1033,10 +1034,18 @@ namespace Physara::Renderer::Detail
             .SetCullMode(doubleSided ? RHI::RasterCullMode::None : RHI::RasterCullMode::Back);
         // 核心和辅助表面写入均为 GreaterOrEqual. 重画辅助颜色时用独立的 ReadOnlyDepth 槽读取最终 D32.
         const bool equal = phase == SurfacePhase::ReadOnlyDepth;
+        const bool blend = phase == SurfacePhase::AlphaBlend;
         const auto compare = shadow ? ShadowDepthConvention::Compare :
             (equal ? RHI::ComparisonFunc::Equal : RHI::ComparisonFunc::GreaterOrEqual);
-        desc.renderState.depthStencilState.SetDepthTestEnable(true).SetDepthWriteEnable(!equal)
+        desc.renderState.depthStencilState.SetDepthTestEnable(true).SetDepthWriteEnable(!equal && !blend)
             .SetDepthFunc(compare).DisableStencil();
+        if (blend)
+        {
+            // 片元输出预乘覆盖率. 目的 alpha 继续存放天空之前的不透明覆盖标记.
+            desc.renderState.blendState.targets[0].SetBlendEnable(true)
+                .SetSrcBlend(RHI::BlendFactor::One).SetDestBlend(RHI::BlendFactor::InvSrcAlpha)
+                .SetColorWriteMask(RHI::ColorMask::Red | RHI::ColorMask::Green | RHI::ColorMask::Blue);
+        }
         if (shadow)
         {
             // 常量项已写入该层的顶点投影. 这里的斜率因子作用于光栅深度, 两项都沿常规深度正向偏移.
@@ -1148,7 +1157,7 @@ namespace Physara::Renderer::Detail
         geometryContent = scene.contentRevision;
     }
 
-    void ForwardDevice::BeginView(std::size_t index)
+    void ForwardDevice::BeginView(std::size_t index, ResidencyDemand peerResidency)
     {
         // frameBegin 对两路相同. 每路另取一个 stamp, 让共享资源在各自的工作集预算中各计一次.
         if (!Core::AdvanceGeneration(stamp))
@@ -1156,13 +1165,14 @@ namespace Physara::Renderer::Detail
             Reject(ViewSettingReason::SceneResidencyLimit, "Forward view preparation identity exhausted");
         }
         viewBudgets[index] = {stamp};
-        ResumeView(index);
+        ResumeView(index, peerResidency);
     }
 
-    void ForwardDevice::ResumeView(std::size_t index) noexcept
+    void ForwardDevice::ResumeView(std::size_t index, ResidencyDemand peerResidency) noexcept
     {
         assert(viewBudgets[index].stamp >= frameBegin);
         preparingView = index;
+        protectedResidency = peerResidency;
     }
 
     bool ForwardDevice::Current(const Allocation &entry) const noexcept
@@ -1215,24 +1225,83 @@ namespace Physara::Renderer::Detail
         std::erase_if(pages, [](const auto &page) { return page->occupied.empty(); });
     }
 
-    void ForwardDevice::Reserve(std::size_t bytes, bool paged)
+    void ForwardDevice::Reserve(std::size_t bytes, ResidentStorage storage)
     {
         // 单 View 超限无法靠等待消除. 仅全缓存被其它引用占用时报告 Pending.
         const auto &budget = viewBudgets[preparingView];
         CheckViewCapacity(bytes, budget.bytes, budget.entries);
-        CheckDeviceResidency({paged ? 0 : bytes, 1});
+        if (storage == ResidentStorage::CoverageWhite)
+        {
+            assert(bytes == CoverageWhiteBytes);
+            CheckDeviceResidency({.coverageWhite = true});
+        }
+        else
+        {
+            CheckDeviceResidency({storage == ResidentStorage::PageSlice ? 0 : bytes, 1});
+        }
+    }
+
+    /// @brief 白图预留在共享物理对象就绪或可重写时已经结算.
+    static bool NeedsCoverageWhiteStorage(const ForwardDevice &device) noexcept
+    {
+        return !device.white || (!device.white->accepted && device.white->uploadRecorded);
+    }
+
+    std::pair<std::size_t, std::size_t> ForwardDevice::AvailableResidency(ResidencyDemand reserved) const noexcept
+    {
+        const bool whitePending = reserved.coverageWhite && NeedsCoverageWhiteStorage(*this);
+        const auto bytes = ResidentBytes - capacity->bytes;
+        const auto entries = ResidentEntries - capacity->entries;
+        return {bytes - std::min(bytes, reserved.bytes + (whitePending ? CoverageWhiteBytes : 0)),
+                entries - std::min(entries, reserved.entries + std::size_t(whitePending))};
+    }
+
+    /// @brief 给本次实际消耗的维度补齐对端预留. 同一可用白图由所有消费者共享, 仅计一个物理对象.
+    static ResidencyDemand WithProtectedResidency(const ForwardDevice &device, ResidencyDemand demand) noexcept
+    {
+        const auto &reserved = device.protectedResidency;
+        const bool reservedWhite = reserved.coverageWhite && !demand.coverageWhite && NeedsCoverageWhiteStorage(device);
+        if (demand.coverageWhite)
+        {
+            demand.bytes += CoverageWhiteBytes;
+            ++demand.entries;
+        }
+        if (demand.bytes != 0)
+        {
+            demand.bytes += reserved.bytes + (reservedWhite ? CoverageWhiteBytes : 0);
+        }
+        if (demand.entries != 0)
+        {
+            demand.entries += reserved.entries + std::size_t(reservedWhite);
+        }
+        return demand;
+    }
+
+    /// @brief 冷分配受阻时回收当前安全槽尚未绑定的绘制缓存. 其它槽的 GPU 引用不在本次回收范围内.
+    static void ReclaimIdleDrawBuffers(ForwardDevice &device) noexcept
+    {
+        if (auto *frame = std::exchange(device.reclaimableDrawBuffers, nullptr))
+        {
+            frame->ReleaseDrawBuffers();
+            frame->deferredView.reset();
+            frame->blend.ReleaseDrawBuffers();
+        }
     }
 
     void ForwardDevice::CheckDeviceResidency(ResidencyDemand demand)
     {
+        demand = WithProtectedResidency(*this, demand);
         const auto full = [&]
         {
-            return demand.bytes > ResidentBytes - capacity->bytes ||
-                demand.entries > ResidentEntries - capacity->entries;
+            return demand.bytes > ResidentBytes - capacity->bytes || demand.entries > ResidentEntries - capacity->entries;
         };
         if (full())
         {
             EvictUnused();
+            if (full())
+            {
+                ReclaimIdleDrawBuffers(*this);
+            }
             if (full())
             {
                 if (demand.entries > ResidentEntries - capacity->entries)
@@ -1274,27 +1343,42 @@ namespace Physara::Renderer::Detail
         {
             return;
         }
-        // 新页通常按用途的基准粒度增长. 额度紧张时允许缩到实际余量, 仍须能容纳完整申请.
-        const std::size_t minimum = usage == GraphUsage::VertexBuffer ? 4 * 1024 * 1024 :
-                                    usage == GraphUsage::IndexBuffer ? 1024 * 1024 : 64 * 1024;
+        // 区间或定长表的最低申请可以回收空闲存储, 也必须保护对端已获准的需求.
         assert(tableRows == 0 || (usage == GraphUsage::ShaderRead && tableRows <= ForwardBufferLimit / bytes));
         const auto required = tableRows ? bytes * tableRows : bytes;
-        if (required > ResidentBytes - capacity->bytes)
+        const auto totalRequired = WithProtectedResidency(*this, {.bytes = required}).bytes;
+        if (totalRequired > ResidentBytes - capacity->bytes)
         {
             EvictUnused();
             if (tryPages())
             {
                 return;
             }
-            if (required > ResidentBytes - capacity->bytes)
+            if (totalRequired > ResidentBytes - capacity->bytes)
+            {
+                ReclaimIdleDrawBuffers(*this);
+            }
+            if (totalRequired > ResidentBytes - capacity->bytes)
             {
                 RejectCapacity(ViewSettingReason::SceneResidencyPending, "Forward page bytes pending",
-                               required, capacity->bytes, ResidentBytes);
+                               totalRequired, capacity->bytes, ResidentBytes);
             }
         }
-        // 表绑定从字节 0 开始, 页容量取 ABI 行数乘步长. 几何页的容量按用途与设备余量确定.
-        const auto storage = tableRows ? required :
-            std::min(std::max(bytes, minimum), ResidentBytes - capacity->bytes);
+        auto storage = required;
+        if (tableRows == 0)
+        {
+            const std::size_t granularity = usage == GraphUsage::VertexBuffer ? 4 * 1024 * 1024 :
+                                            usage == GraphUsage::IndexBuffer ? 1024 * 1024 : 64 * 1024;
+            // 几何页额外空间只从本路及对端需求之外取得. 本路剩余工作集包含当前区间.
+            // 表行按逻辑字节计量, 对象和材质再各留一页, 覆盖最后一个未填满的新表页.
+            constexpr auto tableTails = sizeof(StaticAbi::ObjectRowsData) + sizeof(StaticAbi::MaterialRowsData);
+            const auto remainingView = FrameResidentBytes - viewBudgets[preparingView].bytes + tableTails;
+            const auto available = ResidentBytes - capacity->bytes - (totalRequired - required);
+            // 区间已通过最低容量检查. 此处只计算可选的额外页空间, growthBudget 为零时仍分配 required 字节.
+            const auto reserved = std::max(required, remainingView);
+            const auto growthBudget = available - std::min(available, reserved);
+            storage += std::min(std::max(required, granularity) - required, growthBudget);
+        }
         if (!Core::AdvanceGeneration(pageOrdinal))
         {
             Reject(ViewSettingReason::SceneResidencyLimit, "Forward page identity exhausted");

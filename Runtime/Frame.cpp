@@ -256,7 +256,7 @@ namespace Physara::Runtime
         PreparedView prepared;
         PreparedViewOutput outputs;
         std::optional<Core::BoundedText> error;
-        bool planned = false;
+        bool planned = false; ///< 当前仍有待收尾的计划. 收尾后由 request 和 outputs 记录实际结果.
     };
 
     /// @brief 仅主输出被实际采样时进入其 Forward 分支.
@@ -1189,11 +1189,12 @@ namespace Physara::Runtime
         return candidate;
     }
 
-    /// @brief 仅已完成规划的附加路从本帧选定代取得句柄并形成正常候选.
+    /// @brief 取走附加路当前待收尾的计划. 提前收尾成功后, 主路收尾后的再次调用会直接返回.
+    /// 容量失败时在 request 和 outputs 留下结果. 同帧重新规划成功才会产生下一次收尾.
     static void FinishOffscreen(Platform::DeviceHost &host, ForwardRenderer &forward, FrameSlot &slot,
                                 OffscreenCandidate &candidate, const GraphBufferSupport &buffers)
     {
-        if (!candidate.planned)
+        if (!std::exchange(candidate.planned, false))
         {
             return;
         }
@@ -1381,6 +1382,12 @@ namespace Physara::Runtime
             }
         }
         const auto mainHeldDemand = slot.forward.UploadDemand();
+        // 首次规划和离屏先收尾都可能因主路仍持有预留而退出.
+        const bool retryOffscreenResidency = offscreen.request && !offscreen.planned &&
+            offscreen.request->reason == ViewSettingReason::SceneResidencyPending &&
+            slot.forward.HoldsOpaqueResidency(MainViewIndex);
+        const auto offscreenCapacityBeforeMain = retryOffscreenResidency
+            ? forward.AvailableResidency(slot.forward, OffscreenViewIndex) : std::pair<std::size_t, std::size_t>{};
         if (mainRequested)
         {
             if (!mainFailure)
@@ -1455,15 +1462,20 @@ namespace Physara::Runtime
                 previewUnavailable = std::get<ForwardFailure>(preview).description;
             }
         }
-        if (mainRequested && offscreen.request && !offscreen.planned &&
-            offscreen.request->reason == ViewSettingReason::SceneUploadLimit)
+        if (mainRequested && offscreen.request && !offscreen.planned)
         {
+            const auto reason = offscreen.request->reason;
             const auto remaining = slot.forward.UploadDemand();
-            if (remaining.first < mainHeldDemand.first || remaining.second < mainHeldDemand.second)
+            const bool releasedUploads = !finishOffscreenFirst && reason == ViewSettingReason::SceneUploadLimit &&
+                (remaining.first < mainHeldDemand.first || remaining.second < mainHeldDemand.second);
+            const auto offscreenCapacity = retryOffscreenResidency
+                ? forward.AvailableResidency(slot.forward, OffscreenViewIndex) : offscreenCapacityBeforeMain;
+            // 旧预留被实际分配结算时, 可用容量保持不变. 撤回或成功切到较轻的路径都可能让离屏获得余量.
+            const bool releasedResidency = offscreenCapacity.first > offscreenCapacityBeforeMain.first ||
+                                           offscreenCapacity.second > offscreenCapacityBeforeMain.second;
+            if (releasedUploads || releasedResidency)
             {
-                // 首次离屏规划因上传上限退出, 主路收尾后可用额度确已增加. 这里重试一次,
-                // PlanView 将离屏键追加到帧首建立的需求集合. 快照与无新计划时的预热都读取这个合集,
-                // 同帧补备沿用先前已计费的原生创建次数.
+                // 离屏沿用本帧冻结的相机和可见集重试一次. 下方补备 Shader 时继续沿用本帧已计费的原生创建次数.
                 forward.BeginEnvironmentRequests(environment ? environment->source : nullptr);
                 PlanOffscreenDraws(host, forward, slot, offscreen);
                 forward.EndEnvironmentRequests();
@@ -1488,10 +1500,7 @@ namespace Physara::Runtime
             remember(host.FirstGraphicsError());
             return stop();
         }
-        if (!finishOffscreenFirst)
-        {
-            FinishOffscreen(host, forward, slot, offscreen, sceneBuffers);
-        }
+        FinishOffscreen(host, forward, slot, offscreen, sceneBuffers);
         if (offscreen.error)
         {
             statistics.PublishFroxels(OffscreenViewIndex, &offscreen.prepared, offscreen.error);

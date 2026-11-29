@@ -84,6 +84,14 @@ namespace Physara::Renderer
         std::uint64_t structureRevision{};
         bool hasGeometry{}; ///< 源几何范围存在, 包括隐藏或被当前相机剔除的图元.
         SceneExtractionStatistics extraction;
+
+        /// @brief 取得同一冻结帧中 Primitive 的有效覆盖模式. 覆盖行缺席时读取固定源材质.
+        /// @pre primitive 来自本帧的 primitives, 其中的索引由本帧的模型及覆盖表解释.
+        [[nodiscard]] Asset::ModelAlpha AlphaMode(const PrimitiveRef &primitive) const noexcept
+        {
+            return primitive.materialOverride ? materialOverrides[*primitive.materialOverride].values.alphaMode :
+                models[primitive.model]->materials[primitive.material].alphaMode;
+        }
     };
 
     /// @brief 一个 FrameSlot 的拥有型提取存储, 独立于每次图尝试的 arena.

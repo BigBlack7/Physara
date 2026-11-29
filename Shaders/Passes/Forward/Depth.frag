@@ -7,7 +7,7 @@
 void main()
 {
     MaterialUvGradients gradients = CaptureMaterialUvGradients();
-    if (PHYSARA_FORWARD_MATERIAL.masked != 0u)
+    if (IsMaskedCoverage())
     {
         ApplyCoverage(SampleBaseColor(gradients).a);
     }

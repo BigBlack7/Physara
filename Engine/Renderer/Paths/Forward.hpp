@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 规划静态不透明路径, 将同一 View 的表面, 受光结果和显示色交给图消费者.
+/// @brief 规划静态场景的三条不透明路径及共享透明后段, 向图消费者交付同一 View 的表面和颜色.
 /// 设备缓存持有可复用的程序, 安全帧槽持有本次绘制和绑定引用.
 
 #include <array>
@@ -138,13 +138,15 @@ namespace Physara::Renderer
     struct ForwardOutput
     {
         std::optional<CoreGBufferOutput> coreGBuffer;
-        TextureId workingColor; ///< 显示映射的输入. 启用天空时指向合成后的颜色版本.
-        TextureId depth; ///< 与工作色共用渲染矩形的主 Reverse-Z 深度, 天空合成保留此版本.
+        TextureId workingColor; ///< 显示映射与预显示读回消费的最终场景色.
+        TextureId depth; ///< 与工作色配对的主 Reverse-Z 深度. 透明颜色测试此不透明表面版本.
         TextureId displayColor;
         ForwardWorkingSource source;
         PassId depthPass; ///< 普通 Forward 的独立深度预通道. 使用最终表面 D32 时此 ID 为空.
         PassId colorPass; ///< 普通路径为 ShadeOpaque, 接续核心工作色时为辅助重画. 无辅助批次时后者为空.
-        PassId lastWorkingPass; ///< 工作色生产的最后阶段, 包含实际天空, 早于显示及诊断消费.
+        PassId lastOpaquePass; ///< 天空之后且透明之前, 保持不透明统计的阶段边界.
+        PassId blendPass; ///< 有透明颜色需求时记录共享后段.
+        PassId lastWorkingPass; ///< 实际合成色的最后阶段, 早于显示及诊断消费.
         TextureId shadowDepth; ///< 本图用于受光或诊断的分层常规深度.
         std::uint64_t shadowBytes{}; ///< 这路消费的紧凑数组字节, 用于图准入.
         PassId firstPass, lastPass; ///< 本 View 私有子图的声明范围, 不含共享上传和 UI.
@@ -288,6 +290,8 @@ namespace Physara::Renderer
         [[nodiscard]] ForwardEncodingCounts EncodingCounts() const noexcept;
         /// @brief 封存前拥有的写入需求, 包含之后可能不进入存活计划的写入.
         [[nodiscard]] std::pair<std::size_t, std::size_t> UploadDemand() const noexcept;
+        /// @brief 查询仍在规划中、已获得准入且尚待物化的有效策略预留.
+        [[nodiscard]] bool HoldsOpaqueResidency(std::size_t index) const noexcept;
         /// @brief 读取当前规划的 Froxel 消费, 供多 View 私有资源准入排序.
         [[nodiscard]] bool UsesFroxels(std::size_t index) const noexcept;
         /// @brief 首次或待选策略是否引入 Froxel 或核心屏幕资源, 供收尾时优先结算已有效的消费者.
@@ -310,7 +314,7 @@ namespace Physara::Renderer
         /// @brief 借出该路实际消费的深度集合, 无消费时返回空指针. retained 有值表示本次使用已接受的数组.
         /// @pre 本路 FinishView 已成功. 返回值只借用到槽 Reset 或再次准备.
         [[nodiscard]] const ShadowDepthSet *PreparedShadowDepth(std::size_t index = 0) const noexcept;
-        /// @brief 复制收尾时冻结的不透明生产身份, 随 View 的颜色接受结果保存.
+        /// @brief 复制收尾时冻结的表面, 天空和场景颜色程序摘要, 随 View 的颜色接受结果保存.
         /// 仅表面请求记录其深度格式和参与写入的表面阶段.
         /// @pre 本槽的 index 已成功完成绑定. 返回值拥有程序摘要, 可随输出保存到槽复用之后.
         [[nodiscard]] OpaqueProduction Production(std::size_t index = 0) const noexcept;
@@ -393,6 +397,9 @@ namespace Physara::Renderer
             View &owner, std::size_t index, const GraphBufferSupport &buffers);
         /// @brief 结算选路边界上无法继续的计划, 其它路的有效需求继续持有.
         void CancelPlannedView(ForwardFrame &frame, std::size_t index) noexcept;
+        /// @brief 查询该路可用的设备字节数和条目数. 已结算的物理占用及对端待结算的有效预留均已扣除.
+        [[nodiscard]] std::pair<std::size_t, std::size_t> AvailableResidency(const ForwardFrame &frame,
+            std::size_t index) const noexcept;
         /// @brief 在设备 owner 线程读取目录条目数, 物理存储占用和材质复用计数. 首次准备前各项为零.
         [[nodiscard]] ForwardResidencyCounts ResidencyCounts() const noexcept;
         /// @brief 初始化会话的原生设备身份和额度, 在首帧准备前调用.

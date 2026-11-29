@@ -483,10 +483,12 @@ namespace Physara::Renderer::Detail
         }
     };
 
-    /// @brief 从冻结的场景全集取可参与阴影覆盖的有界 Primitive.
-    static bool CanCast(const PrimitiveRef &primitive) noexcept
+    /// @brief 用实例有效覆盖模式筛选投射物, 同时约束方向光拟合和局部光 caster 列表.
+    /// 此处只决定投射资格. 透明颜色的接收查询仍使用该 View 实际准入的灯组.
+    static bool CanCast(const SceneFrame &scene, const PrimitiveRef &primitive) noexcept
     {
-        return primitive.visible && primitive.castsShadow && primitive.bounds.has_value();
+        return primitive.visible && primitive.castsShadow && primitive.bounds &&
+            scene.AlphaMode(primitive) != Asset::ModelAlpha::Blend;
     }
 
     /// @brief 按交付精度拟合右手透视相机. 横向投影或近端写入深度不可用时返回空.
@@ -575,7 +577,7 @@ namespace Physara::Renderer::Detail
         for (std::uint32_t index = 0; index < scene.primitives.size(); ++index)
         {
             const auto &primitive = scene.primitives[index];
-            if (CanCast(primitive) && local.Intersects(*primitive.bounds))
+            if (CanCast(scene, primitive) && local.Intersects(*primitive.bounds))
             {
                 result.casters.push_back(index);
             }
@@ -591,7 +593,7 @@ namespace Physara::Renderer::Detail
         for (std::uint32_t index = 0; index < scene.primitives.size(); ++index)
         {
             const auto &primitive = scene.primitives[index];
-            if (!CanCast(primitive))
+            if (!CanCast(scene, primitive))
             {
                 continue;
             }

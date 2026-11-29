@@ -273,7 +273,7 @@ namespace Physara::Renderer
         /// @return 可消费的计划通过只读共享引用保活. 单灯拒绝保存在该灯的关联记录中.
         /// @param diagnostic 此帧可消费的会话诊断. 缓存不会因只切换诊断选择而重建 CPU 计划.
         /// @param requireDiagnostic 布局只容纳线性诊断时, 在选中灯完整准入后才发布分配.
-        /// @param hasVisibleReceivers 在仅容纳诊断的布局中, 没有可见几何时只解析拒绝原因并结算旧分配.
+        /// @param hasVisibleReceivers 仅容纳诊断的布局需要可见 OPAQUE/MASK 接收候选. 缺席时结算旧分配并返回原因.
         [[nodiscard]] PreparedShadows Prepare(const SceneFrame &scene, const CameraSnapshot &camera,
             std::span<const Detail::CullingPlane, 6> planes, std::array<double, 2> sideLimit,
             std::span<const std::uint32_t> lights, const ShadowSettings &settings, std::uint64_t requestRevision,

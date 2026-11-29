@@ -85,9 +85,10 @@ namespace Physara::Renderer::Detail
 
     /// @brief 检查所有 mip 的逻辑存储和准入, 再登记完整的拥有型层级.
     /// @param entry 可重试的同版存储. 非空时, 此代未被先前录制访问, 可沿用原绑定.
+    /// @param storage 创建新纹理时的设备记账方式. 共享覆盖白图可兑现已有的白图预留, 普通材质图按整条 mip 链计费.
     static std::shared_ptr<ResidentTexture> PrepareImage(ForwardDevice &device, UploadBatch &batch,
         std::uint32_t width, std::uint32_t height, std::span<const std::byte> pixels, bool srgb, bool mips,
-        std::shared_ptr<ResidentTexture> entry)
+        std::shared_ptr<ResidentTexture> entry, ResidentStorage storage = ResidentStorage::Standalone)
     {
         if (width > device.maxTextureSize || height > device.maxTextureSize)
         {
@@ -115,7 +116,7 @@ namespace Physara::Renderer::Detail
             {
                 Reject(ViewSettingReason::ScenePipelineUnavailable, "Material image format cannot be sampled");
             }
-            device.Reserve(bytes);
+            device.Reserve(bytes, storage);
             entry = std::make_shared<ResidentTexture>(device.capacity, bytes);
             const RHI::TextureDesc desc{.width = width, .height = height, .mipLevels = levels, .format = format,
                 .debugName = "Forward material image", .initialState = TextureBoundary, .keepInitialState = true};
@@ -172,7 +173,8 @@ namespace Physara::Renderer::Detail
         {
             constexpr std::array white{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
             auto reusable = device.white && !device.white->uploadRecorded ? device.white : nullptr;
-            device.white = PrepareImage(device, uploads, 1, 1, white, false, false, std::move(reusable));
+            device.white = PrepareImage(device, uploads, 1, 1, white, false, false, std::move(reusable),
+                                        ResidentStorage::CoverageWhite);
             return device.white;
         }
         device.Use(*device.white);

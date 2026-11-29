@@ -84,7 +84,7 @@ namespace Physara::Renderer
         const ShadowPlan *shadows{}; ///< 与 scene 同轮的 CPU 计划, 借用持有它的 ViewWork.
         ShadowPlanStatistics shadowStatistics; ///< 规划不可用时仍保留本轮身份及原因.
         ShadowDiagnostic shadowDiagnostic; ///< 冻结的会话请求, 可与实际准入结果不同.
-        const ShadowLightPlan *previewShadow{}; ///< 借用本次计划, 仅供具备实际可见几何的诊断使用.
+        const ShadowLightPlan *previewShadow{}; ///< 请求的诊断灯组获准且有可见 OPAQUE/MASK 接收候选时, 借用该组.
         std::optional<ShadowDepthSet> acceptedShadowDepth; ///< 此 View 原本接受的存储, Forward 对照实际消耗确认可重用性.
         const FroxelLightLists *froxels{}; ///< 同轮工作集, 借用至所属 ViewWork 再次准备或销毁.
         FroxelStatus froxelStatus = FroxelStatus::NotRequested; ///< 候选不可用时仍可消费正常 View 的完整灯集.

@@ -15,8 +15,8 @@
 #include <Asset/StaticTangents.hpp>
 
 /// @file
-/// @brief 从同一 SceneFrame 为主表面和阴影投射物准备静态行, 实例块及间接参数.
-/// 每个阴影子视图单独分批, 各层共享几何和材质驻留. 同槽各路的待写字节由一个上传批持有.
+/// @brief 从冻结的 SceneFrame 为不透明表面, 排序透明颜色和各阴影子视图准备 Draw.
+/// 各工作集独立排列实例和间接命令, 共享几何及材质驻留. 同槽各路的待写字节由一个上传批持有.
 
 namespace Physara::Renderer::Detail
 {
@@ -155,7 +155,7 @@ namespace Physara::Renderer::Detail
     static bool SameMaterial(const StaticAbi::ForwardMaterial &a, const StaticAbi::ForwardMaterial &b) noexcept
     {
         if (a.baseColor != b.baseColor || a.emissive != b.emissive || a.surface != b.surface ||
-            a.normalBasis != b.normalBasis || a.alphaCutoff != b.alphaCutoff || a.masked != b.masked ||
+            a.normalBasis != b.normalBasis || a.alphaCutoff != b.alphaCutoff || a.alphaMode != b.alphaMode ||
             a.unlit != b.unlit || a.ior != b.ior || a.specular != b.specular || a.clearcoat != b.clearcoat ||
             a.coatNormalBasis != b.coatNormalBasis || a.sheen != b.sheen || a.anisotropy != b.anisotropy ||
             a.iridescence != b.iridescence)
@@ -181,7 +181,10 @@ namespace Physara::Renderer::Detail
         out.emissive = {source.emissive[0], source.emissive[1], source.emissive[2], source.emissiveStrength};
         out.surface = {source.metallic, source.roughness, source.occlusionStrength, source.normalScale};
         out.alphaCutoff = source.alphaCutoff;
-        out.masked = source.alphaMode == Asset::ModelAlpha::Mask ? 1u : 0u;
+        static_assert(std::uint32_t(Asset::ModelAlpha::Opaque) == StaticAbi::AlphaModeOpaque &&
+                      std::uint32_t(Asset::ModelAlpha::Mask) == StaticAbi::AlphaModeMask &&
+                      std::uint32_t(Asset::ModelAlpha::Blend) == StaticAbi::AlphaModeBlend);
+        out.alphaMode = std::uint32_t(source.alphaMode);
         out.unlit = source.unlit ? 1u : 0u;
         out.ior = source.ior;
         out.specular = {source.specularColorFactor[0], source.specularColorFactor[1], source.specularColorFactor[2],
@@ -374,9 +377,8 @@ namespace Physara::Renderer::Detail
         {
             return OpaqueSurfaceRoute::Unlit;
         }
-        return material.iorSpecular || material.clearcoat || material.sheen || material.anisotropy ||
-            material.iridescence ?
-            OpaqueSurfaceRoute::OpaqueForwardExtension : OpaqueSurfaceRoute::CoreDeferred;
+        return SupportsSortedAlphaBlend(material) ? OpaqueSurfaceRoute::CoreDeferred :
+                                                    OpaqueSurfaceRoute::OpaqueForwardExtension;
     }
 
     /// @brief 准备新覆盖代或补齐缓存行的实际采样槽. 相同字段及绑定沿用原存储.
@@ -436,7 +438,7 @@ namespace Physara::Renderer::Detail
             }
         }
         constexpr auto rowBytes = sizeof(StaticAbi::ForwardMaterial);
-        device.Reserve(rowBytes, true);
+        device.Reserve(rowBytes, ResidentStorage::PageSlice);
         auto row = std::make_shared<MaterialRow>(device.capacity, rowBytes, true);
         row->values = values;
         row->route = route;
@@ -536,7 +538,7 @@ namespace Physara::Renderer::Detail
         }
         const auto vertexBytes = primitive.vertices.size() * layout.stride;
         uploads.ReserveWrites(vertexBytes + indexBytes.size(), 2);
-        device.Reserve(vertexBytes + indexBytes.size(), true);
+        device.Reserve(vertexBytes + indexBytes.size(), ResidentStorage::PageSlice);
         auto geometry = std::make_shared<GeometryRef>(device.capacity, vertexBytes + indexBytes.size(), true);
         geometry->key = key;
         geometry->indexCount = static_cast<std::uint32_t>(primitive.indices.size());
@@ -647,9 +649,11 @@ namespace Physara::Renderer::Detail
 
     /// @brief 将主可见集或当前阴影子视图中的一个 Primitive 加入调用方的批次输入.
     /// 按覆盖、独立表面或颜色的消费范围准备纹理. Shader 句柄由 View 完成规划后的选代阶段填写.
-    static void PrepareDraw(ForwardDevice &device, StaticDrawWork &frame, const PreparedView &view,
+    /// @param transparent 颜色计划的透明工作集. 仅表面或阴影调用传空, 在准备几何和纹理前排除 BLEND.
+    /// @param opaque 同时收集这次准备的跳过摘要. 正常受光另记录具体实体代和源槽供 Inspector 查询.
+    static void PrepareDraw(ForwardDevice &device, StaticDrawWork &opaque, const PreparedView &view,
         std::uint32_t index, std::map<MaterialRow *, std::size_t> &rows, SurfacePhase phase, bool coverageOnly,
-        bool litColor = false, bool surfaceOnly = false)
+        bool litColor = false, bool surfaceOnly = false, StaticDrawWork *transparent = nullptr)
     {
         const auto &ref = view.scene.primitives[index];
         const auto &model = *view.scene.models[ref.model];
@@ -657,12 +661,12 @@ namespace Physara::Renderer::Detail
         const auto &object = view.scene.objects[ref.object];
         const auto skip = [&](MaterialDrawSkipReason reason, std::string_view detail)
         {
-            DescribeSkipped(frame, model, ref, detail);
+            DescribeSkipped(opaque, model, ref, detail);
             // 整帧文字可能被截断. 正常颜色另存完整目标键, 两个同源实例也能分别查询跳过原因.
             if (litColor)
             {
-                frame.skippedMaterialDraws.push_back({{object.entity, model.asset, model.revision, ref.sourceSlot},
-                                                       reason});
+                opaque.skippedMaterialDraws.push_back({{object.entity, model.asset, model.revision, ref.sourceSlot},
+                                                         reason});
             }
         };
         const auto version = Version(model.asset, model.revision);
@@ -679,8 +683,9 @@ namespace Physara::Renderer::Detail
             cached = FindMaterial(device, key, ref.materialRevision);
         }
         if (coverageOnly && (!cached ||
-            (!cached->resident->values.masked && cached->resident->textures.front() != device.white) ||
-            !frame.uploads.HasMaterialTexture(*cached->resident->textures.front())))
+            (cached->resident->values.alphaMode != StaticAbi::AlphaModeMask &&
+             cached->resident->textures.front() != device.white) ||
+            !opaque.uploads.HasMaterialTexture(*cached->resident->textures.front())))
         {
             // MASK 可复用颜色的真实覆盖, OPAQUE 只复用已有的白图绑定.
             std::get<4>(key) = MaterialUse::Coverage;
@@ -696,15 +701,23 @@ namespace Physara::Renderer::Detail
             return &sourceMaterial.emplace(Scene::ResolveMaterial(model, source, nullptr));
         };
         const auto *material = cached ? nullptr : resolveMaterial();
-        if (material && material->values.alphaMode == Asset::ModelAlpha::Blend)
+        auto row = cached ? cached->resident : nullptr;
+        const auto alpha = row ? row->values.alphaMode : std::uint32_t(material->values.alphaMode);
+        const bool blend = alpha == StaticAbi::AlphaModeBlend;
+        if (blend && !transparent)
         {
-            skip(MaterialDrawSkipReason::UnsupportedBlend, "alphaMode BLEND is unsupported");
             return;
         }
-        auto row = cached ? cached->resident : nullptr;
         const auto route = row ? row->route : SurfaceRoute(*material);
+        if (blend && route == OpaqueSurfaceRoute::OpaqueForwardExtension)
+        {
+            skip(MaterialDrawSkipReason::UnsupportedBlend, "BLEND with an extended lighting profile is unsupported");
+            return;
+        }
+        auto &frame = blend ? *transparent : opaque;
+        const auto drawPhase = blend ? SurfacePhase::AlphaBlend : phase;
         const bool auxiliaryOnly = surfaceOnly && route != OpaqueSurfaceRoute::CoreDeferred;
-        const bool masked = row ? row->values.masked != 0 : material->values.alphaMode == Asset::ModelAlpha::Mask;
+        const bool masked = alpha == StaticAbi::AlphaModeMask;
         const auto cachedUse = std::get<4>(key);
         if (auxiliaryOnly && !masked)
         {
@@ -752,12 +765,14 @@ namespace Physara::Renderer::Detail
             }
         }
 
-        // 固定源局部基点构成缓存键. 世界 FP32 基点及余量只在对象真实换代时编码.
+        // 排序使用双精度局部中心. 对象行沿用窄化后的局部基点作缓存键, 世界基点和余量仅在对象换代时编码.
         assert(source.bounds);
+        std::array<double, 3> localCenter{};
         std::array<float, 3> anchor{};
         for (std::size_t axis = 0; axis < anchor.size(); ++axis)
         {
-            anchor[axis] = std::midpoint(source.bounds->minimum[axis], source.bounds->maximum[axis]);
+            localCenter[axis] = std::midpoint(double(source.bounds->minimum[axis]), double(source.bounds->maximum[axis]));
+            anchor[axis] = static_cast<float>(localCenter[axis]);
         }
         const ObjectRowKey objectKey{entity, anchor};
         auto objectCandidate = ResolveObject(device, objectKey, object, frame.encodings);
@@ -826,7 +841,7 @@ namespace Physara::Renderer::Detail
         else
         {
             const auto &encoded = std::get<StaticAbi::ForwardObject>(objectCandidate);
-            device.Reserve(sizeof(encoded), true);
+            device.Reserve(sizeof(encoded), ResidentStorage::PageSlice);
             instance = std::make_shared<ObjectStorage>(device.capacity, sizeof(encoded), true);
             device.AllocateSlice(instance->storage, *instance, GraphUsage::ShaderRead,
                 std::uint8_t(TableLayout::Objects), sizeof(encoded), sizeof(encoded), StaticAbi::ObjectRowsCapacity);
@@ -856,6 +871,7 @@ namespace Physara::Renderer::Detail
             row = PrepareMaterial(device, frame, key, ref.materialRevision, *material, requirements, row.get(),
                                   route, sampled);
         }
+        // 同一缓存行的 alpha 模式固定, 行下标只会用于该模式所属的工作集.
         const auto [slot, newRow] = rows.try_emplace(row.get(), frame.materialRows.size());
         if (newRow)
         {
@@ -863,20 +879,21 @@ namespace Physara::Renderer::Detail
         }
         const bool mirror = object.orientation < 0;
         const bool doubleSided = requirements.doubleSided;
-        const auto &matrix = view.camera->viewFromWorld;
-        const auto &bounds = *ref.bounds;
-        auto z = matrix[14];
-        for (std::size_t i = 0; i < 3; ++i)
-        {
-            z += matrix[4 * i + 2] * (bounds.minimum[i] * 0.5 + bounds.maximum[i] * 0.5);
-        }
+        const auto &camera = *view.camera;
+        const auto worldFromLocal = glm::make_mat4(object.worldFromLocal.data());
+        const auto eye = glm::make_vec3(camera.worldFromView.data() + 12);
+        const glm::dvec3 viewZ{camera.viewFromWorld[2], camera.viewFromWorld[6], camera.viewFromWorld[10]};
+        // 先消去对象和眼点的共同平移, 再加上线性变换后的局部中心. 不经舍入后的世界包围盒端点.
+        const auto eyeRelativeCenter = (glm::dvec3(worldFromLocal[3]) - eye) +
+            glm::dmat3(worldFromLocal) * glm::make_vec3(localCenter.data());
+        const auto z = glm::dot(viewZ, eyeRelativeCenter);
         if (!std::isfinite(z))
         {
             Reject(ViewSettingReason::ScenePreparationFailed, "Forward sort depth is not finite");
         }
         frame.draws.push_back({std::get<std::shared_ptr<GeometryRef>>(std::move(geometry)), std::move(instance),
             slot->second, {}, {}, {}, static_cast<std::uint32_t>(
-                GeometryRequest(attributes, mirror, doubleSided, phase, LightingProgram::Legacy).variant +
+                GeometryRequest(attributes, mirror, doubleSided, drawPhase, LightingProgram::Legacy).variant +
                 std::size_t(color) * GeometryPipelineSlots),
             -z, index, attributes, mirror, doubleSided, color, litColor && requirements.iorSpecularBase});
     }
@@ -921,18 +938,34 @@ namespace Physara::Renderer::Detail
         });
     }
 
-    /// @brief 当前主视图实际消费的额外光栅状态. 阴影 caster 已按覆盖配方准备自己的材质行.
+    /// @brief 按当前 View 已记录的深度从远到近排序. 比较值相等时依次使用实体下标, 实体代和源槽.
+    static void SortBlendDraws(StaticDrawWork &work, const SceneFrame &scene)
+    {
+        const auto identity = [&](const DrawRecord &draw)
+        {
+            const auto &primitive = scene.primitives[draw.source];
+            const auto &entity = scene.objects[primitive.object].entity;
+            return std::tie(entity.index, entity.generation, primitive.sourceSlot);
+        };
+        std::ranges::sort(work.draws, [&](const DrawRecord &a, const DrawRecord &b)
+        {
+            return a.viewDepth != b.viewDepth ? a.viewDepth > b.viewDepth : identity(a) < identity(b);
+        });
+    }
+
+    /// @brief surface 和 coverage 决定额外 Pass 的绑定兼容性. sortedBlend 要求保留逐 Draw 的间接命令.
     struct BatchPasses
     {
         bool surface = false;
         bool coverage = false;
+        bool sortedBlend = false;
         bool operator==(const BatchPasses &) const noexcept = default;
     };
 
     // 同一组颜色 Draw 能否共批还取决于这次计划是否另外写表面或覆盖深度.
-    static BatchPasses OpaqueBatchPasses(const ViewResourceNeeds &needs, LightingProgram program) noexcept
+    static BatchPasses OpaqueBatchPasses(const ViewResourceNeeds &needs, bool shadowDiagnostic) noexcept
     {
-        return {needs.NeedsCoreSurface(), needs.NeedsEarlyDepth() || IsShadowPreview(program)};
+        return {needs.NeedsCoreSurface(), needs.NeedsEarlyDepth() || shadowDiagnostic};
     }
 
     /// @brief 辅助表面的 OPAQUE 基色占位指向它已读取的粗糙度图. 若已经指向该图, 沿用原集合.
@@ -949,7 +982,7 @@ namespace Physara::Renderer::Detail
         const auto &aMaterial = *frame.materialRows[a.material];
         const auto &bMaterial = *frame.materialRows[b.material];
         // 色角色以各自的材质行解释 alpha. 只有额外 Pass 会替换实际槽位时, 混合覆盖模式才需要分开.
-        const bool coverageMatches = aMaterial.values.masked == bMaterial.values.masked ||
+        const bool coverageMatches = aMaterial.values.alphaMode == bMaterial.values.alphaMode ||
             ((!passes.coverage || aMaterial.textures.front().get() == white) &&
              (!passes.surface || !NeedsAuxiliaryBinding(aMaterial)));
         return a.pipelineKey == b.pipelineKey &&
@@ -1037,12 +1070,40 @@ namespace Physara::Renderer::Detail
         return value;
     }
 
+    /// @brief 每个定长实例块包含一段有序 Draw. 空工作集不占块.
+    static std::size_t InstanceBlockCount(std::size_t drawCount) noexcept
+    {
+        return drawCount == 0 ? 0 : (drawCount - 1) / StaticAbi::DrawInstancesCapacity + 1;
+    }
+
+    /// @brief 按实际批次淘汰当前安全槽的不匹配存储. 两个颜色工作集都结算后才分配新块.
+    static void TrimDrawBuffers(const ForwardDevice &device, StaticDrawWork &work, std::size_t indirectBytes) noexcept
+    {
+        const auto blockCount = InstanceBlockCount(work.draws.size());
+        if (work.instanceBlocks.size() > blockCount)
+        {
+            work.instanceBlocks.resize(blockCount);
+        }
+        constexpr auto blockBytes = StaticAbi::DrawInstancesCapacity * sizeof(StaticAbi::DrawInstanceData);
+        for (auto &block : work.instanceBlocks)
+        {
+            if (!FitsDrawBuffer(device, block.get(), blockBytes))
+            {
+                block.reset();
+            }
+        }
+        if (!FitsDrawBuffer(device, work.indirect.get(), indirectBytes))
+        {
+            work.indirect.reset();
+        }
+    }
+
     /// @brief 为有序表面分配实例块. 页内行号及顺序在不同的表面路由之间共用.
     static void PrepareInstanceBlocks(ForwardDevice &device, StaticDrawWork &frame)
     {
         constexpr auto blockCapacity = StaticAbi::DrawInstancesCapacity;
         const auto drawCount = frame.draws.size();
-        const auto blockCount = (drawCount - 1) / blockCapacity + 1;
+        const auto blockCount = InstanceBlockCount(drawCount);
         frame.instanceBlocks.resize(blockCount);
         std::array<StaticAbi::DrawInstanceData, blockCapacity> instances{};
         for (std::size_t block = 0; block < blockCount; ++block)
@@ -1067,54 +1128,28 @@ namespace Physara::Renderer::Detail
         }
     }
 
-    /// @brief 由已准备的实例块编码相邻批次. prior 借用同一有序工作集的旧批次, 实例块和对象页身份一致.
-    static void BuildBatches(ForwardDevice &device, const StaticDrawWork &frame, BatchPasses passes,
-        std::vector<DrawBatch> &batches, std::vector<RHI::DrawIndexedIndirectArguments> &arguments,
-        std::span<const DrawBatch> prior = {})
+    /// @brief 从有序 Draw 编码批次与精确命令跨度, 供安全槽换形及原生绑定使用.
+    static void BuildBatches(const ForwardDevice &device, const StaticDrawWork &frame, BatchPasses passes,
+        std::vector<DrawBatch> &batches, std::vector<RHI::DrawIndexedIndirectArguments> &arguments)
     {
         constexpr auto blockCapacity = StaticAbi::DrawInstancesCapacity;
-        auto *layout = device.activeShaders->programs.layouts[1].Get();
         const auto *white = device.white.get();
-        auto previous = prior.begin();
-        for (std::size_t block = 0; block < frame.instanceBlocks.size(); ++block)
+        const auto blockCount = InstanceBlockCount(frame.draws.size());
+        for (std::size_t block = 0; block < blockCount; ++block)
         {
             const auto first = block * blockCapacity;
             const auto draws = std::span(frame.draws).subspan(first, std::min(blockCapacity, frame.draws.size() - first));
-            const auto &storage = frame.instanceBlocks[block];
-            std::map<std::uint64_t, RHI::BindingSetHandle> sets;
-            // 重分批沿用同一对象页和实例块的集合. 原生布局身份变化时按当前布局建立集合.
-            for (; previous != prior.end() && previous->instanceBlock == block; ++previous)
-            {
-                if (previous->renderables->GetLayout() == layout)
-                {
-                    const auto &objects = frame.draws[previous->firstDraw].object->storage.page;
-                    sets.try_emplace(objects->ordinal, previous->renderables);
-                }
-            }
             for (std::size_t begin = 0; begin < draws.size();)
             {
                 const auto &head = draws[begin];
-                const auto &objects = *head.object->storage.page;
-                auto &renderables = sets[objects.ordinal];
-                if (!renderables)
-                {
-                    RHI::BindingSetDesc bindings;
-                    bindings.AddItem(RHI::BindingSetItem::StructuredBuffer_SRV(0, objects.buffer.Get()));
-                    bindings.AddItem(RHI::BindingSetItem::StructuredBuffer_SRV(1, storage->buffer.Get()));
-                    renderables = device.device.CreateBindingSet(bindings, layout);
-                    if (!renderables)
-                    {
-                        Reject(ViewSettingReason::ScenePreparationFailed, "Cannot prepare Forward instance binding");
-                    }
-                }
                 const auto firstCommand = static_cast<std::uint32_t>(arguments.size());
                 auto current = begin;
-                // 相邻的同段几何扩展 instanceCount. 换几何时追加记录, 直到需要切换绑定或 Pipeline.
+                // 不透明及影图可合并相邻同段几何. 透明合成保留每个排序项的命令.
                 do
                 {
                     const auto &geometry = draws[current].geometry;
                     auto end = current + 1;
-                    while (end < draws.size() && draws[end].geometry == geometry &&
+                    while (!passes.sortedBlend && end < draws.size() && draws[end].geometry == geometry &&
                            SameBatch(frame, head, draws[end], passes, white))
                     {
                         ++end;
@@ -1128,20 +1163,63 @@ namespace Physara::Renderer::Detail
                     current = end;
                 } while (current < draws.size() && SameBatch(frame, head, draws[current], passes, white));
                 batches.push_back({first + begin, block, firstCommand,
-                    static_cast<std::uint32_t>(arguments.size()) - firstCommand, renderables, {}, {}});
+                    static_cast<std::uint32_t>(arguments.size()) - firstCommand, {}, {}, {}});
                 begin = current;
             }
         }
     }
 
-    /// @brief 阴影子视图的覆盖集合已按材质就绪. 直接物化其有序实例及参数.
-    static void PackBatches(ForwardDevice &device, StaticDrawWork &frame)
+    /// @brief 实例块物化后, 给已编码的批次绑定对象页和块. 批次边界及间接参数次序在此之前已确定.
+    /// @param prior 同一有序工作集的旧批次. 重分批仅沿用同对象页、实例块及原生布局的集合.
+    static void BindBatches(ForwardDevice &device, const StaticDrawWork &frame, std::span<DrawBatch> batches,
+                            std::span<const DrawBatch> prior = {})
     {
-        PrepareInstanceBlocks(device, frame);
+        auto *layout = device.activeShaders->programs.layouts[1].Get();
+        auto previous = prior.begin();
+        auto batch = batches.begin();
+        while (batch != batches.end())
+        {
+            const auto block = batch->instanceBlock;
+            const auto &storage = frame.instanceBlocks[block];
+            std::map<std::uint64_t, RHI::BindingSetHandle> sets;
+            for (; previous != prior.end() && previous->instanceBlock == block; ++previous)
+            {
+                if (previous->renderables->GetLayout() == layout)
+                {
+                    const auto &objects = frame.draws[previous->firstDraw].object->storage.page;
+                    sets.try_emplace(objects->ordinal, previous->renderables);
+                }
+            }
+            for (; batch != batches.end() && batch->instanceBlock == block; ++batch)
+            {
+                const auto &objects = *frame.draws[batch->firstDraw].object->storage.page;
+                auto &renderables = sets[objects.ordinal];
+                if (!renderables)
+                {
+                    RHI::BindingSetDesc bindings;
+                    bindings.AddItem(RHI::BindingSetItem::StructuredBuffer_SRV(0, objects.buffer.Get()));
+                    bindings.AddItem(RHI::BindingSetItem::StructuredBuffer_SRV(1, storage->buffer.Get()));
+                    renderables = device.device.CreateBindingSet(bindings, layout);
+                    if (!renderables)
+                    {
+                        Reject(ViewSettingReason::ScenePreparationFailed, "Cannot prepare Forward instance binding");
+                    }
+                }
+                batch->renderables = renderables;
+            }
+        }
+    }
+
+    /// @brief 物化当前阴影层的实例和命令, 其批次独立于不透明颜色选路.
+    static void PackBatches(ForwardDevice &device, StaticDrawWork &work)
+    {
         std::vector<RHI::DrawIndexedIndirectArguments> arguments;
-        BuildBatches(device, frame, {}, frame.batches, arguments);
-        PrepareDrawBuffer(device, frame, frame.indirect, GraphUsage::IndirectArgument,
-                          std::as_bytes(std::span(arguments)));
+        BuildBatches(device, work, {}, work.batches, arguments);
+        const auto values = std::as_bytes(std::span(arguments));
+        TrimDrawBuffers(device, work, values.size());
+        PrepareInstanceBlocks(device, work);
+        BindBatches(device, work, work.batches);
+        PrepareDrawBuffer(device, work, work.indirect, GraphUsage::IndirectArgument, values);
     }
 
     // 来自本路实际驻留的表面及环境配置, 两个准备阶段共用固定状态选择.
@@ -1150,6 +1228,13 @@ namespace Physara::Renderer::Detail
     {
         return GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, phase, frame.environment.program,
                                draw.color);
+    }
+
+    /// @brief 透明后段在三条路径上使用同一全灯程序与独立的混合状态.
+    static ShaderPipelineRequest BlendShader(const ForwardFrameData &frame, const DrawRecord &draw) noexcept
+    {
+        return GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, SurfacePhase::AlphaBlend,
+                               FullListProgram(frame.environment.program), draw.color);
     }
 
     /// @brief 按批首材质选择表面写入角色. 取余保留布局, 绕序及剔面, 去掉颜色阶段的等深只读状态.
@@ -1509,19 +1594,49 @@ namespace Physara::Renderer::Detail
         const bool needsColor = !frame.needs.surfaceOnly;
         const bool litColor = needsColor && !shadowLight && IsLitPreview(mode);
         const bool surfaceOnly = needsSurface && (!needsColor || shadowLight);
-        for (const auto index : view.primitives)
+        auto *blend = needsColor && !shadowLight ? &frame.blend : nullptr;
         {
-            PrepareDraw(device, frame, view, index, rows, phase, shadowLight != nullptr && !needsSurface, litColor,
-                        surfaceOnly);
+            // 采集实际 Draw 时只有上次安全槽留下的绘制缓存, 冷分配受阻即可回收. 离开作用域或失败均结束借用.
+            struct ClearDrawCacheBorrow
+            {
+                ForwardDevice &device;
+                ~ClearDrawCacheBorrow() { device.reclaimableDrawBuffers = nullptr; }
+            } borrow{device};
+            assert(!device.reclaimableDrawBuffers);
+            device.reclaimableDrawBuffers = &frame;
+            for (const auto index : view.primitives)
+            {
+                PrepareDraw(device, frame, view, index, rows, phase, shadowLight != nullptr && !needsSurface, litColor,
+                            surfaceOnly, blend);
+            }
         }
-        if (frame.draws.empty() && frame.degradation)
+        const bool hasBlend = !frame.blend.draws.empty();
+        const bool hasDraws = !frame.draws.empty() || hasBlend;
+        if (frame.draws.empty())
+        {
+            frame.deferredView.reset();
+        }
+        // 冻结等深覆盖顺序和透明远到近顺序. 两组均按真实命令跨度结算旧存储, 再申请本轮资源.
+        SortDraws(frame, true);
+        BuildBatches(device, frame, OpaqueBatchPasses(frame.needs, shadowLight != nullptr),
+                     frame.batches, frame.indirectArguments);
+        std::vector<RHI::DrawIndexedIndirectArguments> blendArguments;
+        if (hasBlend)
+        {
+            SortBlendDraws(frame.blend, view.scene);
+            BuildBatches(device, frame.blend, {.sortedBlend = true}, frame.blend.batches, blendArguments);
+        }
+        const auto blendValues = std::as_bytes(std::span(blendArguments));
+        TrimDrawBuffers(device, frame, std::span(frame.indirectArguments).size_bytes());
+        TrimDrawBuffers(device, frame.blend, blendValues.size());
+        if (!hasDraws && frame.degradation)
         {
             throw ForwardFailure{ViewSettingReason::SceneUnsupported, *frame.degradation};
         }
-        // 核心与辅助受光共享本 View 的灯表、Froxel、阴影及环境准备.
-        const bool usesLighting = litColor &&
-            std::ranges::any_of(frame.materialRows, [](const auto &row) { return row->values.unlit == 0; });
-        frame.usesLighting = usesLighting;
+        // 不透明受光驱动 Froxel. 只要有受光颜色, 就准备本 View 所需的灯表、阴影及环境.
+        const auto lit = [](const auto &row) { return row->values.unlit == 0; };
+        frame.usesLighting = litColor && std::ranges::any_of(frame.materialRows, lit);
+        const bool usesLighting = frame.usesLighting || (litColor && std::ranges::any_of(frame.blend.materialRows, lit));
         if (shadowLight)
         {
             if (const auto *local = std::get_if<LocalShadowSelection>(&view.shadowDiagnostic))
@@ -1541,7 +1656,7 @@ namespace Physara::Renderer::Detail
             PrepareEnvironment(device, frame, view, mode, usesLighting);
         }
         const auto groups = needsColor ? view.ShadowGroups(usesLighting) : std::span<const ShadowLightPlan>{};
-        if (!groups.empty() && !frame.draws.empty())
+        if (!groups.empty() && hasDraws)
         {
             if (usesLighting)
             {
@@ -1562,7 +1677,7 @@ namespace Physara::Renderer::Detail
             frame.deferredViewValues = EncodeDeferredView(frame, view);
             device.shaderDemand.Add(*frame.deferredColor);
         }
-        if (!frame.draws.empty())
+        if (hasDraws)
         {
             // 只为实际核心或前向颜色准备灯表, 无光照的前向配方沿用共享零表.
             if (needsColor && !shadowLight)
@@ -1574,17 +1689,22 @@ namespace Physara::Renderer::Detail
                 }
             }
             PrepareViewRow(device, frame, view, mode);
-            // 固定等深辅助覆盖的顺序后, 仅合并相邻且兼容的 Draw. 句柄在两路完成规划后统一选代.
-            SortDraws(frame, true);
-            // 实例块供两个策略共用. 有效策略先编码参数, 选路后才登记所选参数的物理写入.
+        }
+        if (!frame.draws.empty())
+        {
+            // 实例块供两个策略共用. 选路后才登记所选参数的物理写入.
             PrepareInstanceBlocks(device, frame);
-            BuildBatches(device, frame, OpaqueBatchPasses(frame.needs, frame.environment.program),
-                         frame.batches, frame.indirectArguments);
-            const auto indirectBytes = std::span(frame.indirectArguments).size_bytes();
-            if (!FitsDrawBuffer(device, frame.indirect.get(), indirectBytes))
+            BindBatches(device, frame, frame.batches);
+        }
+        if (hasBlend)
+        {
+            PrepareInstanceBlocks(device, frame.blend);
+            BindBatches(device, frame.blend, frame.blend.batches);
+            PrepareDrawBuffer(device, frame.blend, frame.blend.indirect, GraphUsage::IndirectArgument, blendValues);
+            frame.blend.view = frame.view;
+            for (const auto &batch : frame.blend.batches)
             {
-                // 两个策略共用此安全槽. 先放开与有效策略不匹配的旧缓冲, 避免计量时同时占用新旧两个条目.
-                frame.indirect.reset();
+                device.shaderDemand.Add(BlendShader(frame, frame.blend.draws[batch.firstDraw]));
             }
         }
         if (frame.environment.sky)
@@ -1643,6 +1763,10 @@ namespace Physara::Renderer::Detail
                 break;
             }
         }
+        for (const auto &batch : frame.blend.batches)
+        {
+            visit(BlendShader(frame, frame.blend.draws[batch.firstDraw]));
+        }
         return issue;
     }
 
@@ -1691,16 +1815,14 @@ namespace Physara::Renderer::Detail
         }
         // 覆盖需要尚未接受的白图时, 回退策略也要保有这一笔写入和可能的新存储.
         if (passes.coverage && (!device.white || !frame.uploads.HasMaterialTexture(*device.white)) &&
-            std::ranges::any_of(frame.materialRows, [](const auto &row) { return !row->values.masked; }))
-        {
-            constexpr auto whiteBytes = 4u;
-            demand.uploads.first += whiteBytes;
-            ++demand.uploads.second;
-            if (!device.white || device.white->uploadRecorded)
+            std::ranges::any_of(frame.materialRows, [](const auto &row)
             {
-                demand.residency.bytes += whiteBytes;
-                ++demand.residency.entries;
-            }
+                return row->values.alphaMode == StaticAbi::AlphaModeOpaque;
+            }))
+        {
+            demand.uploads.first += CoverageWhiteBytes;
+            ++demand.uploads.second;
+            demand.residency.coverageWhite = !device.white || device.white->uploadRecorded;
         }
         return demand;
     }
@@ -1708,7 +1830,7 @@ namespace Physara::Renderer::Detail
     OpaqueResourceDemand OpaqueRequirements(const ForwardDevice &device, const ForwardFrameData &frame,
         const PreparedView &view, bool coreLighting, LightingProgram program) noexcept
     {
-        const auto passes = OpaqueBatchPasses(frame.needs, program);
+        const auto passes = OpaqueBatchPasses(frame.needs, IsShadowPreview(program));
         return MeasureOpaqueResources(device, frame, view, coreLighting, program, passes,
                                       std::as_bytes(std::span(frame.indirectArguments)));
     }
@@ -1733,7 +1855,7 @@ namespace Physara::Renderer::Detail
         for (std::size_t i = 0; i < batches.size(); ++i)
         {
             const auto &row = *work.materialRows[work.draws[batches[i].firstDraw].material];
-            if (row.values.masked)
+            if (row.values.alphaMode == StaticAbi::AlphaModeMask)
             {
                 continue;
             }
@@ -1767,32 +1889,30 @@ namespace Physara::Renderer::Detail
     }
 
     void PrepareOpaqueResources(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view,
-        const ViewResourceNeeds &needs, LightingProgram program, const GraphBufferSupport &buffers,
-        const std::optional<ResidencyDemand> &protectedResidency)
+        const ViewResourceNeeds &needs, LightingProgram program, const GraphBufferSupport &buffers)
     {
         const auto core = DeferredColor(frame, needs, program);
-        const auto passes = OpaqueBatchPasses(needs, program);
-        const auto effectivePasses = OpaqueBatchPasses(frame.needs, frame.environment.program);
+        const auto passes = OpaqueBatchPasses(needs, IsShadowPreview(program));
+        const auto effectivePasses = OpaqueBatchPasses(frame.needs, IsShadowPreview(frame.environment.program));
         const bool rebatch = !frame.draws.empty() && passes != effectivePasses;
         std::vector<DrawBatch> batches;
         std::vector<RHI::DrawIndexedIndirectArguments> arguments;
         if (rebatch)
         {
-            BuildBatches(device, frame, passes, batches, arguments, frame.batches);
+            BuildBatches(device, frame, passes, batches, arguments);
         }
         // 实例块的顺序已冻结. 重分批可以改变间接命令条数, 后续预算和上传都取选中批次的参数跨度.
         const auto &selectedBatches = rebatch ? batches : frame.batches;
         const auto indirectValues = std::as_bytes(std::span(rebatch ? arguments : frame.indirectArguments));
-        if (protectedResidency)
+        if (device.HasProtectedResidency())
         {
-            const auto demand = MeasureOpaqueResources(device, frame, view, core.has_value(), program, passes,
-                                                       indirectValues).residency;
-            if (demand.entries != 0)
-            {
-                // 私有资源在同一 context 顺序分配. 先核对整组及其它有效计划的余量, 再开始本路尝试.
-                device.CheckDeviceResidency({demand.bytes + protectedResidency->bytes,
-                                             demand.entries + protectedResidency->entries});
-            }
+            // 选路失败还要恢复有效策略. 先按同一设备规则核对整组容量, 再尝试物化.
+            device.CheckDeviceResidency(MeasureOpaqueResources(device, frame, view, core.has_value(), program,
+                                                               passes, indirectValues).residency);
+        }
+        if (rebatch)
+        {
+            BindBatches(device, frame, batches, frame.batches);
         }
         auto &uploads = frame.uploads;
         const auto index = device.preparingView;
@@ -1975,6 +2095,12 @@ namespace Physara::Renderer::Detail
                 draw.depthPipeline = device.RequestShader(DrawShader(frame, draw, SurfacePhase::Depth));
                 shaderReady &= bool(draw.depthPipeline);
             }
+        }
+        for (const auto &batch : frame.blend.batches)
+        {
+            auto &draw = frame.blend.draws[batch.firstDraw];
+            draw.pipeline = device.RequestShader(BlendShader(frame, draw));
+            shaderReady &= bool(draw.pipeline);
         }
         if (!shaderReady)
         {

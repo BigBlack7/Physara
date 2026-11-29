@@ -105,9 +105,11 @@ A 建议本阶段采用 M 档（GPT-6.2 Astra `high`）。T02 的预曝光背景
 
 **职责位置：** Renderer/Draw、Paths、Shaders/Material/Passes。**前置：** 本阶段入口满足。**架构依据：** [5.6](../Architecture.md#draws)、[8.8](../Architecture.md#transparency)、[8.2](../Architecture.md#geometry)。
 
-- [ ] 完成核心 alphaMode=BLEND 的稳定远到近排序、透明 depth/write/blend 和双面语义，共用物理材质与灯光。
-- [ ] 限定只合并相邻兼容透明项，保留排序 tie-breaker；记录排序透明的固有限制及可见质量策略。
-- [ ] 验证透明叠层、mask/blend 区别、静态实例、自发光、阴影接收与三路径结果；明确可见表面与 alpha 阈值的合同。
+2026-11-29 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-11-29-add-sorted-alpha-blend/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-11-29-add-sorted-alpha-blend/tasks.md#archive-closeout)
+
+- [x] 完成核心 alphaMode=BLEND 的稳定远到近排序、透明 depth/write/blend 和双面语义，共用物理材质与灯光。
+- [x] 限定只合并相邻兼容透明项，保留排序 tie-breaker；记录排序透明的固有限制及可见质量策略。
+- [x] 验证透明叠层、mask/blend 区别、静态实例、自发光、阴影接收与三路径结果；明确可见表面与 alpha 阈值的合同。
 
 **完成条件：** 透明不因减少 bind 而破坏顺序，覆盖率 alpha 与光学透射率是不同参数。
 

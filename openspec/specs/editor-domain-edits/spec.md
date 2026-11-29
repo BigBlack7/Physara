@@ -211,7 +211,7 @@ Inspector SHALL 提供 Scene 环境的设置和移除入口。用户 SHALL 能�
 
 CPU 资产可用、Scene 或 View 已接受请求、正常帧最后接受的实际输出 SHALL 在界面可辨认。环境新请求尚未完成 GPU 准备时 SHALL 沿既有环境和视口合同保留可用旧结果并显示原因。打开场景时的文档冻结 SHALL 涵盖候选编辑和历史重放；成功切换文档后，旧候选和草稿 SHALL 失去发布资格。
 
-对选中实例和 Primitive，Inspector SHALL 一起显示该固定源的扩展组合、局部降级、当前实例请求及其在当前 View 的颜色准备状态。受支持、已省略、无效果或仍需准备的输入 SHALL 有可辨认的原因或状态。实际已交付颜色 SHALL 由该目标在本 View 最后一次匹配的正常提交确认，附实际不透明路径、组合角色、Shader 代及票据。同一 Draw 中数个参与层 SHALL 指向同一实际角色。目标在新正常帧未参与该色角色时，当前状态 SHALL 明确反映该结果，保留的先前记录只表示其原票据。Unlit SHALL 按其实际基色角色和作用范围展示。
+对选中实例和 Primitive，Inspector SHALL 一起显示该固定源的扩展组合、局部降级、当前实例请求及其在当前 View 的颜色准备状态。受支持、已省略、无效果或仍需准备的输入 SHALL 有可辨认的原因或状态。实际已交付颜色 SHALL 由该目标在本 View 最后一次匹配的正常提交确认，附实际不透明路径、组合角色、Shader 代及票据。同一 Draw 中数个参与层 SHALL 指向同一实际角色。目标在新正常帧未参与该色角色时，当前状态 SHALL 明确反映该结果，保留的先前记录只表示其原票据。Unlit SHALL 按其实际基色角色和作用范围展示。受支持的 BLEND SHALL 在匹配的正常色回执中标明排序混合，无法交付的 BLEND 扩展组合 SHALL 给出对应目标与原因。
 
 Inspector SHALL 在当前受光请求等待或拒绝时显示所请求路径和状态原因，有独立详情时附上详情。诊断请求及常规受光准备的状态 SHALL 可同时查看。当前显示为已接受的测试图时，SHALL 保留测试图的身份。当前显示为已接受的诊断帧时，SHALL 保留实际预览名和票据，并指出该目标的正常颜色仍无可用回执或引用已接受的照明帧。选中目标的正常颜色跳过原因 SHALL 来自同一接受计划中匹配的实体代、固定模型版本和源槽。若请求失败而有效路径继续接受匹配的正常帧，SHALL 同时显示请求状态与该目标的参绘或跳过结果，按实际路径和票据标识接受计划。整帧摘要按 View 显示。
 
@@ -243,13 +243,13 @@ Inspector SHALL 在当前受光请求等待或拒绝时显示所请求路径和�
 
 #### Scenario: Distinguish a sampling wait and per-instance skips in one View
 
-- **WHEN** 同源三实例分别正常参绘、因 BLEND 被跳过和位于视锥外，随后 View 报告没有附加详情的等待视口采样
-- **THEN** 正常帧的选中实例分别显示已接受色、BLEND 跳过原因及未参绘。等待期间显示 View 的等待原因和仍可读颜色的原票据，恢复正常接受后显示新票据
+- **WHEN** 同源三实例分别正常参绘、因有效 BLEND 与不透明扩展着色家族联用被跳过和位于视锥外，随后 View 报告没有附加详情的等待视口采样
+- **THEN** 正常帧的选中实例分别显示已接受色、BLEND 组合跳过原因及未参绘。等待期间显示 View 的等待原因和仍可读颜色的原票据，恢复正常接受后显示新票据
 
 #### Scenario: Show a requested path failure with retained or fallback output
 
 - **WHEN** Forward+ 颜色角色拒绝，View 保留已接受的测试图。使用 Forward 接受首个正常颜色后，再次请求失败的 Forward+，原 Forward 路径继续接受同源实例的正常帧
-- **THEN** Inspector 在测试图期间标明测试图及路径拒绝，直到首个正常帧才确认材质颜色。回退接受后，同时显示 Forward+ 拒绝以及新 Forward 票据下的实际颜色或未参绘状态。BLEND 跳过原因归属于本票据中被拒绝的实例，视锥外实例只显示未参绘
+- **THEN** Inspector 在测试图期间标明测试图及路径拒绝，直到首个正常帧才确认材质颜色。回退接受后，同时显示 Forward+ 拒绝以及新 Forward 票据下的实际颜色或未参绘状态。BLEND 组合跳过原因归属于本票据中被拒绝的实例，视锥外实例只显示未参绘
 
 #### Scenario: Report a disabled shadow diagnostic alongside a rejected normal color plan
 
@@ -318,3 +318,14 @@ Inspector SHALL 对照固定源版本及源 Primitive 显示实际导入支持�
 
 - **WHEN** 对已正常交付薄膜颜色的实例提交不兼容的槽或叠层变更，并在另一合法准备中等待颜色或交付独立诊断
 - **THEN** 非法编辑保留已接受的覆盖和相关状态。等待或诊断可辨认，界面仍以最后匹配的正常颜色记录表示已交付的薄膜配置，固定源报告仍归属原模型版本
+
+### Requirement: Edit and inspect core alpha blend coverage
+
+对兼容的静态实例 Primitive，Inspector SHALL 提供 BLEND 模式及现有线性 RGBA、双面和继承编辑。模式选择及恢复 SHALL 通过当前文档的实例材质事务，沿用撤销、重做、稀疏覆盖和场景 v1 读写。cutoff 在 MASK 时编辑。源材质或已有覆盖为受限 BLEND 组合时，Inspector SHALL 展示其当前请求及原因，并保留切换到可用模式或恢复继承的入口。
+
+Inspector SHALL 说明按 Primitive 排序的合成限制，区分当前模式请求和当前 View 中与选中目标匹配的正常帧回执。受支持的 BLEND 与不透明表面诊断的参绘事实各按实际用途显示，覆盖参数保持 glTF alpha 语义。
+
+#### Scenario: Edit, replay and reopen one core blend instance
+
+- **WHEN** 用户对同源两实例中的一个选择 BLEND，修改覆盖 alpha，随后撤销、重做、保存并重新打开
+- **THEN** 只有被编辑实例的模式及覆盖发生相应变化，省略字段继承固定源值。重开恢复这些覆盖，所选实例在匹配的正常帧中获得自己的排序混合角色与票据，另一个实例继续按其有效模式交付

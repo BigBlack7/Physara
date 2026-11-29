@@ -466,24 +466,30 @@ namespace Physara::Renderer
             directionalCount = Detail::CountDirectionalLights(frame.lights, result.lights);
             result.froxelStatistics->fallbackLocalCount = result.lights.size() - directionalCount;
         }
-        const bool hasVisibleReceivers = !m_Primitives.empty();
+        const bool hasVisibleGeometry = !m_Primitives.empty();
+        // 单灯和级联诊断只画 OPAQUE/MASK. BLEND 仍可作为普通受光帧的接收者.
+        const bool hasDiagnosticReceivers = !std::holds_alternative<std::monostate>(result.shadowDiagnostic) &&
+            std::ranges::any_of(result.primitives, [&](auto index)
+            {
+                return frame.AlphaMode(frame.primitives[index]) != Asset::ModelAlpha::Blend;
+            });
         // Lighting 读取冻结场景全表. 保持主可见集及其计时口径, 即使阴影预算拒绝也交付完整灯集.
         auto shadows = view.m_ShadowPlan.Prepare(frame, *snapshot, planes, {offsets->sideLimit.x, offsets->sideLimit.y},
             m_Lights, view.m_ShadowSettings, view.m_ShadowRequestRevision, shadowLimits,
-            result.shadowDiagnostic, requireShadowPreview, hasVisibleReceivers);
+            result.shadowDiagnostic, requireShadowPreview, hasDiagnosticReceivers);
         // PreparedView 只借裸指针. 本槽保有这份计划, 让后续槽可以独立替换同一 View 的缓存.
         m_Shadows = std::move(shadows.plan);
         result.shadows = m_Shadows.get();
-        result.previewShadow = hasVisibleReceivers ? shadows.diagnostic : nullptr;
+        result.previewShadow = hasDiagnosticReceivers ? shadows.diagnostic : nullptr;
         result.shadowStatistics = shadows.statistics;
-        if (automaticFroxels && (result.previewShadow || !hasVisibleReceivers))
+        if (automaticFroxels && (result.previewShadow || !hasVisibleGeometry))
         {
             // 有效诊断和纯背景无逐灯颜色. 诊断不可用但仍有普通受光候选时保留请求.
             listsRequest = nullptr;
             result.froxelStatus = FroxelStatus::NotRequested;
             result.froxelStatistics.reset();
         }
-        if (shadows.diagnostic && !hasVisibleReceivers)
+        if (shadows.diagnostic && !hasDiagnosticReceivers)
         {
             result.shadowStatistics.diagnosticReason = ShadowPlanReason::NoReceiverCoverage;
         }
@@ -495,7 +501,7 @@ namespace Physara::Renderer
         // 候选仍有消费时借用本 View 的旧数组. Forward 按实际绘制组、内容和程序匹配它.
         if (view.m_ShadowDepth)
         {
-            const bool lighting = hasVisibleReceivers && IsLitPreview(result.preview);
+            const bool lighting = hasVisibleGeometry && IsLitPreview(result.preview);
             if (!result.ShadowGroups(lighting).empty())
             {
                 result.acceptedShadowDepth = view.m_ShadowDepth;

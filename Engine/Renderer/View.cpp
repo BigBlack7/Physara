@@ -56,6 +56,11 @@ namespace Physara::Renderer
 
     const std::array<char, 64> &RenderedLayerColors::Program(const RenderedLayerDraw &draw) const noexcept
     {
+        if (draw.sortedAlphaBlend)
+        {
+            // 即使本次不透明策略为 Deferred, 透明目标也从同一票据的前向合成程序取得摘要.
+            return blend;
+        }
         switch (draw.profile)
         {
         case MaterialColorProfile::IorSpecular: return iorSpecular;
@@ -102,7 +107,8 @@ namespace Physara::Renderer
         }
         return RenderedMaterialColor{program, m_LitLayerFrame->submission,
             draw->profile == MaterialColorProfile::IridescenceClearcoat, draw->profile,
-            draw->iorSpecularBase, draw->unlit, m_LitLayerFrame->path, m_LitLayerFrame->shaderGeneration};
+            draw->iorSpecularBase, draw->unlit, m_LitLayerFrame->path, m_LitLayerFrame->shaderGeneration,
+            draw->sortedAlphaBlend};
     }
 
     static constexpr std::size_t PixelBytes = 4;
@@ -768,6 +774,7 @@ namespace Physara::Renderer
             // 即使只有深度程序换代也应让旧组退出 View 记账. 旧图和槽各自保有原访问.
             m_ShadowDepth.reset();
         }
+        assert(!prepared.previewShadow || shadow);
         const bool diagnostic = shadow && prepared.previewShadow;
         const auto displayMode = diagnostic ? PreviewMode::BaseColor : prepared.preview;
         const auto *local = diagnostic ? std::get_if<LocalShadowSelection>(&prepared.shadowDiagnostic) : nullptr;
@@ -813,7 +820,8 @@ namespace Physara::Renderer
                           {std::move(layerDraws), production.clearcoatColor, production.sheenColor,
                            production.sheenClearcoatColor, production.anisotropyColor,
                            production.iridescenceColor, production.iridescenceClearcoatColor,
-                           production.forwardExtensionColor, production.forwardColor, production.deferredColor}}};
+                           production.forwardExtensionColor, production.forwardColor, production.deferredColor,
+                           production.blendColor}}};
         m_Reason = ViewSettingReason::SubmissionPending;
         return outputs;
     }

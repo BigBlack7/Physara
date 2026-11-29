@@ -1,8 +1,18 @@
 // 静态 Forward 的颜色入口. Direct Lighting 求单次散射直接光, Physical Lighting 用 DFG 补偿并按变体加入 IBL.
-// 各模式共享基色与 MASK 覆盖. 存活片元写 alpha=1, 供后继天空混合识别几何覆盖.
+// 各模式共享基色与覆盖. 不透明 alpha 标记几何覆盖, BLEND 的 alpha 供固定功能合成使用.
 #include <Interface/Fragment.glsl>
 #include <Source/Material/StaticPreview.glsl>
 #include <Source/Lighting/OpaqueLighting.glsl>
+
+// 输入 RGB 已完成当前预览或受光求值. BLEND 在输出处预乘一次, 源 A 供混合器计算目的 RGB 的权重.
+vec4 EncodeColor(vec3 color, float coverage)
+{
+    if (PHYSARA_FORWARD_MATERIAL.alphaMode == AlphaModeBlend)
+    {
+        return vec4(color * coverage, coverage);
+    }
+    return vec4(color, 1.0);
+}
 
 // 颜色与深度使用同一实例的材质行判断覆盖. 预览和受光路径共用覆盖前取得的梯度.
 void main()
@@ -57,9 +67,9 @@ void main()
                                              , QuerySurfaceFroxelCell(surface)
 #endif
                                              );
-        outColor = vec4(result, 1.0);
+        outColor = EncodeColor(result, baseColor.a);
         return;
     }
     ApplyCoverage(baseColor.a);
-    outColor = vec4(EvaluatePreview(baseColor, gradients), 1.0);
+    outColor = EncodeColor(EvaluatePreview(baseColor, gradients), baseColor.a);
 }
