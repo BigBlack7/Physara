@@ -109,6 +109,15 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
     {
         specular += lobes.metalSpecular * specularCompensation.metal;
     }
+#ifdef PHYSARA_IRIDESCENCE
+    if (pixel.iridescence.x > 0.0)
+    {
+        // 两个薄膜端点已经按金属度分配. 各自应用视向补偿后才与无膜镜面按片元强度混合.
+        vec3 film = lobes.filmSpecular.dielectric * specularCompensation.film.dielectric +
+                    lobes.filmSpecular.metal * specularCompensation.film.metal;
+        specular = mix(specular, film, pixel.iridescence.x);
+    }
+#endif
     vec3 response = (lobes.diffuse + specular) * light.color * weight;
 #ifdef PHYSARA_SHEEN
     // weight 已含基底法线的 NoL, sheen 共用此余弦. 清漆随后衰减这两个已合成的下层波瓣.

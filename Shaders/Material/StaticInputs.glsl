@@ -34,7 +34,7 @@ MaterialInputs SampleMaterialInputs(vec4 baseColor, MaterialUvGradients gradient
     vec4 specular = PHYSARA_FORWARD_MATERIAL.specular;
 #if defined(PHYSARA_ANISOTROPY)
     bool iorSpecularBase = PHYSARA_FORWARD_MATERIAL.anisotropy.w != 0.0;
-#elif defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN)
+#elif defined(PHYSARA_SELECT_SPECULAR_BASE)
     bool iorSpecularBase = PHYSARA_FORWARD_MATERIAL.clearcoat.w != 0.0;
 #else
     const bool iorSpecularBase = true;
@@ -98,12 +98,31 @@ MaterialInputs SampleMaterialInputs(vec4 baseColor, MaterialUvGradients gradient
     }
     direction = mat2(anisotropy.y, anisotropy.z, -anisotropy.z, anisotropy.y) * direction;
 #endif
+#ifdef PHYSARA_IRIDESCENCE
+    const int strengthIndex = int(IridescenceTextureIndex);
+    const int thicknessIndex = int(IridescenceThicknessTextureIndex);
+    vec4 film = PHYSARA_FORWARD_MATERIAL.iridescence;
+    if (HasMaterialTexture(strengthIndex))
+    {
+        MaterialUvSample uv = MaterialUv(strengthIndex, gradients);
+        film.x *= textureGrad(sampler2D(iridescenceImage, iridescenceSampler), uv.uv, uv.dx, uv.dy).r;
+    }
+    // 缺席厚度图等价于 G=1, 无论两个端点谁较大都取原始 maximum.
+    float thickness = film.w;
+    if (film.x > 0.0 && HasMaterialTexture(thicknessIndex))
+    {
+        MaterialUvSample uv = MaterialUv(thicknessIndex, gradients);
+        float t = textureGrad(sampler2D(iridescenceThicknessImage, iridescenceThicknessSampler), uv.uv, uv.dx, uv.dy).g;
+        // GLSL mix 允许展开为两个乘积. 保留精确端点和单次舍入, 厚度极值也不溢出.
+        thickness = t <= 0.5 ? fma(t, film.w - film.z, film.z) : fma(1.0 - t, film.z - film.w, film.w);
+    }
+#endif
     return MaterialInputs(baseColor, roughnessMetallic.x, roughnessMetallic.y,
                           mix(1.0, occlusion, PHYSARA_FORWARD_MATERIAL.surface.z)
 #ifdef PHYSARA_HAS_SPECULAR_INPUTS
                           , PHYSARA_FORWARD_MATERIAL.ior, specular.w, specular.rgb
 #endif
-#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN) || defined(PHYSARA_ANISOTROPY)
+#ifdef PHYSARA_SELECT_SPECULAR_BASE
                           , iorSpecularBase
 #endif
 #ifdef PHYSARA_CLEARCOAT
@@ -114,6 +133,9 @@ MaterialInputs SampleMaterialInputs(vec4 baseColor, MaterialUvGradients gradient
 #endif
 #ifdef PHYSARA_ANISOTROPY
                           , strength, direction
+#endif
+#ifdef PHYSARA_IRIDESCENCE
+                          , vec3(film.x, film.y, thickness)
 #endif
                           );
 }

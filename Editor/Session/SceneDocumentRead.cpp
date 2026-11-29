@@ -321,7 +321,9 @@ namespace Physara::Editor::Detail
         field.Object({"baseColor", "metallic", "roughness", "emissive", "emissiveStrength", "normalScale",
                       "occlusionStrength", "alphaMode", "alphaCutoff", "doubleSided", "ior", "specularFactor",
                       "specularColorFactor", "clearcoatFactor", "clearcoatRoughnessFactor", "clearcoatNormalScale",
-                      "sheenColorFactor", "sheenRoughnessFactor", "anisotropyStrength", "anisotropyRotation"});
+                      "sheenColorFactor", "sheenRoughnessFactor", "anisotropyStrength", "anisotropyRotation",
+                      "iridescenceFactor", "iridescenceIor", "iridescenceThicknessMinimum",
+                      "iridescenceThicknessMaximum"});
         Scene::MaterialOverride value;
         if (const auto color = field.Optional("baseColor"))
         {
@@ -366,6 +368,23 @@ namespace Physara::Editor::Detail
             value.sheenRoughnessFactor = MaterialFactor(*roughness, 0, 1);
         }
         constexpr auto FloatMax = std::numeric_limits<float>::max();
+        if (const auto factor = field.Optional("iridescenceFactor"))
+        {
+            value.iridescenceFactor = MaterialFactor(*factor, 0, 1);
+        }
+        if (const auto filmIor = field.Optional("iridescenceIor"))
+        {
+            value.iridescenceIor = MaterialFactor(*filmIor, 1, FloatMax);
+        }
+        // 两端各自以 nm 保存, 反向插值也合法. 缺席端点留给 Scene 继承源值.
+        if (const auto thickness = field.Optional("iridescenceThicknessMinimum"))
+        {
+            value.iridescenceThicknessMinimum = MaterialFactor(*thickness, 0, FloatMax);
+        }
+        if (const auto thickness = field.Optional("iridescenceThicknessMaximum"))
+        {
+            value.iridescenceThicknessMaximum = MaterialFactor(*thickness, 0, FloatMax);
+        }
         if (const auto ior = field.Optional("ior"))
         {
             value.ior = MaterialFactor(*ior, 1, FloatMax);

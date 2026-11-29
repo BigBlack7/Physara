@@ -54,6 +54,8 @@ namespace Physara::Renderer
         std::array<std::filesystem::path, Shader::SheenProgramCount> sheenColors{};
         /// @brief 依次为全灯和 Froxel 的各向异性颜色包.
         std::array<std::filesystem::path, Shader::AnisotropyProgramCount> anisotropyColors{};
+        /// @brief 前十二项为独立薄膜, 后十二项叠加清漆. 每组先全灯后 Froxel, 对应 IridescenceProgramIndex.
+        std::array<std::filesystem::path, Shader::IridescenceProgramCount> iridescenceColors{};
     };
 
     /// @brief 按实际消费者准备表面. 普通主视口由 ShadeOpaque 同时写颜色和深度.

@@ -25,7 +25,8 @@ namespace Physara::Editor::Detail
         "Normal texture [linear]", "Occlusion texture [R]", "Emissive texture [sRGB]",
         "Specular strength texture [A]", "Specular color texture [sRGB]", "Clearcoat strength texture [R]",
         "Clearcoat roughness texture [G]", "Clearcoat normal texture [linear]", "Sheen color texture [sRGB]",
-        "Sheen roughness texture [A]", "Anisotropy texture [linear RGB]"};
+        "Sheen roughness texture [A]", "Anisotropy texture [linear RGB]",
+        "Iridescence strength texture [linear R]", "Iridescence thickness texture [linear G]"};
     static_assert(TextureNames.size() == Scene::MaterialSlotCount);
     static constexpr double DegreesPerRadian = 180.0 / std::numbers::pi;
 
@@ -88,18 +89,20 @@ namespace Physara::Editor::Detail
         return false;
     }
 
-    /// @brief 控件显示求值后的因子. 重置提交空成员值, 让该字段继续随源材质解析.
+    /// @brief 控件显示求值后的因子. 薄膜字段可用 Enter 将继承的同值显式固定到本实例.
+    /// 重置提交空成员值, 让该字段继续随源材质解析.
     template <class T>
     static void DrawMaterialField(const char *label, SurfaceTarget target,
         std::optional<T> Scene::MaterialOverride::*field, const Scene::MaterialOverride &overrides,
-        T effective, WorkspaceFrame &frame)
+        T effective, WorkspaceFrame &frame, bool commitInheritedValue = false)
     {
         auto next = effective;
-        if (Input(label, next) && next != effective)
+        const bool overridden = (overrides.*field).has_value();
+        if (Input(label, next) && (next != effective || (commitInheritedValue && !overridden)))
         {
             frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<T>{field, next}}, label});
         }
-        if (RestoreInherited(label, (overrides.*field).has_value()))
+        if (RestoreInherited(label, overridden))
         {
             frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<T>{field, std::nullopt}}, label});
         }
@@ -264,8 +267,8 @@ namespace Physara::Editor::Detail
     static void DrawLayerOutput(const Scene::Scene &scene, const Renderer::View &view,
         const Renderer::RenderedMaterialTarget &target, Renderer::MaterialLayer profile)
     {
-        static constexpr std::array Names{"Clearcoat", "Sheen", "Anisotropy"};
-        static constexpr std::array LowerNames{"clearcoat", "sheen", "anisotropy"};
+        static constexpr std::array Names{"Clearcoat", "Sheen", "Anisotropy", "Iridescence"};
+        static constexpr std::array LowerNames{"clearcoat", "sheen", "anisotropy", "iridescence"};
         const auto index = static_cast<std::size_t>(profile);
         const auto *layer = Names[index];
         const auto *layerLower = LowerNames[index];
@@ -309,7 +312,8 @@ namespace Physara::Editor::Detail
         }
         if (const auto last = view.LastLayerColor(target, profile))
         {
-            ImGui::Text("Last %s color: %.12s (frame %llu)", layerLower, last->program.data(),
+            const auto *accepted = last->iridescenceClearcoat ? "iridescence + clearcoat" : layerLower;
+            ImGui::Text("Last %s color: %.12s (frame %llu)", accepted, last->program.data(),
                         static_cast<unsigned long long>(last->submission));
         }
     }
@@ -331,6 +335,8 @@ namespace Physara::Editor::Detail
         using Material = Scene::MaterialOverride;
         using SourceFallback = Asset::AnisotropySourceFallback;
         constexpr auto DirectionSlot = std::size_t(Asset::MaterialSlot::Anisotropy);
+        constexpr auto FilmSlot = std::size_t(Asset::MaterialSlot::Iridescence);
+        constexpr auto FilmThicknessSlot = std::size_t(Asset::MaterialSlot::IridescenceThickness);
         constexpr auto NormalSlot = std::size_t(Asset::MaterialSlot::Normal);
         if (value.anisotropySourceFallback != SourceFallback::None)
         {
@@ -341,9 +347,10 @@ namespace Physara::Editor::Detail
         // 零强度也可有独立的旋转或槽覆盖. 保留这些编辑入口, 以便用户逐项清除并恢复继承.
         const bool hasAnisotropy = value.hasAnisotropyExtension || sparse.anisotropyStrength ||
             sparse.anisotropyRotation || (over && over->textures[DirectionSlot]);
-        const bool editAnisotropy = !value.unlit && !value.hasSpecularGlossinessExtension &&
-            value.alphaMode != Asset::ModelAlpha::Blend &&
-            (hasAnisotropy || (!effective->clearcoat && !effective->sheen &&
+        const bool editIridescence = !value.unlit && !value.hasSpecularGlossinessExtension &&
+            value.alphaMode != Asset::ModelAlpha::Blend;
+        const bool editAnisotropy = editIridescence &&
+            (hasAnisotropy || (!effective->clearcoat && !effective->sheen && !effective->iridescence &&
                 (primitive.hasSourceTangent || effective->textures[NormalSlot])));
         if (hasAnisotropy || (view && view->LastLayerColor(rendered, Layer::Anisotropy)))
         {
@@ -351,6 +358,23 @@ namespace Physara::Editor::Detail
             if (view)
             {
                 DrawLayerOutput(scene, *view, rendered, Layer::Anisotropy);
+            }
+        }
+        // 降级原因属于固定源材质. 当前实例可在编辑其它层后启用新的薄膜覆盖, 两项需分别展示.
+        if (const auto *reason = Asset::IridescenceConflictReason(value.iridescenceSourceFallback))
+        {
+            ImGui::TextWrapped("Source iridescence omitted. %s.", reason);
+        }
+        const bool hasIridescence = value.hasIridescenceExtension || sparse.iridescenceFactor ||
+            sparse.iridescenceIor || sparse.iridescenceThicknessMinimum || sparse.iridescenceThicknessMaximum ||
+            (over && (over->textures[FilmSlot] || over->textures[FilmThicknessSlot]));
+        if (hasIridescence || (view && view->LastLayerColor(rendered, Layer::Iridescence)))
+        {
+            ImGui::TextUnformatted(effective->iridescence ? "Iridescence lighting profile" :
+                                                          "Iridescence effective factor or thickness is zero.");
+            if (view)
+            {
+                DrawLayerOutput(scene, *view, rendered, Layer::Iridescence);
             }
         }
         if (effective->iorSpecular)
@@ -417,6 +441,17 @@ namespace Physara::Editor::Detail
                     DrawMaterialField("Anisotropy rotation (rad)", target, &Material::anisotropyRotation, sparse,
                                       value.anisotropyRotation, frame);
                 }
+                if (editIridescence)
+                {
+                    DrawMaterialField("Iridescence factor", target, &Material::iridescenceFactor, sparse,
+                                      value.iridescenceFactor, frame, true);
+                    DrawMaterialField("Film index of refraction", target, &Material::iridescenceIor, sparse,
+                                      value.iridescenceIor, frame, true);
+                    DrawMaterialField("Film minimum thickness (nm)", target, &Material::iridescenceThicknessMinimum,
+                                      sparse, value.iridescenceThicknessMinimum, frame, true);
+                    DrawMaterialField("Film maximum thickness (nm)", target, &Material::iridescenceThicknessMaximum,
+                                      sparse, value.iridescenceThicknessMaximum, frame, true);
+                }
             }
         }
         DrawAlpha(target, sparse, value.alphaMode, frame);
@@ -427,9 +462,13 @@ namespace Physara::Editor::Detail
         DrawMaterialField("Double sided", target, &Material::doubleSided, sparse, value.doubleSided, frame);
         const auto textures = value.unlit ? 1 : value.hasSpecularGlossinessExtension ?
             static_cast<std::size_t>(Asset::MaterialSlot::Clearcoat) :
-            editAnisotropy ? TextureNames.size() : DirectionSlot;
+            editIridescence ? TextureNames.size() : DirectionSlot;
         for (std::size_t i = 0; i < textures; ++i)
         {
+            if (i == DirectionSlot && !editAnisotropy)
+            {
+                continue;
+            }
             DrawTexture({target, static_cast<Asset::MaterialSlot>(i)}, primitive, effective->textures[i],
                         over ? over->textures[i] : std::nullopt, frame);
         }

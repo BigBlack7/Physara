@@ -32,7 +32,9 @@ namespace Physara::Scene
         {Asset::ImageUse::ClearcoatNormal, "Clearcoat normal"},
         {Asset::ImageUse::SheenColor, "Sheen color"},
         {Asset::ImageUse::SheenRoughness, "Sheen roughness"},
-        {Asset::ImageUse::Anisotropy, "Anisotropy"}
+        {Asset::ImageUse::Anisotropy, "Anisotropy"},
+        {Asset::ImageUse::Iridescence, "Iridescence strength"},
+        {Asset::ImageUse::IridescenceThickness, "Iridescence thickness"}
     }};
 
     static constexpr auto Normal = static_cast<std::size_t>(Asset::MaterialSlot::Normal);
@@ -42,6 +44,8 @@ namespace Physara::Scene
     static constexpr auto SheenColor = static_cast<std::size_t>(Asset::MaterialSlot::SheenColor);
     static constexpr auto SheenRoughness = static_cast<std::size_t>(Asset::MaterialSlot::SheenRoughness);
     static constexpr auto Anisotropy = static_cast<std::size_t>(Asset::MaterialSlot::Anisotropy);
+    static constexpr auto Iridescence = static_cast<std::size_t>(Asset::MaterialSlot::Iridescence);
+    static constexpr auto IridescenceThickness = static_cast<std::size_t>(Asset::MaterialSlot::IridescenceThickness);
 
     /// @brief sheen 是否需要颜色角色只由采样前的有效因子决定.
     static bool HasSheenColor(const std::array<float, 3> &color) noexcept
@@ -172,6 +176,22 @@ namespace Physara::Scene
         {
             return "Anisotropy rotation must be finite radians";
         }
+        if (v.iridescenceFactor && !unit(*v.iridescenceFactor))
+        {
+            return "Iridescence factor must be finite and in [0, 1]";
+        }
+        if (v.iridescenceIor && (!std::isfinite(*v.iridescenceIor) || *v.iridescenceIor < 1))
+        {
+            return "Iridescence IOR must be finite and greater than or equal to 1";
+        }
+        if (v.iridescenceThicknessMinimum && !nonnegative(*v.iridescenceThicknessMinimum))
+        {
+            return "Iridescence minimum thickness must be finite and nonnegative (nm)";
+        }
+        if (v.iridescenceThicknessMaximum && !nonnegative(*v.iridescenceThicknessMaximum))
+        {
+            return "Iridescence maximum thickness must be finite and nonnegative (nm)";
+        }
         using Alpha = Asset::ModelAlpha;
         if (v.alphaMode && *v.alphaMode != Alpha::Opaque && *v.alphaMode != Alpha::Mask && *v.alphaMode != Alpha::Blend)
         {
@@ -281,6 +301,14 @@ namespace Physara::Scene
         {
             return Core::BoundedText("Anisotropy overrides require a compatible lit metallic-roughness material");
         }
+        const auto &film = value.material;
+        const bool iridescenceOverride = film.iridescenceFactor || film.iridescenceIor ||
+            film.iridescenceThicknessMinimum || film.iridescenceThicknessMaximum ||
+            value.textures[Iridescence] || value.textures[IridescenceThickness];
+        if (iridescenceOverride && (base.unlit || base.hasSpecularGlossinessExtension))
+        {
+            return Core::BoundedText("Iridescence overrides require a compatible lit metallic-roughness material");
+        }
         for (std::size_t i = 0; i < value.textures.size(); ++i)
         {
             if (!value.textures[i])
@@ -302,9 +330,21 @@ namespace Physara::Scene
         const bool clearcoat = base.hasClearcoatExtension || coatOverride;
         const bool anisotropy = base.hasAnisotropyExtension || anisotropyOverride;
         const auto strength = value.material.anisotropyStrength.value_or(base.anisotropyStrength);
-        if (strength > 0 && (clearcoat || HasSheenColor(value.material.sheenColorFactor.value_or(base.sheenColorFactor))))
+        const bool sheen = HasSheenColor(value.material.sheenColorFactor.value_or(base.sheenColorFactor));
+        if (strength > 0 && (clearcoat || sheen))
         {
             return Core::BoundedText("Anisotropy combined with clearcoat or active sheen is unsupported");
+        }
+        // 冲突取完整的有效值, 修改 sheen、anisotropy 或厚度图同样可能使薄膜变为活动状态.
+        if (Asset::HasIridescenceEffect(film.iridescenceFactor.value_or(base.iridescenceFactor),
+                film.iridescenceThicknessMinimum.value_or(base.iridescenceThicknessMinimum),
+                film.iridescenceThicknessMaximum.value_or(base.iridescenceThicknessMaximum),
+                base.slots[IridescenceThickness] || value.textures[IridescenceThickness]))
+        {
+            if (const auto *reason = Asset::IridescenceConflictReason(Asset::IridescenceConflict(sheen, strength)))
+            {
+                return Core::BoundedText(reason);
+            }
         }
         if (clearcoat || anisotropy)
         {
@@ -354,6 +394,10 @@ namespace Physara::Scene
         out.sheenRoughnessFactor = value.sheenRoughnessFactor.value_or(out.sheenRoughnessFactor);
         out.anisotropyStrength = value.anisotropyStrength.value_or(out.anisotropyStrength);
         out.anisotropyRotation = value.anisotropyRotation.value_or(out.anisotropyRotation);
+        out.iridescenceFactor = value.iridescenceFactor.value_or(out.iridescenceFactor);
+        out.iridescenceIor = value.iridescenceIor.value_or(out.iridescenceIor);
+        out.iridescenceThicknessMinimum = value.iridescenceThicknessMinimum.value_or(out.iridescenceThicknessMinimum);
+        out.iridescenceThicknessMaximum = value.iridescenceThicknessMaximum.value_or(out.iridescenceThicknessMaximum);
     }
 
     /// @brief 解析源图像和 sampler, 可分别以实例值替换.
@@ -430,6 +474,10 @@ namespace Physara::Scene
                 result.textures[i] = ResolveTexture(model, base[i], over, TextureSlots[i].use);
             }
         }
+        // 实例可只添加厚度图. 此时即使 maximum 为零, 非零 minimum 也可让部分片元参与薄膜颜色.
+        result.iridescence = Asset::HasIridescenceEffect(result.values.iridescenceFactor,
+            result.values.iridescenceThicknessMinimum, result.values.iridescenceThicknessMaximum,
+            bool(result.textures[IridescenceThickness]));
         return result;
     }
 }

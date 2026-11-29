@@ -35,6 +35,7 @@ namespace Physara::Asset::Gltf
         Resources &m_Resources;
         ModelRecord &m_Record;
         bool m_AnisotropyRequired = false; ///< 已核对文件级声明, 用于可达材质的组合检查.
+        bool m_IridescenceRequired = false; ///< 文件级声明决定薄膜组合失败时能否省略.
         std::map<std::optional<std::uint32_t>, std::uint32_t> m_Materials;
         std::map<std::optional<std::uint32_t>, std::uint32_t> m_Samplers;
         std::map<std::uint32_t, std::uint32_t> m_Textures;

@@ -104,6 +104,8 @@ namespace Physara::Asset
         SheenColor,
         SheenRoughness,
         Anisotropy,
+        Iridescence,
+        IridescenceThickness,
         Count
     };
 
@@ -136,6 +138,42 @@ namespace Physara::Asset
         Clearcoat,
         Sheen
     };
+
+    /// @brief 固定材质省略可选薄膜时实际保留的冲突层.
+    enum class IridescenceSourceFallback : std::uint8_t
+    {
+        None,
+        Sheen,
+        Anisotropy
+    };
+
+    /// @brief 根据已验证的因子和当前厚度来源判定是否需要薄膜颜色. 无厚度图时只使用 maximum.
+    [[nodiscard]] constexpr bool HasIridescenceEffect(float factor, float minimumNm, float maximumNm,
+                                                       bool hasThicknessTexture) noexcept
+    {
+        return factor > 0 && (maximumNm > 0 || (hasThicknessTexture && minimumNm > 0));
+    }
+
+    /// @brief 返回本薄膜 profile 与已选其它基底波瓣的冲突.
+    [[nodiscard]] constexpr IridescenceSourceFallback IridescenceConflict(bool sheen, float anisotropy) noexcept
+    {
+        if (sheen)
+        {
+            return IridescenceSourceFallback::Sheen;
+        }
+        return anisotropy > 0 ? IridescenceSourceFallback::Anisotropy : IridescenceSourceFallback::None;
+    }
+
+    /// @brief 返回与固定材质降级或实例编辑拒绝对应的诊断.
+    [[nodiscard]] constexpr const char *IridescenceConflictReason(IridescenceSourceFallback conflict) noexcept
+    {
+        switch (conflict)
+        {
+        case IridescenceSourceFallback::Sheen: return "Iridescence combined with active sheen is unsupported";
+        case IridescenceSourceFallback::Anisotropy: return "Iridescence combined with active anisotropy is unsupported";
+        default: return nullptr;
+        }
+    }
 
     /// @brief 核心材质及本阶段支持的扩展值. 因子在线性域, slots 缺席时按 glTF 缺省采样值解释.
     /// sourceIndex 缺席表示未指定材质的标准缺省; unlit 只保留参与采样的基础颜色槽.
@@ -171,6 +209,12 @@ namespace Physara::Asset
         float anisotropyRotation{}; ///< 源弧度, 正向从切线转向副切线.
         bool hasAnisotropyExtension = false; ///< 通过组合检查的源声明, 包含零强度.
         AnisotropySourceFallback anisotropySourceFallback{}; ///< 随固定模型保留, 独立于实例覆盖和摘要容量.
+        float iridescenceFactor{}; ///< [0, 1] 的源值, 在颜色片元乘以强度图的 R.
+        float iridescenceIor = 1.3f; ///< 大于等于 1 的薄膜折射率, 独立于基底 IOR.
+        float iridescenceThicknessMinimum = 100.f; ///< nm, 对应厚度图 G=0.
+        float iridescenceThicknessMaximum = 400.f; ///< nm, 对应厚度图 G=1 或无图, 可小于 minimum.
+        bool hasIridescenceExtension = false; ///< 合法的源声明, 包含零效果.
+        IridescenceSourceFallback iridescenceSourceFallback{}; ///< 固定源的局部降级, 与实例覆盖独立.
     };
 
     /// @brief 原始透视参数, yfov 为弧度, 裁剪距离为米. 空 zfar 为无限远, 空 aspectRatio 由 View 决定.

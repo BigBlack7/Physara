@@ -3,6 +3,9 @@
 // 多散射与间接漫反射预算沿用其中的实时近似, 不承诺任意材质组合严格能量守恒.
 #include <Source/Common/UnitDirection.glsl>
 #include <Source/Material/CoreSurface.glsl>
+#ifdef PHYSARA_IRIDESCENCE
+#include <Source/BRDF/Iridescence.glsl>
+#endif
 
 // 单次散射的 BRDF 值以 sr^-1 表达, 不含光强, AO, 曝光及镜面多散射补偿.
 // 各项已含对应的金属度权重. 调用方对每个镜面项施加自己的补偿, 合并后乘一次入射余弦.
@@ -11,6 +14,9 @@ struct CoreBrdfLobes
     vec3 diffuse;
     vec3 specular;
     vec3 metalSpecular;
+#ifdef PHYSARA_IRIDESCENCE
+    FilmReflectance filmSpecular; // 完整薄膜端点, 尚未乘入薄膜强度或视向补偿.
+#endif
 };
 
 // 两个材质 profile 共用逐灯接口. 扩展的介质与金属先各自补偿, 再合并镜面贡献.
@@ -18,12 +24,18 @@ struct SpecularCompensation
 {
     vec3 base;
     vec3 metal;
+#ifdef PHYSARA_IRIDESCENCE
+    FilmReflectance film; // 两种完整薄膜端点各自的镜面补偿.
+#endif
 #ifdef PHYSARA_CLEARCOAT
     float coat;
 #endif
 };
 
 const SpecularCompensation UnitSpecularCompensation = SpecularCompensation(vec3(1.0), vec3(1.0)
+#ifdef PHYSARA_IRIDESCENCE
+    , FilmReflectance(vec3(1.0), vec3(1.0))
+#endif
 #ifdef PHYSARA_CLEARCOAT
     , 1.0
 #endif
@@ -94,7 +106,11 @@ float AnisotropicMicrofacet(PixelParams pixel, vec3 halfDirection, vec3 viewDire
 CoreBrdfLobes EvaluateCoreBrdf(PixelParams pixel, vec3 normal, vec3 viewDirection, vec3 lightDirection)
 {
     const float inversePi = 0.3183098861837907;
-    CoreBrdfLobes lobes = CoreBrdfLobes(vec3(0.0), vec3(0.0), vec3(0.0));
+    CoreBrdfLobes lobes = CoreBrdfLobes(vec3(0.0), vec3(0.0), vec3(0.0)
+#ifdef PHYSARA_IRIDESCENCE
+        , FilmReflectance(vec3(0.0), vec3(0.0))
+#endif
+    );
     float noL = clamp(dot(normal, lightDirection), 0.0, 1.0);
     if (noL == 0.0)
     {
@@ -103,16 +119,33 @@ CoreBrdfLobes EvaluateCoreBrdf(PixelParams pixel, vec3 normal, vec3 viewDirectio
 
     vec3 halfDirection = UnitOr(viewDirection + lightDirection, vec3(0.0));
     float noH = min(dot(normal, halfDirection), 1.0);
-    float grazing = 1.0 - clamp(dot(lightDirection, halfDirection), 0.0, 1.0);
+    float loH = clamp(dot(lightDirection, halfDirection), 0.0, 1.0);
+    float grazing = 1.0 - loH;
     float grazingSquared = grazing * grazing;
     float fresnelWeight = grazingSquared * grazingSquared * grazing;
     lobes.diffuse = pixel.diffuseColor * inversePi;
+#ifdef PHYSARA_IRIDESCENCE
+    float filmStrength = pixel.iridescence.x;
+    FilmReflectance film = FilmReflectance(vec3(0.0), vec3(0.0));
+    if (filmStrength > 0.0)
+    {
+        film = EvaluateFilm(pixel, loH);
+        lobes.diffuse *= 1.0 - filmStrength * MaxReflectance(film.dielectric);
+    }
+#endif
     vec3 dielectric;
     if (UsesIorSpecular(pixel))
     {
         // 半角在着色法线下方时仍可有有效 LoH. 漫反射预算先于镜面可见性确定.
         dielectric = (pixel.dielectricF0 + (1.0 - pixel.dielectricF0) * fresnelWeight) * pixel.specularWeight;
-        float diffuseBudget = 1.0 - MaxReflectance(dielectric);
+        vec3 diffuseReflectance = dielectric;
+#ifdef PHYSARA_IRIDESCENCE
+        if (filmStrength > 0.0)
+        {
+            diffuseReflectance = mix(dielectric, film.dielectric, filmStrength);
+        }
+#endif
+        float diffuseBudget = 1.0 - MaxReflectance(diffuseReflectance);
         lobes.diffuse = pixel.baseColor * (inversePi * diffuseBudget * (1.0 - pixel.metallic));
     }
     if (noH <= 0.0)
@@ -139,6 +172,10 @@ CoreBrdfLobes EvaluateCoreBrdf(PixelParams pixel, vec3 normal, vec3 viewDirectio
         vec3 fresnel = pixel.f0 + (pixel.f90 - pixel.f0) * fresnelWeight;
         lobes.specular = fresnel * microfacet;
     }
+#ifdef PHYSARA_IRIDESCENCE
+    lobes.filmSpecular.dielectric = film.dielectric * ((1.0 - pixel.metallic) * microfacet);
+    lobes.filmSpecular.metal = film.metal * (pixel.metallic * microfacet);
+#endif
     return lobes;
 }
 

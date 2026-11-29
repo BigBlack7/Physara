@@ -4,10 +4,10 @@
   </a>
 </p>
 
-<h1 align="center">Physara</h1>
+<h1 align="center"><samp>P H Y S A R A</samp></h1>
 
 <p align="center">
-  <strong>A physically based renderer with a lightweight scene editor.</strong>
+  <strong>A Physically Based Renderer With Lightweight Scene Editor</strong>
   <br>
 </p>
 

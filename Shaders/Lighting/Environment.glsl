@@ -5,6 +5,10 @@ struct LightingDfgTerms
     SpecularCompensation directSpecular;
     vec3 environmentSpecular;
     vec3 indirectDiffuseBudget;
+#ifdef PHYSARA_IRIDESCENCE
+    vec3 filmEnvironmentSpecular;
+    float filmDiffuseBudget;
+#endif
 #ifdef PHYSARA_CLEARCOAT
     float coatEnvironment;
 #endif
@@ -38,6 +42,25 @@ LightingDfgTerms PrepareLightingDfg(PixelParams pixel, SurfaceGeometry geometry,
         terms.environmentSpecular = core.directionalAlbedo * core.specularCompensation;
         terms.indirectDiffuseBudget = core.indirectDiffuseBudget;
     }
+#ifdef PHYSARA_IRIDESCENCE
+    terms.filmEnvironmentSpecular = vec3(0.0);
+    terms.filmDiffuseBudget = 0.0;
+    if (pixel.iridescence.x > 0.0)
+    {
+        // 用 1 - F 和 1 - w 反解视向等效 F0, 保留掠射处的小量. 逐灯入射角仍由 LoH 求值.
+        float schlickComplement = FilmSchlickComplement(noV);
+        FilmReflectance loss = EvaluateFilmLoss(pixel, noV, schlickComplement);
+        vec3 dielectricF0 = clamp(1.0 - loss.dielectric / schlickComplement, vec3(0.0), vec3(1.0));
+        vec3 metalF0 = clamp(1.0 - loss.metal / schlickComplement, vec3(0.0), vec3(1.0));
+        float compensation = 1.0 / dfg.g - 1.0;
+        terms.directSpecular.film.dielectric = 1.0 + dielectricF0 * compensation;
+        terms.directSpecular.film.metal = 1.0 + metalF0 * compensation;
+        vec3 dielectric = mix(vec3(dfg.r), vec3(dfg.g), dielectricF0) * terms.directSpecular.film.dielectric;
+        vec3 metal = mix(vec3(dfg.r), vec3(dfg.g), metalF0) * terms.directSpecular.film.metal;
+        terms.filmEnvironmentSpecular = mix(dielectric, metal, pixel.metallic);
+        terms.filmDiffuseBudget = max(1.0 - MaxReflectance(dielectric), 0.0);
+    }
+#endif
 #ifdef PHYSARA_CLEARCOAT
     terms.coatEnvironment = 0.0;
     if (pixel.coatWeight > 0.0 && CoatFacesView(geometry, viewDirection))
@@ -125,6 +148,16 @@ vec3 EvaluateIbl(PixelParams pixel, SurfaceGeometry geometry, vec3 viewDirection
                                                 pixel.alpha, pixel.perceptualRoughness);
     float specularAo = EnvironmentSpecularAo(noV, ao, pixel.alpha);
     vec3 specularFactor = terms.environmentSpecular * specularAo;
+#ifdef PHYSARA_IRIDESCENCE
+    if (pixel.iridescence.x > 0.0)
+    {
+        // 完整介质的 AO 使用未乘金属度的基色. 两种基底端点预算完成后再做薄膜混合.
+        vec3 filmDiffuse = pixel.baseColor * DiffuseVisibility(ao, pixel.baseColor) *
+            (terms.filmDiffuseBudget * (1.0 - pixel.metallic));
+        diffuseFactor = mix(diffuseFactor, filmDiffuse, pixel.iridescence.x);
+        specularFactor = mix(specularFactor, terms.filmEnvironmentSpecular * specularAo, pixel.iridescence.x);
+    }
+#endif
     float coatTransmission = 1.0;
 #ifdef PHYSARA_CLEARCOAT
     // 先用层透过率衰减基底波瓣, 使其在预曝光后进入工作色限幅时仍保留可表示的亮区.

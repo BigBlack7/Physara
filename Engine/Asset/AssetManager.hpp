@@ -128,7 +128,9 @@ namespace Physara::Asset
         ClearcoatNormal,
         SheenColor,
         SheenRoughness,
-        Anisotropy ///< 线性 RG 是切线方向, B 是强度, A 不参与采样.
+        Anisotropy, ///< 线性 RG 是切线方向, B 是强度, A 不参与采样.
+        Iridescence, ///< 线性 R 是薄膜强度乘数.
+        IridescenceThickness ///< 线性 G 是薄膜厚度端点之间的插值系数.
     };
 
     enum class ImageDomain

@@ -22,7 +22,11 @@
     "SheenRoughnessTextureSlot": 12,
     "SheenReflectionSlot": 6,
     "AnisotropyTextureIndex": 12,
-    "AnisotropyTextureSlot": 13
+    "AnisotropyTextureSlot": 13,
+    "IridescenceTextureIndex": 13,
+    "IridescenceTextureSlot": 14,
+    "IridescenceThicknessTextureIndex": 14,
+    "IridescenceThicknessTextureSlot": 15
   },
   "blocks": [
     {
@@ -174,8 +178,8 @@
         { "name": "emissive", "type": "float4" },
         { "name": "surface", "type": "float4" },
         { "name": "normalBasis", "type": "float4" },
-        { "name": "uvX", "type": "float4", "array": 13 },
-        { "name": "uvY", "type": "float4", "array": 13 },
+        { "name": "uvX", "type": "float4", "array": 15 },
+        { "name": "uvY", "type": "float4", "array": 15 },
         { "name": "alphaCutoff", "type": "float32" },
         { "name": "masked", "type": "uint32" },
         { "name": "unlit", "type": "uint32" },
@@ -184,7 +188,8 @@
         { "name": "clearcoat", "type": "float4" },
         { "name": "coatNormalBasis", "type": "float4" },
         { "name": "sheen", "type": "float4" },
-        { "name": "anisotropy", "type": "float4" }
+        { "name": "anisotropy", "type": "float4" },
+        { "name": "iridescence", "type": "float4" }
       ]
     },
     {
@@ -237,6 +242,10 @@
     { "name": "sheenRoughnessSampler", "kind": "sampler", "set": 2, "slot": 12, "stages": ["fragment"] },
     { "name": "anisotropyImage", "kind": "texture2d", "set": 2, "slot": 13, "stages": ["fragment"] },
     { "name": "anisotropySampler", "kind": "sampler", "set": 2, "slot": 13, "stages": ["fragment"] },
+    { "name": "iridescenceImage", "kind": "texture2d", "set": 2, "slot": 14, "stages": ["fragment"] },
+    { "name": "iridescenceSampler", "kind": "sampler", "set": 2, "slot": 14, "stages": ["fragment"] },
+    { "name": "iridescenceThicknessImage", "kind": "texture2d", "set": 2, "slot": 15, "stages": ["fragment"] },
+    { "name": "iridescenceThicknessSampler", "kind": "sampler", "set": 2, "slot": 15, "stages": ["fragment"] },
     { "name": "lightRows", "kind": "structured-buffer", "set": 3, "slot": 0, "stages": ["fragment"], "block": "ForwardLight", "capacity": 16384 },
     { "name": "environment", "kind": "constant-buffer", "set": 3, "slot": 0, "stages": ["fragment"], "block": "ForwardEnvironment" },
     { "name": "dfgImage", "kind": "texture2d", "set": 3, "slot": 1, "stages": ["fragment"] },

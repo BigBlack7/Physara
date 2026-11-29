@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -166,6 +167,22 @@ namespace Physara::Shader
         bool expanded = false;
     };
 
+    /// @brief SPIR-V 描述符地址. binding 为 canonical 分区地址, 与 GL 原生单元无关.
+    struct ResourceAddress
+    {
+        std::uint32_t set;
+        std::uint32_t binding;
+        bool operator==(const ResourceAddress &) const noexcept = default;
+    };
+
+    /// @brief 最终 IR 使用的图像及采样器. 无逻辑 sampler 的纹素读取保留空值.
+    /// 热候选在编译时生成此配对, 冷包加载时从模块指令重建. 两条路径都交给消费角色核对.
+    struct SampledPair
+    {
+        ResourceAddress image;
+        std::optional<ResourceAddress> sampler;
+    };
+
     /// @brief 一阶段的最终 SPIR-V 与活动反射, entry/stage 必须和 IR 入口一致.
     /// @note words 满足 uint32_t 对齐, 字节借用仅在拥有者存活且容器未失效期间有效.
     struct ShaderModule
@@ -178,6 +195,7 @@ namespace Physara::Shader
         std::vector<IoReflection> inputs;
         std::vector<IoReflection> outputs;
         std::array<std::uint32_t, 3> localSize{};
+        std::vector<SampledPair> sampledPairs; ///< 从最终 IR 推导, 不读取文件中的配对声明.
     };
 
     /// @brief 与编译环境寿命独立的 CPU 包, ABI 标识完整声明及布局, contentHash 标识完整构建输入.

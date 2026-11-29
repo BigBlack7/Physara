@@ -92,7 +92,18 @@ set(anisotropyPrograms
     StaticForwardPlusAnisotropy StaticForwardPlusAnisotropyPhysical StaticForwardPlusAnisotropyIbl
     StaticForwardPlusAnisotropyShadows StaticForwardPlusAnisotropyPhysicalShadows StaticForwardPlusAnisotropyIblShadows
 )
-foreach(program IN LISTS iorSpecularPrograms clearcoatPrograms sheenPrograms anisotropyPrograms)
+# 薄膜独立和清漆组合各有一组受光包, 基底及连续薄膜参数由同一材质行提供.
+set(iridescencePrograms
+    StaticForwardIridescence StaticForwardIridescencePhysical StaticForwardIridescenceIbl
+    StaticForwardIridescenceShadows StaticForwardIridescencePhysicalShadows StaticForwardIridescenceIblShadows
+    StaticForwardPlusIridescence StaticForwardPlusIridescencePhysical StaticForwardPlusIridescenceIbl
+    StaticForwardPlusIridescenceShadows StaticForwardPlusIridescencePhysicalShadows StaticForwardPlusIridescenceIblShadows
+    StaticForwardIridescenceClearcoat StaticForwardIridescenceClearcoatPhysical StaticForwardIridescenceClearcoatIbl
+    StaticForwardIridescenceClearcoatShadows StaticForwardIridescenceClearcoatPhysicalShadows StaticForwardIridescenceClearcoatIblShadows
+    StaticForwardPlusIridescenceClearcoat StaticForwardPlusIridescenceClearcoatPhysical StaticForwardPlusIridescenceClearcoatIbl
+    StaticForwardPlusIridescenceClearcoatShadows StaticForwardPlusIridescenceClearcoatPhysicalShadows StaticForwardPlusIridescenceClearcoatIblShadows
+)
+foreach(program IN LISTS iorSpecularPrograms clearcoatPrograms sheenPrograms anisotropyPrograms iridescencePrograms)
     physara_add_shader_program(${program} StaticForward ../Shaders/Passes/Forward/${program}.json ../Shaders PRODUCT)
 endforeach()
 # 核心屏幕光照使用相同的灯光 ABI. 每个 role 只建立一个 RGBA16F 全屏 Pipeline.
@@ -155,12 +166,14 @@ set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_IOR_SPECULAR_PROGRAMS "${io
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_CLEARCOAT_PROGRAMS "${clearcoatPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SHEEN_PROGRAMS "${sheenPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_ANISOTROPY_PROGRAMS "${anisotropyPrograms}")
+set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_IRIDESCENCE_PROGRAMS "${iridescencePrograms}")
 foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth ForwardDisplay StaticForwardPhysical StaticForwardIbl ForwardSky
         DisplayColorGrading DisplayFxaa DisplayScale StaticShadowDepth StaticCascadePreview
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
         StaticForwardIblShadows StaticForwardPlus StaticForwardPlusPhysical StaticForwardPlusIbl
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
-        ${surfacePreviewPrograms} ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms})
+        ${surfacePreviewPrograms} ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
+        ${iridescencePrograms})
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_PACKAGE" "${${program}Package}")
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_TARGET" "${${program}PackageTarget}")
 endforeach()

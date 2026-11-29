@@ -111,6 +111,10 @@ namespace Physara::Editor::Detail
         Set(node, "sheenRoughnessFactor", value.sheenRoughnessFactor);
         Set(node, "anisotropyStrength", value.anisotropyStrength);
         Set(node, "anisotropyRotation", value.anisotropyRotation);
+        Set(node, "iridescenceFactor", value.iridescenceFactor);
+        Set(node, "iridescenceIor", value.iridescenceIor);
+        Set(node, "iridescenceThicknessMinimum", value.iridescenceThicknessMinimum);
+        Set(node, "iridescenceThicknessMaximum", value.iridescenceThicknessMaximum);
         if (value.alphaMode)
         {
             using Mode = Asset::ModelAlpha;

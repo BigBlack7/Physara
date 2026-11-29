@@ -440,9 +440,14 @@ namespace Physara::Renderer::Detail
     // 各颜色程序有独立原生槽. 扩展角色沿同一光照种类复用 PerView/PerPass 绑定.
     static std::size_t LightingIndex(ProductShader role) noexcept
     {
+        if (Shader::IsIridescenceProgram(role))
+        {
+            return ForwardColorPrograms - Shader::IridescenceProgramCount + Shader::IridescenceProgramIndex(role);
+        }
         if (Shader::IsAnisotropyProgram(role))
         {
-            return ForwardColorPrograms - Shader::AnisotropyProgramCount + Shader::AnisotropyProgramIndex(role);
+            return ForwardColorPrograms - Shader::IridescenceProgramCount - Shader::AnisotropyProgramCount +
+                Shader::AnisotropyProgramIndex(role);
         }
         if (Shader::IsSheenProgram(role))
         {
@@ -465,6 +470,11 @@ namespace Physara::Renderer::Detail
     /// @brief 扩展颜色按同一受光顺序排列, 跳过仅用于诊断的三项.
     static LightingProgram LightingKind(ProductShader role) noexcept
     {
+        if (Shader::IsIridescenceProgram(role))
+        {
+            const auto index = Shader::IridescenceProgramIndex(role) % Shader::ClearcoatProgramCount;
+            return static_cast<LightingProgram>(index < 3 ? index : index + 3);
+        }
         if (Shader::IsAnisotropyProgram(role))
         {
             const auto index = Shader::AnisotropyProgramIndex(role);
@@ -487,7 +497,7 @@ namespace Physara::Renderer::Detail
     bool IsFroxelProgram(ProductShader role) noexcept
     {
         if (Shader::IsIorSpecularProgram(role) || Shader::IsClearcoatProgram(role) ||
-            Shader::IsSheenProgram(role) || Shader::IsAnisotropyProgram(role))
+            Shader::IsSheenProgram(role) || Shader::IsAnisotropyProgram(role) || Shader::IsIridescenceProgram(role))
         {
             return UsesFroxels(LightingKind(role));
         }
@@ -640,6 +650,10 @@ namespace Physara::Renderer::Detail
         {
             path = &paths.anisotropyColors[Shader::AnisotropyProgramIndex(role)];
         }
+        else if (Shader::IsIridescenceProgram(role))
+        {
+            path = &paths.iridescenceColors[Shader::IridescenceProgramIndex(role)];
+        }
         colors[index] = LoadProgram(owner.device, role, *path, packages, StaticAbi::AbiHash);
     }
 
@@ -722,6 +736,10 @@ namespace Physara::Renderer::Detail
             case MaterialColorProfile::Sheen: first = ProductShader::StaticForwardSheen; break;
             case MaterialColorProfile::SheenClearcoat: first = ProductShader::StaticForwardSheenClearcoat; break;
             case MaterialColorProfile::Anisotropy: first = ProductShader::StaticForwardAnisotropy; break;
+            case MaterialColorProfile::Iridescence: first = ProductShader::StaticForwardIridescence; break;
+            case MaterialColorProfile::IridescenceClearcoat:
+                first = ProductShader::StaticForwardIridescenceClearcoat;
+                break;
             default: break;
             }
             role = static_cast<ProductShader>(std::size_t(first) + (index < 3 ? index : index - 3));

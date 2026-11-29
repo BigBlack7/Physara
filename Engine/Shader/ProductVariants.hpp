@@ -104,6 +104,30 @@ namespace Physara::Shader
         StaticForwardPlusAnisotropyShadows,
         StaticForwardPlusAnisotropyPhysicalShadows,
         StaticForwardPlusAnisotropyIblShadows,
+        StaticForwardIridescence,
+        StaticForwardIridescencePhysical,
+        StaticForwardIridescenceIbl,
+        StaticForwardIridescenceShadows,
+        StaticForwardIridescencePhysicalShadows,
+        StaticForwardIridescenceIblShadows,
+        StaticForwardPlusIridescence,
+        StaticForwardPlusIridescencePhysical,
+        StaticForwardPlusIridescenceIbl,
+        StaticForwardPlusIridescenceShadows,
+        StaticForwardPlusIridescencePhysicalShadows,
+        StaticForwardPlusIridescenceIblShadows,
+        StaticForwardIridescenceClearcoat,
+        StaticForwardIridescenceClearcoatPhysical,
+        StaticForwardIridescenceClearcoatIbl,
+        StaticForwardIridescenceClearcoatShadows,
+        StaticForwardIridescenceClearcoatPhysicalShadows,
+        StaticForwardIridescenceClearcoatIblShadows,
+        StaticForwardPlusIridescenceClearcoat,
+        StaticForwardPlusIridescenceClearcoatPhysical,
+        StaticForwardPlusIridescenceClearcoatIbl,
+        StaticForwardPlusIridescenceClearcoatShadows,
+        StaticForwardPlusIridescenceClearcoatPhysicalShadows,
+        StaticForwardPlusIridescenceClearcoatIblShadows,
         Count
     };
 
@@ -113,6 +137,7 @@ namespace Physara::Shader
     inline constexpr std::string_view ClearcoatField = "PHYSARA_CLEARCOAT";
     inline constexpr std::string_view SheenField = "PHYSARA_SHEEN";
     inline constexpr std::string_view AnisotropyField = "PHYSARA_ANISOTROPY";
+    inline constexpr std::string_view IridescenceField = "PHYSARA_IRIDESCENCE";
     inline constexpr std::size_t IorSpecularProgramCount =
         std::size_t(ProductShader::StaticForwardPlusIorSpecularIblShadows) -
         std::size_t(ProductShader::StaticForwardIorSpecular) + 1;
@@ -156,10 +181,13 @@ namespace Physara::Shader
         return role >= ProductShader::StaticForwardSheen && role <= ProductShader::StaticForwardPlusSheenClearcoatIblShadows;
     }
 
-    /// @brief 两个 sheen 颜色族共用受光顺序, 仅组合族同时消费清漆框架.
+    /// @brief 独立清漆和含清漆的组合角色消费清漆框架.
     [[nodiscard]] constexpr bool UsesClearcoatFrame(ProductShader role) noexcept
     {
-        return IsClearcoatProgram(role) || (IsSheenProgram(role) && role >= ProductShader::StaticForwardSheenClearcoat);
+        return IsClearcoatProgram(role) ||
+            (IsSheenProgram(role) && role >= ProductShader::StaticForwardSheenClearcoat) ||
+            (role >= ProductShader::StaticForwardIridescenceClearcoat &&
+             role <= ProductShader::StaticForwardPlusIridescenceClearcoatIblShadows);
     }
 
     /// @pre IsSheenProgram(role) 成立.
@@ -185,6 +213,24 @@ namespace Physara::Shader
         return std::size_t(role) - std::size_t(ProductShader::StaticForwardAnisotropy);
     }
 
+    inline constexpr std::size_t IridescenceProgramCount =
+        std::size_t(ProductShader::StaticForwardPlusIridescenceClearcoatIblShadows) -
+        std::size_t(ProductShader::StaticForwardIridescence) + 1;
+    static_assert(IridescenceProgramCount == 2 * ClearcoatProgramCount);
+
+    [[nodiscard]] constexpr bool IsIridescenceProgram(ProductShader role) noexcept
+    {
+        return role >= ProductShader::StaticForwardIridescence &&
+            role <= ProductShader::StaticForwardPlusIridescenceClearcoatIblShadows;
+    }
+
+    /// @brief 基底和清漆组合族各自沿同一全灯/Froxel 受光顺序.
+    /// @pre IsIridescenceProgram(role) 成立.
+    [[nodiscard]] constexpr std::size_t IridescenceProgramIndex(ProductShader role) noexcept
+    {
+        return std::size_t(role) - std::size_t(ProductShader::StaticForwardIridescence);
+    }
+
     /// @brief 固定产品角色及获准的结构值. 零表示相应 define 缺席.
     struct VariantKey
     {
@@ -194,6 +240,7 @@ namespace Physara::Shader
         std::uint32_t clearcoat = 0;
         std::uint32_t sheen = 0;
         std::uint32_t anisotropy = 0;
+        std::uint32_t iridescence = 0;
         bool operator==(const VariantKey &) const noexcept = default;
     };
 

@@ -275,7 +275,8 @@ namespace Physara::Renderer
     struct OpaqueProduction
     {
         std::array<char, 64> forwardColor{}, forwardExtensionColor{}, clearcoatColor{}, sky{}, earlyDepth{}, shadowDepth{},
-            coreSurface{}, surfaceAux{}, deferredColor{}, sheenColor{}, sheenClearcoatColor{}, anisotropyColor{};
+            coreSurface{}, surfaceAux{}, deferredColor{}, sheenColor{}, sheenClearcoatColor{}, anisotropyColor{},
+            iridescenceColor{}, iridescenceClearcoatColor{};
         RHI::Format color = RHI::Format::UNKNOWN;
         RHI::Format depth = RHI::Format::UNKNOWN;
         std::uint32_t samples = 1;
@@ -312,7 +313,7 @@ namespace Physara::Renderer
         bool diagnostic;
     };
 
-    enum class MaterialLayer : std::uint8_t { Clearcoat, Sheen, Anisotropy };
+    enum class MaterialLayer : std::uint8_t { Clearcoat, Sheen, Anisotropy, Iridescence };
 
     /// @brief 源槽由实体代及其固定模型版本共同解释, 可在帧槽复用后与 Inspector 选择比对.
     struct RenderedMaterialTarget
@@ -324,13 +325,14 @@ namespace Physara::Renderer
         bool operator==(const RenderedMaterialTarget &) const = default;
     };
 
-    /// @brief 正常颜色计划中的扩展 Draw. clearcoat 与 sheen 可共用组合程序, anisotropy 独占颜色角色.
+    /// @brief 正常颜色计划中的扩展 Draw. 清漆可以与 sheen 或薄膜共同使用组合程序.
     struct RenderedLayerDraw
     {
         RenderedMaterialTarget target;
         bool clearcoat;
         bool sheen;
         bool anisotropy = false;
+        bool iridescence = false;
     };
     using RenderedLayerDraws = std::shared_ptr<const std::vector<RenderedLayerDraw>>;
 
@@ -338,7 +340,8 @@ namespace Physara::Renderer
     struct RenderedLayerColors
     {
         RenderedLayerDraws draws;
-        std::array<char, 64> clearcoat{}, sheen{}, sheenClearcoat{}, anisotropy{};
+        std::array<char, 64> clearcoat{}, sheen{}, sheenClearcoat{}, anisotropy{},
+            iridescence{}, iridescenceClearcoat{};
 
         /// @return 目标在本帧确有这层受光时借出其程序摘要, 否则返回空.
         [[nodiscard]] const std::array<char, 64> *Program(const RenderedMaterialTarget &target,
@@ -382,6 +385,7 @@ namespace Physara::Renderer
     {
         std::array<char, 64> program;
         std::uint64_t submission;
+        bool iridescenceClearcoat = false; ///< 此票据实际使用薄膜与清漆组合色角色.
     };
 
     /// @brief 某 View 使用的完整深度数组. 物理层按实际消费的各组顺序紧排.
@@ -530,7 +534,8 @@ namespace Physara::Renderer
         /// @brief 借用最近一次已接受的真实场景记录, 测试图和安全 UI 不推进此值; 后续 Publish 可替换它.
         /// @note 记录可能属于上一文档. 使用前须核对 Scene 身份及相关版本; 当前显示说明用 AcceptedScenePreview.
         [[nodiscard]] const std::optional<RenderedScene> &LastRenderedScene() const noexcept { return m_RenderedScene; }
-        /// @brief 按固定实例和源槽查保存的叠层快照. 命中返回程序摘要及其提交票据, 无对应 Draw 时返回空.
+        /// @brief 查询此 View 最近一次正常受光提交中的固定实例和源槽. 诊断帧保留这份快照.
+        /// @return 命中返回实际颜色程序和提交票据. 该次受光未绘制目标层时返回空.
         [[nodiscard]] std::optional<RenderedMaterialColor> LastLayerColor(const RenderedMaterialTarget &target,
                                                                            MaterialLayer layer) const noexcept;
         /// @brief 借用最后一次获接受的阴影诊断及票据. 展示历史时须核对 Scene, 当前颜色另见 AcceptedScenePreview.

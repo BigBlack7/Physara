@@ -157,6 +157,7 @@ namespace Physara::Asset::Gltf
         const auto clearcoat = extensions.Field("KHR_materials_clearcoat");
         const auto sheen = extensions.Field("KHR_materials_sheen");
         const auto anisotropy = extensions.Field("KHR_materials_anisotropy");
+        const auto iridescence = extensions.Field("KHR_materials_iridescence");
         const auto coatNormal = clearcoat.Field("clearcoatNormalTexture");
         unlit.Object();
         ior.Object();
@@ -164,6 +165,7 @@ namespace Physara::Asset::Gltf
         clearcoat.Object();
         sheen.Object();
         anisotropy.Object();
+        iridescence.Object();
         const auto specularGlossiness = extensions.Field("KHR_materials_pbrSpecularGlossiness");
         // 在 Unlit 的基色专用分支之前判定同材质排斥. 空扩展对象也保留声明身份.
         if (clearcoat && (unlit || specularGlossiness))
@@ -212,6 +214,49 @@ namespace Physara::Asset::Gltf
             material.hasAnisotropyExtension = false;
             material.anisotropyStrength = 0;
             material.anisotropyRotation = 0;
+        }
+        // 各向异性的可选降级已在上面决定. 薄膜只与最终保留的波瓣判断冲突,
+        // 此时先看厚度槽是否存在, 到决定保留薄膜后才读取图像和 sampler.
+        const auto filmThickness = iridescence.Field("iridescenceThicknessTexture");
+        if (iridescence)
+        {
+            if (unlit || specularGlossiness)
+            {
+                iridescence.Error(
+                    "Iridescence cannot be combined with KHR_materials_unlit or KHR_materials_pbrSpecularGlossiness");
+            }
+            const auto factor = Scalar(iridescence.Field("iridescenceFactor"), 0, 0, 1);
+            const auto filmIor = Scalar(iridescence.Field("iridescenceIor"), material.iridescenceIor, 1, FloatMax);
+            const auto minimum = Scalar(iridescence.Field("iridescenceThicknessMinimum"),
+                                        material.iridescenceThicknessMinimum, 0, FloatMax);
+            const auto maximum = Scalar(iridescence.Field("iridescenceThicknessMaximum"),
+                                        material.iridescenceThicknessMaximum, 0, FloatMax);
+            if (HasIridescenceEffect(factor, minimum, maximum, bool(filmThickness)))
+            {
+                const bool sheenActive = std::ranges::any_of(material.sheenColorFactor,
+                    [](float component) { return component > 0; });
+                material.iridescenceSourceFallback = IridescenceConflict(sheenActive, material.anisotropyStrength);
+            }
+            if (const auto *reason = IridescenceConflictReason(material.iridescenceSourceFallback))
+            {
+                if (m_IridescenceRequired)
+                {
+                    iridescence.Error(reason, AssetError::UnsupportedModel);
+                }
+                m_Record.supportReport.Append(m_Record.supportReport.View().empty() ? "" : "\n");
+                m_Record.supportReport.Append(iridescence.Location());
+                m_Record.supportReport.Append(": ");
+                m_Record.supportReport.Append(reason);
+                m_Record.supportReport.Append("; optional iridescence omitted");
+            }
+            else
+            {
+                material.hasIridescenceExtension = true;
+                material.iridescenceFactor = factor;
+                material.iridescenceIor = filmIor;
+                material.iridescenceThicknessMinimum = minimum;
+                material.iridescenceThicknessMaximum = maximum;
+            }
         }
         if ((ior || specular) && (unlit || specularGlossiness))
         {
@@ -292,6 +337,11 @@ namespace Physara::Asset::Gltf
         {
             add(MaterialSlot::Anisotropy, anisotropy.Field("anisotropyTexture"), ImageUse::Anisotropy);
         }
+        if (material.hasIridescenceExtension)
+        {
+            add(MaterialSlot::Iridescence, iridescence.Field("iridescenceTexture"), ImageUse::Iridescence);
+            add(MaterialSlot::IridescenceThickness, filmThickness, ImageUse::IridescenceThickness);
+        }
         return material;
     }
 
@@ -301,7 +351,9 @@ namespace Physara::Asset::Gltf
         const auto required = m_Root.Field("extensionsRequired");
         for (std::size_t i = 0; i < required.Size(); ++i)
         {
-            m_AnisotropyRequired |= required.At(i).Text() == "KHR_materials_anisotropy";
+            const auto name = required.At(i).Text();
+            m_AnisotropyRequired |= name == "KHR_materials_anisotropy";
+            m_IridescenceRequired |= name == "KHR_materials_iridescence";
         }
     }
 

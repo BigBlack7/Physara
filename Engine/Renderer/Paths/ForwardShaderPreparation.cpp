@@ -116,21 +116,76 @@ namespace Physara::Renderer::Detail
         return std::nullopt;
     }
 
-    /// @brief 检查叠层颜色依赖的活动 IO. 格式、位置和插值已由包的 ABI 验证.
+    /// @brief 核对必需的活动 IO. 当角色限定完整接口时, 同时拒绝布局未提供的额外属性或插值.
     static std::optional<Shader::Failure> CheckLayerIo(const Shader::ShaderModule &module,
-        std::span<const std::string_view> names, std::string_view layer, bool input) noexcept
+        std::span<const std::string_view> names, std::string_view layer, bool input, bool exact = false) noexcept
     {
         const auto &active = input ? module.inputs : module.outputs;
+        const auto issue = [&](std::string_view reason, std::string_view name)
+        {
+            Core::BoundedText text(module.sourcePath);
+            text.Append(module.stage == Shader::Stage::Vertex ? " [vertex]: " : " [fragment]: ");
+            text.Append(reason);
+            text.Append(layer);
+            text.Append(input ? " input: " : " output: ");
+            text.Append(name);
+            return Shader::Failure{Shader::ErrorCode::InterfaceMismatch, {.description = text}};
+        };
         for (const auto name : names)
         {
             if (std::ranges::find(active, name, &Shader::IoReflection::name) == active.end())
             {
-                Core::BoundedText issue(module.sourcePath);
-                issue.Append(module.stage == Shader::Stage::Vertex ? " [vertex]: " : " [fragment]: ");
-                issue.Append("missing active ");
-                issue.Append(layer);
-                issue.Append(input ? " input: " : " output: ");
-                issue.Append(name);
+                return issue("missing active ", name);
+            }
+        }
+        if (exact)
+        {
+            for (const auto &value : active)
+            {
+                if (std::ranges::find(names, std::string_view(value.name)) == names.end())
+                {
+                    return issue("unexpected active ", value.name);
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    static constexpr std::array IridescenceSamples{
+        std::array<std::string_view, 2>{"iridescenceImage", "iridescenceSampler"},
+        std::array<std::string_view, 2>{"iridescenceThicknessImage", "iridescenceThicknessSampler"}};
+
+    /// @brief 已核对四个片元资源均活跃. 每张图及其 sampler 只允许出现在本槽的实际 IR 采样对中.
+    static std::optional<Shader::Failure> CheckIridescencePairs(const Shader::ShaderModule &fragment) noexcept
+    {
+        const auto address = [&](std::string_view name)
+        {
+            const auto &resource = *std::ranges::find(fragment.resources, name, &Shader::ResourceReflection::name);
+            return Shader::ResourceAddress{resource.set, resource.binding};
+        };
+        for (const auto &[imageName, samplerName] : IridescenceSamples)
+        {
+            const auto image = address(imageName);
+            const auto sampler = address(samplerName);
+            bool found = false;
+            for (const auto &pair : fragment.sampledPairs)
+            {
+                const bool sameImage = pair.image == image;
+                const bool sameSampler = pair.sampler == sampler;
+                if (sameImage != sameSampler)
+                {
+                    found = false;
+                    break;
+                }
+                found |= sameImage;
+            }
+            if (!found)
+            {
+                Core::BoundedText issue(fragment.sourcePath);
+                issue.Append(" [fragment]: ");
+                issue.Append(imageName);
+                issue.Append(" must be sampled exclusively with ");
+                issue.Append(samplerName);
                 return Shader::Failure{Shader::ErrorCode::InterfaceMismatch, {.description = issue}};
             }
         }
@@ -152,12 +207,13 @@ namespace Physara::Renderer::Detail
         const bool clearcoat = Shader::UsesClearcoatFrame(role);
         const bool sheen = Shader::IsSheenProgram(role);
         const bool anisotropy = Shader::IsAnisotropyProgram(role);
+        const bool iridescence = Shader::IsIridescenceProgram(role);
         const bool aux = role == ProductShader::StaticSurfaceAux;
         const auto attachments = SurfaceAttachments(role);
         for (const auto &module : package.modules)
         {
             const bool fragment = module.stage == Shader::Stage::Fragment;
-            if (clearcoat || sheen || anisotropy)
+            if (clearcoat || sheen || anisotropy || iridescence)
             {
                 // 完整颜色配方保留两套 UV 及表面/照明插值. 清漆组合再取得自身切线及其跨阶段传递.
                 static constexpr std::array<std::string_view, 7> Attributes{
@@ -167,13 +223,16 @@ namespace Physara::Renderer::Detail
                     "vLightingOffsetLow", "vMaterialRow", "vCoatTangent"};
                 const auto attributes = std::span(Attributes).first(Attributes.size() - (clearcoat ? 0u : 1u));
                 const auto varyings = std::span(Varyings).first(Varyings.size() - (clearcoat ? 0u : 1u));
-                const auto *layer = clearcoat ? "clearcoat" : sheen ? "sheen" : "anisotropy";
-                if (const auto failure = CheckLayerIo(module, fragment ? varyings : attributes, layer, true))
+                const auto *layer = iridescence ? "iridescence" :
+                    clearcoat ? "clearcoat" : sheen ? "sheen" : "anisotropy";
+                if (const auto failure = CheckLayerIo(module, fragment ? varyings : attributes,
+                                                      layer, true, iridescence))
                 {
                     return failure;
                 }
                 if (!fragment)
                 {
+                    // 生成顶点接口还保留未被片元消费的声明. 传递到片元的集合由上方的活动输入检查限定.
                     if (const auto failure = CheckLayerIo(module, varyings, layer, false))
                     {
                         return failure;
@@ -303,8 +362,26 @@ namespace Physara::Renderer::Detail
                 all.back() = "anisotropySampler";
                 return all;
             }();
+            static constexpr auto withIridescence = []<std::size_t N>(const std::array<std::string_view, N> &base)
+            {
+                std::array<std::string_view, N + 2 * IridescenceSamples.size()> all{};
+                auto next = std::ranges::copy(base, all.begin()).out;
+                for (const auto &names : IridescenceSamples)
+                {
+                    next = std::ranges::copy(names, next).out;
+                }
+                return all;
+            };
+            // 薄膜角色可在运行时选择 IOR/specular 基底. 四个薄膜名称对应两个图像和两个 sampler.
+            static constexpr auto IridescenceMaterial = withIridescence(IorSpecularMaterial);
+            static constexpr auto IridescenceClearcoatMaterial = withIridescence(ClearcoatMaterial);
             std::span<const std::string_view> material = ColorMaterial;
-            if (sheen)
+            if (iridescence)
+            {
+                material = clearcoat ? std::span<const std::string_view>(IridescenceClearcoatMaterial) :
+                                       std::span<const std::string_view>(IridescenceMaterial);
+            }
+            else if (sheen)
             {
                 material = clearcoat ? std::span<const std::string_view>(SheenClearcoatMaterial) :
                                        std::span<const std::string_view>(SheenMaterial);
@@ -329,6 +406,15 @@ namespace Physara::Renderer::Detail
             if (const auto failure = Shader::CheckActiveResources(package, color))
             {
                 return failure;
+            }
+            if (iridescence)
+            {
+                const auto fragment = std::ranges::find(package.modules, Shader::Stage::Fragment,
+                                                        &Shader::ShaderModule::stage);
+                if (const auto failure = CheckIridescencePairs(*fragment))
+                {
+                    return failure;
+                }
             }
         }
         return Shader::CheckActiveResources(package, groups);
@@ -771,7 +857,7 @@ namespace Physara::Renderer::Detail
         device.candidateShaders = std::move(candidate);
     }
 
-    /// @brief 用本轮剩余额度验证变化的 sheen 与 anisotropy 包, 包括未选角色.
+    /// @brief 用本轮剩余额度验证变化的 sheen、anisotropy 与 iridescence 包, 包括未选角色.
     /// 临时阶段对象在每次预检结束时释放.
     static void AdvanceCandidateAdmission(ForwardDevice &device, std::optional<ShaderPipelineRequest> &checking)
     {

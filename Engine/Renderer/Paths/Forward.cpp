@@ -175,6 +175,7 @@ namespace Physara::Renderer
         work.batches.clear();
         work.draws.clear();
         work.materialRows.clear();
+        work.opaqueDepthTexture.reset();
         work.degradation.reset();
     }
 
@@ -182,6 +183,7 @@ namespace Physara::Renderer
     static void ResetView(Detail::ForwardFrameData &view) noexcept
     {
         ResetDrawWork(view);
+        view.indirectArguments.clear();
         if (view.shadow)
         {
             for (auto &level : view.shadow->levels)
@@ -307,6 +309,8 @@ namespace Physara::Renderer
                     case Color::Sheen: return production.sheenColor;
                     case Color::SheenClearcoat: return production.sheenClearcoatColor;
                     case Color::Anisotropy: return production.anisotropyColor;
+                    case Color::Iridescence: return production.iridescenceColor;
+                    case Color::IridescenceClearcoat: return production.iridescenceClearcoatColor;
                     default: return production.forwardColor;
                     }
                 }();
@@ -339,7 +343,8 @@ namespace Physara::Renderer
     {
         const auto &production = view.production;
         if (!production.clearcoatColor.front() && !production.sheenColor.front() &&
-            !production.sheenClearcoatColor.front() && !production.anisotropyColor.front())
+            !production.sheenClearcoatColor.front() && !production.anisotropyColor.front() &&
+            !production.iridescenceColor.front() && !production.iridescenceClearcoatColor.front())
         {
             return {};
         }
@@ -350,12 +355,13 @@ namespace Physara::Renderer
             const bool clearcoat = Detail::UsesClearcoat(draw.color);
             const bool sheen = Detail::UsesSheen(draw.color);
             const bool anisotropy = draw.color == Detail::MaterialColorProfile::Anisotropy;
-            if (clearcoat || sheen || anisotropy)
+            const bool iridescence = Detail::UsesIridescence(draw.color);
+            if (clearcoat || sheen || anisotropy || iridescence)
             {
                 const auto &primitive = scene.primitives[draw.source];
                 const auto &model = *scene.models[primitive.model];
                 layers.push_back({{scene.objects[primitive.object].entity, model.asset, model.revision,
-                                   primitive.sourceSlot}, clearcoat, sheen, anisotropy});
+                                   primitive.sourceSlot}, clearcoat, sheen, anisotropy, iridescence});
             }
         }
         assert(!layers.empty());
@@ -1612,15 +1618,26 @@ namespace Physara::Renderer
                                              GraphUsage::ShaderRead));
             auto slots = color ? Detail::ColorTextureSlots(draw.color) :
                                  Detail::MaterialTexturePrefix(Detail::CoreMaterialTextureCount);
+            const auto *base = material.textures.front().get();
+            auto *binding = material.binding->Get();
             if (surfaceWrite && surfaces == RasterSurfaces::Auxiliary)
             {
-                // 原生 SurfaceAux 配方含 MASK 基色绑定. 独立 OPAQUE 行把该槽指向同一行的表面图像,
-                // 按实际绑定登记即可在图中合并相同图像的读.
+                // 原生配方保留 MASK 基色槽. OPAQUE 的占位与已采样的表面图像合并为同一图读.
                 slots = Detail::MaterialTexturePrefix(Detail::AuxSurfaceTextureCount);
+                if (batch.opaqueAuxiliaryMaterial)
+                {
+                    base = material.textures[Detail::CoverageTextureCount].get();
+                    binding = batch.opaqueAuxiliaryMaterial->Get();
+                }
             }
             else if ((!color && !surfaceWrite) || preview)
             {
                 slots = Detail::MaterialTexturePrefix(Detail::CoverageTextureCount);
+                if (batch.opaqueDepthMaterial)
+                {
+                    base = work.opaqueDepthTexture.get();
+                    binding = batch.opaqueDepthMaterial->Get();
+                }
             }
             for (std::size_t i = 0; i < material.textures.size(); ++i)
             {
@@ -1628,7 +1645,7 @@ namespace Physara::Renderer
                 {
                     continue;
                 }
-                const auto &product = *material.textures[i];
+                const auto &product = i == 0 ? *base : *material.textures[i];
                 const auto version = versions.ReadTexture(graph, product);
                 reads.textures.try_emplace(version.Identity().index,
                     TextureAccess{version, {.firstMip = product.sampling.baseMipLevel,
@@ -1637,7 +1654,7 @@ namespace Physara::Renderer
             const auto arguments = readBuffer(work.indirect->buffer, GraphUsage::IndirectArgument,
                 {batch.firstCommand * commandBytes, batch.commandCount * commandBytes}, nullptr);
             raster.batches.push_back({slice(draw.geometry->vertices), slice(draw.geometry->indices), arguments,
-                batch.renderables.Get(), material.binding->Get(),
+                batch.renderables.Get(), binding,
                 (surfaceWrite ? draw.surfacePipeline : (color ? draw.pipeline : draw.depthPipeline)).Get(),
                 batch.commandCount, color && Detail::UsesSheen(draw.color)});
         }

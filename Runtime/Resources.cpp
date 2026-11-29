@@ -79,6 +79,11 @@ namespace Physara::Runtime
         {
             result.forward.anisotropyColors[i] = (directory / AnisotropyPackageRelatives[i]).lexically_normal();
         }
+        static_assert(std::size(IridescencePackageRelatives) == Shader::IridescenceProgramCount);
+        for (std::size_t i = 0; i < result.forward.iridescenceColors.size(); ++i)
+        {
+            result.forward.iridescenceColors[i] = (directory / IridescencePackageRelatives[i]).lexically_normal();
+        }
         return result;
     }
 }

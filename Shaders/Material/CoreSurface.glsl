@@ -18,7 +18,7 @@ struct PixelParams
     float metallic;
     float perceptualRoughness;
     float alpha;
-#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN) || defined(PHYSARA_ANISOTROPY)
+#ifdef PHYSARA_SELECT_SPECULAR_BASE
     bool iorSpecularBase;
 #endif
 #ifdef PHYSARA_CLEARCOAT
@@ -39,6 +39,9 @@ struct PixelParams
     float anisotropyAlphaT; // 垂直方向的 alphaB 沿用基底 alpha.
     float anisotropyStrength; // 等轴或无可用方向时为零.
 #endif
+#ifdef PHYSARA_IRIDESCENCE
+    vec3 iridescence; // 强度为零表示对应无膜响应, 其余分量为 IOR 和 nm 厚度.
+#endif
 };
 
 const float MinPerceptualRoughness = 0.045; // 固定 Filament 的桌面感知粗糙度下限.
@@ -55,7 +58,7 @@ float FilterCoreRoughness(float roughness, float kernel)
 // 叠层程序从材质数据选择实际基底, 专用 IOR/specular 角色固定其基底.
 bool UsesIorSpecular(PixelParams pixel)
 {
-#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN) || defined(PHYSARA_ANISOTROPY)
+#ifdef PHYSARA_SELECT_SPECULAR_BASE
     return pixel.iorSpecularBase;
 #elif defined(PHYSARA_IOR_SPECULAR)
     return true;
@@ -71,7 +74,7 @@ PixelParams CorePixelParams(vec3 baseColor, float metallic, float filteredRoughn
                        mix(vec3(0.04), baseColor, metallic),
                        1.0, baseColor, vec3(0.04), 1.0, metallic,
                        filteredRoughness, filteredRoughness * filteredRoughness
-#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN) || defined(PHYSARA_ANISOTROPY)
+#ifdef PHYSARA_SELECT_SPECULAR_BASE
                        , false
 #endif
 #ifdef PHYSARA_CLEARCOAT
@@ -83,6 +86,9 @@ PixelParams CorePixelParams(vec3 baseColor, float metallic, float filteredRoughn
 #ifdef PHYSARA_ANISOTROPY
                        , vec3(0.0), vec3(0.0), filteredRoughness * filteredRoughness, 0.0
 #endif
+#ifdef PHYSARA_IRIDESCENCE
+                       , vec3(0.0)
+#endif
                        );
 }
 
@@ -91,7 +97,7 @@ PixelParams BuildPixelParams(MaterialInputs inputs, float kernel)
 {
     float roughness = FilterCoreRoughness(inputs.perceptualRoughness, kernel);
     PixelParams pixel = CorePixelParams(inputs.baseColor.rgb, inputs.metallic, roughness);
-#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN) || defined(PHYSARA_ANISOTROPY)
+#ifdef PHYSARA_SELECT_SPECULAR_BASE
     pixel.iorSpecularBase = inputs.iorSpecularBase;
 #endif
 #ifdef PHYSARA_CLEARCOAT
@@ -103,6 +109,13 @@ PixelParams BuildPixelParams(MaterialInputs inputs, float kernel)
     pixel.sheenColor = inputs.sheenColor;
     pixel.sheenRoughness = FilterCoreRoughness(inputs.sheenRoughness, kernel);
     pixel.sheenAlpha = pixel.sheenRoughness * pixel.sheenRoughness;
+#endif
+#ifdef PHYSARA_IRIDESCENCE
+    pixel.iridescence = inputs.iridescence;
+    if (pixel.iridescence.z == 0.0)
+    {
+        pixel.iridescence.x = 0.0;
+    }
 #endif
 #ifdef PHYSARA_HAS_SPECULAR_INPUTS
     if (UsesIorSpecular(pixel))

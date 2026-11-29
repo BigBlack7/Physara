@@ -52,8 +52,8 @@ namespace Physara::Shader
                                     });
     }
 
-    // 先核对身份, 依赖和载荷预算, 再从最终 IR 重建活动反射与所存元数据逐项比较.
-    static void CheckPackage(const ShaderPackage &package, const InterfaceSchema &expected)
+    // 先核对身份, 依赖和载荷预算, 再允许逐阶段验证最终 IR.
+    static void CheckPackageIdentity(const ShaderPackage &package, const InterfaceSchema &expected)
     {
         RequirePackage((package.profile == GraphicsProfile || package.profile == ComputeProfile) &&
                            (package.profile == ComputeProfile) == (expected.localSize[0] != 0) && IsHash(package.abiHash) &&
@@ -86,15 +86,18 @@ namespace Physara::Shader
                            "Package payload exceeds budget.");
             payloadBytes += module.words.size() * 4;
         }
-        for (const auto &module : package.modules)
-        {
-            auto reflected = module;
-            ReflectModule(reflected, expected);
-            RequirePackage(Json(reflected.resources) == Json(module.resources) &&
-                               Json(reflected.inputs) == Json(module.inputs) &&
-                               Json(reflected.outputs) == Json(module.outputs) && reflected.localSize == module.localSize,
-                           "Package metadata does not describe its final IR.");
-        }
+    }
+
+    // 从最终 IR 重建活动反射并核对文件字段. 采样对只从这次反射交付, 不参与文件格式.
+    static std::vector<SampledPair> CheckModuleReflection(const ShaderModule &module, const InterfaceSchema &expected)
+    {
+        auto reflected = module;
+        ReflectModule(reflected, expected);
+        RequirePackage(Json(reflected.resources) == Json(module.resources) &&
+                           Json(reflected.inputs) == Json(module.inputs) &&
+                           Json(reflected.outputs) == Json(module.outputs) && reflected.localSize == module.localSize,
+                       "Package metadata does not describe its final IR.");
+        return std::move(reflected.sampledPairs);
     }
 
     // 文件整数显式按小端逐字节编码/解码, 不依赖宿主布局或对未对齐字节强转; 范围由上层证明.
@@ -130,11 +133,12 @@ namespace Physara::Shader
         const auto expected = ParseInterfaceSchema(declaration);
         RequirePackage(ComputeInterfaceAbi(package.declaration) == expected.abiHash,
                        "Interface snapshot contains noncanonical derived layout/binding values.");
-        CheckPackage(package, expected);
+        CheckPackageIdentity(package, expected);
         Json modules = Json::array();
         std::size_t payloadBytes = 0;
         for (const auto &module : package.modules)
         {
+            static_cast<void>(CheckModuleReflection(module, expected));
             modules.push_back({{"stage", StageName(module.stage)},
                                {"entry", module.entry},
                                {"source", module.sourcePath},
@@ -319,7 +323,11 @@ namespace Physara::Shader
                  UInt(json.at("line"), static_cast<std::uint32_t>(MaxSourceBytes), "source map/line"),
                  json.at("expanded").get<bool>()});
         }
-        CheckPackage(package, expected);
+        CheckPackageIdentity(package, expected);
+        for (auto &module : package.modules)
+        {
+            module.sampledPairs = CheckModuleReflection(module, expected);
+        }
         return package;
     }
 

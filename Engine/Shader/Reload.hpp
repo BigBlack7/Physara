@@ -19,7 +19,7 @@ namespace Physara::Shader
     {
         std::size_t entries = 2 * ProductShaderCount;
         /// @brief 以当前活动代和共享接口重编候选的共驻字节定额, 按实际包编码大小计费.
-        std::size_t bytes = 24 * 1024 * 1024;
+        std::size_t bytes = 32 * 1024 * 1024;
     };
 
     /// @brief worker 最近一次交付的占用, 以及累计包命中, 构建尝试和实际编译.

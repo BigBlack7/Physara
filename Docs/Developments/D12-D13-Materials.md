@@ -68,9 +68,11 @@ D12-T03 已验收并归档。 [最终验证](../../openspec/changes/archive/2026
 
 **职责位置：** Asset、Materials、Shaders/Material/BRDF/Lighting。**前置：** [D12-T01](#d12-t01)。**架构依据：** [8.5](../Architecture.md#materials)、[8.6](../Architecture.md#lighting)。
 
-- [ ] 导入薄膜因子、IOR、厚度参数/纹理与规范交互，建立单位及合法值检查；允许 iridescenceThicknessMinimum 大于 Maximum，不将合法反向插值误判为非法范围。
-- [ ] 实现固定参考的薄膜 Fresnel 实时近似并配合基底/其他层的顺序，同时覆盖直接光和 IBL。
-- [ ] 验证厚度、角度、金属/介质变化与组合参考，接入 ForwardExtension、编辑及静态几何出口测试。
+2026-11-29 已通过验收并归档。 [最终验证](../../openspec/changes/archive/2026-11-29-add-iridescence-material-profile/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-11-29-add-iridescence-material-profile/tasks.md#archive-closeout)
+
+- [x] 导入薄膜因子、IOR、厚度参数/纹理与规范交互，建立单位及合法值检查；允许 iridescenceThicknessMinimum 大于 Maximum，不将合法反向插值误判为非法范围。
+- [x] 实现固定参考的薄膜 Fresnel 实时近似并配合基底/其他层的顺序，同时覆盖直接光和 IBL。
+- [x] 验证厚度、角度、金属/介质变化与组合参考，接入 ForwardExtension、编辑及静态几何出口测试。
 
 **完成条件：** 薄膜近似与扩展支持边界明确，shader 组织保持共享模型层次。
 

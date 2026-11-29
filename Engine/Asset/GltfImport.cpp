@@ -67,6 +67,11 @@ namespace Physara::Asset::Gltf
             record.supportReport.Append(record.supportReport.View().empty() ? "" : "\n");
             record.supportReport.Append("Supported CPU extension: KHR_materials_anisotropy (metallic-roughness base)");
         }
+        if (std::ranges::any_of(record.materials, &ModelMaterial::hasIridescenceExtension))
+        {
+            record.supportReport.Append(record.supportReport.View().empty() ? "" : "\n");
+            record.supportReport.Append("Supported CPU extension: KHR_materials_iridescence (metallic-roughness base)");
+        }
         CheckStop(stop);
         return {std::move(storage), &record};
     }

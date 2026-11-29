@@ -26,11 +26,25 @@ namespace Physara::Renderer
         if (draws)
         {
             const auto draw = std::ranges::find(*draws, target, &RenderedLayerDraw::target);
+            if (draw == draws->end())
+            {
+                return nullptr;
+            }
+            if (draw->iridescence)
+            {
+                // 一次组合 Draw 只有一个程序摘要. Inspector 从任一参与层查询时都应指向该摘要.
+                if (layer == MaterialLayer::Iridescence)
+                {
+                    return draw->clearcoat ? &iridescenceClearcoat : &iridescence;
+                }
+                return layer == MaterialLayer::Clearcoat && draw->clearcoat ? &iridescenceClearcoat : nullptr;
+            }
             if (layer == MaterialLayer::Anisotropy)
             {
-                return draw != draws->end() && draw->anisotropy ? &anisotropy : nullptr;
+                return draw->anisotropy ? &anisotropy : nullptr;
             }
-            if (draw != draws->end() && (layer == MaterialLayer::Sheen ? draw->sheen : draw->clearcoat))
+            if ((layer == MaterialLayer::Sheen && draw->sheen) ||
+                (layer == MaterialLayer::Clearcoat && draw->clearcoat))
             {
                 if (draw->clearcoat && draw->sheen)
                 {
@@ -49,7 +63,8 @@ namespace Physara::Renderer
         {
             if (const auto *program = m_LitLayerFrame->colors.Program(target, layer))
             {
-                return RenderedMaterialColor{*program, m_LitLayerFrame->submission};
+                return RenderedMaterialColor{*program, m_LitLayerFrame->submission,
+                    program == &m_LitLayerFrame->colors.iridescenceClearcoat};
             }
         }
         return std::nullopt;
@@ -748,7 +763,8 @@ namespace Physara::Renderer
                           prepared.shadowStatistics.requestRevision, local ? std::optional{*local} : std::nullopt,
                           0, shadowWork, prepared.opaquePath, compatiblePredecessor,
                           {std::move(layerDraws), production.clearcoatColor, production.sheenColor,
-                           production.sheenClearcoatColor, production.anisotropyColor}}};
+                           production.sheenClearcoatColor, production.anisotropyColor,
+                           production.iridescenceColor, production.iridescenceClearcoatColor}}};
         m_Reason = ViewSettingReason::SubmissionPending;
         return outputs;
     }

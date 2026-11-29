@@ -227,6 +227,7 @@ namespace Physara::Renderer::Detail
         std::uint8_t coatAttributes{}; ///< 清漆颜色额外读取的流. 两套有效 UV 不同时包含第二条切线.
         std::uint8_t sheenAttributes{}; ///< sheen 两个槽额外读取的 UV, 与切线框架无关.
         std::uint8_t anisotropyAttributes{}; ///< 颜色专用的基础切线和方向图 UV.
+        std::uint8_t iridescenceAttributes{}; ///< 薄膜颜色两张数据图所需的 UV.
         std::int8_t coatNormalUv = -1; ///< 负值表示本次颜色准备无需清漆法线框架.
         MaterialColorProfile color{};
         bool iorSpecularBase{};
@@ -424,6 +425,12 @@ namespace Physara::Renderer::Detail
     static_assert(StaticAbi::SheenRoughnessTextureIndex == std::size_t(Asset::MaterialSlot::SheenRoughness));
     inline constexpr std::size_t SheenTextureCount = StaticAbi::AnisotropyTextureIndex;
     static_assert(SheenTextureCount == std::size_t(Asset::MaterialSlot::Anisotropy));
+    inline constexpr std::size_t AnisotropyTextureCount = StaticAbi::IridescenceTextureIndex;
+    static_assert(AnisotropyTextureCount == std::size_t(Asset::MaterialSlot::Iridescence));
+    static_assert(StaticAbi::IridescenceThicknessTextureIndex ==
+                  std::size_t(Asset::MaterialSlot::IridescenceThickness));
+    inline constexpr std::uint32_t IridescenceTextureSlots =
+        (1u << StaticAbi::IridescenceTextureIndex) | (1u << StaticAbi::IridescenceThicknessTextureIndex);
     static_assert(Scene::MaterialSlotCount < 32);
     inline constexpr std::size_t CoverageTextureCount = 1; ///< 覆盖配方只读取材质首槽的基色.
     inline constexpr std::size_t AuxSurfaceTextureCount = std::size_t(Asset::MaterialSlot::Normal) + 1;
@@ -434,7 +441,7 @@ namespace Physara::Renderer::Detail
         return (1u << count) - 1;
     }
 
-    /// @brief 颜色角色的采样槽集合, 图读与上传使用同一配方. 各向异性在基底槽外单独取方向槽.
+    /// @brief 颜色角色的采样槽集合, 图读与上传使用同一配方. 薄膜在基底或清漆前缀外只取强度和厚度两位.
     /// 共用颜色角色始终保留 ABI 所需的基底绑定, 无实际纹理的槽由材质准备提供占位.
     [[nodiscard]] constexpr std::uint32_t ColorTextureSlots(MaterialColorProfile profile) noexcept
     {
@@ -448,6 +455,10 @@ namespace Physara::Renderer::Detail
         case MaterialColorProfile::SheenClearcoat: return MaterialTexturePrefix(SheenTextureCount);
         case MaterialColorProfile::Anisotropy:
             return MaterialTexturePrefix(IorSpecularTextureCount) | (1u << StaticAbi::AnisotropyTextureIndex);
+        case MaterialColorProfile::Iridescence:
+            return MaterialTexturePrefix(IorSpecularTextureCount) | IridescenceTextureSlots;
+        case MaterialColorProfile::IridescenceClearcoat:
+            return MaterialTexturePrefix(ClearcoatTextureCount) | IridescenceTextureSlots;
         default: return MaterialTexturePrefix(CoreMaterialTextureCount);
         }
     }
@@ -496,6 +507,7 @@ namespace Physara::Renderer::Detail
     };
 
     /// @brief 相邻兼容状态的一次 indexed indirect 调用, 使用本 View 的实例块及参数区段.
+    /// 两个可选材质集合分别供覆盖与 SurfaceAux 使用. 空值表示该 Pass 可沿用首个 Draw 的材质集合.
     struct DrawBatch
     {
         std::size_t firstDraw; ///< 代表完整批次状态的有序表面下标.
@@ -503,6 +515,8 @@ namespace Physara::Renderer::Detail
         std::uint32_t firstCommand; ///< 参数缓冲中的记录下标.
         std::uint32_t commandCount;
         RHI::BindingSetHandle renderables;
+        MaterialBinding opaqueDepthMaterial; ///< 共享材质页, 以白图替代深度配方的基色绑定.
+        MaterialBinding opaqueAuxiliaryMaterial; ///< 共享材质页, 将辅助表面的基色绑定指向其表面图像.
     };
 
     /// @brief 本轮着色与天空所需的实际驻留产品, 保有期覆盖帧槽在途工作.
@@ -531,6 +545,7 @@ namespace Physara::Renderer::Detail
         std::shared_ptr<ConstantRow> view;
         std::optional<StaticAbi::ForwardView> viewValues;
         std::vector<std::shared_ptr<MaterialRow>> materialRows;
+        std::shared_ptr<ResidentTexture> opaqueDepthTexture; ///< 保活当前预深度或诊断绑定的白图.
         std::vector<DrawRecord> draws;
         std::vector<DrawBatch> batches;
         std::vector<std::shared_ptr<DrawBuffer>> instanceBlocks; ///< 每块从行 0 起索引, 长度固定为生成接口的容量.
@@ -589,6 +604,7 @@ namespace Physara::Renderer::Detail
         ViewResourceNeeds needs;
         // 附件不兼容的候选也保留在这里, 供选择阶段向对应请求报告具体失败.
         std::optional<OpaqueCandidate> alternate;
+        std::vector<RHI::DrawIndexedIndirectArguments> indirectArguments; ///< 有效策略的待物化参数, 与实例块同序.
         bool usesLighting = false; ///< 当前颜色存在受光表面, 包括核心屏幕光照及辅助前向光照.
         bool opaqueResourcesReady = false; ///< 选定策略已物化私有资源, 可继续绑定同一程序代.
         std::uint64_t preparationStamp{}; ///< 与 Allocation::lastUse 配对, 零表示本槽无准备或已撤回.
@@ -849,7 +865,9 @@ namespace Physara::Renderer::Detail
     /// @brief 共享合法枚举组合的 sampler, LOD 可访问范围由对应纹理层数约束.
     [[nodiscard]] RHI::SamplerHandle PrepareSampler(ForwardDevice &device, const SamplerKey &key);
     /// @brief 准备主可见集及程序键. 按诊断选择或实际受光材质决定查询范围, 再为需要重绘的层准备 caster.
+    /// 有可绘项时, 按有效策略的间接命令字节数和设备归属筛选槽内缓冲. 匹配的缓冲留给选路及失败回退.
     /// @param shadowLight 诊断时借用选中组. 空指针选择基础预览, 受光分支可从 view 取得多个组.
+    /// @pre 调用方已取得此 View 所在帧槽的安全复用资格.
     void PlanDraws(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view, PreviewMode mode,
                    const ShadowLightPlan *shadowLight);
     /// @brief 从本帧选定代取得每个批次和天空所需的句柄. 缺项报告等待或硬失败, 不创建 Pipeline.
@@ -859,10 +877,10 @@ namespace Physara::Renderer::Detail
     /// @brief 核对当前可见表面对所选表面及颜色路径所需的原生键.
     [[nodiscard]] std::optional<ForwardFailure> CheckOpaqueShaders(const ForwardDevice &device,
         const ForwardFrameData &frame, const ViewResourceNeeds &needs, LightingProgram program) noexcept;
-    /// @brief 从选定角色、CPU Froxel 和安全槽现有屏幕常量推导实际分配及写入需求.
+    /// @brief 从有效策略的间接参数、覆盖输入、屏幕常量和 CPU Froxel 推导分配及写入需求.
     [[nodiscard]] OpaqueResourceDemand OpaqueRequirements(const ForwardDevice &device, const ForwardFrameData &frame,
         const PreparedView &view, bool coreLighting, LightingProgram program) noexcept;
-    /// @brief 完成所选路径的批次划分、屏幕常量和 Froxel. 局部失败保留先前已准备的策略.
+    /// @brief 完成所选路径的批次、覆盖绑定、屏幕常量和 Froxel. 局部失败保留先前已准备的策略.
     /// @param protectedResidency 候选准入时传入其它有效策略尚未分配的容量. 有效策略直接结算实际分配.
     /// @pre 当前设备记账指向该 View, 上传批尚未封存.
     void PrepareOpaqueResources(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view,

@@ -273,6 +273,8 @@ namespace Physara::Asset
         case ImageUse::ClearcoatRoughness:
         case ImageUse::ClearcoatNormal:
         case ImageUse::Anisotropy:
+        case ImageUse::Iridescence:
+        case ImageUse::IridescenceThickness:
             return ImageSampling{ImageDomain::LinearData, AlphaMeaning::Ignored};
         case ImageUse::LinearData:
         case ImageUse::Specular:

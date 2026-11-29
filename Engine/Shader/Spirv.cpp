@@ -493,24 +493,34 @@ namespace Physara::Shader
         // 完整核对成功后才替换请求结果, 失败不能留下部分反射作为成功包消费.
         auto inputs = ReflectIo(compiler, active.stage_inputs, schema, module.stage, true);
         auto outputs = ReflectIo(compiler, active.stage_outputs, schema, module.stage, false);
-        // 合并分析会生成临时变量, 因此在采集原始 IO 和资源后执行. uint SRV 只接受无逻辑采样器的 fetch.
-        if (std::ranges::any_of(resources, [](const auto &resource) { return resource.kind == ResourceKind::Texture2DUInt; }))
+        // 合并分析会生成临时变量, 因此在采集原始 IO 和资源后执行. 配对由实际入口的 IR 决定.
+        std::vector<SampledPair> sampledPairs;
+        if (!active.separate_images.empty())
         {
             const auto dummy = compiler.build_dummy_sampler_for_combined_images();
             compiler.build_combined_image_samplers();
+            const auto address = [&](std::uint32_t id) -> ResourceAddress
+            {
+                return {compiler.get_decoration(id, spv::DecorationDescriptorSet),
+                        compiler.get_decoration(id, spv::DecorationBinding)};
+            };
             for (const auto &pair : compiler.get_combined_image_samplers())
             {
+                const bool samplerless = pair.sampler_id == dummy;
                 const auto &image = compiler.get_type_from_variable(pair.image_id);
-                if (pair.sampler_id != dummy && compiler.get_type(image.image.type).basetype == spirv_cross::SPIRType::UInt)
+                if (!samplerless && compiler.get_type(image.image.type).basetype == spirv_cross::SPIRType::UInt)
                 {
                     throw BuildError(ErrorCode::UnsupportedProfile, "Unsigned textures require samplerless texelFetch.");
                 }
+                sampledPairs.push_back({address(pair.image_id),
+                    samplerless ? std::nullopt : std::optional{address(pair.sampler_id)}});
             }
         }
         module.resources = std::move(resources);
         module.inputs = std::move(inputs);
         module.outputs = std::move(outputs);
         module.localSize = localSize;
+        module.sampledPairs = std::move(sampledPairs);
     }
     catch (const BuildError &error)
     {
