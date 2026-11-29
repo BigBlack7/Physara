@@ -1,9 +1,12 @@
 #include "Forward.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cassert>
 #include <new>
 #include <utility>
+
+#include <ImmediateGraphics.hpp>
 
 #include "../Materials/StaticGpu.hpp"
 #include "../RenderGraph/GraphRanges.hpp"
@@ -12,7 +15,7 @@
 /// @brief 在同一图中登记共享上传及各 View 的几何, 阴影深度, 天空和显示转换.
 /// 受光分支按准入组紧排深度层, 诊断只取选中组. 深度逐层写入或整体只读导入, 颜色 Pass 绑定连续数组视图.
 /// 显式表面请求先写核心 MRT, 再按辅助覆盖更新 G1, G3 和 D32. Deferred 从这些最终版本着色,
-/// 与 Forward+ 共用本 View 的 Froxel 上传. 天空和显示沿用各自的工作色版本.
+/// 与 Forward+ 共用本 View 的 Froxel 上传. 天空后的预曝光色可生成独立背景, 显示消费透明合成后的版本.
 
 namespace Physara::Renderer
 {
@@ -215,6 +218,7 @@ namespace Physara::Renderer
             view.shadow->depth = {};
         }
         view.activeLights.reset();
+        view.needs = {};
         view.alternate.reset();
         view.opaqueResourcesReady = false;
         view.lightLayout = nullptr;
@@ -424,13 +428,22 @@ namespace Physara::Renderer
         return m_Data->views[index].environment.applied;
     }
 
-    std::size_t ForwardFrame::GraphStorageBytes() const noexcept
+    std::size_t ForwardFrame::GraphStorageBytes(const std::array<bool, ForwardViewCount> &selected) const noexcept
     {
         assert(m_Data);
         // 图 arena 只保存上传回调和几个 Pass 描述. Draw 和字节另由帧槽持有.
         std::size_t bytes = 4096 * m_Data->views.size() + m_Data->uploads.writes * 256;
-        for (const auto &view : m_Data->views)
+        for (std::size_t index = 0; index < selected.size(); ++index)
         {
+            if (!selected[index])
+            {
+                continue;
+            }
+            const auto &view = m_Data->views[index];
+            if (view.needs.refractionBackground)
+            {
+                bytes += 2 * 256; // 两个小型传输 Pass 的数据、回调和对齐, 沿用上传 Pass 的预留粒度.
+            }
             if (view.needs.NeedsCoreSurface())
             {
                 bytes += view.HasAuxiliarySurface() ? 2048 : 1024; // 核心及可选辅助写入的 SceneRaster.
@@ -887,6 +900,12 @@ namespace Physara::Renderer
     try
     {
         assert(view.camera && view.reason == ViewSettingReason::None && index < ForwardViewCount);
+        if (needs.refractionBackground &&
+            (needs.surfaceOnly || view.previewShadow || mode != PreviewMode::PhysicalLighting))
+        {
+            return ForwardFailure{ViewSettingReason::InvalidViewRequest,
+                Core::BoundedText("Refraction background needs a normal Physical Lighting view")};
+        }
         if (needs.surfaceOnly && (needs.deferredLighting || alternate))
         {
             return ForwardFailure{ViewSettingReason::InvalidViewRequest,
@@ -1990,6 +2009,75 @@ namespace Physara::Renderer
             })));
     }
 
+    /// @brief 从透明前的工作色复制有效图像, 供同图消费者读取独立的线性 HDR mip 链.
+    /// 返回的只读版本继承已定义的 mip 0. 各级共用这一份背景存储.
+    static RefractionBackgroundOutput AddRefractionBackground(RenderGraph &graph, TextureId source,
+                                                               const ViewImageRect &rect)
+    {
+        static constexpr TextureRange BaseMip{};
+        const auto [width, height] = rect.extent;
+        const auto mipCount = static_cast<std::uint32_t>(std::bit_width(std::max(width, height)));
+        auto color = TakeGraph(graph.CreateTexture({.width = width, .height = height, .mipLevels = mipCount,
+            .format = WorkingFormat, .debugName = "Refraction background", .isRenderTarget = true}));
+        // 源矩形带渲染画布偏移, 目标 mip 0 的整层恰好等于矩形大小. 复制时不重采样或施加曝光.
+        struct RefractionBackgroundCopy
+        {
+            TextureId source, destination;
+            RHI::TextureSlice sourceRegion;
+        };
+        static_cast<void>(TakeGraph(graph.AddPass<RefractionBackgroundCopy>("Copy refraction background",
+            [&](PassBuilder &builder, RefractionBackgroundCopy &data)
+            {
+                color = builder.Write(color, GraphUsage::CopyDestination, {.coverage = WriteCoverage::Full}, BaseMip);
+                data = {source.AsReadOnly(), color, RHI::TextureSlice().SetOrigin(rect.x, rect.y).SetSize(width, height)};
+                return color.IsValid() && builder.Read(source, GraphUsage::CopySource, BaseMip);
+            }, +[](PassResources &resources, const RefractionBackgroundCopy &data,
+                   RHI::CommandList &commands) noexcept -> GraphFailure
+            {
+                auto *source = resources.Resolve(data.source, GraphUsage::CopySource, BaseMip);
+                auto *destination = resources.Resolve(data.destination, GraphUsage::CopyDestination, BaseMip);
+                if (source && destination)
+                {
+                    commands.CopyTexture(destination, {}, source, data.sourceRegion);
+                }
+                return std::nullopt;
+            })));
+        // 两个 Pass 分别定义基础级和其余级. 只读 mip 0 的消费者可以单独保留复制.
+        if (mipCount > 1)
+        {
+            struct RefractionBackgroundMips
+            {
+                TextureId base, generated;
+                TextureRange levels;
+            };
+            static_cast<void>(TakeGraph(graph.AddPass<RefractionBackgroundMips>("Generate refraction background mips",
+                [&](PassBuilder &builder, RefractionBackgroundMips &data)
+                {
+                    const TextureRange levels{.firstMip = 1, .mipCount = mipCount - 1};
+                    const auto base = color.AsReadOnly();
+                    if (!builder.Read(base, GraphUsage::CopySource, BaseMip))
+                    {
+                        return false;
+                    }
+                    color = builder.Write(color, GraphUsage::CopyDestination, {.coverage = WriteCoverage::Full}, levels);
+                    data = {base, color, levels};
+                    return color.IsValid();
+                }, +[](PassResources &resources, const RefractionBackgroundMips &data,
+                       RHI::CommandList &commands) noexcept -> GraphFailure
+                {
+                    auto *base = resources.Resolve(data.base, GraphUsage::CopySource, BaseMip);
+                    auto *texture = resources.Resolve(data.generated, GraphUsage::CopyDestination, data.levels);
+                    if (base && texture && !RHI::GenerateMipmaps(commands, texture, {0, data.levels.mipCount + 1, 0, 1}))
+                    {
+                        return GraphError{GraphErrorCode::ExecutionFailed,
+                            Core::BoundedText("Refraction background mip generation failed"), {}};
+                    }
+                    return std::nullopt;
+                })));
+        }
+        return {color.AsReadOnly(), rect, mipCount};
+    }
+
     /// @brief 以核心材质批次绘制同一份四附件快照, 深度与资格位显式初始化以支持池内存复用.
     static CoreGBufferOutput DeclareCoreSurface(RenderGraph &graph, SceneGraphResources &versions,
                                                 const Detail::ForwardFrameData &frame)
@@ -2328,9 +2416,16 @@ namespace Physara::Renderer
         strategy.shadeOpaque(graph, versions, frame, output, froxels);
         AddSky(graph, versions, frame, output.workingColor);
         output.lastOpaquePass = graph.Passes().back().id;
+        if (frame.needs.refractionBackground)
+        {
+            // 登记对当前工作色的读, 图据此将实际存活的复制排在 Blend 覆写之前.
+            output.refractionBackground =
+                AddRefractionBackground(graph, output.workingColor, frame.source.layout.rect);
+        }
         output.blendPass = AddSortedAlphaBlend(graph, versions, frame, output.depth, output.workingColor,
                                               output.shadowDepth);
-        output.lastWorkingPass = graph.Passes().back().id;
+        // 背景分支只写自己的纹理. 没有透明绘制时, 原工作色的生产者仍是 lastOpaquePass.
+        output.lastWorkingPass = output.blendPass.IsValid() ? output.blendPass : output.lastOpaquePass;
         // 后处理与同图读回消费同一最终工作色. D32 仍对应原不透明表面.
         const auto first = uploads.size();
         output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.workingColor,
@@ -2395,6 +2490,14 @@ namespace Physara::Renderer
     catch (const GraphError &failure)
     {
         return failure;
+    }
+
+    void ForwardFrame::AbandonGraphDeclaration() noexcept
+    {
+        assert(m_Data && m_Data->uploads.sealed);
+        // 合并页的连续字节专供旧图回调借用. 保留原始逐项载荷, 下次 Declare 会重建合并页和图内版本.
+        m_Data->uploads.merged.clear();
+        m_Data->uploads.sealed = false;
     }
 
     ViewId ForwardGraph::PassOwner(PassId pass) const noexcept

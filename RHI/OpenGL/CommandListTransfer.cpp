@@ -14,6 +14,7 @@
 
 namespace Physara::RHI::OpenGL
 {
+    // 先拒绝越界的显式区间, 再将全剩余哨兵展开为当前纹理上的确切 mip 和层数.
     bool OpenGLCommandList::TransferRange(OpenGLTexture &texture, TextureSubresourceSet requested,
                                           TextureSubresourceSet &resolved, const char *operation)
     {
@@ -450,17 +451,23 @@ namespace Physara::RHI::OpenGL
             return false;
         }
         const auto &desc = native->GetDesc();
-        if (!desc.isRenderTarget || !m_Device->GetTransferFormatSupport(desc.format, desc.dimension).mipmaps ||
-            m_Packet->useMode == UseMode::GraphManaged)
+        if (!desc.isRenderTarget || !m_Device->GetTransferFormatSupport(desc.format, desc.dimension).mipmaps)
         {
-            m_Device->Report(Operation, "Unsupported: mip generation requires a filterable color attachment and direct use");
+            m_Device->Report(Operation, "Unsupported: mip generation requires a filterable color attachment");
+            return false;
+        }
+        if (m_Packet->useMode == UseMode::GraphManaged &&
+            (desc.dimension != TextureDimension::Texture2D || desc.format != Format::RGBA16_FLOAT))
+        {
+            m_Device->Report(Operation, "Unsupported: graph mip generation requires a 2D RGBA16_FLOAT attachment");
             return false;
         }
         if (range.numMipLevels == 1)
         {
+            // 只选基础级时没有 blit, 不取得传输用途或登记 GPU 访问.
             return true;
         }
-        // 先为整条链准备外部用途. 每层的第一次 blit 读基础级, 后面的 blit 读取刚写完的前一级.
+        // 在首个 blit 前核对基础级和全部目的级. GraphManaged 使用本阶段权限, 后续 blit 依次读刚写入的级.
         auto source = range;
         source.numMipLevels = 1;
         auto dest = range;
@@ -475,6 +482,7 @@ namespace Physara::RHI::OpenGL
         {
             return false;
         }
+        // 每次 blit 覆盖完整目标级, 须解除上一 Draw 的 scissor. BlitColor 在每个成功级写回访问记录.
         m_Device->m_ContextState.ApplyBlitState(GetFormatInfo(desc.format).isSRGB);
         std::uint64_t epoch = 0;
         for (auto layer = range.baseArraySlice; layer < range.baseArraySlice + range.numArraySlices; ++layer)

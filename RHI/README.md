@@ -20,7 +20,7 @@ OpenGL.hpp 是不包含 GL/GLFW 类型的后端互操作入口. PhysaraRHIOpenGL
 | InputLayout/GraphicsPipeline | 有限 core 顶点格式和属性展开, 单样本普通图形准备. Pipeline 按跨 stage 活动 IR 紧凑分配 UBO/SSBO/pair 单元, 核对 per-stage/combined limits, lowering 为 GLSL 460 并真实 link. 同纹理不同 sampler 占不同 pair, texture-only fetch 使用设备自有 nearest/clamp sampler; 兼容性沿 FramebufferInfo 全部字段, 不含附件身份/尺寸 |
 | ComputePipeline | 单 CS 与兼容布局经同一 GLSL 460 lowering 及真实链接. UBO、SSBO、image 和组合采样密集映射到各自命名空间, 预检实际 local size、活动资源量和设备限制 |
 | CommandList | Graphics/immediate 支持上传、选层 typed clear、普通及 staging copy、等尺寸颜色 resolve、单 viewport/scissor、直接 Draw/DrawIndexed/实例、固定数量 indexed indirect/MDI 和直接 Dispatch. 活动 volatile 常量使用本 recording 最近的有效区间, push 由有效状态设置后的 `SetPushConstants` 写入 |
-| 即时录制互操作 | `ImmediateGraphics.hpp` 提供 `GenerateMipmaps` 和 `GraphRecording`. Mip 生成使用 Automatic 或 Explicit. GraphManaged 按用途、读写方向、字节区间及纹理分量核对授权. 三种路径共用 tracker 与后端发射 |
+| 即时录制互操作 | `ImmediateGraphics.hpp` 提供 `GenerateMipmaps` 和 `GraphRecording`. GraphManaged 支持在同一阶段授权基础级 CopySource 及全部目的级 CopyDest 后生成单样本 RGBA16_FLOAT 二维颜色 mip. 各录制模式共用 tracker 与后端发射 |
 | 附件分量 | RHI.hpp 的 FramebufferAttachment 增加可选 aspects, 默认使用视图格式的全部分量. OpenGL 按选中分量挂载 packed depth/stencil, 预检 FBO 完整性及 Pipeline 需要的分量 |
 | 提交/完成 | Execute 整批预检, 非空成功才发布真实 fence/flush 票据, 按即时录制时已经发出的上传、clear/copy、Draw、Dispatch 或时间戳建立完成记录. GC 零超时轮询, WaitForIdle 显式 5 秒期限. CPU Release 与 GPU 完成分开, 图形/计时依赖沿同一包保活, orphan 由 owner 建内部 fence 退休 |
 | Event/Timer | Event 捕获最后已接受的 Graphics ID, Poll 不阻塞, Wait 只等待该前缀, 单次 5 秒期限. Timer 使用可重叠的 timestamp 对, 录制被接受且双 available 后读取 GPU 秒数. 显式 Get 可在接受后有限等待, 包退休仍由提交完成权威处理 |

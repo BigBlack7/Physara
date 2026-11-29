@@ -69,6 +69,8 @@ namespace Physara::Renderer
         /// @brief 仅交付最终 GBuffer 与 D32, 调用方按需读取或导出这些图版本.
         /// 此请求跳过普通颜色与显示准备. PlanView 拒绝同时请求 DeferredLighting 或备选颜色路径.
         bool surfaceOnly = false;
+        /// @brief 正常 Physical Lighting 的后继需要采样透明前背景. 物理存储由存活的图读取驱动.
+        bool refractionBackground = false;
 
         [[nodiscard]] bool NeedsCoreSurface() const noexcept { return coreGBuffer || deferredLighting || surfaceOnly; }
         [[nodiscard]] bool NeedsEarlyDepth() const noexcept { return earlyDepth && !deferredLighting && !surfaceOnly; }
@@ -132,6 +134,17 @@ namespace Physara::Renderer
         PassId producer; ///< 最近一次定义 D32、G1、G3 的 Pass, 可能在核心生产之后.
     };
 
+    /// @brief 同一 View 在天空合成后用于折射取样的预曝光 RGBA16F 图版本. 仅供本图读取.
+    /// mip 0 保留源矩形内的 RGBA. 后续级的 RGB 表示过滤后的辐亮度, 几何覆盖与深度仍从原表面读取.
+    /// 源画布整数像素 p 的中心对应背景 UV (p + 0.5 - origin) / sourceRect.extent, origin 为矩形左上角 (x, y).
+    /// 过滤采样使用 clamp-to-edge. 声明和绑定的 mip 范围应包含 LOD 滤波会访问的相邻级.
+    struct RefractionBackgroundOutput
+    {
+        TextureId color;
+        ViewImageRect sourceRect; ///< 源渲染画布上的半开矩形. 背景纹理自身从 (0, 0) 开始.
+        std::uint32_t mipCount; ///< 包含基础级及末端的 1x1.
+    };
+
     /// @brief 本图的工作颜色, 深度及显示颜色. 读回和显示处理消费同一工作色生产者.
     /// 显示色已执行视口映射. 受光或诊断可另带实际消费的常规深度数组, 所有 TextureId 仅在本图有效.
     /// 仅表面请求交付 coreGBuffer 及其同一 depth. workingColor 和 displayColor ID 为空.
@@ -142,6 +155,8 @@ namespace Physara::Renderer
         TextureId depth; ///< 与工作色配对的主 Reverse-Z 深度. 透明颜色测试此不透明表面版本.
         TextureId displayColor;
         ForwardWorkingSource source;
+        /// 背景与 source 共用当帧相机、曝光和 View 身份. 仅显式请求的颜色图提供此版本.
+        std::optional<RefractionBackgroundOutput> refractionBackground;
         PassId depthPass; ///< 普通 Forward 的独立深度预通道. 使用最终表面 D32 时此 ID 为空.
         PassId colorPass; ///< 普通路径为 ShadeOpaque, 接续核心工作色时为辅助重画. 无辅助批次时后者为空.
         PassId lastOpaquePass; ///< 天空之后且透明之前, 保持不透明统计的阶段边界.
@@ -159,8 +174,6 @@ namespace Physara::Renderer
         }
     };
 
-    struct GraphPoolCapacity;
-
     /// @brief 持有当前 Shader 代的预览 Pipeline 与片元常量. 图回调和参数上传借用这个准备值.
     class PreparedSurfacePreview final
     {
@@ -170,8 +183,6 @@ namespace Physara::Renderer
         /// @note 返回图错误时调用方须放弃候选图, 已追加的图节点和上传不单独回滚.
         [[nodiscard]] GraphResult<TextureId> Declare(RenderGraph &graph, const ForwardOutput &source,
             std::vector<GraphUpload> &uploads) const;
-        /// @brief 预览本身新增的颜色和常量存储, 不包括既有表面.
-        [[nodiscard]] GraphPoolCapacity StorageDemand(ViewExtent extent) const noexcept;
         /// @brief 本配方的单次参数写入字节数. 深度配方无需参数写入.
         [[nodiscard]] std::size_t UploadBytes() const noexcept;
 
@@ -274,8 +285,8 @@ namespace Physara::Renderer
         [[nodiscard]] const std::optional<Core::BoundedText> &Degradation(std::size_t index = 0) const noexcept;
         /// @brief 本候选实际使用的环境角色, 与当前 PreparedView 一起交给 View.
         [[nodiscard]] const std::optional<RenderedEnvironment> &Environment(std::size_t index = 0) const noexcept;
-        /// @brief 图回调对象所需的 arena 预留量, 不含帧拥有的 Draw 容器, 像素或 GPU 存储.
-        [[nodiscard]] std::size_t GraphStorageBytes() const noexcept;
+        /// @brief 预留共享上传和本次选中 View 的图回调存储. selected 与 Declare 使用同一组路.
+        [[nodiscard]] std::size_t GraphStorageBytes(const std::array<bool, ForwardViewCount> &selected) const noexcept;
         /// @brief 返回本槽已准备的几何绘制项和活动灯表行数. 同一项供深度及颜色 Pass 消费时仍只计一次.
         [[nodiscard]] ForwardWorkCounts WorkCounts(std::size_t index = 0) const noexcept;
         /// @brief 表面和灯按该 View 计一次, 批次和参数记录分别计入存活的深度与颜色 Pass.
@@ -305,6 +316,9 @@ namespace Physara::Renderer
         /// 调用方也可按实际范围为 shadowDepth 独立声明读回.
         [[nodiscard]] GraphResult<ForwardGraph> Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
             const std::array<bool, ForwardViewCount> &selected = {true, false});
+        /// @brief 丢弃候选图专用的合并载荷, 保留已冻结的准备值以重新声明同一组场景路.
+        /// @pre 旧图及其所有 CPU 借用均已销毁, 该候选尚未开放原生命令列表.
+        void AbandonGraphDeclaration() noexcept;
         /// @brief 完整正常图获接受后, 分别确认全部所需写入均存活的存储代.
         /// @pre output 来自本次声明, plan 是接受的同图计划, 前缀提交不具备确认资格.
         void Confirm(const ForwardGraph &output, const CompiledGraphPlan &plan) noexcept;

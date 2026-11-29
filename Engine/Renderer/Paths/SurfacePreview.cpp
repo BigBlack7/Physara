@@ -11,7 +11,6 @@
 #include <SurfacePreview/Bindings.hpp>
 
 #include "../Materials/StaticGpu.hpp"
-#include "../RenderGraph/GraphResourcePool.hpp"
 
 namespace Physara::Renderer
 {
@@ -58,6 +57,7 @@ namespace Physara::Renderer
             return ForwardFailure{ViewSettingReason::SceneOutputUnavailable,
                                   Core::BoundedText("Current path has no Deferred GBuffer")};
         }
+        // 这里检查单个 View 的附件上限. 预览在图池占用多少槽, 由含实际 UI 读者的编译计划决定.
         const auto display = ResolveDisplaySettings(prepared.source.mode, view.requestedAa);
         if (const auto failure = CheckAttachments(view.layouts.render.outputExtent, view.layouts.display.outputExtent,
             display, view.layouts.render != view.layouts.display, prepared.needs, 1, true))
@@ -87,13 +87,6 @@ namespace Physara::Renderer
         const PreviewAbi::PreviewControls controls{{std::uint32_t(mode), Detail::StaticAbi::CoreDeferredEligible,
             Detail::StaticAbi::SurfaceUnlit, Detail::StaticAbi::SurfaceForwardExtension}};
         m_Controls = std::bit_cast<decltype(m_Controls)>(controls);
-    }
-
-    GraphPoolCapacity PreparedSurfacePreview::StorageDemand(ViewExtent extent) const noexcept
-    {
-        const auto bytes = UploadBytes();
-        return {std::uint64_t(extent.width) * extent.height * RHI::GetFormatInfo(Detail::DisplayFormat).bytesPerBlock +
-                bytes, bytes ? 2u : 1u};
     }
 
     std::size_t PreparedSurfacePreview::UploadBytes() const noexcept

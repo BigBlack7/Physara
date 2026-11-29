@@ -116,16 +116,20 @@ A 建议本阶段采用 M 档（GPT-6.2 Astra `high`）。T02 的预曝光背景
 <a id="d13-t02"></a>
 ### D13-T02 · 建立天空与折射背景 mip
 
+2026-11-29 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-11-29-add-refraction-background-mips/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-11-29-add-refraction-background-mips/tasks.md#archive-closeout)
+
 **职责位置：** Renderer/Paths、Passes、RenderGraph。**前置：** [D13-T01](#d13-t01)。**架构依据：** [8.8](../Architecture.md#transparency)、[9.1](../Architecture.md#temporal-contract)、[8.6](../Architecture.md#lighting)。
 
-- [ ] 固定不透明+ForwardExtension+天空的组合位置，生成折射用预曝光 HDR 背景及其 mip。
-- [ ] 按折射背景的真实采样声明图访问和 mip 生成依赖；SSR 的 ReflectionHdr 与历史深度随 D14-T04 首次接入。
-- [ ] 检查背景资源活性、曝光改变、resize/隐藏恢复、在途资源退休及采样层级，保证折射不会读写同一颜色版本。
+- [x] 固定不透明+ForwardExtension+天空的组合位置，生成折射用预曝光 HDR 背景及其 mip。
+- [x] 按折射背景的真实采样声明图访问和 mip 生成依赖；SSR 的 ReflectionHdr 与历史深度随 D14-T04 首次接入。
+- [x] 检查背景资源活性、曝光改变、resize/隐藏恢复、在途资源退休及采样层级，保证折射不会读写同一颜色版本。
 
 **完成条件：** 折射消费已完成的不透明/扩展/天空背景，背景 mip 与曝光域正确；不提前分配尚无消费者的时域历史。
 
 <a id="d13-t03"></a>
 ### D13-T03 · 实现 transmission 与折射路由
+
+**状态** D13-T02 前置已满足，待提案。 [前置验收](../../openspec/changes/archive/2026-11-29-add-refraction-background-mips/tasks.md#final-verification)
 
 **职责位置：** Asset、Materials、Shaders/Material/Lighting、Renderer/Paths。**前置：** [D13-T02](#d13-t02)。**架构依据：** [8.5](../Architecture.md#materials)、[8.8](../Architecture.md#transparency)、[8.6](../Architecture.md#lighting)。
 

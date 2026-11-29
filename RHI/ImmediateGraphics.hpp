@@ -60,6 +60,7 @@ namespace Physara::RHI
     /// @brief 同一资源在一个 Graphics 包内的 Close 状态及接受/退休事实, 不持有资源或 Device.
     /// @note 只在录制 owner 线程读取. states 按 layer 后 mip 排列, Buffer 只有一个单元.
     /// ticket 只由真实接受写入. complete 由已接受包的 fence 完成置位, unused 由未发工作的弃包退休置位.
+    /// OpenGL 为无票据的已发前缀建立的内部 fence 只用于后端退休. 此观察继续保留零票据.
     /// states 描述物理访问状态, 对应逻辑版本的内容覆盖由图所有者维护.
     struct GraphicsResourceUse
     {
@@ -92,7 +93,10 @@ namespace Physara::RHI
         }
 
         /// @brief 从 range 的基础 mip 逐级过滤选中的层或 cube 面. 单级范围成功时没有写入.
-        /// @note 使用 Automatic 或已提交用途的 Explicit 录制. 基础级需 CopySource, 后续级需 CopyDest.
+        /// @pre 调用方已定义选中的基础级. 多级生成从基础级 CopySource 读取, 向其余级 CopyDest 写入.
+        /// Automatic 推导用途, Explicit 消费已提交状态. OpenGL 的 GraphManaged 还要求当前 Pass 授权两个范围,
+        /// 且资源为可过滤的单样本 RGBA16_FLOAT 二维颜色附件.
+        /// @return false 表示未完成整段生成. 原生过滤中途失败时, 已发前缀随原录制保活.
         [[nodiscard]] virtual bool GenerateMipmaps(Texture *texture, TextureSubresourceSet range) = 0;
 
     private:
