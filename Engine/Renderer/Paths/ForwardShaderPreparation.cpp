@@ -118,16 +118,17 @@ namespace Physara::Renderer::Detail
 
     /// @brief 核对必需的活动 IO. 当角色限定完整接口时, 同时拒绝布局未提供的额外属性或插值.
     static std::optional<Shader::Failure> CheckLayerIo(const Shader::ShaderModule &module,
-        std::span<const std::string_view> names, std::string_view layer, bool input, bool exact = false) noexcept
+        std::span<const std::string_view> names, std::string_view program, bool input, bool exact = false) noexcept
     {
         const auto &active = input ? module.inputs : module.outputs;
         const auto issue = [&](std::string_view reason, std::string_view name)
         {
-            Core::BoundedText text(module.sourcePath);
+            Core::BoundedText text(program);
+            text.Append(" - ");
+            text.Append(module.sourcePath);
             text.Append(module.stage == Shader::Stage::Vertex ? " [vertex]: " : " [fragment]: ");
             text.Append(reason);
-            text.Append(layer);
-            text.Append(input ? " input: " : " output: ");
+            text.Append(input ? "input: " : "output: ");
             text.Append(name);
             return Shader::Failure{Shader::ErrorCode::InterfaceMismatch, {.description = text}};
         };
@@ -151,25 +152,32 @@ namespace Physara::Renderer::Detail
         return std::nullopt;
     }
 
+    using MaterialSampleNames = std::array<std::string_view, 2>;
+    static constexpr std::array SpecularSamples{
+        MaterialSampleNames{"specularImage", "specularSampler"},
+        MaterialSampleNames{"specularColorImage", "specularColorSampler"}};
     static constexpr std::array IridescenceSamples{
-        std::array<std::string_view, 2>{"iridescenceImage", "iridescenceSampler"},
-        std::array<std::string_view, 2>{"iridescenceThicknessImage", "iridescenceThicknessSampler"}};
+        MaterialSampleNames{"iridescenceImage", "iridescenceSampler"},
+        MaterialSampleNames{"iridescenceThicknessImage", "iridescenceThicknessSampler"}};
 
-    /// @brief 已核对四个片元资源均活跃. 每张图及其 sampler 只允许出现在本槽的实际 IR 采样对中.
-    static std::optional<Shader::Failure> CheckIridescencePairs(const Shader::ShaderModule &fragment) noexcept
+    /// @brief 每张图及其 sampler 只允许出现在本槽的实际 IR 采样对中.
+    /// @pre 已核对 samples 中标明的资源都是此角色的活动片元资源.
+    static std::optional<Shader::Failure> CheckMaterialSamplePairs(const Shader::ShaderModule &fragment,
+        std::string_view program, std::span<const MaterialSampleNames> samples) noexcept
     {
         const auto address = [&](std::string_view name)
         {
             const auto &resource = *std::ranges::find(fragment.resources, name, &Shader::ResourceReflection::name);
             return Shader::ResourceAddress{resource.set, resource.binding};
         };
-        for (const auto &[imageName, samplerName] : IridescenceSamples)
+        for (const auto &[imageName, samplerName] : samples)
         {
             const auto image = address(imageName);
             const auto sampler = address(samplerName);
             bool found = false;
             for (const auto &pair : fragment.sampledPairs)
             {
+                // 正确配对和交叉配对可能同时活跃. 即使已找到本槽, 仍须检查余下的采样操作.
                 const bool sameImage = pair.image == image;
                 const bool sameSampler = pair.sampler == sampler;
                 if (sameImage != sameSampler)
@@ -181,7 +189,9 @@ namespace Physara::Renderer::Detail
             }
             if (!found)
             {
-                Core::BoundedText issue(fragment.sourcePath);
+                Core::BoundedText issue(program);
+                issue.Append(" - ");
+                issue.Append(fragment.sourcePath);
                 issue.Append(" [fragment]: ");
                 issue.Append(imageName);
                 issue.Append(" must be sampled exclusively with ");
@@ -204,16 +214,18 @@ namespace Physara::Renderer::Detail
         const auto groups = OpaqueProgramResources(role);
         const bool perPass = std::ranges::any_of(groups, [](const auto &group) { return group.set == 3; });
         const bool froxels = IsFroxelProgram(role);
+        const bool iorSpecular = Shader::IsIorSpecularProgram(role);
         const bool clearcoat = Shader::UsesClearcoatFrame(role);
         const bool sheen = Shader::IsSheenProgram(role);
         const bool anisotropy = Shader::IsAnisotropyProgram(role);
         const bool iridescence = Shader::IsIridescenceProgram(role);
+        const bool extendedColor = iorSpecular || clearcoat || sheen || anisotropy || iridescence;
         const bool aux = role == ProductShader::StaticSurfaceAux;
         const auto attachments = SurfaceAttachments(role);
         for (const auto &module : package.modules)
         {
             const bool fragment = module.stage == Shader::Stage::Fragment;
-            if (clearcoat || sheen || anisotropy || iridescence)
+            if (extendedColor)
             {
                 // 完整颜色配方保留两套 UV 及表面/照明插值. 清漆组合再取得自身切线及其跨阶段传递.
                 static constexpr std::array<std::string_view, 7> Attributes{
@@ -223,17 +235,15 @@ namespace Physara::Renderer::Detail
                     "vLightingOffsetLow", "vMaterialRow", "vCoatTangent"};
                 const auto attributes = std::span(Attributes).first(Attributes.size() - (clearcoat ? 0u : 1u));
                 const auto varyings = std::span(Varyings).first(Varyings.size() - (clearcoat ? 0u : 1u));
-                const auto *layer = iridescence ? "iridescence" :
-                    clearcoat ? "clearcoat" : sheen ? "sheen" : "anisotropy";
                 if (const auto failure = CheckLayerIo(module, fragment ? varyings : attributes,
-                                                      layer, true, iridescence))
+                                                      package.productName, true, iridescence))
                 {
                     return failure;
                 }
                 if (!fragment)
                 {
                     // 生成顶点接口还保留未被片元消费的声明. 传递到片元的集合由上方的活动输入检查限定.
-                    if (const auto failure = CheckLayerIo(module, varyings, layer, false))
+                    if (const auto failure = CheckLayerIo(module, varyings, package.productName, false))
                     {
                         return failure;
                     }
@@ -243,7 +253,7 @@ namespace Physara::Renderer::Detail
                     // 世界空间两轴由顶点写出并在片元插值. 两端分别检查, 以便将缺项定位到对应阶段.
                     static constexpr std::array<std::string_view, 2> DirectionFrame{
                         "vAnisotropyTangent", "vAnisotropyBitangent"};
-                    if (const auto failure = CheckLayerIo(module, DirectionFrame, layer, fragment))
+                    if (const auto failure = CheckLayerIo(module, DirectionFrame, package.productName, fragment))
                     {
                         return failure;
                     }
@@ -323,16 +333,19 @@ namespace Physara::Renderer::Detail
                 "materialRows", "baseColorImage", "baseColorSampler", "metallicRoughnessImage",
                 "metallicRoughnessSampler", "normalImage", "normalSampler", "occlusionImage",
                 "occlusionSampler", "emissiveImage", "emissiveSampler"};
-            // 扩展颜色片元即使绘制无贴图的实例也使用同一结构角色, 准入时须核对两个图像及各自的 sampler.
-            static constexpr auto IorSpecularMaterial = []
+            static constexpr auto withSamples = []<std::size_t N, std::size_t M>(
+                const std::array<std::string_view, N> &base, const std::array<MaterialSampleNames, M> &samples)
             {
-                constexpr std::array<std::string_view, 4> extra{
-                    "specularImage", "specularSampler", "specularColorImage", "specularColorSampler"};
-                std::array<std::string_view, ColorMaterial.size() + extra.size()> all{};
-                std::ranges::copy(ColorMaterial, all.begin());
-                std::ranges::copy(extra, all.begin() + ColorMaterial.size());
+                std::array<std::string_view, N + 2 * M> all{};
+                auto next = std::ranges::copy(base, all.begin()).out;
+                for (const auto &names : samples)
+                {
+                    next = std::ranges::copy(names, next).out;
+                }
                 return all;
-            }();
+            };
+            // 扩展颜色片元即使绘制无贴图的实例也使用同一结构角色.
+            static constexpr auto IorSpecularMaterial = withSamples(ColorMaterial, SpecularSamples);
             static constexpr auto ClearcoatMaterial = []
             {
                 constexpr std::array<std::string_view, 6> extra{"clearcoatImage", "clearcoatSampler",
@@ -362,19 +375,9 @@ namespace Physara::Renderer::Detail
                 all.back() = "anisotropySampler";
                 return all;
             }();
-            static constexpr auto withIridescence = []<std::size_t N>(const std::array<std::string_view, N> &base)
-            {
-                std::array<std::string_view, N + 2 * IridescenceSamples.size()> all{};
-                auto next = std::ranges::copy(base, all.begin()).out;
-                for (const auto &names : IridescenceSamples)
-                {
-                    next = std::ranges::copy(names, next).out;
-                }
-                return all;
-            };
             // 薄膜角色可在运行时选择 IOR/specular 基底. 四个薄膜名称对应两个图像和两个 sampler.
-            static constexpr auto IridescenceMaterial = withIridescence(IorSpecularMaterial);
-            static constexpr auto IridescenceClearcoatMaterial = withIridescence(ClearcoatMaterial);
+            static constexpr auto IridescenceMaterial = withSamples(IorSpecularMaterial, IridescenceSamples);
+            static constexpr auto IridescenceClearcoatMaterial = withSamples(ClearcoatMaterial, IridescenceSamples);
             std::span<const std::string_view> material = ColorMaterial;
             if (iridescence)
             {
@@ -394,7 +397,7 @@ namespace Physara::Renderer::Detail
             {
                 material = AnisotropyMaterial;
             }
-            else if (Shader::IsIorSpecularProgram(role))
+            else if (iorSpecular)
             {
                 material = IorSpecularMaterial;
             }
@@ -407,13 +410,20 @@ namespace Physara::Renderer::Detail
             {
                 return failure;
             }
-            if (iridescence)
+            if (extendedColor)
             {
                 const auto fragment = std::ranges::find(package.modules, Shader::Stage::Fragment,
                                                         &Shader::ShaderModule::stage);
-                if (const auto failure = CheckIridescencePairs(*fragment))
+                if (const auto failure = CheckMaterialSamplePairs(*fragment, package.productName, SpecularSamples))
                 {
                     return failure;
+                }
+                if (iridescence)
+                {
+                    if (const auto failure = CheckMaterialSamplePairs(*fragment, package.productName, IridescenceSamples))
+                    {
+                        return failure;
+                    }
                 }
             }
         }
@@ -857,7 +867,7 @@ namespace Physara::Renderer::Detail
         device.candidateShaders = std::move(candidate);
     }
 
-    /// @brief 用本轮剩余额度验证变化的 sheen、anisotropy 与 iridescence 包, 包括未选角色.
+    /// @brief 用本轮剩余额度验证变化的各扩展受光包, 包括未选角色.
     /// 临时阶段对象在每次预检结束时释放.
     static void AdvanceCandidateAdmission(ForwardDevice &device, std::optional<ShaderPipelineRequest> &checking)
     {
@@ -865,7 +875,8 @@ namespace Physara::Renderer::Detail
         if (!input.nextBinding)
         {
             CheckCandidatePackages(device, checking);
-            input.nextBinding = std::size_t(ProductShader::StaticForwardSheen);
+            // 产品目录自 IOR/specular 起连续排列全部扩展颜色角色, 未被当前 View 选中的变化包也要预检.
+            input.nextBinding = std::size_t(ProductShader::StaticForwardIorSpecular);
         }
 
         const auto programs = Shader::ProductPrograms();
@@ -880,6 +891,7 @@ namespace Physara::Renderer::Detail
             }
             if (device.shaderStatistics.started >= device.shaderStatistics.budget)
             {
+                // 游标仍指向尚未检查的包. 下个帧前轮次从同一角色接续.
                 return;
             }
 

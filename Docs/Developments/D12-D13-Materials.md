@@ -81,20 +81,24 @@ D12-T03 已验收并归档。 [最终验证](../../openspec/changes/archive/2026
 
 **职责位置：** Engine/Asset、Renderer、Editor、Engine/Shader。**前置：** [D12-T02](#d12-t02)、[D12-T03](#d12-t03)、[D12-T04](#d12-t04)、[D12-T05](#d12-t05)。**架构依据：** [8.5](../Architecture.md#materials)、[12.1](../Architecture.md#tests)、[5.7](../Architecture.md#plan-readiness)。
 
-- [ ] 按标准排斥/叠层规则建立有限合法组合与非法组合场景，覆盖已支持 texture_transform/emissive_strength/unlit。
-- [ ] 在三路径中比较直接光、IBL、阴影、SurfaceAux 遮挡、depth；核对变体规模及绑定 limits。
-- [ ] 更新导入/渲染 capability 与面板，启用扩展需要完整就绪；编译失败保持旧有效代而不半发布。
+D12-T06 已验收并归档。[最终验证](../../openspec/changes/archive/2026-11-29-verify-opaque-material-combinations/tasks.md#final-verification) · [归档记录](../../openspec/changes/archive/2026-11-29-verify-opaque-material-combinations/tasks.md#archive-closeout)
+
+- [x] 按标准排斥/叠层规则建立有限合法组合与非法组合场景，覆盖已支持 texture_transform/emissive_strength/unlit。
+- [x] 在三路径中比较直接光、IBL、阴影、SurfaceAux 遮挡、depth；核对变体规模及绑定 limits。
+- [x] 更新导入/渲染 capability 与面板，启用扩展需要完整就绪；编译失败保持旧有效代而不半发布。
 
 **完成条件：** 单项扩展与声明可用组合有真实证据；未声明组合有明确处理，后续透射复用同一模型合同。
 
-**D12 阶段出口：** 目标不透明扩展均完成导入、ABI、直接光、IBL、三路径路由、覆盖/历史失效 和参考图；能力表只声明已通过的组合。
+**D12 阶段出口已通过。** 目标不透明扩展的导入、ABI、直接光、IBL、三路径路由、覆盖与历史失效及参考图已完成验收。[组合与能力证据](../../openspec/changes/archive/2026-11-29-verify-opaque-material-combinations/tasks.md#local-capability-results)
 
 <a id="dev-d13"></a>
 ## D13 · 完成透明覆盖和物理透射
 
-**性质：** 基线。**入口：** [D12](#dev-d12) 的阶段出口通过。
+**性质：** 基线。**入口：** [D12](#dev-d12) 的阶段出口已通过，首个工作包为 [D13-T01](#d13-t01)。[入口证据](../../openspec/changes/archive/2026-11-29-verify-opaque-material-combinations/tasks.md#final-verification)
 
 **阶段目标：** 把核心 alpha blend 与 transmission/volume/dispersion 放入统一 HDR 合成，维持表面、历史和选择语义。
+
+A 建议本阶段采用 M 档（GPT-6.2 Astra `high`）。T02 的预曝光背景版本、mip 图依赖与 T03 的折射取样直接相连。T06 要在三条不透明路径上复核同一透明合成顺序、覆盖和在途资源行为。实际调度由维护者确定。[透明链合同](../Architecture.md#transparency) · [开发档位依据](AgentModels.md#development-tier)
 
 <a id="d13-t01"></a>
 ### D13-T01 · 实现稳定排序 alpha blend

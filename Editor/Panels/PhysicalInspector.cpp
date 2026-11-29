@@ -263,64 +263,126 @@ namespace Physara::Editor::Detail
         ImGui::TreePop();
     }
 
-    /// @brief 展示所选固定实例的叠层准备和正常受光票据. 诊断期间从 View 查询保留的实际 Draw 身份.
-    static void DrawLayerOutput(const Scene::Scene &scene, const Renderer::View &view,
-        const Renderer::RenderedMaterialTarget &target, Renderer::MaterialLayer profile)
+    /// @brief 读取固定源材质的 CPU 事实. 实例后来启用的同名层不覆盖导入时的降级.
+    static void DrawSourceExtensions(const Asset::ModelRecord &model, std::uint32_t materialIndex)
     {
-        static constexpr std::array Names{"Clearcoat", "Sheen", "Anisotropy", "Iridescence"};
-        static constexpr std::array LowerNames{"clearcoat", "sheen", "anisotropy", "iridescence"};
-        const auto index = static_cast<std::size_t>(profile);
-        const auto *layer = Names[index];
-        const auto *layerLower = LowerNames[index];
+        using Support = Asset::SourceExtensionSupport;
+        const auto &material = model.materials[materialIndex];
+        const auto extensions = Asset::SourceExtensions(model, materialIndex);
+        for (std::size_t i = 0; i < extensions.size(); ++i)
+        {
+            const auto support = extensions[i];
+            if (support == Support::Absent)
+            {
+                continue;
+            }
+            const auto name = Asset::ModelExtensionNames[i];
+            const bool legacy = i == std::size_t(Asset::ModelExtension::SpecularGlossiness);
+            const char *status = legacy ? "Optional source profile omitted (using core glTF inputs)" :
+                support == Support::Validated ? "CPU validated" :
+                (support == Support::Inactive ? "No active source effect" : "Optional source layer omitted");
+            ImGui::TextWrapped("%.*s - %s", static_cast<int>(name.size()), name.data(), status);
+        }
+        using Fallback = Asset::AnisotropySourceFallback;
+        if (material.anisotropySourceFallback != Fallback::None)
+        {
+            const char *layer = material.anisotropySourceFallback == Fallback::Clearcoat ? "clearcoat" : "active sheen";
+            ImGui::TextWrapped("Source anisotropy omitted because this material combines it with %s.", layer);
+        }
+        if (const auto *reason = Asset::IridescenceConflictReason(material.iridescenceSourceFallback))
+        {
+            ImGui::TextWrapped("Source iridescence omitted. %s.", reason);
+        }
+    }
+
+    /// @brief 同时展示已接受的视口输出、当前 View 的准备状态和选中目标的正常颜色回执.
+    static void DrawMaterialDelivery(const Scene::Scene &scene, const Renderer::View &view,
+                                     const Renderer::RenderedMaterialTarget &target)
+    {
+        static constexpr std::array Profiles{"core", "IOR/specular", "clearcoat", "sheen", "sheen + clearcoat",
+            "anisotropy", "iridescence", "iridescence + clearcoat"};
+        static constexpr std::array Paths{"Forward", "Forward+", "Deferred"};
         const auto preview = view.Preview();
+        const bool litPreview = Renderer::IsLitPreview(preview);
         const auto *current = view.AcceptedScenePreview();
-        const bool matchesRequest = current && current->scene == scene.Id() &&
+        const auto last = view.LastLayerColor(target);
+        const bool sameScene = current && current->scene == scene.Id();
+        const bool matchesRequest = sameScene &&
             current->contentRevision == scene.Versions().renderContent &&
             current->documentRevision == view.DocumentRevision() && current->mode == preview &&
             current->shadowRequestRevision == view.ShadowRequestRevision();
-        // 阴影诊断保留基础受光模式. 依据实际显示的诊断类型和请求代, 区分切换前的旧帧与同代退路.
-        const bool displaysShadow = current && (current->directionalCascades || current->localShadow);
+        const bool displaysShadow = sameScene && (current->directionalCascades || current->localShadow);
+        const bool displaysDiagnostic = sameScene && (displaysShadow || !Renderer::IsLitPreview(current->mode));
+        // 回退路径也能为当前文档代提交正常颜色. 查询目标参绘结果时使用回执中的路径和票据.
+        const bool matchesColorPlan = matchesRequest && litPreview && !displaysShadow;
         const bool requestsShadow = !std::holds_alternative<std::monostate>(view.RequestedShadowDiagnostic());
-        if (requestsShadow && !matchesRequest)
+        // 只显示本轮普通受光实际报告的状态. 已接受的诊断及历史颜色有各自的票据.
+        const auto status = view.OpaqueSettings(scene.Id());
+        if (view.HasAcceptedTestPattern())
         {
-            ImGui::TextUnformatted("Waiting for the requested shadow diagnostic.");
+            ImGui::TextUnformatted("Accepted viewport output - test pattern");
         }
-        else if (requestsShadow && displaysShadow)
+        else if (displaysDiagnostic)
         {
-            ImGui::TextWrapped("%s diagnostic is active.", ScenePreviewName(*current));
+            ImGui::TextWrapped("Accepted viewport preview - %s (frame %llu)", ScenePreviewName(*current),
+                               static_cast<unsigned long long>(current->submission));
+            ImGui::TextUnformatted(last ? "Regular material color is reported from the last lighting frame." :
+                                           "No accepted normal lighting color for this primitive.");
         }
-        else if (!Renderer::IsLitPreview(preview))
+
+        // 阴影诊断不可用时, Runtime 仍可准备常规受光. 两条状态分别读取各自的事实.
+        if (requestsShadow && !(matchesRequest && displaysShadow))
         {
-            ImGui::TextWrapped("%s preview does not request %s lighting.",
-                               PreviewNames[static_cast<std::size_t>(preview)], layerLower);
+            ImGui::TextUnformatted(view.RequestedShadows().enabled ? "Waiting for the requested shadow diagnostic." :
+                                   "Shadow diagnostic unavailable - shadows are disabled.");
         }
-        else
+        if (status.HasPreparationIssue())
         {
-            const auto status = view.OpaqueSettings(scene.Id());
+            ImGui::TextWrapped("View color preparation (%s) - %s", Paths[std::size_t(status.requested)],
+                               ViewStatus(status.reason));
             if (status.detail)
             {
-                ImGui::TextWrapped("%s view preparation: %s", layer, status.detail->View().data());
-            }
-            else if (!matchesRequest || displaysShadow || current->opaquePath != status.requested)
-            {
-                ImGui::Text("%s view is awaiting a matching lit frame.", layer);
-            }
-            else if (!current->layerColors.Program(target, profile))
-            {
-                ImGui::Text("The accepted lit frame has no %s color for this primitive.", layerLower);
+                ImGui::TextWrapped("View detail - %s", status.detail->View().data());
             }
         }
-        if (const auto last = view.LastLayerColor(target, profile))
+        else if (litPreview && !requestsShadow && (!matchesColorPlan || current->opaquePath != status.requested))
         {
-            const auto *accepted = last->iridescenceClearcoat ? "iridescence + clearcoat" : layerLower;
-            ImGui::Text("Last %s color: %.12s (frame %llu)", accepted, last->program.data(),
+            ImGui::TextUnformatted("Waiting for a matching normal color frame.");
+        }
+
+        // 跳过项属于实际接受的颜色计划. 路径请求的失败不改变它的目标、路径或票据归属.
+        if (matchesColorPlan && (!last || last->submission != current->submission))
+        {
+            ImGui::TextWrapped("This primitive did not participate in the accepted color plan. %s, frame %llu.",
+                               Paths[std::size_t(current->opaquePath)],
+                               static_cast<unsigned long long>(current->submission));
+            if (const auto reason = current->layerColors.SkipReason(target))
+            {
+                using enum Renderer::MaterialDrawSkipReason;
+                switch (*reason)
+                {
+                case UnsupportedBlend: ImGui::TextUnformatted("alphaMode BLEND is unsupported"); break;
+                case ObjectTransform: ImGui::TextUnformatted("Object transform is unsupported"); break;
+                case TangentFrame: ImGui::TextUnformatted("Required tangent frame is unavailable"); break;
+                }
+            }
+        }
+        if (last)
+        {
+            const auto *profile = last->unlit ? "Unlit base" : Profiles[std::size_t(last->profile)];
+            ImGui::Text("Last %s color: %.12s (frame %llu)", profile, last->program.data(),
                         static_cast<unsigned long long>(last->submission));
+            ImGui::Text("%s / Shader generation %llu%s", Paths[std::size_t(last->path)],
+                        static_cast<unsigned long long>(last->shaderGeneration),
+                        last->iorSpecularBase && last->profile != Renderer::MaterialColorProfile::IorSpecular ?
+                            " / IOR/specular base" : "");
         }
     }
 
     /// @brief 逐槽读取有效表面, 同源的其它实例不参与本次意图构建.
     static void DrawSurface(const Scene::Scene &scene, SurfaceTarget target, const Scene::EntityRecord &record,
-                            const Asset::ModelPrimitive &primitive, WorkspaceFrame &frame, const Renderer::View *view)
+                            const Asset::ModelPrimitive &primitive, const Asset::ModelRecord &model,
+                            WorkspaceFrame &frame, const Renderer::View *view)
     {
         const auto effective = scene.Material(target.entity, target.primitive);
         if (!effective)
@@ -330,19 +392,18 @@ namespace Physara::Editor::Detail
         const auto *over = FindSurfaceOverride(record, target.primitive);
         const auto &value = effective->values;
         const auto sparse = over ? over->material : Scene::MaterialOverride{};
-        const Renderer::RenderedMaterialTarget rendered{target.entity, target.model, target.revision, target.primitive};
-        using Layer = Renderer::MaterialLayer;
         using Material = Scene::MaterialOverride;
-        using SourceFallback = Asset::AnisotropySourceFallback;
         constexpr auto DirectionSlot = std::size_t(Asset::MaterialSlot::Anisotropy);
-        constexpr auto FilmSlot = std::size_t(Asset::MaterialSlot::Iridescence);
-        constexpr auto FilmThicknessSlot = std::size_t(Asset::MaterialSlot::IridescenceThickness);
         constexpr auto NormalSlot = std::size_t(Asset::MaterialSlot::Normal);
-        if (value.anisotropySourceFallback != SourceFallback::None)
+        // 源状态取自固定模型. 请求使用当前实例合成值, 最近颜色以同一实体及源槽向 View 查询.
+        DrawSourceExtensions(model, primitive.material);
+        ImGui::Text("Requested material: %s%s%s%s%s",
+            value.unlit ? "Unlit base" : (effective->iorSpecular ? "IOR/specular base" : "Metallic-roughness base"),
+            effective->sheen ? " + sheen" : "", effective->anisotropy ? " + anisotropy" : "",
+            effective->iridescence ? " + iridescence" : "", effective->clearcoat ? " + clearcoat" : "");
+        if (view)
         {
-            const char *layer =
-                value.anisotropySourceFallback == SourceFallback::Clearcoat ? "clearcoat" : "active sheen";
-            ImGui::TextWrapped("Source anisotropy omitted because this material combines it with %s.", layer);
+            DrawMaterialDelivery(scene, *view, {target.entity, target.model, target.revision, target.primitive});
         }
         // 零强度也可有独立的旋转或槽覆盖. 保留这些编辑入口, 以便用户逐项清除并恢复继承.
         const bool hasAnisotropy = value.hasAnisotropyExtension || sparse.anisotropyStrength ||
@@ -352,54 +413,6 @@ namespace Physara::Editor::Detail
         const bool editAnisotropy = editIridescence &&
             (hasAnisotropy || (!effective->clearcoat && !effective->sheen && !effective->iridescence &&
                 (primitive.hasSourceTangent || effective->textures[NormalSlot])));
-        if (hasAnisotropy || (view && view->LastLayerColor(rendered, Layer::Anisotropy)))
-        {
-            ImGui::TextUnformatted(effective->anisotropy ? "Anisotropy lighting profile" : "Anisotropy strength is zero.");
-            if (view)
-            {
-                DrawLayerOutput(scene, *view, rendered, Layer::Anisotropy);
-            }
-        }
-        // 降级原因属于固定源材质. 当前实例可在编辑其它层后启用新的薄膜覆盖, 两项需分别展示.
-        if (const auto *reason = Asset::IridescenceConflictReason(value.iridescenceSourceFallback))
-        {
-            ImGui::TextWrapped("Source iridescence omitted. %s.", reason);
-        }
-        const bool hasIridescence = value.hasIridescenceExtension || sparse.iridescenceFactor ||
-            sparse.iridescenceIor || sparse.iridescenceThicknessMinimum || sparse.iridescenceThicknessMaximum ||
-            (over && (over->textures[FilmSlot] || over->textures[FilmThicknessSlot]));
-        if (hasIridescence || (view && view->LastLayerColor(rendered, Layer::Iridescence)))
-        {
-            ImGui::TextUnformatted(effective->iridescence ? "Iridescence lighting profile" :
-                                                          "Iridescence effective factor or thickness is zero.");
-            if (view)
-            {
-                DrawLayerOutput(scene, *view, rendered, Layer::Iridescence);
-            }
-        }
-        if (effective->iorSpecular)
-        {
-            ImGui::TextUnformatted("IOR/specular lighting profile");
-        }
-        if (effective->clearcoat)
-        {
-            ImGui::TextUnformatted("Clearcoat lighting profile");
-            if (view)
-            {
-                DrawLayerOutput(scene, *view, rendered, Renderer::MaterialLayer::Clearcoat);
-            }
-        }
-        constexpr auto SheenColor = std::size_t(Asset::MaterialSlot::SheenColor);
-        constexpr auto SheenRoughness = std::size_t(Asset::MaterialSlot::SheenRoughness);
-        if (value.hasSheenExtension || sparse.sheenColorFactor || sparse.sheenRoughnessFactor ||
-            (over && (over->textures[SheenColor] || over->textures[SheenRoughness])))
-        {
-            ImGui::TextUnformatted(effective->sheen ? "Sheen lighting profile" : "Sheen color factor is zero.");
-            if (view)
-            {
-                DrawLayerOutput(scene, *view, rendered, Renderer::MaterialLayer::Sheen);
-            }
-        }
         DrawMaterialField("Base color (linear RGBA)", target, &Material::baseColor, sparse, value.baseColor, frame);
         if (!value.unlit)
         {
@@ -673,7 +686,7 @@ namespace Physara::Editor::Detail
                         if (ImGui::TreeNode("Surface", "Primitive %u", primitive.sourceSlot))
                         {
                             DrawSurface(scene, {*selected, model.asset, model.revision, primitive.sourceSlot},
-                                        entity->record, primitive, frame, view);
+                                        entity->record, primitive, model, frame, view);
                             ImGui::TreePop();
                         }
                         ImGui::PopID();

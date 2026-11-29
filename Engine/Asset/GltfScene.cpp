@@ -10,13 +10,9 @@
 
 namespace Physara::Asset::Gltf
 {
-    /// @brief 扩展声明是文件级合同, 不随当前选择的 scene 变更.
-    static void ReportSupport(const Json &root, Core::BoundedText &report)
+    /// @brief 校验全文件扩展声明, 已知扩展的实际支持在选定场景解码后报告.
+    static void ReadExtensionDeclarations(const Json &root, ModelRecord &record)
     {
-        constexpr std::array<std::string_view, 10> Supported{
-            "KHR_lights_punctual", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_texture_transform",
-            "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_materials_sheen",
-            "KHR_materials_anisotropy", "KHR_materials_iridescence"};
         const auto used = root.Field("extensionsUsed");
         std::set<std::string_view> names;
         for (std::size_t i = 0; i < used.Size(); ++i)
@@ -38,30 +34,41 @@ namespace Physara::Asset::Gltf
             {
                 field.Error("Required extensions must be unique and declared in extensionsUsed");
             }
-            if (std::ranges::find(Supported, name) == Supported.end())
+            const auto known = std::ranges::find(ModelExtensionNames, name);
+            // 旧镜面模型只支持 optional 核心回退, 加入报告目录不改变 required 的准入.
+            if (known == ModelExtensionNames.end() ||
+                known == ModelExtensionNames.begin() + std::size_t(ModelExtension::SpecularGlossiness))
             {
                 Core::BoundedText detail("Unsupported required extension ");
                 detail.Append(name);
                 field.Error(detail.View(), AssetError::UnsupportedModel);
             }
+            record.declaredExtensions[static_cast<std::size_t>(known - ModelExtensionNames.begin())] =
+                ModelExtensionDeclaration::Required;
         }
+        auto &report = record.supportReport;
         if (root.Field("animations").Size() != 0)
         {
             report.Append("Animation channels are not played; using initial node transforms");
         }
         for (const auto name : names)
         {
-            // 此扩展的报告在所选材质和几何完成检查后填写.
-            if (name == "KHR_materials_anisotropy" || name == "KHR_materials_iridescence")
+            // used 包括 required. 只有尚未记录的已知名称才按 optional 保存.
+            if (const auto known = std::ranges::find(ModelExtensionNames, name); known != ModelExtensionNames.end())
             {
+                auto &declaration = record.declaredExtensions[
+                    static_cast<std::size_t>(known - ModelExtensionNames.begin())];
+                if (declaration == ModelExtensionDeclaration::Absent)
+                {
+                    declaration = ModelExtensionDeclaration::Optional;
+                }
                 continue;
             }
             if (!report.View().empty())
             {
                 report.Append("\n");
             }
-            report.Append(std::ranges::find(Supported, name) != Supported.end() ?
-                "Supported CPU extension: " : "Optional extension ignored; using core fallback: ");
+            report.Append("Optional extension ignored; using core fallback: ");
             report.Append(name);
         }
     }
@@ -145,7 +152,7 @@ namespace Physara::Asset::Gltf
     /// @brief 先解析所选根, 按源顺序迭代遍历. 任何二次到达均构成环或多父.
     void SelectScene(const Json &root, ModelImportOptions options, std::stop_token stop, ModelRecord &record)
     {
-        ReportSupport(root, record.supportReport);
+        ReadExtensionDeclarations(root, record);
         const auto scenes = root.Field("scenes");
         const auto defaultScene = root.Field("scene");
         if (options.scene)

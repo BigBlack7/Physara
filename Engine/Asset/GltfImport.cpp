@@ -4,13 +4,160 @@
 /// @brief 先收集静态模型全部有效输入并比较指纹, 内容变化后才分配几何和像素候选.
 
 #include <algorithm>
+#include <span>
 #include <utility>
 
 #include "GltfGeometry.hpp"
 #include "GltfScene.hpp"
 
+namespace Physara::Asset
+{
+    SourceMaterialExtensions SourceExtensions(const ModelRecord &model, std::size_t materialIndex) noexcept
+    {
+        using Support = SourceExtensionSupport;
+        using Extension = ModelExtension;
+        using Slot = MaterialSlot;
+        const auto &material = model.materials[materialIndex];
+        SourceMaterialExtensions result{};
+        // 局部回退会清掉保留标记和因子. 先读回退原因, 才能与源材质从未声明该层的情况区分.
+        const auto set = [&result](Extension extension, bool present, bool active = true, bool omitted = false)
+        {
+            result[std::size_t(extension)] = omitted ? Support::Omitted : !present ? Support::Absent :
+                active ? Support::Validated : Support::Inactive;
+        };
+        const auto nonzero = [](float value) { return value > 0; };
+        const bool emissiveActive = !material.unlit && material.emissiveStrength > 0 &&
+            std::ranges::any_of(material.emissive, nonzero);
+        const bool coatActive = material.clearcoatFactor > 0;
+        const bool sheenActive = std::ranges::any_of(material.sheenColorFactor, nonzero);
+        const bool anisotropyActive = material.anisotropyStrength > 0;
+        const bool iridescenceActive = HasIridescenceEffect(material.iridescenceFactor,
+            material.iridescenceThicknessMinimum, material.iridescenceThicknessMaximum,
+            material.slots[std::size_t(Slot::IridescenceThickness)].has_value());
+
+        set(Extension::Unlit, material.unlit);
+        set(Extension::EmissiveStrength, material.hasEmissiveStrengthExtension, emissiveActive);
+        set(Extension::Ior, material.hasIorExtension);
+        set(Extension::Specular, material.hasSpecularExtension);
+        set(Extension::Clearcoat, material.hasClearcoatExtension, coatActive);
+        set(Extension::Sheen, material.hasSheenExtension, sheenActive);
+        set(Extension::Anisotropy, material.hasAnisotropyExtension, anisotropyActive,
+            material.anisotropySourceFallback != AnisotropySourceFallback::None);
+        set(Extension::Iridescence, material.hasIridescenceExtension, iridescenceActive,
+            material.iridescenceSourceFallback != IridescenceSourceFallback::None);
+        if (material.hasSpecularGlossinessExtension)
+        {
+            result[std::size_t(Extension::SpecularGlossiness)] = Support::Omitted;
+        }
+
+        // 槽已在导入时校验. 按各槽的实际通道和源因子判断是否可能影响相应的材质输入或图层.
+        const auto responds = [&](Slot slot, const ModelTextureSlot &texture) noexcept
+        {
+            // 只取 A 的通道在源图无 A 时固定为 1. 判断使用解码记录, 不扫描像素.
+            const auto hasSourceAlpha = [&model, &texture]
+            {
+                const auto image = model.textures[texture.texture].image;
+                return model.images[image].pixels.hasSourceAlpha;
+            };
+            switch (slot)
+            {
+            case Slot::BaseColor:
+            {
+                // 纹理和顶点 alpha 都在 [0, 1]. MASK 阈值为零或高于源 alpha 时, 覆盖结果固定.
+                const bool maskCoverage = material.alphaMode == ModelAlpha::Mask && material.alphaCutoff > 0 &&
+                    material.baseColor[3] >= material.alphaCutoff;
+                const bool blendCoverage = material.alphaMode == ModelAlpha::Blend && material.baseColor[3] > 0;
+                return std::ranges::any_of(std::span(material.baseColor).first<3>(), nonzero) ||
+                    ((maskCoverage || blendCoverage) && hasSourceAlpha());
+            }
+            case Slot::MetallicRoughness: return material.metallic > 0 || material.roughness > 0;
+            // scale 只缩放 XY. 即使为零, 法线的 Z 仍来自图像.
+            case Slot::Normal: return true;
+            case Slot::Occlusion: return material.occlusionStrength > 0;
+            case Slot::Emissive: return emissiveActive;
+            case Slot::Specular: return material.specularFactor > 0 && hasSourceAlpha();
+            case Slot::SpecularColor:
+                return material.specularFactor > 0 && material.ior != 1.f &&
+                    std::ranges::any_of(material.specularColorFactor, nonzero);
+            case Slot::Clearcoat:
+            case Slot::ClearcoatNormal: return coatActive;
+            case Slot::ClearcoatRoughness: return coatActive && material.clearcoatRoughnessFactor > 0;
+            case Slot::SheenColor: return sheenActive;
+            case Slot::SheenRoughness: return sheenActive && material.sheenRoughnessFactor > 0 && hasSourceAlpha();
+            case Slot::Anisotropy: return anisotropyActive;
+            case Slot::Iridescence: return iridescenceActive;
+            case Slot::IridescenceThickness:
+                return iridescenceActive && material.iridescenceThicknessMinimum != material.iridescenceThicknessMaximum;
+            case Slot::Count: break;
+            }
+            return false;
+        };
+        auto &transform = result[std::size_t(Extension::TextureTransform)];
+        // 没有声明变换时保留 Absent. 任一活动槽即可确认整份材质, 其余已保留槽仍已完成导入校验.
+        for (std::size_t i = 0; i < material.slots.size(); ++i)
+        {
+            const auto &slot = material.slots[i];
+            if (!slot || !slot->hasTransformExtension)
+            {
+                continue;
+            }
+            if (responds(static_cast<Slot>(i), *slot))
+            {
+                transform = Support::Validated;
+                break;
+            }
+            transform = Support::Inactive;
+        }
+        return result;
+    }
+}
+
 namespace Physara::Asset::Gltf
 {
+    /// @brief 在材质和几何全部通过校验后, 为文件声明补充分组概览. 单材质结论由固定材质数据给出.
+    static void ReportSelectedSupport(ModelRecord &record)
+    {
+        using Support = SourceExtensionSupport;
+        SourceMaterialExtensions selected{};
+        if (!record.lights.empty())
+        {
+            selected[std::size_t(ModelExtension::PunctualLights)] = Support::Validated;
+        }
+        for (std::size_t materialIndex = 0; materialIndex < record.materials.size(); ++materialIndex)
+        {
+            const auto extensions = SourceExtensions(record, materialIndex);
+            for (std::size_t i = 0; i < selected.size(); ++i)
+            {
+                // 枚举顺序使任一保留的输入优先于省略或缺席. 单个材质的回退原因仍随其固定记录查询.
+                selected[i] = std::max(selected[i], extensions[i]);
+            }
+        }
+        for (std::size_t i = 0; i < selected.size(); ++i)
+        {
+            if (selected[i] == Support::Absent && record.declaredExtensions[i] == ModelExtensionDeclaration::Absent)
+            {
+                continue;
+            }
+            auto &report = record.supportReport;
+            report.Append(report.View().empty() ? "" : "\n");
+            switch (selected[i])
+            {
+            case Support::Validated:
+            case Support::Inactive: report.Append("Supported CPU extension: "); break;
+            case Support::Omitted:
+                report.Append(i == std::size_t(ModelExtension::SpecularGlossiness) ?
+                    "Optional extension ignored; using core fallback: " : "No selected material retained extension: ");
+                break;
+            case Support::Absent: report.Append("Declared extension unused in selected scene: "); break;
+            }
+            report.Append(ModelExtensionNames[i]);
+            if (selected[i] == Support::Inactive)
+            {
+                report.Append(" (no active effect in selected materials)");
+            }
+        }
+    }
+
     /// @brief 保有额度跟随实际记录. 逆序析构先释放记录, 再归还该记录占用的几何容量.
     struct GeometryReservation
     {
@@ -62,16 +209,8 @@ namespace Physara::Asset::Gltf
         resources.AppendInputFiles(record.inputFiles);
         mesh.Build(limits.modelGeometryBytes, *geometry, storage->reservation.bytes);
         tables.DecodeImages(limits, pixels, stop);
-        if (std::ranges::any_of(record.materials, &ModelMaterial::hasAnisotropyExtension))
-        {
-            record.supportReport.Append(record.supportReport.View().empty() ? "" : "\n");
-            record.supportReport.Append("Supported CPU extension: KHR_materials_anisotropy (metallic-roughness base)");
-        }
-        if (std::ranges::any_of(record.materials, &ModelMaterial::hasIridescenceExtension))
-        {
-            record.supportReport.Append(record.supportReport.View().empty() ? "" : "\n");
-            record.supportReport.Append("Supported CPU extension: KHR_materials_iridescence (metallic-roughness base)");
-        }
+        // 固定源报告读取原图的通道信息. 解码后的像素统一为 RGBA, 仅凭输出格式无法判断源图是否含 A.
+        ReportSelectedSupport(record);
         CheckStop(stop);
         return {std::move(storage), &record};
     }

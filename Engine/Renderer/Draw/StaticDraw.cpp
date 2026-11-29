@@ -301,6 +301,7 @@ namespace Physara::Renderer::Detail
                 result.coatAttributes |= VertexCoatTangent;
             }
         }
+        // 同一清漆或薄膜程序可处理两种基底. 单独冻结基底选择, 供几何属性准备及逐实例颜色回执使用.
         result.iorSpecularBase = material.iorSpecular;
         using Color = MaterialColorProfile;
         if (material.anisotropy)
@@ -654,6 +655,16 @@ namespace Physara::Renderer::Detail
         const auto &model = *view.scene.models[ref.model];
         const auto &source = model.meshes[ref.mesh].primitives[ref.sourceSlot];
         const auto &object = view.scene.objects[ref.object];
+        const auto skip = [&](MaterialDrawSkipReason reason, std::string_view detail)
+        {
+            DescribeSkipped(frame, model, ref, detail);
+            // 整帧文字可能被截断. 正常颜色另存完整目标键, 两个同源实例也能分别查询跳过原因.
+            if (litColor)
+            {
+                frame.skippedMaterialDraws.push_back({{object.entity, model.asset, model.revision, ref.sourceSlot},
+                                                       reason});
+            }
+        };
         const auto version = Version(model.asset, model.revision);
         const auto entity = ObjectIdentity(view.scene.scene, object.entity);
         MaterialKey key{version, ref.material, ref.materialOverride ? entity : ObjectKey{},
@@ -687,7 +698,7 @@ namespace Physara::Renderer::Detail
         const auto *material = cached ? nullptr : resolveMaterial();
         if (material && material->values.alphaMode == Asset::ModelAlpha::Blend)
         {
-            DescribeSkipped(frame, model, ref, "alphaMode BLEND is unsupported");
+            skip(MaterialDrawSkipReason::UnsupportedBlend, "alphaMode BLEND is unsupported");
             return;
         }
         auto row = cached ? cached->resident : nullptr;
@@ -752,7 +763,7 @@ namespace Physara::Renderer::Detail
         auto objectCandidate = ResolveObject(device, objectKey, object, frame.encodings);
         if (const auto *error = std::get_if<std::string_view>(&objectCandidate))
         {
-            DescribeSkipped(frame, model, ref, *error);
+            skip(MaterialDrawSkipReason::ObjectTransform, *error);
             if (phase == SurfacePhase::ShadowDepth)
             {
                 throw ForwardFailure{ViewSettingReason::SceneUnsupported, *frame.degradation};
@@ -799,7 +810,7 @@ namespace Physara::Renderer::Detail
                                         source, primaryIsCoat);
         if (const auto *error = std::get_if<Core::BoundedText>(&geometry))
         {
-            DescribeSkipped(frame, model, ref, error->View());
+            skip(MaterialDrawSkipReason::TangentFrame, error->View());
             if (phase == SurfacePhase::ShadowDepth)
             {
                 throw ForwardFailure{ViewSettingReason::SceneUnsupported, *frame.degradation};
@@ -867,7 +878,7 @@ namespace Physara::Renderer::Detail
             slot->second, {}, {}, {}, static_cast<std::uint32_t>(
                 GeometryRequest(attributes, mirror, doubleSided, phase, LightingProgram::Legacy).variant +
                 std::size_t(color) * GeometryPipelineSlots),
-            -z, index, attributes, mirror, doubleSided, color});
+            -z, index, attributes, mirror, doubleSided, color, litColor && requirements.iorSpecularBase});
     }
 
     /// @brief 核心和阴影按状态排序, 采样集合按首次可见顺序编号.
@@ -918,6 +929,7 @@ namespace Physara::Renderer::Detail
         bool operator==(const BatchPasses &) const noexcept = default;
     };
 
+    // 同一组颜色 Draw 能否共批还取决于这次计划是否另外写表面或覆盖深度.
     static BatchPasses OpaqueBatchPasses(const ViewResourceNeeds &needs, LightingProgram program) noexcept
     {
         return {needs.NeedsCoreSurface(), needs.NeedsEarlyDepth() || IsShadowPreview(program)};

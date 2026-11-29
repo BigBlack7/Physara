@@ -66,8 +66,7 @@ namespace Physara::Editor::Detail
         CommandItem{ActionId::Redo, "Redo", "Ctrl+Y", Platform::Key::Y, Control},
         CommandItem{ActionId::DeleteSelection, "Delete", "Delete", Platform::Key::Delete, 0}};
 
-    // 将 View 提供的等待和拒绝原因映射为 View Settings 标签.
-    static const char *ViewStatus(Renderer::ViewSettingReason reason) noexcept
+    const char *ViewStatus(Renderer::ViewSettingReason reason) noexcept
     {
         using enum Renderer::ViewSettingReason;
         switch (reason)
@@ -387,6 +386,10 @@ namespace Physara::Editor::Detail
         ImGui::Text("Shader active %llu / request %llu %s", counts(shader.active), counts(shader.request), status);
         ImGui::Text("Programs %zu / Pipeline demand %zu / step %zu of %zu", Shader::ProductShaderCount,
                     shader.demand, shader.started, shader.budget);
+        // 目录数按产品角色计. 实际设备上的失败角色和原因在下方读取, 当前帧的需求另按 Pipeline 键计数.
+        ImGui::Text("Opaque extension color roles: %zu (OPAQUE / MASK, single sample)",
+            Shader::IorSpecularProgramCount + Shader::ClearcoatProgramCount + Shader::SheenProgramCount +
+            Shader::AnisotropyProgramCount + Shader::IridescenceProgramCount);
         ImGui::Text("Pipeline cache %zu / %zu, hits %llu, created %llu, native preparation CPU %.3f ms",
                     shader.inCache, shader.cacheLimit, counts(shader.nativeHits), counts(shader.nativeCreated),
                     shader.nativeSeconds * 1000);
@@ -660,7 +663,7 @@ namespace Physara::Editor::Detail
         {
             ImGui::TextUnformatted("Opaque path applies to the regular lighting previews.");
         }
-        if (status.reason != Renderer::ViewSettingReason::None)
+        if (status.HasPreparationIssue())
         {
             ImGui::TextUnformatted(ViewStatus(status.reason));
             if (status.detail)

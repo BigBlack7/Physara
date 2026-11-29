@@ -135,6 +135,8 @@ namespace Physara::Asset::Gltf
         slot.domain = sampling.domain;
         slot.alpha = sampling.alpha;
         const auto transform = field.Field("extensions").Field("KHR_texture_transform");
+        // 空的变换对象与没有对象可产生同一 UV, 固定源报告仍需区分二者.
+        slot.hasTransformExtension = static_cast<bool>(transform);
         slot.offset = Vector(transform.Field("offset"), slot.offset, -FloatMax, FloatMax);
         slot.scale = Vector(transform.Field("scale"), slot.scale, -FloatMax, FloatMax);
         slot.rotationRadians = Scalar(transform.Field("rotation"), 0, -FloatMax, FloatMax);
@@ -149,6 +151,7 @@ namespace Physara::Asset::Gltf
         ModelMaterial material;
         const auto pbr = field.Field("pbrMetallicRoughness");
         const auto extensions = field.Field("extensions");
+        const auto emissiveStrength = extensions.Field("KHR_materials_emissive_strength");
         const auto normal = field.Field("normalTexture");
         const auto occ = field.Field("occlusionTexture");
         const auto unlit = extensions.Field("KHR_materials_unlit");
@@ -286,8 +289,8 @@ namespace Physara::Asset::Gltf
         material.normalScale = Scalar(normal.Field("scale"), 1, -FloatMax, FloatMax);
         material.occlusionStrength = Scalar(occ.Field("strength"), 1, 0, 1);
         material.alphaCutoff = Scalar(field.Field("alphaCutoff"), 0.5f, 0, FloatMax);
-        material.emissiveStrength = Scalar(
-            extensions.Field("KHR_materials_emissive_strength").Field("emissiveStrength"), 1, 0, FloatMax);
+        material.hasEmissiveStrengthExtension = static_cast<bool>(emissiveStrength);
+        material.emissiveStrength = Scalar(emissiveStrength.Field("emissiveStrength"), 1, 0, FloatMax);
         if (const auto doubleSided = field.Field("doubleSided"))
         {
             material.doubleSided = doubleSided.Boolean();
@@ -346,17 +349,15 @@ namespace Physara::Asset::Gltf
     }
 
     Tables::Tables(Json root, Resources &resources, ModelRecord &record)
-        : m_Root(std::move(root)), m_Resources(resources), m_Record(record)
+        : m_Root(std::move(root)), m_Resources(resources), m_Record(record),
+          m_AnisotropyRequired(record.declaredExtensions[std::size_t(ModelExtension::Anisotropy)] ==
+                               ModelExtensionDeclaration::Required),
+          m_IridescenceRequired(record.declaredExtensions[std::size_t(ModelExtension::Iridescence)] ==
+                                ModelExtensionDeclaration::Required)
     {
-        const auto required = m_Root.Field("extensionsRequired");
-        for (std::size_t i = 0; i < required.Size(); ++i)
-        {
-            const auto name = required.At(i).Text();
-            m_AnisotropyRequired |= name == "KHR_materials_anisotropy";
-            m_IridescenceRequired |= name == "KHR_materials_iridescence";
-        }
     }
 
+    // 每个源索引共享一行. 省略 material 的 Primitive 共享本模型的缺省行.
     std::uint32_t Tables::Material(const Json &source)
     {
         const auto key = OptionalIndex(source);

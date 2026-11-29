@@ -314,7 +314,8 @@ namespace Physara::Renderer
         /// 仅表面请求记录其深度格式和参与写入的表面阶段.
         /// @pre 本槽的 index 已成功完成绑定. 返回值拥有程序摘要, 可随输出保存到槽复用之后.
         [[nodiscard]] OpaqueProduction Production(std::size_t index = 0) const noexcept;
-        /// @brief 取得该路已冻结的只读叠层 Draw 快照, 未生产叠层颜色时为空.
+        /// @brief 取得该路为正常颜色准备的源槽集合. 仅表面、诊断及空 Draw 集返回空指针.
+        /// 该集合记录参与计划的实例及局部跳过的原因. 颜色所属票据由 View 在正常提交后填写.
         /// @pre 本路 FinishView 已成功. 结果独立保活, 读取不分配存储.
         [[nodiscard]] RenderedLayerDraws LayerDraws(std::size_t index = 0) const noexcept;
         /// @brief 结束本帧场景和显示上传的 CPU 借用. 此后不能再用本批次声明或确认上传.

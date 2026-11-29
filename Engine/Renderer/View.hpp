@@ -268,7 +268,13 @@ namespace Physara::Renderer
         OpaquePath requested;
         std::optional<OpaquePath> effective;
         ViewSettingReason reason;
+        bool preparationReported; ///< 当前准备轮次已报告普通受光结果, 不含初始原因.
         const Core::BoundedText *detail; ///< 借用至下次 View 请求或准备状态更新.
+
+        [[nodiscard]] bool HasPreparationIssue() const noexcept
+        {
+            return preparationReported && reason != ViewSettingReason::None;
+        }
     };
 
     /// @brief HDR 和深度实际生产接口. 摘要包含已用程序的 ABI 及内容, 空元素表示该阶段未被用到.
@@ -313,7 +319,29 @@ namespace Physara::Renderer
         bool diagnostic;
     };
 
-    enum class MaterialLayer : std::uint8_t { Clearcoat, Sheen, Anisotropy, Iridescence };
+    enum class MaterialLayer : std::uint8_t { Clearcoat, Sheen, Anisotropy, Iridescence, IorSpecular };
+
+    /// @brief 冻结的颜色家族. 同一家族内的基底、采样和受光配方随实际 Draw 与 View 确定.
+    enum class MaterialColorProfile : std::uint8_t
+    {
+        Core, IorSpecular, Clearcoat, Sheen, SheenClearcoat, Anisotropy, Iridescence, IridescenceClearcoat
+    };
+
+    [[nodiscard]] constexpr bool UsesSheen(MaterialColorProfile profile) noexcept
+    {
+        return profile == MaterialColorProfile::Sheen || profile == MaterialColorProfile::SheenClearcoat;
+    }
+
+    [[nodiscard]] constexpr bool UsesClearcoat(MaterialColorProfile profile) noexcept
+    {
+        return profile == MaterialColorProfile::Clearcoat || profile == MaterialColorProfile::SheenClearcoat ||
+            profile == MaterialColorProfile::IridescenceClearcoat;
+    }
+
+    [[nodiscard]] constexpr bool UsesIridescence(MaterialColorProfile profile) noexcept
+    {
+        return profile == MaterialColorProfile::Iridescence || profile == MaterialColorProfile::IridescenceClearcoat;
+    }
 
     /// @brief 源槽由实体代及其固定模型版本共同解释, 可在帧槽复用后与 Inspector 选择比对.
     struct RenderedMaterialTarget
@@ -325,23 +353,52 @@ namespace Physara::Renderer
         bool operator==(const RenderedMaterialTarget &) const = default;
     };
 
-    /// @brief 正常颜色计划中的扩展 Draw. 清漆可以与 sheen 或薄膜共同使用组合程序.
+    /// @brief 正常颜色计划中的实际 Draw. Unlit 共用基色程序, 与 Deferred 核心屏幕颜色区分.
     struct RenderedLayerDraw
     {
         RenderedMaterialTarget target;
-        bool clearcoat;
-        bool sheen;
-        bool anisotropy = false;
-        bool iridescence = false;
+        MaterialColorProfile profile;
+        bool iorSpecularBase;
+        bool unlit;
+
+        /// @brief 判断本次 Draw 的程序家族或基底是否包含指定层. 清漆家族可保留零强度声明.
+        [[nodiscard]] bool Uses(MaterialLayer layer) const noexcept;
     };
-    using RenderedLayerDraws = std::shared_ptr<const std::vector<RenderedLayerDraw>>;
+
+    /// @brief 已进入 View 可见集, 但在正常颜色计划中被局部拒绝的原因.
+    enum class MaterialDrawSkipReason : std::uint8_t { UnsupportedBlend, ObjectTransform, TangentFrame };
+
+    /// @brief 单个固定源槽在本次颜色计划中的局部拒绝. 所属 View 和票据由外层接受记录提供.
+    struct SkippedMaterialDraw
+    {
+        RenderedMaterialTarget target;
+        MaterialDrawSkipReason reason;
+    };
+
+    /// @brief 同一 View 正常颜色计划的参绘与跳过记录. 裁剪未入选的 Primitive 不在其中.
+    struct MaterialDrawPlan
+    {
+        std::vector<RenderedLayerDraw> draws;
+        std::vector<SkippedMaterialDraw> skipped;
+    };
+    using RenderedLayerDraws = std::shared_ptr<const MaterialDrawPlan>;
 
     /// @brief 同一正常颜色候选的 Draw 身份和实际族摘要. 绘制记录经接受后成为只读快照.
     struct RenderedLayerColors
     {
-        RenderedLayerDraws draws;
+        RenderedLayerDraws plan;
         std::array<char, 64> clearcoat{}, sheen{}, sheenClearcoat{}, anisotropy{},
-            iridescence{}, iridescenceClearcoat{};
+            iridescence{}, iridescenceClearcoat{}, iorSpecular{}, forward{}, deferred{};
+
+        /// @return 借出匹配实体代、模型版本和源槽的 Draw, 未参绘时返回空. 共享 Draw 集释放后指针失效.
+        [[nodiscard]] const RenderedLayerDraw *Find(const RenderedMaterialTarget &target) const noexcept;
+        /// @brief 以该 Draw 的家族和表面路由选择同次候选的程序摘要. 首字节为零表示没有生产记录.
+        /// @pre draw 来自本快照的 plan. 返回的引用随本 RenderedLayerColors 对象有效.
+        [[nodiscard]] const std::array<char, 64> &Program(const RenderedLayerDraw &draw) const noexcept;
+
+        /// @return 本次计划跳过该实体代、模型版本和源槽的原因. 裁剪或没有匹配拒绝时返回空.
+        [[nodiscard]] std::optional<MaterialDrawSkipReason> SkipReason(
+            const RenderedMaterialTarget &target) const noexcept;
 
         /// @return 目标在本帧确有这层受光时借出其程序摘要, 否则返回空.
         [[nodiscard]] const std::array<char, 64> *Program(const RenderedMaterialTarget &target,
@@ -380,12 +437,17 @@ namespace Physara::Renderer
         std::uint64_t submission;
     };
 
-    /// @brief 最近获接受的扩展受光身份, 同一场景的材质诊断可以替换显示色并保留该记录.
+    /// @brief 最近获接受的源槽颜色事实, 同一场景的诊断可以替换显示色并保留该记录.
     struct RenderedMaterialColor
     {
         std::array<char, 64> program;
         std::uint64_t submission;
         bool iridescenceClearcoat = false; ///< 此票据实际使用薄膜与清漆组合色角色.
+        MaterialColorProfile profile{};
+        bool iorSpecularBase{};
+        bool unlit{};
+        OpaquePath path{};
+        std::uint64_t shaderGeneration{};
     };
 
     /// @brief 某 View 使用的完整深度数组. 物理层按实际消费的各组顺序紧排.
@@ -535,9 +597,9 @@ namespace Physara::Renderer
         /// @note 记录可能属于上一文档. 使用前须核对 Scene 身份及相关版本; 当前显示说明用 AcceptedScenePreview.
         [[nodiscard]] const std::optional<RenderedScene> &LastRenderedScene() const noexcept { return m_RenderedScene; }
         /// @brief 查询此 View 最近一次正常受光提交中的固定实例和源槽. 诊断帧保留这份快照.
-        /// @return 命中返回实际颜色程序和提交票据. 该次受光未绘制目标层时返回空.
+        /// @return 命中返回实际家族、颜色程序和提交票据. 指定层时要求该层参与实际 Draw.
         [[nodiscard]] std::optional<RenderedMaterialColor> LastLayerColor(const RenderedMaterialTarget &target,
-                                                                           MaterialLayer layer) const noexcept;
+            std::optional<MaterialLayer> layer = std::nullopt) const noexcept;
         /// @brief 借用最后一次获接受的阴影诊断及票据. 展示历史时须核对 Scene, 当前颜色另见 AcceptedScenePreview.
         [[nodiscard]] const std::optional<RenderedShadowDiagnostic> &LastShadowDiagnostic() const noexcept
         {
@@ -555,6 +617,8 @@ namespace Physara::Renderer
 
         /// @brief 为当前文档或离屏调用绑定场景身份. 换场使旧计划失效, 已接受的旧色仍可只读.
         void ObserveScene(Scene::SceneId scene) noexcept;
+        /// @brief 为本轮场景准备清空普通受光报告标记. 已确认的路径和候选重试信息仍由 View 持有.
+        void BeginScenePreparation(Scene::SceneId scene) noexcept;
         /// @brief 读取该场景的路径状态. 另一 Scene 的接受记录不能作为当前有效计划.
         [[nodiscard]] OpaquePathSettings OpaqueSettings(Scene::SceneId scene) const noexcept;
         /// @brief 记录匹配当前场景及 View 请求代的实际准备结果, 不推进有效路径.
@@ -637,7 +701,7 @@ namespace Physara::Renderer
         /// @param shaderGeneration 产品传入该帧槽持有的程序表编号, 随输出一起留给提交阶段核对.
         /// @param shadow 借用本轮受光或诊断消费的深度集合以记录候选工作量. 重新生产或无消费时解除旧深度引用.
         /// @param production 正常渲染入口传入本槽该 View 已绑定的 HDR/深度生产描述, 用于核对前次提交的兼容性.
-        /// @param layerDraws 本 View 的正常叠层 Draw 身份, 可独立于帧槽保留至诊断阶段.
+        /// @param layerDraws 本 View 正常颜色计划的参绘及跳过项, 与 production 一起冻结并随候选持有.
         [[nodiscard]] std::variant<PreparedViewOutput, Core::BoundedText>
             PreparePreview(const PreparedView &prepared, std::optional<Core::BoundedText> degradation,
                            std::optional<RenderedEnvironment> environment = std::nullopt,
@@ -676,6 +740,7 @@ namespace Physara::Renderer
         ViewSettingReason m_Reason = ViewSettingReason::LayoutPending;
         Scene::SceneId m_PlanScene;
         ViewSettingReason m_OpaqueReason = ViewSettingReason::LayoutPending;
+        bool m_OpaquePreparationReported = false;
         std::optional<Core::BoundedText> m_OpaqueDetail;
         /// @brief 被拒候选与实际生产输入配对. 不以帧号或新票据作为重试依据.
         struct OpaqueAttempt
@@ -713,6 +778,8 @@ namespace Physara::Renderer
             Scene::SceneId scene;
             RenderedLayerColors colors;
             std::uint64_t submission;
+            OpaquePath path;
+            std::uint64_t shaderGeneration;
         };
         std::optional<LitLayerFrame> m_LitLayerFrame;
         std::optional<RenderedShadowDiagnostic> m_LastShadowDiagnostic;

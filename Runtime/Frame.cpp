@@ -1121,7 +1121,7 @@ namespace Physara::Runtime
         }
         // 已确认这一路的 View 身份. 即使其布局过期, Runtime 也可发布归属于它的拒绝摘要.
         candidate.request = &request;
-        view.ObserveScene(scene.Source().Id());
+        view.BeginScenePreparation(scene.Source().Id());
         std::optional<ForwardFailure> ordinaryAttachmentFailure;
         if (request.layout)
         {
@@ -1275,7 +1275,8 @@ namespace Physara::Runtime
         forward.BeginShaderRequests();
         const auto *scene = editor.ActiveScene();
         assert(scene);
-        view.ObserveScene(scene->Id());
+        // 主 View 从这里开始记录本轮的普通受光状态. 附加 View 在 PlanOffscreen 确认请求归属后单独开始.
+        view.BeginScenePreparation(scene->Id());
         const auto sceneCameraRevision = scene->Versions().camera;
         const auto &environment = scene->Environment();
         forward.BeginEnvironmentRequests(environment ? environment->source : nullptr);

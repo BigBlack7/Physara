@@ -12,6 +12,8 @@
 #include <Shader/Reload.hpp>
 #include <Shader/RhiProgram.hpp>
 
+#include "../View.hpp"
+
 namespace Physara::Renderer::Detail
 {
     // 每张表按属性位, 绕序/剔面及表面阶段编址. 两个深度角色共用首张表.
@@ -40,27 +42,11 @@ namespace Physara::Renderer::Detail
     inline constexpr std::uint32_t PreviewDepthSlot = 0;
     inline constexpr std::uint32_t PreviewGBufferSlot = 1;
 
-    /// @brief 已冻结的受光颜色角色. sheen 或薄膜可与清漆组合, 基底由材质行选择.
-    enum class MaterialColorProfile : std::uint8_t
-    {
-        Core, IorSpecular, Clearcoat, Sheen, SheenClearcoat, Anisotropy, Iridescence, IridescenceClearcoat
-    };
-
-    [[nodiscard]] constexpr bool UsesSheen(MaterialColorProfile profile) noexcept
-    {
-        return profile == MaterialColorProfile::Sheen || profile == MaterialColorProfile::SheenClearcoat;
-    }
-
-    [[nodiscard]] constexpr bool UsesClearcoat(MaterialColorProfile profile) noexcept
-    {
-        return profile == MaterialColorProfile::Clearcoat || profile == MaterialColorProfile::SheenClearcoat ||
-            profile == MaterialColorProfile::IridescenceClearcoat;
-    }
-
-    [[nodiscard]] constexpr bool UsesIridescence(MaterialColorProfile profile) noexcept
-    {
-        return profile == MaterialColorProfile::Iridescence || profile == MaterialColorProfile::IridescenceClearcoat;
-    }
+    // Pipeline 准备和 View 回执共用同一组颜色家族, 连续的材质因子仍由材质行提供.
+    using Renderer::MaterialColorProfile;
+    using Renderer::UsesSheen;
+    using Renderer::UsesClearcoat;
+    using Renderer::UsesIridescence;
 
     [[nodiscard]] constexpr bool IsDeferredLighting(Shader::ProductShader role) noexcept
     {

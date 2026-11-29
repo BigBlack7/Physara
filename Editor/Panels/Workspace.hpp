@@ -24,6 +24,9 @@ namespace Physara::Editor::Detail
 {
     struct InputClaims;
 
+    /// @brief 将 View 的准备和拒绝状态转换为设置面板与 Inspector 共用的标签.
+    [[nodiscard]] const char *ViewStatus(Renderer::ViewSettingReason reason) noexcept;
+
     /// @brief 菜单及快捷键的共享动作. 前四项的序号同时索引本地面板展示状态.
     enum class ActionId : std::uint8_t
     {

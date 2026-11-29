@@ -471,7 +471,7 @@ namespace Physara::Renderer::Detail
     /// @brief 两种只写深度的几何角色使用独立的阶段槽, 片元没有颜色输出.
     [[nodiscard]] bool IsDepthRole(Shader::ProductShader role) noexcept;
 
-    /// @brief 只有六个 Froxel 颜色角色允许访问额外的 PerView 绑定.
+    /// @brief 判断基础或扩展几何颜色角色是否使用 Froxel 光照配方及其额外的 PerView 绑定.
     [[nodiscard]] bool IsFroxelProgram(Shader::ProductShader role) noexcept;
 
     /// @brief 明确区分同为 ShaderRead 的对象和材质页, 两者记录步长由生成接口决定.
@@ -487,7 +487,7 @@ namespace Physara::Renderer::Detail
     };
 
     /// @brief 一个可见表面的有序绘制输入. 几何和对象保有其固定代, material 索引本 View 的 materialRows.
-    /// PackBatches 从对象和材质各自的驻留区间取得 Shader 所需的页内行号.
+    /// 实例块从对象和材质各自的驻留区间取得 Shader 所需的页内行号.
     /// 每批首项在本帧代确定后持有 Pipeline, 其余实例共享首项的状态.
     struct DrawRecord
     {
@@ -504,6 +504,7 @@ namespace Physara::Renderer::Detail
         bool mirrored;
         bool doubleSided;
         MaterialColorProfile color{}; ///< 当前 Draw 使用的色角色, 与表面路由独立.
+        bool iorSpecularBase{}; ///< 组合颜色使用的基底, 随 Draw 冻结供已接受事实读取.
     };
 
     /// @brief 相邻兼容状态的一次 indexed indirect 调用, 使用本 View 的实例块及参数区段.
@@ -552,6 +553,7 @@ namespace Physara::Renderer::Detail
         std::shared_ptr<DrawBuffer> indirect; ///< 本 View 各批次的参数按顺序紧排, 跨块延续记录下标.
         UploadBatch &uploads;
         std::optional<Core::BoundedText> degradation;
+        std::vector<SkippedMaterialDraw> skippedMaterialDraws; ///< 仅主颜色计划登记, 供封存后按目标读取.
         ForwardEncodingCounts &encodings; ///< 直接计入同槽的实际 CPU 编码, 拒绝单路时仍保留事实.
     };
 
@@ -627,7 +629,7 @@ namespace Physara::Renderer::Detail
         PostProcess::DisplayFrame display;
         bool displayReserved = false; ///< PlanDisplay 已为这份输入登记额度, 本轮失败时可撤回.
         OpaqueProduction production; ///< FinishView 冻结的实际生产身份.
-        RenderedLayerDraws layerDraws; ///< 同次完成的叠层 Draw 快照, View 接受后可跨帧槽保留.
+        RenderedLayerDraws layerDraws; ///< 正常颜色计划的源槽、色家族和跳过原因, 随 View 票据保留.
     };
 
     struct ForwardShaderGeneration;

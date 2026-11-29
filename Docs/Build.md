@@ -30,6 +30,8 @@ PhysaraAsset 使用 Core 的受控读取、SHA-256 和 CPU 作业, 通过私有�
 
 静态 profile 接受 glTF 2.0 和 GLB 2, 支持三角形、带及扇、UV0/UV1 和核心 metallic-roughness. Scene 实例固定已发布的 CPU 模型记录, GPU 上传由后续渲染准备消费. `PhysaraAsset` 私有链接随仓库提供的 TinyGLTF C11 与 MikkTSpace. `ImportLimits` 约束累计模型输入、解析和几何准备, 像素与几何保有额度覆盖候选和旧版本. MikkTSpace 切线生成要求同一焊接顶点至多有 1024 个面角点, 超限返回 `ModelByteLimit`, 以约束固定实现的递归深度. [导入合同](Architecture.md#asset-import) · [第三方来源](../ThirdParty/README.md)
 
+单样本 OPAQUE/MASK 材质支持核心 metallic-roughness、IOR/specular 基底，以及清漆、sheen、sheen 加清漆、各向异性、薄膜、薄膜加清漆。每个合法 lit 组合支持实际采样槽的 UV0/UV1 与 `KHR_texture_transform`，以及标准发射强度。Unlit 使用变换后的基色和覆盖。导入按规范拒绝相斥声明，按相应 required 或 optional 合同处理超出当前范围的同材质组合。Inspector 可查询固定源局部降级、当前准备原因和实际接受的颜色角色、路径、Shader 代及票据。[组合范围与验收](../openspec/changes/archive/2026-11-29-verify-opaque-material-combinations/tasks.md#local-capability-results)
+
 产品从实际 exe 目录解析 Assets, 作业线程在首次有效请求时启动. 从任意工作目录启动时, 资产根和 UI Shader 包位置均以 exe 为基准.
 
 ## 静态场景文档

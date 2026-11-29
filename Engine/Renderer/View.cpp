@@ -20,54 +20,89 @@
 
 namespace Physara::Renderer
 {
+    bool RenderedLayerDraw::Uses(MaterialLayer layer) const noexcept
+    {
+        switch (layer)
+        {
+        case MaterialLayer::Clearcoat: return UsesClearcoat(profile);
+        case MaterialLayer::Sheen: return UsesSheen(profile);
+        case MaterialLayer::Anisotropy: return profile == MaterialColorProfile::Anisotropy;
+        case MaterialLayer::Iridescence: return UsesIridescence(profile);
+        case MaterialLayer::IorSpecular: return iorSpecularBase;
+        }
+        return false;
+    }
+
+    const RenderedLayerDraw *RenderedLayerColors::Find(const RenderedMaterialTarget &target) const noexcept
+    {
+        if (!plan)
+        {
+            return nullptr;
+        }
+        const auto draw = std::ranges::find(plan->draws, target, &RenderedLayerDraw::target);
+        return draw == plan->draws.end() ? nullptr : &*draw;
+    }
+
+    std::optional<MaterialDrawSkipReason> RenderedLayerColors::SkipReason(
+        const RenderedMaterialTarget &target) const noexcept
+    {
+        if (!plan)
+        {
+            return std::nullopt;
+        }
+        const auto skipped = std::ranges::find(plan->skipped, target, &SkippedMaterialDraw::target);
+        return skipped == plan->skipped.end() ? std::nullopt : std::optional{skipped->reason};
+    }
+
+    const std::array<char, 64> &RenderedLayerColors::Program(const RenderedLayerDraw &draw) const noexcept
+    {
+        switch (draw.profile)
+        {
+        case MaterialColorProfile::IorSpecular: return iorSpecular;
+        case MaterialColorProfile::Clearcoat: return clearcoat;
+        case MaterialColorProfile::Sheen: return sheen;
+        case MaterialColorProfile::SheenClearcoat: return sheenClearcoat;
+        case MaterialColorProfile::Anisotropy: return anisotropy;
+        case MaterialColorProfile::Iridescence: return iridescence;
+        case MaterialColorProfile::IridescenceClearcoat: return iridescenceClearcoat;
+        // Deferred 用屏幕光照程序交付核心表面, 同场的 Unlit 通过几何颜色程序交付基色.
+        default: return !draw.unlit && deferred.front() ? deferred : forward;
+        }
+    }
+
     const std::array<char, 64> *RenderedLayerColors::Program(const RenderedMaterialTarget &target,
                                                             MaterialLayer layer) const noexcept
     {
-        if (draws)
+        const auto *draw = Find(target);
+        if (draw && draw->Uses(layer))
         {
-            const auto draw = std::ranges::find(*draws, target, &RenderedLayerDraw::target);
-            if (draw == draws->end())
-            {
-                return nullptr;
-            }
-            if (draw->iridescence)
-            {
-                // 一次组合 Draw 只有一个程序摘要. Inspector 从任一参与层查询时都应指向该摘要.
-                if (layer == MaterialLayer::Iridescence)
-                {
-                    return draw->clearcoat ? &iridescenceClearcoat : &iridescence;
-                }
-                return layer == MaterialLayer::Clearcoat && draw->clearcoat ? &iridescenceClearcoat : nullptr;
-            }
-            if (layer == MaterialLayer::Anisotropy)
-            {
-                return draw->anisotropy ? &anisotropy : nullptr;
-            }
-            if ((layer == MaterialLayer::Sheen && draw->sheen) ||
-                (layer == MaterialLayer::Clearcoat && draw->clearcoat))
-            {
-                if (draw->clearcoat && draw->sheen)
-                {
-                    return &sheenClearcoat;
-                }
-                return draw->sheen ? &sheen : &clearcoat;
-            }
+            const auto &program = Program(*draw);
+            return program.front() ? &program : nullptr;
         }
         return nullptr;
     }
 
     std::optional<RenderedMaterialColor> View::LastLayerColor(const RenderedMaterialTarget &target,
-                                                              MaterialLayer layer) const noexcept
+                                                              std::optional<MaterialLayer> layer) const noexcept
     {
-        if (m_LitLayerFrame && m_LitLayerFrame->scene == target.entity.scene)
+        if (!m_LitLayerFrame || m_LitLayerFrame->scene != target.entity.scene)
         {
-            if (const auto *program = m_LitLayerFrame->colors.Program(target, layer))
-            {
-                return RenderedMaterialColor{*program, m_LitLayerFrame->submission,
-                    program == &m_LitLayerFrame->colors.iridescenceClearcoat};
-            }
+            return std::nullopt;
         }
-        return std::nullopt;
+        const auto &colors = m_LitLayerFrame->colors;
+        const auto *draw = colors.Find(target);
+        if (!draw || (layer && !draw->Uses(*layer)))
+        {
+            return std::nullopt;
+        }
+        const auto &program = colors.Program(*draw);
+        if (!program.front())
+        {
+            return std::nullopt;
+        }
+        return RenderedMaterialColor{program, m_LitLayerFrame->submission,
+            draw->profile == MaterialColorProfile::IridescenceClearcoat, draw->profile,
+            draw->iorSpecularBase, draw->unlit, m_LitLayerFrame->path, m_LitLayerFrame->shaderGeneration};
     }
 
     static constexpr std::size_t PixelBytes = 4;
@@ -244,6 +279,7 @@ namespace Physara::Renderer
         {
             m_Preview = mode;
             m_Reason = ViewSettingReason::SubmissionPending;
+            m_OpaquePreparationReported = false;
         }
     }
 
@@ -271,6 +307,7 @@ namespace Physara::Renderer
         m_Reason = ViewSettingReason::SubmissionPending;
         m_OpaqueReason = m_AcceptedOpaquePlan && m_AcceptedOpaquePlan->key.path == RequestedOpaquePath()
             ? ViewSettingReason::None : ViewSettingReason::SubmissionPending;
+        m_OpaquePreparationReported = false;
         m_OpaqueDetail.reset();
         m_OpaqueRejection.reset();
     }
@@ -282,20 +319,28 @@ namespace Physara::Renderer
             m_PlanScene = scene;
             m_AcceptedOpaquePlan.reset();
             m_OpaqueReason = ViewSettingReason::LayoutPending;
+            m_OpaquePreparationReported = false;
             m_OpaqueDetail.reset();
             m_OpaqueRejection.reset();
         }
+    }
+
+    void View::BeginScenePreparation(Scene::SceneId scene) noexcept
+    {
+        ObserveScene(scene);
+        // 同一 Scene 的路径拒绝仍可供重选. 若本轮再次命中该拒绝, CanSwitchOpaquePath 会重新报告原因.
+        m_OpaquePreparationReported = false;
     }
 
     OpaquePathSettings View::OpaqueSettings(Scene::SceneId scene) const noexcept
     {
         if (scene != m_PlanScene)
         {
-            return {RequestedOpaquePath(), {}, ViewSettingReason::LayoutPending, nullptr};
+            return {RequestedOpaquePath(), {}, ViewSettingReason::LayoutPending, false, nullptr};
         }
         return {RequestedOpaquePath(), m_AcceptedOpaquePlan ? std::optional{m_AcceptedOpaquePlan->key.path}
                                                           : std::nullopt,
-                m_OpaqueReason, m_OpaqueDetail ? &*m_OpaqueDetail : nullptr};
+                m_OpaqueReason, m_OpaquePreparationReported, m_OpaqueDetail ? &*m_OpaqueDetail : nullptr};
     }
 
     void View::ReportOpaquePreparation(Scene::SceneId scene, std::uint64_t revision,
@@ -304,6 +349,7 @@ namespace Physara::Renderer
         if (scene == m_PlanScene && revision == m_DocumentRevision)
         {
             m_OpaqueReason = reason;
+            m_OpaquePreparationReported = true;
             m_OpaqueDetail = detail ? std::optional{*detail} : std::nullopt;
         }
     }
@@ -399,6 +445,7 @@ namespace Physara::Renderer
                 return Core::BoundedText("Shadow request revision exhausted");
             }
             m_ShadowSettings = settings;
+            m_OpaquePreparationReported = false;
             if (!settings.enabled)
             {
                 m_ShadowDepth.reset();
@@ -440,6 +487,7 @@ namespace Physara::Renderer
                 return Core::BoundedText("Shadow request revision exhausted");
             }
             m_ShadowDiagnostic = diagnostic;
+            m_OpaquePreparationReported = false;
         }
         return std::nullopt;
     }
@@ -764,7 +812,8 @@ namespace Physara::Renderer
                           0, shadowWork, prepared.opaquePath, compatiblePredecessor,
                           {std::move(layerDraws), production.clearcoatColor, production.sheenColor,
                            production.sheenClearcoatColor, production.anisotropyColor,
-                           production.iridescenceColor, production.iridescenceClearcoatColor}}};
+                           production.iridescenceColor, production.iridescenceClearcoatColor,
+                           production.forwardExtensionColor, production.forwardColor, production.deferredColor}}};
         m_Reason = ViewSettingReason::SubmissionPending;
         return outputs;
     }
@@ -875,11 +924,13 @@ namespace Physara::Renderer
             {
                 ObserveScene(scene->scene);
                 m_AcceptedOpaquePlan = AcceptedOpaquePlan{std::move(*outputs.m_OpaquePlan), ticket};
-                // 只有实际提交的受光计划能推进叠层票据. 无法显示阴影诊断而回退到正常受光时仍有此计划.
-                m_LitLayerFrame = LitLayerFrame{scene->scene, scene->layerColors, ticket};
+                // 正常受光接受时一起替换参绘和跳过记录. 同场诊断保留原集及其票据, 供 Inspector 回看.
+                m_LitLayerFrame = LitLayerFrame{scene->scene, scene->layerColors, ticket,
+                    scene->opaquePath, scene->shaderGeneration};
                 if (scene->opaquePath == RequestedOpaquePath())
                 {
                     m_OpaqueReason = ViewSettingReason::None;
+                    m_OpaquePreparationReported = false;
                     m_OpaqueDetail.reset();
                     m_OpaqueRejection.reset();
                 }

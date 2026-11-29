@@ -177,6 +177,7 @@ namespace Physara::Renderer
         work.materialRows.clear();
         work.opaqueDepthTexture.reset();
         work.degradation.reset();
+        work.skippedMaterialDraws.clear();
     }
 
     /// @brief 清理本轮主表面、阴影和显示候选. 帧槽已取得安全复用后才调用.
@@ -337,35 +338,28 @@ namespace Physara::Renderer
         return production;
     }
 
-    /// @brief 在 View 收尾时将叠层 Draw 转成独立快照. 分配失败交给 FinishView 撤销本路准备.
-    static RenderedLayerDraws CollectLayerDraws(const SceneFrame &scene, const Detail::ForwardFrameData &view)
+    /// @brief 冻结正常颜色计划实际参绘和跳过的源槽, 诊断无此快照.
+    static RenderedLayerDraws CollectLayerDraws(const SceneFrame &scene, Detail::ForwardFrameData &view)
     try
     {
-        const auto &production = view.production;
-        if (!production.clearcoatColor.front() && !production.sheenColor.front() &&
-            !production.sheenClearcoatColor.front() && !production.anisotropyColor.front() &&
-            !production.iridescenceColor.front() && !production.iridescenceClearcoatColor.front())
+        if (view.draws.empty() || view.needs.surfaceOnly || !IsLitPreview(view.source.mode) ||
+            view.source.directionalCascades || view.source.localShadow)
         {
             return {};
         }
-        std::vector<RenderedLayerDraw> layers;
-        // 颜色族在 Draw 准备时已冻结. 一批可包含多个实例, 需要保存每个 Draw 的源身份.
+        MaterialDrawPlan plan;
+        // 一个间接批次可合并多个实例. 各 Draw 保留自己的目标和基底, 程序摘要则由该 View 的生产记录共享.
+        plan.draws.reserve(view.draws.size());
         for (const auto &draw : view.draws)
         {
-            const bool clearcoat = Detail::UsesClearcoat(draw.color);
-            const bool sheen = Detail::UsesSheen(draw.color);
-            const bool anisotropy = draw.color == Detail::MaterialColorProfile::Anisotropy;
-            const bool iridescence = Detail::UsesIridescence(draw.color);
-            if (clearcoat || sheen || anisotropy || iridescence)
-            {
-                const auto &primitive = scene.primitives[draw.source];
-                const auto &model = *scene.models[primitive.model];
-                layers.push_back({{scene.objects[primitive.object].entity, model.asset, model.revision,
-                                   primitive.sourceSlot}, clearcoat, sheen, anisotropy, iridescence});
-            }
+            const auto &primitive = scene.primitives[draw.source];
+            const auto &model = *scene.models[primitive.model];
+            const bool unlit = view.materialRows[draw.material]->route == Detail::OpaqueSurfaceRoute::Unlit;
+            plan.draws.push_back({{scene.objects[primitive.object].entity, model.asset, model.revision,
+                                   primitive.sourceSlot}, draw.color, draw.iorSpecularBase, unlit});
         }
-        assert(!layers.empty());
-        return std::make_shared<const std::vector<RenderedLayerDraw>>(std::move(layers));
+        plan.skipped = std::move(view.skippedMaterialDraws);
+        return std::make_shared<const MaterialDrawPlan>(std::move(plan));
     }
     catch (const std::bad_alloc &)
     {

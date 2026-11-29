@@ -5,9 +5,11 @@
 /// sourceIndex/sourceSlot 保留源文件身份, 其它索引指向本记录的紧凑表; 不引用解析器或 GPU 对象.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <Asset/AssetManager.hpp>
@@ -122,6 +124,7 @@ namespace Physara::Asset
         std::array<float, 2> offset{};
         std::array<float, 2> scale{1, 1};
         float rotationRadians{};
+        bool hasTransformExtension = false; ///< 显式缺省变换也保留声明身份.
     };
 
     enum class ModelAlpha
@@ -130,6 +133,25 @@ namespace Physara::Asset
         Mask,
         Blend
     };
+
+    /// @brief 文件级扩展报告目录, 包含只支持核心回退的旧 specular-glossiness.
+    /// 成员顺序与报告中的扩展名、声明状态和源材质状态共用.
+    enum class ModelExtension : std::uint8_t
+    {
+        PunctualLights, Unlit, EmissiveStrength, TextureTransform, Ior, Specular, Clearcoat, Sheen,
+        Anisotropy, Iridescence, SpecularGlossiness, Count
+    };
+
+    inline constexpr std::array<std::string_view, static_cast<std::size_t>(ModelExtension::Count)> ModelExtensionNames{
+        "KHR_lights_punctual", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_texture_transform",
+        "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_materials_sheen",
+        "KHR_materials_anisotropy", "KHR_materials_iridescence", "KHR_materials_pbrSpecularGlossiness"};
+
+    enum class ModelExtensionDeclaration : std::uint8_t { Absent, Optional, Required };
+
+    /// @brief 固定源材质的 CPU 结论. Inactive 保留声明和有效数据, Omitted 表示使用可定位的回退.
+    enum class SourceExtensionSupport : std::uint8_t { Absent, Omitted, Inactive, Validated };
+    using SourceMaterialExtensions = std::array<SourceExtensionSupport, ModelExtensionNames.size()>;
 
     /// @brief 固定源材质省略可选各向异性时的冲突层. 清漆与 sheen 都冲突时优先记录清漆.
     enum class AnisotropySourceFallback : std::uint8_t
@@ -201,7 +223,7 @@ namespace Physara::Asset
         float clearcoatRoughnessFactor{};
         float clearcoatNormalScale = 1;
         bool hasClearcoatExtension = false; ///< 空扩展保留声明身份, 缺省层权重为零.
-        bool hasSpecularGlossinessExtension = false; ///< 核心回退仍保留用于实例扩展排斥的源声明.
+        bool hasSpecularGlossinessExtension = false; ///< 核心回退仍保留源声明, 用于报告及实例扩展排斥.
         std::array<float, 3> sheenColorFactor{};
         float sheenRoughnessFactor{};
         bool hasSheenExtension = false; ///< 保留源声明, 有效颜色因子决定是否准备 sheen 受光.
@@ -215,6 +237,7 @@ namespace Physara::Asset
         float iridescenceThicknessMaximum = 400.f; ///< nm, 对应厚度图 G=1 或无图, 可小于 minimum.
         bool hasIridescenceExtension = false; ///< 合法的源声明, 包含零效果.
         IridescenceSourceFallback iridescenceSourceFallback{}; ///< 固定源的局部降级, 与实例覆盖独立.
+        bool hasEmissiveStrengthExtension = false; ///< 显式使用标准发射强度, 含无活动发射的材质.
     };
 
     /// @brief 原始透视参数, yfov 为弧度, 裁剪距离为米. 空 zfar 为无限远, 空 aspectRatio 由 View 决定.
@@ -305,6 +328,8 @@ namespace Physara::Asset
         Core::Sha256Digest sourceVersion{};
         std::uint32_t sourceScene{};
         Core::BoundedText supportReport;
+        /// 全文件的已知声明, 可含其它 scene 的输入.
+        std::array<ModelExtensionDeclaration, ModelExtensionNames.size()> declaredExtensions{};
         std::vector<std::uint32_t> roots;
         std::vector<ModelNode> nodes;
         std::vector<ModelMesh> meshes;
@@ -316,4 +341,9 @@ namespace Physara::Asset
         std::vector<ModelLight> lights;
         std::vector<ModelInputFile> inputFiles; ///< 首项为模型主文件, 后续为去重后的外部文件.
     };
+
+    /// @brief 从固定模型的材质和对应图像查询 CPU 支持. KHR_lights_punctual 由节点单独报告.
+    /// @pre materialIndex 索引本模型的 materials, 槽引用已校验且图像已解码.
+    /// 返回值按 ModelExtension 索引, 表达导入时的状态.
+    [[nodiscard]] SourceMaterialExtensions SourceExtensions(const ModelRecord &model, std::size_t materialIndex) noexcept;
 }
