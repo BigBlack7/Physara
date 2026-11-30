@@ -162,6 +162,7 @@ namespace Physara::Asset::Gltf
         const auto anisotropy = extensions.Field("KHR_materials_anisotropy");
         const auto iridescence = extensions.Field("KHR_materials_iridescence");
         const auto transmission = extensions.Field("KHR_materials_transmission");
+        const auto volume = extensions.Field("KHR_materials_volume");
         const auto coatNormal = clearcoat.Field("clearcoatNormalTexture");
         unlit.Object();
         ior.Object();
@@ -315,6 +316,15 @@ namespace Physara::Asset::Gltf
         }
 
         const auto metallicTexture = pbr.Field("metallicRoughnessTexture");
+        // 解析完源叠层再判断 BLEND 回退. 该颜色角色只提供核心受光与覆盖.
+        const auto unsupportedBlendFallback = [&]
+        {
+            return material.alphaMode == ModelAlpha::Blend &&
+                (ior || specular || clearcoat || material.anisotropyStrength > 0 ||
+                 std::ranges::any_of(material.sheenColorFactor, [](float component) { return component > 0; }) ||
+                 HasIridescenceEffect(material.iridescenceFactor, material.iridescenceThicknessMinimum,
+                      material.iridescenceThicknessMaximum, bool(filmThickness)));
+        };
         if (transmission)
         {
             // 前面的可选层已完成取舍. 用实际保留的波瓣判冲突, 有效透射槽随后才登记为模型依赖.
@@ -336,10 +346,7 @@ namespace Physara::Asset::Gltf
                 {
                     const bool required = m_Record.declaredExtensions[std::size_t(ModelExtension::Transmission)] ==
                         ModelExtensionDeclaration::Required;
-                    // BLEND 回退只能使用已支持的核心着色. 其它叠层继续沿本材质已解析的路由.
-                    const bool unsupportedBlendFallback = material.alphaMode == ModelAlpha::Blend &&
-                        (ior || specular || clearcoat || sheenActive || material.anisotropyStrength > 0 || filmActive);
-                    if (required || unsupportedBlendFallback)
+                    if (required || unsupportedBlendFallback())
                     {
                         transmission.Error(reason, AssetError::UnsupportedModel);
                     }
@@ -354,6 +361,63 @@ namespace Physara::Asset::Gltf
             {
                 material.hasTransmissionExtension = true;
                 material.transmissionFactor = factor;
+            }
+        }
+
+        const auto thicknessTexture = volume.Field("thicknessTexture");
+        if (volume)
+        {
+            if (unlit || specularGlossiness)
+            {
+                volume.Error("Volume cannot be combined with KHR_materials_unlit or KHR_materials_pbrSpecularGlossiness");
+            }
+            float thickness = 0;
+            if (const auto thicknessField = volume.Field("thicknessFactor"))
+            {
+                const auto length = NarrowVolumeLength(thicknessField.Number());
+                if (!length)
+                {
+                    thicknessField.Error("Volume thickness must be a representable nonnegative mesh length");
+                }
+                thickness = *length;
+            }
+            VolumeDistance distance;
+            if (const auto distanceField = volume.Field("attenuationDistance"))
+            {
+                distance.meters = NarrowVolumeLength(distanceField.Number());
+                if (!distance.meters || *distance.meters == 0)
+                {
+                    distanceField.Error("Volume attenuation distance must be a representable positive length in meters");
+                }
+            }
+            const auto color = Vector(volume.Field("attenuationColor"), material.attenuationColor, 0, 1);
+            thicknessTexture.Object();
+            // 依赖按同一源材质保留的 transmission 声明判断. 零透射仍可保留厚度槽供后续实例编辑.
+            // 决定省略后跳过该槽的图像依赖, 原因随固定源材质交给 Inspector.
+            if (!material.hasTransmissionExtension)
+            {
+                if (m_Record.declaredExtensions[std::size_t(ModelExtension::Volume)] ==
+                    ModelExtensionDeclaration::Required)
+                {
+                    volume.Error(VolumeDependencyReason, AssetError::UnsupportedModel);
+                }
+                if (unsupportedBlendFallback())
+                {
+                    volume.Error("Volume has no supported fallback for this BLEND material", AssetError::UnsupportedModel);
+                }
+                material.volumeSourceOmitted = true;
+                m_Record.supportReport.Append(m_Record.supportReport.View().empty() ? "" : "\n");
+                m_Record.supportReport.Append(volume.Location());
+                m_Record.supportReport.Append(": ");
+                m_Record.supportReport.Append(VolumeDependencyReason);
+                m_Record.supportReport.Append("; optional volume omitted");
+            }
+            else
+            {
+                material.hasVolumeExtension = true;
+                material.thicknessFactor = thickness;
+                material.attenuationColor = color;
+                material.attenuationDistance = distance;
             }
         }
 
@@ -393,6 +457,10 @@ namespace Physara::Asset::Gltf
         if (material.hasTransmissionExtension)
         {
             add(MaterialSlot::Transmission, transmission.Field("transmissionTexture"), ImageUse::Transmission);
+        }
+        if (material.hasVolumeExtension)
+        {
+            add(MaterialSlot::VolumeThickness, thicknessTexture, ImageUse::VolumeThickness);
         }
         return material;
     }

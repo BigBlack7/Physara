@@ -103,9 +103,10 @@ set(iridescencePrograms
     StaticForwardPlusIridescenceClearcoat StaticForwardPlusIridescenceClearcoatPhysical StaticForwardPlusIridescenceClearcoatIbl
     StaticForwardPlusIridescenceClearcoatShadows StaticForwardPlusIridescenceClearcoatPhysicalShadows StaticForwardPlusIridescenceClearcoatIblShadows
 )
-# 折射后段固定使用全灯表, 按 DFG、环境与阴影的实际绑定生成四个产品包.
+# 薄壁和体积共用全灯表. 体积角色额外消费厚度与透明前深度, 各按实际 DFG、环境和阴影组合生成.
 set(refractionPrograms StaticForwardRefractivePhysical StaticForwardRefractiveIbl
-    StaticForwardRefractivePhysicalShadows StaticForwardRefractiveIblShadows)
+    StaticForwardRefractivePhysicalShadows StaticForwardRefractiveIblShadows
+    StaticForwardVolumePhysical StaticForwardVolumeIbl StaticForwardVolumePhysicalShadows StaticForwardVolumeIblShadows)
 foreach(program IN LISTS iorSpecularPrograms clearcoatPrograms sheenPrograms anisotropyPrograms iridescencePrograms
         refractionPrograms)
     physara_add_shader_program(${program} StaticForward ../Shaders/Passes/Forward/${program}.json ../Shaders PRODUCT)

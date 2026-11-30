@@ -76,8 +76,20 @@ vec3 LightingDelta(LightingPosition target, LightingSurface surface, float scale
 {
     LightingDeltaTerms terms = ComputeLightingDeltaTerms(target, surface, scale);
     precise vec3 correction = (terms.highResidual + terms.lowResidual) + (terms.tailResidual + terms.totalResidual);
+#ifdef PHYSARA_VOLUME
+    // 体积出口的第三段可与主差值同量级. 先抵消这两个大项, 再合回灯位与作差的低位余量.
+    precise vec3 primary = terms.delta + terms.residualDelta;
+    if (any(isinf(primary)))
+    {
+        return primary;
+    }
+    precise vec3 remainder = (correction + SumRemainder(terms.delta, terms.residualDelta, primary)) +
+                             terms.residualRoundoff;
+    precise vec3 compensated = primary + remainder;
+#else
     precise vec3 remainder = (correction + terms.residualDelta) + terms.residualRoundoff;
     precise vec3 compensated = terms.delta + remainder;
+#endif
     return compensated;
 }
 

@@ -18,6 +18,7 @@
 #include "../Lighting/EnvironmentCache.hpp"
 #include "../Lighting/FroxelGpu.hpp"
 #include "../PostProcess/Display.hpp"
+#include "../Prepare/VolumeGeometry.hpp"
 
 namespace Physara::Renderer::Detail
 {
@@ -198,6 +199,7 @@ namespace Physara::Renderer::Detail
     {
         using Allocation::Allocation;
         PageSlice storage;
+        VolumeTransform volume;
     };
 
     /// @brief 一行灯字节的源身份和数据代, 独立于当前提取数组中的索引.
@@ -241,6 +243,7 @@ namespace Physara::Renderer::Detail
         std::uint8_t anisotropyAttributes{}; ///< 颜色专用的基础切线和方向图 UV.
         std::uint8_t iridescenceAttributes{}; ///< 薄膜颜色两张数据图所需的 UV.
         std::uint8_t transmissionAttributes{}; ///< 折射颜色的透射纹理所需 UV.
+        std::uint8_t volumeAttributes{}; ///< 体积使用的厚度槽所需 UV.
         std::int8_t coatNormalUv = -1; ///< 负值表示本次颜色准备无需清漆法线框架.
         MaterialColorProfile color{};
         bool iorSpecularBase{};
@@ -266,6 +269,7 @@ namespace Physara::Renderer::Detail
         MaterialBinding binding;
         OpaqueSurfaceRoute route = OpaqueSurfaceRoute::CoreDeferred;
         std::uint32_t sampledSlots{}; ///< 原生角色所需的采样槽位集合, 含该角色的占位.
+        std::array<std::byte, 8> rowAlignment{}; ///< 奇数个 sampler 后显式保持生成值的 16 字节对齐.
         StaticAbi::ForwardMaterial values{};
     };
 
@@ -360,14 +364,15 @@ namespace Physara::Renderer::Detail
 
     /// @brief 将全灯 Physical 或 IBL 及各自的阴影配方映射到折射程序和 PerPass 布局的共同下标.
     /// @return 其它输入返回 RefractionProgramCount. Froxel 调用方须先取得对应全灯配方.
-    [[nodiscard]] constexpr std::size_t RefractionLayoutIndex(LightingProgram program) noexcept
+    [[nodiscard]] constexpr std::size_t RefractionLayoutIndex(LightingProgram program, bool volume = false) noexcept
     {
+        const auto offset = volume ? Shader::RefractionLightingCount : 0u;
         switch (program)
         {
-        case LightingProgram::Physical: return 0;
-        case LightingProgram::Ibl: return 1;
-        case LightingProgram::PhysicalShadows: return 2;
-        case LightingProgram::IblShadows: return 3;
+        case LightingProgram::Physical: return offset;
+        case LightingProgram::Ibl: return offset + 1;
+        case LightingProgram::PhysicalShadows: return offset + 2;
+        case LightingProgram::IblShadows: return offset + 3;
         default: return Shader::RefractionProgramCount;
         }
     }
@@ -434,6 +439,7 @@ namespace Physara::Renderer::Detail
     inline constexpr std::uint32_t ReflectionSlot = 2; ///< StaticForward 的 PerPass t2.
     inline constexpr std::uint32_t SheenReflectionSlot = StaticAbi::SheenReflectionSlot;
     inline constexpr std::uint32_t RefractionBackgroundSlot = StaticAbi::RefractionBackgroundSlot;
+    inline constexpr std::uint32_t VolumeOpaqueDepthSlot = StaticAbi::VolumeOpaqueDepthSlot;
     inline constexpr std::uint32_t ShadowConstantsSlot = 1; ///< StaticForward 的 PerPass b1.
     inline constexpr std::uint32_t ShadowImageSlot = 3; ///< 本 View 的连续深度层, PerPass t3.
     inline constexpr std::uint32_t ShadowLayersSlot = 4; ///< 组首行和层投影表, PerPass t4.
@@ -457,6 +463,7 @@ namespace Physara::Renderer::Detail
     inline constexpr std::uint32_t IridescenceTextureSlots =
         (1u << StaticAbi::IridescenceTextureIndex) | (1u << StaticAbi::IridescenceThicknessTextureIndex);
     static_assert(StaticAbi::TransmissionTextureIndex == std::size_t(Asset::MaterialSlot::Transmission));
+    static_assert(StaticAbi::VolumeThicknessTextureIndex == std::size_t(Asset::MaterialSlot::VolumeThickness));
     static_assert(Scene::MaterialSlotCount < 32);
     inline constexpr std::size_t CoverageTextureCount = 1; ///< 覆盖配方只读取材质首槽的基色.
     inline constexpr std::size_t AuxSurfaceTextureCount = std::size_t(Asset::MaterialSlot::Normal) + 1;
@@ -487,6 +494,9 @@ namespace Physara::Renderer::Detail
             return MaterialTexturePrefix(ClearcoatTextureCount) | IridescenceTextureSlots;
         case MaterialColorProfile::Refractive:
             return MaterialTexturePrefix(IorSpecularTextureCount) | (1u << StaticAbi::TransmissionTextureIndex);
+        case MaterialColorProfile::Volume:
+            return MaterialTexturePrefix(IorSpecularTextureCount) | (1u << StaticAbi::TransmissionTextureIndex) |
+                (1u << StaticAbi::VolumeThicknessTextureIndex);
         default: return MaterialTexturePrefix(CoreMaterialTextureCount);
         }
     }
@@ -533,6 +543,7 @@ namespace Physara::Renderer::Detail
         bool doubleSided;
         MaterialColorProfile color{}; ///< 当前 Draw 使用的色角色, 与表面路由独立.
         bool iorSpecularBase{}; ///< 组合颜色使用的基底, 随 Draw 冻结供已接受事实读取.
+        VolumeFallback volumeFallback{};
     };
 
     /// @brief 相邻兼容状态的一次 indexed indirect 调用, 使用本 View 的实例块及参数区段.
@@ -653,6 +664,7 @@ namespace Physara::Renderer::Detail
         RHI::BindingLayoutHandle lightLayout;
         RHI::BindingLayoutHandle sheenLightLayout;
         RHI::BindingLayoutHandle refractionLightLayout;
+        RHI::BindingLayoutHandle volumeLightLayout; ///< 当前工作集有体积批次时取得, 也决定原 D32 的图读需求.
         RHI::BindingLayoutHandle froxelViewLayout; ///< 选定颜色角色的完整 PerView 布局, 深度仍使用普通布局.
         std::optional<ShaderPipelineRequest> deferredColor; ///< 实际有核心受光时才登记的颜色角色.
         std::optional<StaticAbi::DeferredView> deferredViewValues; ///< 本轮核心角色所需的重建值, 无法编码时为空.

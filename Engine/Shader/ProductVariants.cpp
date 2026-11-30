@@ -373,6 +373,18 @@ namespace Physara::Shader
         {{ProductShader::StaticForwardRefractiveIblShadows, 2, 0, 0, 0, 0, 0, 1},
          "StaticForwardRefractiveIblShadows", "StaticForward", "Passes/Forward/StaticForwardRefractiveIblShadows.json",
          "Passes/Forward/Static.vert", "Passes/Forward/ShadowColor.frag"},
+        {{ProductShader::StaticForwardVolumePhysical, 1, 0, 0, 0, 0, 0, 1, 1},
+         "StaticForwardVolumePhysical", "StaticForward", "Passes/Forward/StaticForwardVolumePhysical.json",
+         "Passes/Forward/Static.vert", "Passes/Forward/Color.frag"},
+        {{ProductShader::StaticForwardVolumeIbl, 2, 0, 0, 0, 0, 0, 1, 1},
+         "StaticForwardVolumeIbl", "StaticForward", "Passes/Forward/StaticForwardVolumeIbl.json",
+         "Passes/Forward/Static.vert", "Passes/Forward/Color.frag"},
+        {{ProductShader::StaticForwardVolumePhysicalShadows, 1, 0, 0, 0, 0, 0, 1, 1},
+         "StaticForwardVolumePhysicalShadows", "StaticForward", "Passes/Forward/StaticForwardVolumePhysicalShadows.json",
+         "Passes/Forward/Static.vert", "Passes/Forward/ShadowColor.frag"},
+        {{ProductShader::StaticForwardVolumeIblShadows, 2, 0, 0, 0, 0, 0, 1, 1},
+         "StaticForwardVolumeIblShadows", "StaticForward", "Passes/Forward/StaticForwardVolumeIblShadows.json",
+         "Passes/Forward/Static.vert", "Passes/Forward/ShadowColor.frag"},
     }};
 
     // 名称查找和按枚举索引须落在同一项, 重名或错位在构建目录时就会报错.
@@ -428,7 +440,7 @@ namespace Physara::Shader
             std::pair{ClearcoatField, &VariantKey::clearcoat},
             std::pair{SheenField, &VariantKey::sheen}, std::pair{AnisotropyField, &VariantKey::anisotropy},
             std::pair{IridescenceField, &VariantKey::iridescence},
-            std::pair{TransmissionField, &VariantKey::transmission}};
+            std::pair{TransmissionField, &VariantKey::transmission}, std::pair{VolumeField, &VariantKey::volume}};
         for (const auto &field : fields)
         {
             const auto found = std::ranges::find_if(members, [&](const auto &entry) { return entry.first == field.name; });

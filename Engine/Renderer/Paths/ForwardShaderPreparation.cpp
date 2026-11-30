@@ -161,6 +161,8 @@ namespace Physara::Renderer::Detail
         MaterialSampleNames{"iridescenceThicknessImage", "iridescenceThicknessSampler"}};
     static constexpr std::array<MaterialSampleNames, 1> TransmissionSamples{{
         {"transmissionImage", "transmissionSampler"}}};
+    static constexpr std::array<MaterialSampleNames, 1> VolumeSamples{{
+        {"volumeThicknessImage", "volumeThicknessSampler"}}};
     static constexpr std::array<MaterialSampleNames, 1> RefractionSamples{{
         {"refractionBackground", "refractionSampler"}}};
 
@@ -224,6 +226,7 @@ namespace Physara::Renderer::Detail
         const bool anisotropy = Shader::IsAnisotropyProgram(role);
         const bool iridescence = Shader::IsIridescenceProgram(role);
         const bool refraction = Shader::IsRefractionProgram(role);
+        const bool volume = Shader::IsVolumeProgram(role);
         const bool extendedColor = iorSpecular || clearcoat || sheen || anisotropy || iridescence || refraction;
         const bool aux = role == ProductShader::StaticSurfaceAux;
         const auto attachments = SurfaceAttachments(role);
@@ -232,14 +235,19 @@ namespace Physara::Renderer::Detail
             const bool fragment = module.stage == Shader::Stage::Fragment;
             if (extendedColor)
             {
-                // 完整颜色配方保留两套 UV 及表面/照明插值. 清漆组合再取得自身切线及其跨阶段传递.
+                // 完整颜色配方保留两套 UV 及表面和照明插值. 清漆传独立切线, 体积传实例的三轴列长.
                 static constexpr std::array<std::string_view, 7> Attributes{
                     "aPosition", "aNormal", "aColor", "aUv0", "aUv1", "aTangent", "aCoatTangent"};
-                static constexpr std::array<std::string_view, 10> Varyings{
+                std::array<std::string_view, 10> varyingsForRole{
                     "vColor", "vUv0", "vUv1", "vNormal", "vTangent", "vLightingAnchor", "vLightingOffsetHigh",
                     "vLightingOffsetLow", "vMaterialRow", "vCoatTangent"};
+                if (volume)
+                {
+                    varyingsForRole.back() = "vVolumeScale";
+                }
                 const auto attributes = std::span(Attributes).first(Attributes.size() - (clearcoat ? 0u : 1u));
-                const auto varyings = std::span(Varyings).first(Varyings.size() - (clearcoat ? 0u : 1u));
+                const auto varyings = std::span(varyingsForRole).first(varyingsForRole.size() -
+                    (clearcoat || volume ? 0u : 1u));
                 if (const auto failure = CheckLayerIo(module, fragment ? varyings : attributes,
                                                       package.productName, true, iridescence || refraction))
                 {
@@ -384,6 +392,7 @@ namespace Physara::Renderer::Detail
             static constexpr auto IridescenceMaterial = withSamples(IorSpecularMaterial, IridescenceSamples);
             static constexpr auto IridescenceClearcoatMaterial = withSamples(ClearcoatMaterial, IridescenceSamples);
             static constexpr auto RefractionMaterial = withSamples(IorSpecularMaterial, TransmissionSamples);
+            static constexpr auto VolumeMaterial = withSamples(RefractionMaterial, VolumeSamples);
             std::span<const std::string_view> material = ColorMaterial;
             if (iridescence)
             {
@@ -409,7 +418,8 @@ namespace Physara::Renderer::Detail
             }
             else if (refraction)
             {
-                material = RefractionMaterial;
+                material = volume ? std::span<const std::string_view>(VolumeMaterial) :
+                                    std::span<const std::string_view>(RefractionMaterial);
             }
             const std::array color{
                 Shader::ExpectedActiveResources{Shader::Stage::Fragment, 0,
@@ -438,6 +448,13 @@ namespace Physara::Renderer::Detail
                 if (refraction)
                 {
                     if (const auto failure = CheckMaterialSamplePairs(*fragment, package.productName, TransmissionSamples))
+                    {
+                        return failure;
+                    }
+                }
+                if (volume)
+                {
+                    if (const auto failure = CheckMaterialSamplePairs(*fragment, package.productName, VolumeSamples))
                     {
                         return failure;
                     }

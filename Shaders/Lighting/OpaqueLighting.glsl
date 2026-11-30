@@ -64,14 +64,26 @@ vec3 EvaluateOpaqueLighting(PixelParams pixel, SurfaceGeometry geometry, vec3 vi
 #ifdef PHYSARA_FORWARD_FROXELS
     vec3 result = EvaluateFroxelLighting(pixel, geometry, viewDirection, surface, preExposedEmission, compensation, cell);
 #else
-    vec3 result = EvaluateLighting(pixel, geometry, viewDirection, surface, preExposedEmission, compensation);
+#ifdef PHYSARA_VOLUME
+    // 每个覆盖片元只求一次出口与吸收系数. 灯表和背景取样共用这份结果.
+    VolumePath volume = PrepareVolumePath(pixel, geometry, viewDirection);
+#endif
+    vec3 result = EvaluateLighting(pixel, geometry, viewDirection, surface, preExposedEmission, compensation
+#ifdef PHYSARA_VOLUME
+                                   , volume
+#endif
+                                   );
 #endif
 #if PHYSARA_PHYSICAL_LIGHTING == 2
     result += EvaluateIbl(pixel, geometry, viewDirection, min(materialAo, screen.ao), terms,
                           screen.reflectionConfidence, screen.preExposedReflection);
 #endif
 #ifdef PHYSARA_TRANSMISSION
-    result += EvaluateThinIndirect(pixel, viewDirection, terms);
+    result += EvaluateIndirectTransmission(pixel, viewDirection, terms
+#ifdef PHYSARA_VOLUME
+                                           , surface, volume
+#endif
+                                           );
 #endif
     return min(result, vec3(MaxWorkingLight));
 }

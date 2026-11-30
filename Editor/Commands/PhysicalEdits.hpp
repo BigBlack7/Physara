@@ -44,11 +44,12 @@ namespace Physara::Editor::Detail
     using MaterialField = SetField<Scene::MaterialOverride, std::optional<Value>>;
 
     /// @brief 成员指针标识要改的材质字段, 空 optional 恢复该字段的源值.
+    /// 衰减距离用已设的 VolumeDistance 表示一次覆盖, 其中 meters 为空表示显式无限.
     struct MaterialEdit
     {
         SurfaceTarget target;
         std::variant<MaterialField<float>, MaterialField<std::array<float, 3>>, MaterialField<std::array<float, 4>>,
-                     MaterialField<Asset::ModelAlpha>, MaterialField<bool>> field;
+                     MaterialField<Asset::ModelAlpha>, MaterialField<bool>, MaterialField<Asset::VolumeDistance>> field;
     };
 
     struct TextureEdit

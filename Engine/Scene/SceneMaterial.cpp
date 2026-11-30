@@ -35,7 +35,8 @@ namespace Physara::Scene
         {Asset::ImageUse::Anisotropy, "Anisotropy"},
         {Asset::ImageUse::Iridescence, "Iridescence strength"},
         {Asset::ImageUse::IridescenceThickness, "Iridescence thickness"},
-        {Asset::ImageUse::Transmission, "Transmission"}
+        {Asset::ImageUse::Transmission, "Transmission"},
+        {Asset::ImageUse::VolumeThickness, "Volume thickness"}
     }};
 
     static constexpr auto Normal = static_cast<std::size_t>(Asset::MaterialSlot::Normal);
@@ -48,6 +49,7 @@ namespace Physara::Scene
     static constexpr auto Iridescence = static_cast<std::size_t>(Asset::MaterialSlot::Iridescence);
     static constexpr auto IridescenceThickness = static_cast<std::size_t>(Asset::MaterialSlot::IridescenceThickness);
     static constexpr auto Transmission = static_cast<std::size_t>(Asset::MaterialSlot::Transmission);
+    static constexpr auto VolumeThickness = static_cast<std::size_t>(Asset::MaterialSlot::VolumeThickness);
     static constexpr auto MetallicRoughness = static_cast<std::size_t>(Asset::MaterialSlot::MetallicRoughness);
 
     /// @brief sheen 是否需要颜色角色只由采样前的有效因子决定.
@@ -199,6 +201,19 @@ namespace Physara::Scene
         {
             return "Transmission factor must be finite and in [0, 1]";
         }
+        if (v.thicknessFactor && !nonnegative(*v.thicknessFactor))
+        {
+            return "Volume thickness must be finite and nonnegative";
+        }
+        if (v.attenuationColor && !std::ranges::all_of(*v.attenuationColor, unit))
+        {
+            return "Volume attenuation color must have finite linear RGB components in [0, 1]";
+        }
+        if (v.attenuationDistance && v.attenuationDistance->meters &&
+            (!std::isfinite(*v.attenuationDistance->meters) || *v.attenuationDistance->meters <= 0))
+        {
+            return "Volume attenuation distance must be positive in meters or unlimited";
+        }
         using Alpha = Asset::ModelAlpha;
         if (v.alphaMode && *v.alphaMode != Alpha::Opaque && *v.alphaMode != Alpha::Mask && *v.alphaMode != Alpha::Blend)
         {
@@ -316,10 +331,16 @@ namespace Physara::Scene
         {
             return Core::BoundedText("Iridescence overrides require a compatible lit metallic-roughness material");
         }
-        if ((value.material.transmissionFactor || value.textures[Transmission]) &&
-            (base.unlit || base.hasSpecularGlossinessExtension))
+        const bool transmissionOverride = value.material.transmissionFactor || value.textures[Transmission];
+        if (transmissionOverride && (base.unlit || base.hasSpecularGlossinessExtension))
         {
             return Core::BoundedText("Transmission overrides require a compatible lit metallic-roughness material");
+        }
+        const bool volumeOverride = value.material.thicknessFactor || value.material.attenuationColor ||
+            value.material.attenuationDistance || value.textures[VolumeThickness];
+        if (volumeOverride && !(base.hasTransmissionExtension || transmissionOverride))
+        {
+            return Core::BoundedText(Asset::VolumeDependencyReason);
         }
         for (std::size_t i = 0; i < value.textures.size(); ++i)
         {
@@ -424,6 +445,9 @@ namespace Physara::Scene
         out.iridescenceThicknessMinimum = value.iridescenceThicknessMinimum.value_or(out.iridescenceThicknessMinimum);
         out.iridescenceThicknessMaximum = value.iridescenceThicknessMaximum.value_or(out.iridescenceThicknessMaximum);
         out.transmissionFactor = value.transmissionFactor.value_or(out.transmissionFactor);
+        out.thicknessFactor = value.thicknessFactor.value_or(out.thicknessFactor);
+        out.attenuationColor = value.attenuationColor.value_or(out.attenuationColor);
+        out.attenuationDistance = value.attenuationDistance.value_or(out.attenuationDistance);
     }
 
     /// @brief 解析源图像和 sampler, 可分别以实例值替换.
@@ -506,6 +530,7 @@ namespace Physara::Scene
             bool(result.textures[IridescenceThickness]));
         result.transmission = Asset::HasTransmissionEffect(result.values.transmissionFactor, result.values.metallic,
             bool(result.textures[MetallicRoughness]));
+        result.volume = result.transmission && result.values.thicknessFactor > 0;
         return result;
     }
 }

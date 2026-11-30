@@ -131,7 +131,8 @@ namespace Physara::Asset
         Anisotropy, ///< 线性 RG 是切线方向, B 是强度, A 不参与采样.
         Iridescence, ///< 线性 R 是薄膜强度乘数.
         IridescenceThickness, ///< 线性 G 是薄膜厚度端点之间的插值系数.
-        Transmission ///< 线性 R 是薄壁光学透射的乘数.
+        Transmission, ///< 线性 R 是光学透射的乘数.
+        VolumeThickness ///< 线性 G 缩放 mesh 空间厚度.
     };
 
     enum class ImageDomain

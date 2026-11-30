@@ -15,12 +15,14 @@
 /// @brief 在同一图中登记共享上传及各 View 的几何, 阴影深度, 天空和显示转换.
 /// 受光分支按准入组紧排深度层, 诊断只取选中组. 深度逐层写入或整体只读导入, 颜色 Pass 绑定连续数组视图.
 /// 显式表面请求先写核心 MRT, 再按辅助覆盖更新 G1, G3 和 D32. Deferred 从这些最终版本着色,
-/// 与 Forward+ 共用本 View 的 Froxel 上传. 薄壁读取天空后的独立背景并写后段 D32, 普通混合沿该深度测试.
+/// 与 Forward+ 共用本 View 的 Froxel 上传. 薄壁与体积读取天空后的独立背景, 体积另读透明前 D32.
+/// 两类折射 Draw 按入口几何写入同一后段深度, 供随后排序混合测试.
 
 namespace Physara::Renderer
 {
     using Detail::BufferBoundary;
     using Detail::DepthFormat;
+    static constexpr TextureRange OpaqueDepthRange{.aspect = TextureAspect::Depth};
     using Detail::TextureBoundary;
     using Detail::WorkingFormat;
 
@@ -232,6 +234,7 @@ namespace Physara::Renderer
         view.lightLayout = nullptr;
         view.sheenLightLayout = nullptr;
         view.refractionLightLayout = nullptr;
+        view.volumeLightLayout = nullptr;
         view.froxelViewLayout = nullptr;
         view.deferredColor.reset();
         view.deferredViewValues.reset();
@@ -372,11 +375,17 @@ namespace Physara::Renderer
                 Detail::FullListProgram(view.environment.program));
             store(production.blendColor, key.role);
         }
-        if (!view.refraction.batches.empty())
+        for (const auto &batch : view.refraction.batches)
         {
+            const auto color = view.refraction.draws[batch.firstDraw].color;
+            auto &digest = color == MaterialColorProfile::Volume ? production.volumeColor : production.refractionColor;
+            if (digest.front())
+            {
+                continue;
+            }
             const auto key = Detail::GeometryRequest(0, false, false, Detail::SurfacePhase::Combined,
-                Detail::FullListProgram(view.environment.program), MaterialColorProfile::Refractive);
-            store(production.refractionColor, key.role);
+                Detail::FullListProgram(view.environment.program), color);
+            store(digest, key.role);
         }
         if (view.shadow && view.shadow->depth.variants.any())
         {
@@ -406,7 +415,8 @@ namespace Physara::Renderer
                 const auto &model = *scene.models[primitive.model];
                 const bool unlit = work.materialRows[draw.material]->route == Detail::OpaqueSurfaceRoute::Unlit;
                 plan.draws.push_back({{scene.objects[primitive.object].entity, model.asset, model.revision,
-                                        primitive.sourceSlot}, draw.color, draw.iorSpecularBase, unlit, blended});
+                                        primitive.sourceSlot}, draw.color, draw.iorSpecularBase, unlit, blended,
+                                      draw.volumeFallback});
             }
         };
         collect(view, false);
@@ -463,7 +473,7 @@ namespace Physara::Renderer
             }
             if (!view.refraction.batches.empty())
             {
-                bytes += 2048 + 256; // 薄壁颜色的光栅配方与独立 D32 复制.
+                bytes += 2048 + 256; // 共享折射颜色 Pass 及其独立 D32 的初始化复制.
             }
             if (view.needs.NeedsCoreSurface())
             {
@@ -1544,7 +1554,7 @@ namespace Physara::Renderer
         RHI::BindingSet *material;
         RHI::GraphicsPipeline *pipeline;
         std::uint32_t commandCount;
-        bool sheenLighting;
+        bool alternateLighting; ///< 不透明使用 sheen 布局, 折射后段使用体积布局.
     };
 
     /// @brief 当前 View 的灯表、环境与阴影图版本, 供几何颜色和屏幕颜色共用.
@@ -1558,6 +1568,7 @@ namespace Physara::Renderer
         std::optional<TextureAccess> reflection;
         std::optional<TextureAccess> sheenReflection;
         std::optional<TextureAccess> refractionBackground;
+        std::optional<TextureAccess> volumeOpaqueDepth;
         RHI::Sampler *environmentSampler = nullptr;
         std::optional<BufferAccess> shadowConstants;
         std::optional<BufferAccess> shadowRows;
@@ -1574,7 +1585,7 @@ namespace Physara::Renderer
         std::optional<Detail::FroxelGraphInputs> froxels;
         BufferAccess viewRow{}; ///< 本图的 b0. Froxel 颜色在预检时与四个块合为一组.
         LightingInputs lighting;
-        RHI::BindingLayout *sheenLightLayout = nullptr;
+        RHI::BindingLayout *alternateLightLayout = nullptr;
         std::vector<GraphBatch> batches;
     };
 
@@ -1606,7 +1617,7 @@ namespace Physara::Renderer
     /// @brief 按本轮角色取得共享颜色输入. 诊断仅使用获准的阴影范围.
     static LightingInputs ReadLightingInputs(RenderGraph &graph, SceneGraphResources &versions, RasterReads &reads,
         const Detail::ForwardFrameData &frame, TextureId shadowDepth, RHI::BindingLayout *baseLayout,
-        RHI::BindingLayout *sheenLayout = nullptr)
+        RHI::BindingLayout *alternateLayout = nullptr)
     {
         LightingInputs lighting;
         lighting.lightLayout = baseLayout;
@@ -1651,7 +1662,7 @@ namespace Physara::Renderer
                         return item.type == RHI::ResourceType::Texture_SRV && item.slot == slot;
                     });
                 };
-                return inLayout(baseLayout) || inLayout(sheenLayout);
+                return inLayout(baseLayout) || inLayout(alternateLayout);
             };
             if (samples(Detail::DfgSlot))
             {
@@ -1691,7 +1702,7 @@ namespace Physara::Renderer
         const Detail::StaticDrawWork &work, const ViewImageRect &rect, RasterReads &reads,
         const Detail::ForwardFrameData *color = nullptr, TextureId shadowDepth = {},
         const Detail::FroxelGraphInputs *froxels = nullptr, RasterSurfaces surfaces = RasterSurfaces::All,
-        const RefractionBackgroundOutput *background = nullptr)
+        const RefractionBackgroundOutput *background = nullptr, TextureId volumeOpaqueDepth = {})
     {
         SceneRaster raster;
         raster.viewport = RasterViewport(rect);
@@ -1750,17 +1761,24 @@ namespace Physara::Renderer
                     sheenLighting |= sheen;
                 }
             }
-            raster.sheenLightLayout = sheenLighting ? color->sheenLightLayout.Get() : nullptr;
+            raster.alternateLightLayout = background ? color->volumeLightLayout.Get() :
+                sheenLighting ? color->sheenLightLayout.Get() : nullptr;
             auto *baseLayout = background ? color->refractionLightLayout.Get() :
                 baseLighting ? color->lightLayout.Get() : nullptr;
             raster.lighting = ReadLightingInputs(graph, versions, reads, *color, shadowDepth,
-                                                 baseLayout, raster.sheenLightLayout);
+                                                 baseLayout, raster.alternateLightLayout);
             if (background)
             {
                 // 透射 LOD 与相邻取样级由同一背景视图决定, 精确声明整个存活的 mip 链.
                 const TextureAccess access{background->color, {.mipCount = background->mipCount}, GraphUsage::Sampled};
                 raster.lighting.refractionBackground = access;
                 reads.textures.try_emplace(background->color.Identity().index, access);
+            }
+            if (volumeOpaqueDepth.IsValid())
+            {
+                const TextureAccess access{volumeOpaqueDepth, OpaqueDepthRange, GraphUsage::Sampled};
+                raster.lighting.volumeOpaqueDepth = access;
+                reads.textures.try_emplace(volumeOpaqueDepth.Identity().index, access);
             }
         }
         const bool preview = color && Detail::IsShadowPreview(color->environment.program);
@@ -1830,7 +1848,8 @@ namespace Physara::Renderer
             raster.batches.push_back({slice(draw.geometry->vertices), slice(draw.geometry->indices), arguments,
                 batch.renderables.Get(), binding,
                 (surfaceWrite ? draw.surfacePipeline : (color ? draw.pipeline : draw.depthPipeline)).Get(),
-                batch.commandCount, color && Detail::UsesSheen(draw.color)});
+                batch.commandCount, color && (background ? draw.color == MaterialColorProfile::Volume :
+                                                           Detail::UsesSheen(draw.color))});
         }
         return raster;
     }
@@ -1840,15 +1859,15 @@ namespace Physara::Renderer
                                   RHI::CommandList &commands) noexcept
     {
         auto *viewBindings = raster.froxels ? resources.BindingSet(0) : raster.view;
-        // 图集合按创建次序寻址. Froxel set 0 可选, 之后依次是本 Pass 实际创建的基础和 sheen 灯光集合.
-        // Physical DFG-only 两类 Draw 的 set 3 相同, prepare 只创建一次.
+        // 图集合按创建次序寻址. Froxel set 0 可选, 之后是本 Pass 的基础及附加颜色配方.
+        // 不透明 DFG-only 的普通及 sheen 布局可共用 set 3. 纯体积时仅有附加集合, 它占第一个灯光位置.
         const auto firstLighting = raster.froxels ? 1u : 0u;
         auto *baseBindings = raster.lighting.lightLayout ? resources.BindingSet(firstLighting) : nullptr;
-        auto *sheenBindings = raster.sheenLightLayout ?
-            (raster.sheenLightLayout == raster.lighting.lightLayout ? baseBindings :
+        auto *alternateBindings = raster.alternateLightLayout ?
+            (raster.alternateLightLayout == raster.lighting.lightLayout ? baseBindings :
                 resources.BindingSet(firstLighting + (baseBindings ? 1u : 0u))) : nullptr;
         if ((raster.froxels && !viewBindings) || (raster.lighting.lightLayout && !baseBindings) ||
-            (raster.sheenLightLayout && !sheenBindings))
+            (raster.alternateLightLayout && !alternateBindings))
         {
             // BindingSet 已将失败记入本 Pass. 停止录制, 由执行器返回该原因.
             return std::nullopt;
@@ -1869,7 +1888,7 @@ namespace Physara::Renderer
                 .AddVertexBuffer(RHI::VertexBufferBinding().SetBuffer(vertices).SetOffset(0))
                 .SetIndexBuffer(RHI::IndexBufferBinding().SetBuffer(indices).SetFormat(RHI::Format::R32_UINT)
                     .SetOffset(0)).SetIndirectParams(arguments);
-            if (auto *passBindings = batch.sheenLighting ? sheenBindings : baseBindings)
+            if (auto *passBindings = batch.alternateLighting ? alternateBindings : baseBindings)
             {
                 state.AddBindingSet(passBindings);
             }
@@ -1925,7 +1944,7 @@ namespace Physara::Renderer
         {
             return;
         }
-        std::array<RHI::BindingSetItem, 11> items; ///< 折射 IBL 与阴影同时启用时的完整 PerPass 配方.
+        std::array<RHI::BindingSetItem, 12> items; ///< 体积 IBL 与阴影同时启用时的完整 PerPass 配方.
         std::size_t count = 0;
         for (const auto &slot : layout->GetDesc()->bindings)
         {
@@ -1957,6 +1976,12 @@ namespace Physara::Renderer
                 binding = preparation.SampledTexture(slot.slot, access.resource, access.range,
                                                      RHI::TextureDimension::Texture2D);
             }
+            else if (slot.slot == Detail::VolumeOpaqueDepthSlot)
+            {
+                const auto &access = *data.volumeOpaqueDepth;
+                binding = preparation.SampledTexture(slot.slot, access.resource, access.range,
+                                                     RHI::TextureDimension::Texture2D);
+            }
             else
             {
                 const bool sheen = slot.slot == Detail::SheenReflectionSlot;
@@ -1982,9 +2007,9 @@ namespace Physara::Renderer
         if (!data.froxels || BindFroxelView(preparation, data.viewRow, *data.froxels, *data.froxelViewLayout))
         {
             BindLighting(preparation, data.lighting, data.lighting.lightLayout);
-            if (data.sheenLightLayout != data.lighting.lightLayout)
+            if (data.alternateLightLayout != data.lighting.lightLayout)
             {
-                BindLighting(preparation, data.lighting, data.sheenLightLayout);
+                BindLighting(preparation, data.lighting, data.alternateLightLayout);
             }
         }
         return std::nullopt;
@@ -2290,8 +2315,6 @@ namespace Physara::Renderer
         LightingInputs lighting;
     };
 
-    static constexpr TextureRange OpaqueDepthRange{.aspect = TextureAspect::Depth};
-
     /// @brief 按屏幕 Pipeline 的顺序保存 View、表面及共享灯光三个集合.
     /// 录制时按预检保存的顺序取回集合 0, 1, 2, 分别对应 Shader set 0, 1, 3.
     /// 资源解析或建集失败由 PassPreparation 记录, 无 Pipeline 的背景 Pass 只执行附件清除.
@@ -2418,7 +2441,7 @@ namespace Physara::Renderer
             }, DrawScene, PrepareRasterBindings));
     }
 
-    /// @brief 初始化薄壁颜色自己的 D32. 透明前 D32 保持可独立读取, 全画布复制也保留留边.
+    /// @brief 用透明前 D32 初始化整个折射后段的深度画布, 包括留边. 源版本保留给体积和表面消费者.
     static TextureId CopyRefractionDepth(RenderGraph &graph, TextureId opaqueDepth, ViewExtent extent)
     {
         auto depth = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
@@ -2447,16 +2470,18 @@ namespace Physara::Renderer
         return depth;
     }
 
-    /// @brief 薄壁颜色读取透明前背景并写入最近覆盖面. 后段 BLEND 只读新深度.
-    static PassId AddThinRefraction(RenderGraph &graph, SceneGraphResources &versions,
+    /// @brief 按同一稳定次序合成薄壁与体积. 体积采样原 D32, 两者共同写独立的后段深度.
+    static PassId AddRefraction(RenderGraph &graph, SceneGraphResources &versions,
         const Detail::ForwardFrameData &frame, ForwardOutput &output)
     {
         assert(!frame.refraction.batches.empty() && output.refractionBackground);
         output.refractionDepth = CopyRefractionDepth(graph, output.depth, frame.source.layout.outputExtent);
         RasterReads reads;
+        const auto volumeDepth = frame.volumeLightLayout ? output.depth : TextureId{};
         auto raster = RasterInputs(graph, versions, frame.refraction, frame.source.layout.rect, reads, &frame,
-                                  output.shadowDepth, nullptr, RasterSurfaces::All, &*output.refractionBackground);
-        return TakeGraph(graph.AddPass<SceneRaster>("Thin refraction",
+                                   output.shadowDepth, nullptr, RasterSurfaces::All, &*output.refractionBackground,
+                                   volumeDepth);
+        return TakeGraph(graph.AddPass<SceneRaster>(frame.volumeLightLayout ? "Refraction with volume" : "Thin refraction",
             [&](PassBuilder &builder, SceneRaster &data)
             {
                 data = std::move(raster);
@@ -2584,13 +2609,13 @@ namespace Physara::Renderer
         output.lastOpaquePass = graph.Passes().back().id;
         if (frame.needs.refractionBackground)
         {
-            // 将背景固定在透明前工作色. 声明这个读后, 存活的复制会先于薄壁或普通混合对工作色的覆写.
+            // 将背景固定在透明前工作色. 图按该版本的读依赖安排复制, 随后的折射和普通混合写新版本.
             output.refractionBackground =
                 AddRefractionBackground(graph, output.workingColor, frame.source.layout.rect);
         }
         if (!frame.refraction.batches.empty())
         {
-            output.refractionPass = AddThinRefraction(graph, versions, frame, output);
+            output.refractionPass = AddRefraction(graph, versions, frame, output);
         }
         const auto blendDepth = output.refractionDepth.IsValid() ? output.refractionDepth : output.depth;
         output.blendPass = AddSortedAlphaBlend(graph, versions, frame, blendDepth, output.workingColor,

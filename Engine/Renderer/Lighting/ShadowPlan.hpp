@@ -23,6 +23,7 @@ namespace Physara::Renderer
     namespace Detail
     {
         struct CullingPlane;
+        struct VolumeExitBounds;
     }
 
     inline constexpr auto ShadowDepthFormat = RHI::Format::D32;
@@ -274,11 +275,13 @@ namespace Physara::Renderer
         /// @param diagnostic 此帧可消费的会话诊断. 缓存不会因只切换诊断选择而重建 CPU 计划.
         /// @param requireDiagnostic 布局只容纳线性诊断时, 在选中灯完整准入后才发布分配.
         /// @param hasVisibleReceivers 仅容纳诊断的布局需要可见 OPAQUE/MASK 接收候选. 缺席时结算旧分配并返回原因.
+        /// @param volumeExits 可见体积的保守出口范围. 仅影响局部影图接收, 值随计划输入复制.
         [[nodiscard]] PreparedShadows Prepare(const SceneFrame &scene, const CameraSnapshot &camera,
             std::span<const Detail::CullingPlane, 6> planes, std::array<double, 2> sideLimit,
             std::span<const std::uint32_t> lights, const ShadowSettings &settings, std::uint64_t requestRevision,
             const ShadowPlanningLimits &limits, const ShadowDiagnostic &diagnostic = {},
-            bool requireDiagnostic = false, bool hasVisibleReceivers = true) noexcept;
+            bool requireDiagnostic = false, bool hasVisibleReceivers = true,
+            const Detail::VolumeExitBounds *volumeExits = nullptr) noexcept;
 
         /// @brief 当前 View 无可用相机或布局时结束活动分配, 保留已交付值的只读寿命.
         [[nodiscard]] PreparedShadows Unavailable(Scene::SceneId scene, const Scene::Revisions &revisions,

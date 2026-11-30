@@ -29,7 +29,8 @@ namespace Physara::Renderer
         case MaterialLayer::Anisotropy: return profile == MaterialColorProfile::Anisotropy;
         case MaterialLayer::Iridescence: return UsesIridescence(profile);
         case MaterialLayer::IorSpecular: return iorSpecularBase;
-        case MaterialLayer::Transmission: return profile == MaterialColorProfile::Refractive;
+        case MaterialLayer::Transmission:
+            return profile == MaterialColorProfile::Refractive || profile == MaterialColorProfile::Volume;
         }
         return false;
     }
@@ -72,6 +73,7 @@ namespace Physara::Renderer
         case MaterialColorProfile::Iridescence: return iridescence;
         case MaterialColorProfile::IridescenceClearcoat: return iridescenceClearcoat;
         case MaterialColorProfile::Refractive: return refraction;
+        case MaterialColorProfile::Volume: return volume;
         // Deferred 用屏幕光照程序交付核心表面, 同场的 Unlit 通过几何颜色程序交付基色.
         default: return !draw.unlit && deferred.front() ? deferred : forward;
         }
@@ -110,7 +112,7 @@ namespace Physara::Renderer
         return RenderedMaterialColor{program, m_LitLayerFrame->submission,
             draw->profile == MaterialColorProfile::IridescenceClearcoat, draw->profile,
             draw->iorSpecularBase, draw->unlit, m_LitLayerFrame->path, m_LitLayerFrame->shaderGeneration,
-            draw->sortedAlphaBlend};
+            draw->sortedAlphaBlend, draw->volumeFallback};
     }
 
     static constexpr std::size_t PixelBytes = 4;
@@ -823,7 +825,7 @@ namespace Physara::Renderer
                            production.sheenClearcoatColor, production.anisotropyColor,
                            production.iridescenceColor, production.iridescenceClearcoatColor,
                            production.forwardExtensionColor, production.forwardColor, production.deferredColor,
-                           production.blendColor, production.refractionColor}}};
+                           production.blendColor, production.refractionColor, production.volumeColor}}};
         m_Reason = ViewSettingReason::SubmissionPending;
         return outputs;
     }

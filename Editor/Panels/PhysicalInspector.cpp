@@ -27,7 +27,7 @@ namespace Physara::Editor::Detail
         "Clearcoat roughness texture [G]", "Clearcoat normal texture [linear]", "Sheen color texture [sRGB]",
         "Sheen roughness texture [A]", "Anisotropy texture [linear RGB]",
         "Iridescence strength texture [linear R]", "Iridescence thickness texture [linear G]",
-        "Transmission texture [linear R]"};
+        "Transmission texture [linear R]", "Volume thickness texture [linear G]"};
     static_assert(TextureNames.size() == Scene::MaterialSlotCount);
     static constexpr double DegreesPerRadian = 180.0 / std::numbers::pi;
 
@@ -75,6 +75,37 @@ namespace Physara::Editor::Detail
         return ImGui::Checkbox(label, &value);
     }
 
+    /// @brief 显示当前领域值, 收到 Enter 后将完整草稿解析成 Parsed. 调用方负责字段值域及提交.
+    /// 解析失败写入帧诊断. 需要在窄化前检查范围时, 调用者可选用更宽的解析类型.
+    template <class Display, class Parsed = Display>
+    static std::optional<Parsed> ConfirmNumber(const char *label, std::optional<Display> current,
+                                               WorkspaceFrame &frame, const char *hint = nullptr)
+    {
+        std::array<char, 64> draft{};
+        if (current)
+        {
+            std::to_chars(draft.data(), draft.data() + draft.size() - 1, *current);
+        }
+        constexpr auto flags = Enter | ImGuiInputTextFlags_AutoSelectAll;
+        if (!ImGui::InputTextWithHint(label, current ? nullptr : hint, draft.data(), draft.size(), flags))
+        {
+            return std::nullopt;
+        }
+        const std::string_view number(draft.data());
+        const auto *end = number.data() + number.size();
+        const auto *start = number.data() + (number.starts_with('+') ? 1 : 0);
+        Parsed value{};
+        const auto parsed = std::from_chars(start, end, value);
+        // 满缓冲区可能仅保存粘贴内容的前缀. 需要重新确认较短的数字.
+        if (number.size() == draft.size() - 1 || number.starts_with("+-") ||
+            parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(value))
+        {
+            frame.physicalInputError.emplace(label).Append(" requires one complete finite number.");
+            return std::nullopt;
+        }
+        return value;
+    }
+
     /// @brief 为覆盖的单字段提供还原入口, 并明确当前数值来自源或实例.
     static bool RestoreInherited(const char *label, bool overridden)
     {
@@ -106,6 +137,100 @@ namespace Physara::Editor::Detail
         if (RestoreInherited(label, overridden))
         {
             frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<T>{field, std::nullopt}}, label});
+        }
+    }
+
+    /// @brief 厚度草稿以 mesh-space 单位解析. 可显式固定继承的同值, 包括零.
+    static void DrawVolumeThickness(SurfaceTarget target, const Scene::MaterialOverride &overrides,
+                                    float effective, WorkspaceFrame &frame)
+    {
+        constexpr auto label = "Thickness (mesh space)";
+        constexpr auto field = &Scene::MaterialOverride::thicknessFactor;
+        if (const auto next = ConfirmNumber<float>(label, effective, frame))
+        {
+            if (*next < 0.f)
+            {
+                frame.physicalInputError.emplace(label).Append(" requires a nonnegative number.");
+            }
+            else if (*next != effective || !overrides.thicknessFactor)
+            {
+                frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<float>{field, next}}, label});
+            }
+        }
+        if (RestoreInherited(label, overrides.thicknessFactor.has_value()))
+        {
+            frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<float>{field, std::nullopt}}, label});
+        }
+    }
+
+    /// @brief 按线性 RGB 确认单通道草稿. 一次编辑提交完整有效颜色, 并可恢复整项继承.
+    static void DrawAttenuationColor(SurfaceTarget target, const Scene::MaterialOverride &overrides,
+                                     std::array<float, 3> effective, WorkspaceFrame &frame)
+    {
+        constexpr auto label = "Attenuation color (linear RGB)";
+        constexpr auto field = &Scene::MaterialOverride::attenuationColor;
+        constexpr std::array channels{"Red", "Green", "Blue"};
+        ImGui::TextUnformatted(label);
+        if (RestoreInherited(label, overrides.attenuationColor.has_value()))
+        {
+            frame.physicalEdits.push_back({MaterialEdit{target,
+                MaterialField<std::array<float, 3>>{field, std::nullopt}}, label});
+        }
+        ImGui::PushID(label);
+        for (std::size_t channel = 0; channel < channels.size(); ++channel)
+        {
+            const auto next = ConfirmNumber<float, double>(channels[channel], effective[channel], frame);
+            if (!next)
+            {
+                continue;
+            }
+            // 与 Scene v1 一样先检查宽值域. 否则稍大于 1 的草稿可能舍入到合法端点.
+            if (*next < 0.0 || *next > 1.0)
+            {
+                frame.physicalInputError.emplace(label).Append(" requires each channel in [0, 1].");
+                continue;
+            }
+            const auto component = static_cast<float>(*next);
+            if (component != effective[channel] || !overrides.attenuationColor)
+            {
+                auto color = effective;
+                color[channel] = component;
+                frame.physicalEdits.push_back({MaterialEdit{target,
+                    MaterialField<std::array<float, 3>>{field, color}}, label});
+            }
+        }
+        ImGui::PopID();
+    }
+
+    /// @brief 三种操作写入同一稀疏距离字段. 数字框接受完整的正米数, 无限值仅作为占位.
+    /// 重置发送空字段, 设置无限发送没有有限米数的 VolumeDistance. 两种意图由编辑历史分别保存.
+    static void DrawAttenuationDistance(SurfaceTarget target, const Scene::MaterialOverride &overrides,
+                                        Asset::VolumeDistance effective, WorkspaceFrame &frame)
+    {
+        constexpr auto label = "Attenuation distance (m)";
+        const auto submit = [&](std::optional<Asset::VolumeDistance> value)
+        {
+            frame.physicalEdits.push_back({MaterialEdit{target,
+                MaterialField<Asset::VolumeDistance>{&Scene::MaterialOverride::attenuationDistance, value}}, label});
+        };
+        if (const auto meters = ConfirmNumber(label, effective.meters, frame, "Unlimited"))
+        {
+            if (*meters > 0.f)
+            {
+                submit(Asset::VolumeDistance{meters});
+            }
+            else
+            {
+                frame.physicalInputError.emplace(label).Append(" requires a positive distance in meters.");
+            }
+        }
+        if (RestoreInherited(label, overrides.attenuationDistance.has_value()))
+        {
+            submit(std::nullopt);
+        }
+        if (ImGui::SmallButton("Set unlimited attenuation distance"))
+        {
+            submit(Asset::VolumeDistance{});
         }
     }
 
@@ -315,6 +440,10 @@ namespace Physara::Editor::Detail
         {
             ImGui::TextWrapped("Source transmission omitted. %s.", reason);
         }
+        if (material.volumeSourceOmitted)
+        {
+            ImGui::TextWrapped("Source volume omitted. %s.", Asset::VolumeDependencyReason);
+        }
     }
 
     /// @brief 同时展示已接受的视口输出、当前 View 的准备状态和选中目标的正常颜色回执.
@@ -322,7 +451,7 @@ namespace Physara::Editor::Detail
                                      const Renderer::RenderedMaterialTarget &target)
     {
         static constexpr std::array Profiles{"core", "IOR/specular", "clearcoat", "sheen", "sheen + clearcoat",
-            "anisotropy", "iridescence", "iridescence + clearcoat", "Refractive"};
+            "anisotropy", "iridescence", "iridescence + clearcoat", "thin transmission", "volume transmission"};
         static constexpr std::array Paths{"Forward", "Forward+", "Deferred"};
         const auto preview = view.Preview();
         const bool litPreview = Renderer::IsLitPreview(preview);
@@ -387,7 +516,7 @@ namespace Physara::Editor::Detail
                 case ObjectTransform: ImGui::TextUnformatted("Object transform is unsupported"); break;
                 case TangentFrame: ImGui::TextUnformatted("Required tangent frame is unavailable"); break;
                 case RequiresPhysicalRefraction:
-                    ImGui::TextUnformatted("Thin transmission requires a normal Physical Lighting view");
+                    ImGui::TextUnformatted("Transmission requires a normal Physical Lighting view");
                     break;
                 }
             }
@@ -402,6 +531,14 @@ namespace Physara::Editor::Detail
                         static_cast<unsigned long long>(last->shaderGeneration),
                         last->iorSpecularBase && last->profile != Renderer::MaterialColorProfile::IorSpecular ?
                             " / IOR/specular base" : "");
+            if (last->volumeFallback == Renderer::VolumeFallback::Shear)
+            {
+                ImGui::TextUnformatted("Volume fell back to thin transmission because the world transform has shear.");
+            }
+            if (last->volumeFallback == Renderer::VolumeFallback::PathRange)
+            {
+                ImGui::TextUnformatted("Volume fell back to thin transmission because the world path is out of range.");
+            }
         }
     }
 
@@ -422,13 +559,14 @@ namespace Physara::Editor::Detail
         constexpr auto DirectionSlot = std::size_t(Asset::MaterialSlot::Anisotropy);
         constexpr auto NormalSlot = std::size_t(Asset::MaterialSlot::Normal);
         constexpr auto TransmissionSlot = std::size_t(Asset::MaterialSlot::Transmission);
+        constexpr auto VolumeSlot = std::size_t(Asset::MaterialSlot::VolumeThickness);
         // 源状态取自固定模型. 请求使用当前实例合成值, 最近颜色以同一实体及源槽向 View 查询.
         DrawSourceExtensions(model, primitive.material);
         ImGui::Text("Requested material: %s%s%s%s%s%s",
             value.unlit ? "Unlit base" : (effective->iorSpecular ? "IOR/specular base" : "Metallic-roughness base"),
             effective->sheen ? " + sheen" : "", effective->anisotropy ? " + anisotropy" : "",
             effective->iridescence ? " + iridescence" : "", effective->clearcoat ? " + clearcoat" : "",
-            effective->transmission ? " + thin transmission" : "");
+            effective->volume ? " + volume transmission" : effective->transmission ? " + thin transmission" : "");
         if (view)
         {
             DrawMaterialDelivery(scene, *view, {target.entity, target.model, target.revision, target.primitive});
@@ -446,13 +584,14 @@ namespace Physara::Editor::Detail
             (over && over->textures[TransmissionSlot]);
         const bool editTransmission = hasTransmission || (editIridescence && value.clearcoatFactor == 0 &&
             !effective->sheen && !effective->anisotropy && !effective->iridescence);
+        const bool editVolume = hasTransmission || value.hasVolumeExtension;
         if (effective->transmission)
         {
-            ImGui::TextWrapped("Thin transmission samples the opaque scene and sky. The lighting environment fills "
+            ImGui::TextWrapped("Transmission samples the opaque scene and sky. The lighting environment fills "
                                "missing screen coverage. Overlapping layers share one background.");
             if (view && view->Preview() != Renderer::PreviewMode::PhysicalLighting)
             {
-                ImGui::TextUnformatted("Thin transmission requires Physical Lighting.");
+                ImGui::TextUnformatted("Transmission requires Physical Lighting.");
             }
         }
         DrawMaterialField("Base color (linear RGBA)", target, &Material::baseColor, sparse, value.baseColor, frame);
@@ -483,6 +622,18 @@ namespace Physara::Editor::Detail
                 {
                     DrawMaterialField("Transmission factor", target, &Material::transmissionFactor, sparse,
                                       value.transmissionFactor, frame, true);
+                }
+                if (editVolume)
+                {
+                    DrawVolumeThickness(target, sparse, value.thicknessFactor, frame);
+                    DrawAttenuationColor(target, sparse, value.attenuationColor, frame);
+                    DrawAttenuationDistance(target, sparse, value.attenuationDistance, frame);
+                    ImGui::TextWrapped("Volume approximates the world path through a closed mesh. "
+                                       "Nonuniform scale uses an approximation.");
+                    if (!effective->volume)
+                    {
+                        ImGui::TextUnformatted("This material has no active volume.");
+                    }
                 }
                 DrawMaterialField("Clearcoat factor", target, &Material::clearcoatFactor, sparse,
                                   value.clearcoatFactor, frame);
@@ -538,6 +689,11 @@ namespace Physara::Editor::Detail
                         effective->textures[TransmissionSlot], over ? over->textures[TransmissionSlot] : std::nullopt,
                         frame);
         }
+        if (editVolume)
+        {
+            DrawTexture({target, Asset::MaterialSlot::VolumeThickness}, primitive, effective->textures[VolumeSlot],
+                        over ? over->textures[VolumeSlot] : std::nullopt, frame);
+        }
     }
 
     /// @brief 确认光度字段的完整数值草稿, 并以控件的单位标注解析失败.
@@ -545,30 +701,8 @@ namespace Physara::Editor::Detail
     static std::optional<double> DrawLightNumber(const char *label, std::optional<double> current,
                                                   WorkspaceFrame &frame)
     {
-        std::array<char, 64> draft{};
-        if (current)
-        {
-            std::to_chars(draft.data(), draft.data() + draft.size() - 1, *current);
-        }
-        constexpr auto flags = Enter | ImGuiInputTextFlags_AutoSelectAll;
-        if (!ImGui::InputTextWithHint(label, current ? nullptr : "Unbounded range", draft.data(), draft.size(), flags))
-        {
-            return std::nullopt;
-        }
-        const std::string_view number(draft.data());
-        const auto *end = number.data() + number.size();
-        const auto *start = number.data() + (number.starts_with('+') ? 1 : 0);
-        double value{};
-        const auto parsed = std::from_chars(start, end, value);
-        // 缓冲写满时无法区分完整输入与粘贴后留下的前缀, 交由用户重新确认较短的表示.
-        if (number.size() == draft.size() - 1 || number.starts_with("+-") ||
-            parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(value))
-        {
-            auto &error = frame.physicalInputError.emplace(label);
-            error.Append(": enter one complete finite number");
-            return std::nullopt;
-        }
-        return current == value ? std::nullopt : std::optional(value);
+        const auto value = ConfirmNumber(label, current, frame, "Unbounded range");
+        return value == current ? std::nullopt : value;
     }
 
     /// @brief 有限范围与清除范围分别提交, 无截断由空值表达.

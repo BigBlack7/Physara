@@ -323,7 +323,8 @@ namespace Physara::Editor::Detail
                       "specularColorFactor", "clearcoatFactor", "clearcoatRoughnessFactor", "clearcoatNormalScale",
                       "sheenColorFactor", "sheenRoughnessFactor", "anisotropyStrength", "anisotropyRotation",
                       "iridescenceFactor", "iridescenceIor", "iridescenceThicknessMinimum",
-                      "iridescenceThicknessMaximum", "transmissionFactor"});
+                      "iridescenceThicknessMaximum", "transmissionFactor", "thicknessFactor",
+                      "attenuationColor", "attenuationDistance"});
         Scene::MaterialOverride value;
         if (const auto color = field.Optional("baseColor"))
         {
@@ -388,6 +389,40 @@ namespace Physara::Editor::Detail
         if (const auto factor = field.Optional("transmissionFactor"))
         {
             value.transmissionFactor = MaterialFactor(*factor, 0, 1);
+        }
+        if (const auto thickness = field.Optional("thicknessFactor"))
+        {
+            value.thicknessFactor = Asset::NarrowVolumeLength(thickness->Number());
+            if (!value.thicknessFactor)
+            {
+                thickness->Error("Expected a representable nonnegative mesh thickness");
+            }
+        }
+        if (const auto color = field.Optional("attenuationColor"))
+        {
+            auto &rgb = value.attenuationColor.emplace();
+            if (color->Size() != rgb.size())
+            {
+                color->Error("Expected three attenuation color components");
+            }
+            for (std::size_t i = 0; i < rgb.size(); ++i)
+            {
+                rgb[i] = MaterialFactor(color->Item(i), 0, 1);
+            }
+        }
+        // 字段存在即建立实例覆盖. JSON null 保留 VolumeDistance 的无限值, 数字须为可交付的正米数.
+        if (const auto distance = field.Optional("attenuationDistance"))
+        {
+            value.attenuationDistance.emplace();
+            if (!distance->IsNull())
+            {
+                auto &meters = value.attenuationDistance->meters;
+                meters = Asset::NarrowVolumeLength(distance->Number());
+                if (!meters || *meters == 0)
+                {
+                    distance->Error("Expected a representable positive attenuation distance in meters");
+                }
+            }
         }
         if (const auto ior = field.Optional("ior"))
         {

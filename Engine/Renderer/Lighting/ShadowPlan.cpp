@@ -529,7 +529,7 @@ namespace Physara::Renderer
         std::span<const Detail::CullingPlane, 6> planes, std::array<double, 2> sideLimit,
         std::span<const std::uint32_t> lights, const ShadowSettings &settings, std::uint64_t requestRevision,
         const ShadowPlanningLimits &limits, const ShadowDiagnostic &diagnostic, bool requireDiagnostic,
-        bool hasVisibleReceivers) noexcept
+        bool hasVisibleReceivers, const Detail::VolumeExitBounds *volumeExits) noexcept
     {
         const auto initial = InitialStatistics(scene.scene, scene.structureRevision, scene.contentRevision, settings,
                                                requestRevision, limits);
@@ -572,7 +572,8 @@ namespace Physara::Renderer
         productionSettings.filter = ShadowFilter::Hard;
         const ShadowPlanInputs inputs{scene.scene, scene.structureRevision, scene.contentRevision,
             {camera.worldFromView, {camera.stableClipFromView[0], camera.stableClipFromView[5]}, sideLimit,
-             camera.nearPlane, camera.cullingFar, camera.orthographic}, productionSettings, limits};
+             camera.nearPlane, camera.cullingFar, camera.orthographic,
+             volumeExits ? std::optional{*volumeExits} : std::nullopt}, productionSettings, limits};
         if (m_State && m_State->inputs == inputs)
         {
             auto reused = m_State->statistics;

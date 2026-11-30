@@ -45,6 +45,12 @@ struct MaterialInputs
 #ifdef PHYSARA_TRANSMISSION
     float transmission; // 标准因子乘线性 R, 与覆盖率无关.
 #endif
+#ifdef PHYSARA_VOLUME
+    // G 是线性采样乘数, 缺图为 1. 厚度因子仍为 mesh 空间长度, 实例列长从顶点阶段另行传递.
+    float volumeThicknessG;
+    float thicknessFactor;
+    vec4 volumeAbsorption;
+#endif
 };
 
 #endif

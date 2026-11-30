@@ -282,7 +282,7 @@ namespace Physara::Renderer
     {
         std::array<char, 64> forwardColor{}, forwardExtensionColor{}, clearcoatColor{}, sky{}, earlyDepth{}, shadowDepth{},
             coreSurface{}, surfaceAux{}, deferredColor{}, sheenColor{}, sheenClearcoatColor{}, anisotropyColor{},
-            iridescenceColor{}, iridescenceClearcoatColor{}, blendColor{}, refractionColor{};
+            iridescenceColor{}, iridescenceClearcoatColor{}, blendColor{}, refractionColor{}, volumeColor{};
         RHI::Format color = RHI::Format::UNKNOWN;
         RHI::Format depth = RHI::Format::UNKNOWN;
         std::uint32_t samples = 1;
@@ -324,8 +324,12 @@ namespace Physara::Renderer
     /// @brief 冻结的颜色家族. 同一家族内的基底、采样和受光配方随实际 Draw 与 View 确定.
     enum class MaterialColorProfile : std::uint8_t
     {
-        Core, IorSpecular, Clearcoat, Sheen, SheenClearcoat, Anisotropy, Iridescence, IridescenceClearcoat, Refractive
+        Core, IorSpecular, Clearcoat, Sheen, SheenClearcoat, Anisotropy, Iridescence, IridescenceClearcoat,
+        Refractive, Volume
     };
+
+    /// @brief 实例只能交付薄壁时的体积限制. 源材质与纹理仍有效.
+    enum class VolumeFallback : std::uint8_t { None, Shear, PathRange };
 
     /// @brief 排序混合支持核心受光与 Unlit. 以实例覆盖合成后的颜色家族判断.
     [[nodiscard]] inline bool SupportsSortedAlphaBlend(const Scene::EffectiveMaterial &material) noexcept
@@ -367,7 +371,8 @@ namespace Physara::Renderer
         MaterialColorProfile profile;
         bool iorSpecularBase;
         bool unlit;
-        bool sortedAlphaBlend = false; ///< 本次 Draw 按覆盖率做排序混合. 薄壁 Draw 的身份由 Refractive 家族记录.
+        bool sortedAlphaBlend = false; ///< 本次 Draw 按覆盖率做排序混合.
+        VolumeFallback volumeFallback{}; ///< 本次薄壁 Draw 对所请求体积的局部回退.
 
         /// @brief 判断本次 Draw 的程序家族或基底是否包含指定层. 清漆家族可保留零强度声明.
         [[nodiscard]] bool Uses(MaterialLayer layer) const noexcept;
@@ -399,7 +404,7 @@ namespace Physara::Renderer
     {
         RenderedLayerDraws plan;
         std::array<char, 64> clearcoat{}, sheen{}, sheenClearcoat{}, anisotropy{},
-            iridescence{}, iridescenceClearcoat{}, iorSpecular{}, forward{}, deferred{}, blend{}, refraction{};
+            iridescence{}, iridescenceClearcoat{}, iorSpecular{}, forward{}, deferred{}, blend{}, refraction{}, volume{};
 
         /// @return 借出匹配实体代、模型版本和源槽的 Draw, 未参绘时返回空. 共享 Draw 集释放后指针失效.
         [[nodiscard]] const RenderedLayerDraw *Find(const RenderedMaterialTarget &target) const noexcept;
@@ -460,6 +465,7 @@ namespace Physara::Renderer
         OpaquePath path{};
         std::uint64_t shaderGeneration{};
         bool sortedAlphaBlend = false;
+        VolumeFallback volumeFallback{}; ///< 当前票据中, 请求体积却以薄壁交付的实例原因.
     };
 
     /// @brief 某 View 使用的完整深度数组. 物理层按实际消费的各组顺序紧排.

@@ -100,7 +100,7 @@
 
 ### Requirement: Report extension support and valid core fallback
 
-模型 SHALL 公布足以定位的支持报告。在全文件声明中，任何当前未支持的 `extensionsRequired` 成员 SHALL 拒绝。当前 CPU 支持 `KHR_lights_punctual`、`KHR_materials_unlit`、`KHR_materials_emissive_strength`、`KHR_texture_transform`、`KHR_materials_ior`、`KHR_materials_specular`、`KHR_materials_clearcoat`、`KHR_materials_sheen` 、`KHR_materials_anisotropy`、`KHR_materials_iridescence` 和 `KHR_materials_transmission` 在本规格中的标准描述。其它 optional 扩展有完整可用的核心回退时 SHALL 沿该回退导入并报告降级，缺少选定场景必需的可用核心数据时 SHALL 报告不支持。对于所选静态场景，anisotropy、iridescence 和 transmission 的 CPU 支持 SHALL 按实际通过校验的材质与组合报告。
+模型 SHALL 公布足以定位的支持报告。在全文件声明中，任何当前未支持的 `extensionsRequired` 成员 SHALL 拒绝。当前 CPU 支持 `KHR_lights_punctual`、`KHR_materials_unlit`、`KHR_materials_emissive_strength`、`KHR_texture_transform`、`KHR_materials_ior`、`KHR_materials_specular`、`KHR_materials_clearcoat`、`KHR_materials_sheen` 、`KHR_materials_anisotropy`、`KHR_materials_iridescence`、`KHR_materials_transmission` 和 `KHR_materials_volume` 在本规格中的标准描述。其它 optional 扩展有完整可用的核心回退时 SHALL 沿该回退导入并报告降级，缺少选定场景必需的可用核心数据时 SHALL 报告不支持。对于所选静态场景，anisotropy、iridescence、transmission 和 volume 的 CPU 支持 SHALL 按实际通过校验的材质与组合报告。
 
 对所选静态场景的可达 Primitive，支持报告 SHALL 区分文件声明、该固定源材质已通过的 CPU 组合、已保留但无活动响应的输入、以及实际省略的扩展和原因。只在未选场景使用的已知声明 SHALL 仅报告声明信息。同一模型的材质分别给出结果，部分材质中的扩展可用时，其他材质的同名省略 SHALL 仍有可定位的结论。当前请求失败时，先前固定版本的报告 SHALL 与该版本的数据一同保留。
 
@@ -325,3 +325,26 @@ specularTexture SHALL 使用线性 A 通道数据，specularColorTexture SHALL �
 
 - **WHEN** 同一测试输入含零因子但槽所需 UV 缺失、与 Unlit 联用的缺省声明，以及分别为 required 和 optional 的活动透射与 BLEND 或保留 D12 活动层
 - **THEN** 非法字段、缺失 UV 和标准排斥有可定位的失败。活动冲突在 required 候选失败，optional 候选在有可用回退时只省略透射及其专用图像依赖。合法无活动对照保存已校验字段和槽。未发布任何失败候选的部分数据
+
+### Requirement: Import the standard volume inputs with a supported transmission dependency
+
+兼容静态 glTF/GLB 材质 SHALL 保留通过源校验的 `KHR_materials_volume` 声明、mesh 空间的 `thicknessFactor`、线性 `attenuationColor`、世界空间的 `attenuationDistance` 和可选 `thicknessTexture`。缺省分别为 0、白色和无穷距离。显式厚度 SHALL 非负且有限，颜色为三个有限 [0,1] 分量，显式距离 SHALL 为严格正且可交付的有限数值。显式零距离或源 JSON null SHALL 触发字段错误，正长度不能在转换后变成零。
+
+厚度纹理 SHALL 从线性 G 采样，同一图片可独立提供 sRGB 槽和该线性槽。保留的槽 SHALL 验证有效 UV0/UV1、sampler、纹理变换及固定源图像依赖，包含零厚度或零透射的合法声明。缺省贴图乘数为 1。源图像单独换代 SHALL 按现有依赖规则产生新固定版本。
+
+可达材质的非法字段或同材质声明 Unlit、旧 specular-glossiness 的标准排斥 SHALL 拒绝候选并定位到固定材质，包含零效果声明。本 profile SHALL 使用同一材质保留的 `KHR_materials_transmission` 满足依赖，沿其已支持的 lit OPAQUE/MASK 与核心或 IOR/specular 组合。已保留透射但零透射、零厚度或可静态确定无介质份额的 volume 可报告无活动效果。无可用透射依赖或活动组合超出范围时，required volume SHALL 拒绝候选。optional volume SHALL 仅在有可用回退时省略其体积响应及专用槽依赖，按材质报告原因。其它 required 扩展继续适用既定校验。
+
+#### Scenario: Retain fixed source inputs with independent linear thickness
+
+- **WHEN** 可达的标准体积 glTF/GLB 闭合网格共用一张区分 RGB 通道的图像作为 sRGB 基色和线性厚度，厚度使用 UV1 及有效变换，随后只更换外部图像
+- **THEN** 体积材质保有源值和两份用途各自的采样身份，依赖重新发布后新版本可见，仍被固定的版本继续指向原图像。保留槽指向不可用的有效 UV 时导入定位到对应 Primitive
+
+#### Scenario: Distinguish default and invalid lengths
+
+- **WHEN** 源分别省略衰减距离、使用显式零距离或保留零厚度的合法纹理声明
+- **THEN** 缺省为无限，零距离被拒绝，零厚度声明和保留槽各通过自身校验后报告无活动效果
+
+#### Scenario: Resolve missing supported transmission and forbidden declarations
+
+- **WHEN** 可达材质在 volume 的 required 和 optional 对照中失去可用透射依赖，另有默认因子的 Volume 与 Unlit 同材质声明
+- **THEN** required 候选定位失败，optional 有可用回退时只保留合法响应和实际依赖并报告省略。排斥输入即使 optional 仍拒绝，先前固定版本保持可用

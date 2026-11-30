@@ -32,7 +32,10 @@
     "IridescenceThicknessTextureSlot": 15,
     "TransmissionTextureIndex": 15,
     "TransmissionTextureSlot": 16,
-    "RefractionBackgroundSlot": 7
+    "VolumeThicknessTextureIndex": 16,
+    "VolumeThicknessTextureSlot": 17,
+    "RefractionBackgroundSlot": 7,
+    "VolumeOpaqueDepthSlot": 8
   },
   "blocks": [
     {
@@ -175,7 +178,8 @@
         { "name": "lightingAnchor", "type": "float3" },
         { "name": "lightingShiftHigh", "type": "float3" },
         { "name": "lightingShiftLow", "type": "float3" },
-        { "name": "lightingLinearLow", "type": "float3x3" }
+        { "name": "lightingLinearLow", "type": "float3x3" },
+        { "name": "volumeScale", "type": "float3" }
       ]
     },
     {
@@ -186,8 +190,8 @@
         { "name": "emissive", "type": "float4" },
         { "name": "surface", "type": "float4" },
         { "name": "normalBasis", "type": "float4" },
-        { "name": "uvX", "type": "float4", "array": 16 },
-        { "name": "uvY", "type": "float4", "array": 16 },
+        { "name": "uvX", "type": "float4", "array": 17 },
+        { "name": "uvY", "type": "float4", "array": 17 },
         { "name": "alphaCutoff", "type": "float32" },
         { "name": "alphaMode", "type": "uint32" },
         { "name": "unlit", "type": "uint32" },
@@ -198,7 +202,9 @@
         { "name": "sheen", "type": "float4" },
         { "name": "anisotropy", "type": "float4" },
         { "name": "iridescence", "type": "float4" },
-        { "name": "transmissionFactor", "type": "float32" }
+        { "name": "transmissionFactor", "type": "float32" },
+        { "name": "thicknessFactor", "type": "float32" },
+        { "name": "volumeAbsorption", "type": "float4" }
       ]
     },
     {
@@ -257,6 +263,8 @@
     { "name": "iridescenceThicknessSampler", "kind": "sampler", "set": 2, "slot": 15, "stages": ["fragment"] },
     { "name": "transmissionImage", "kind": "texture2d", "set": 2, "slot": 16, "stages": ["fragment"] },
     { "name": "transmissionSampler", "kind": "sampler", "set": 2, "slot": 16, "stages": ["fragment"] },
+    { "name": "volumeThicknessImage", "kind": "texture2d", "set": 2, "slot": 17, "stages": ["fragment"] },
+    { "name": "volumeThicknessSampler", "kind": "sampler", "set": 2, "slot": 17, "stages": ["fragment"] },
     { "name": "lightRows", "kind": "structured-buffer", "set": 3, "slot": 0, "stages": ["fragment"], "block": "ForwardLight", "capacity": 16384 },
     { "name": "environment", "kind": "constant-buffer", "set": 3, "slot": 0, "stages": ["fragment"], "block": "ForwardEnvironment" },
     { "name": "dfgImage", "kind": "texture2d", "set": 3, "slot": 1, "stages": ["fragment"] },
@@ -268,7 +276,8 @@
     { "name": "shadowReferences", "kind": "structured-buffer", "set": 3, "slot": 5, "stages": ["fragment"], "block": "ForwardShadowReference", "capacity": 16384 },
     { "name": "sheenReflectionImage", "kind": "texturecube", "set": 3, "slot": 6, "stages": ["fragment"] },
     { "name": "refractionBackground", "kind": "texture2d", "set": 3, "slot": 7, "stages": ["fragment"] },
-    { "name": "refractionSampler", "kind": "sampler", "set": 3, "slot": 7, "stages": ["fragment"] }
+    { "name": "refractionSampler", "kind": "sampler", "set": 3, "slot": 7, "stages": ["fragment"] },
+    { "name": "volumeOpaqueDepth", "kind": "texture2d", "set": 3, "slot": 8, "stages": ["fragment"] }
   ],
   "io": [
     { "stage": "vertex", "direction": "in", "name": "aPosition", "location": 0, "type": "float3" },
@@ -289,6 +298,7 @@
     { "stage": "vertex", "direction": "out", "name": "vCoatTangent", "location": 9, "type": "float4" },
     { "stage": "vertex", "direction": "out", "name": "vAnisotropyTangent", "location": 10, "type": "float3" },
     { "stage": "vertex", "direction": "out", "name": "vAnisotropyBitangent", "location": 11, "type": "float3" },
+    { "stage": "vertex", "direction": "out", "name": "vVolumeScale", "location": 12, "type": "float3", "interpolation": "flat" },
     { "stage": "vertex", "direction": "out", "name": "vMaterialRow", "location": 8, "type": "uint32", "interpolation": "flat" },
     { "stage": "fragment", "direction": "in", "name": "vColor", "location": 0, "type": "float4" },
     { "stage": "fragment", "direction": "in", "name": "vUv0", "location": 1, "type": "float2" },
@@ -301,6 +311,7 @@
     { "stage": "fragment", "direction": "in", "name": "vCoatTangent", "location": 9, "type": "float4" },
     { "stage": "fragment", "direction": "in", "name": "vAnisotropyTangent", "location": 10, "type": "float3" },
     { "stage": "fragment", "direction": "in", "name": "vAnisotropyBitangent", "location": 11, "type": "float3" },
+    { "stage": "fragment", "direction": "in", "name": "vVolumeScale", "location": 12, "type": "float3", "interpolation": "flat" },
     { "stage": "fragment", "direction": "in", "name": "vMaterialRow", "location": 8, "type": "uint32", "interpolation": "flat" },
     { "stage": "fragment", "direction": "out", "name": "outColor", "location": 0, "type": "float4" },
     { "stage": "fragment", "direction": "out", "name": "outFlags", "location": 1, "type": "uint32" },

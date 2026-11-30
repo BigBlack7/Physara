@@ -15,7 +15,7 @@
 #include <Asset/StaticTangents.hpp>
 
 /// @file
-/// @brief 从冻结的 SceneFrame 为不透明表面, 薄壁折射, 排序混合及各阴影视图准备 Draw.
+/// @brief 从冻结的 SceneFrame 为不透明表面, 薄壁和体积折射, 排序混合及各阴影视图准备 Draw.
 /// 各工作集独立排列实例和间接命令, 共享几何及材质驻留. 同槽各路的待写字节由一个上传批持有.
 
 namespace Physara::Renderer::Detail
@@ -53,10 +53,17 @@ namespace Physara::Renderer::Detail
                                [](const auto &left, const auto &right) { return left.value == right.value; });
     }
 
+    /// @brief 冷对象行与 CPU 体积准入数据, 共同由冻结对象版本产生.
+    struct EncodedObject
+    {
+        StaticAbi::ForwardObject row;
+        VolumeTransform volume;
+    };
+
     /// @brief 编码对象与法线矩阵, 以及在图元世界基点附近求光照所需的仿射系数.
     /// @param anchor 已由固定图元的局部范围选出的光照基点.
     /// @return 完整 CPU 对象行或首个失败原因. 调用者可用源图元身份记录被跳过的表面.
-    static std::variant<StaticAbi::ForwardObject, std::string_view>
+    static std::variant<EncodedObject, std::string_view>
     EncodeObject(const SceneObject &object, const std::array<float, 3> &anchor) noexcept
     {
         constexpr std::string_view invalidFrame = "instance transform cannot form a GPU surface frame";
@@ -126,11 +133,13 @@ namespace Physara::Renderer::Detail
             return invalidFrame;
         }
         row.orientation = static_cast<float>(object.orientation);
-        return row;
+        const auto volume = EncodeVolumeTransform(glm::dmat3(worldFromLocal));
+        row.volumeScale = volume.scale;
+        return EncodedObject{row, volume};
     }
 
     /// @brief 依次表示可复用的 GPU 行, 尚待分配的 CPU 编码, 或该图元的静态拒绝原因.
-    using ObjectPreparation = std::variant<std::shared_ptr<ObjectStorage>, StaticAbi::ForwardObject, std::string_view>;
+    using ObjectPreparation = std::variant<std::shared_ptr<ObjectStorage>, EncodedObject, std::string_view>;
 
     /// @brief 在转换矩阵前查已编码行. 冷行先留 CPU 值, 几何可绘后才创建缓冲.
     static ObjectPreparation ResolveObject(const ForwardDevice &device, const ObjectRowKey &key,
@@ -148,7 +157,15 @@ namespace Physara::Renderer::Detail
         {
             return *failure;
         }
-        return std::get<StaticAbi::ForwardObject>(encoded);
+        return std::get<EncodedObject>(encoded);
+    }
+
+    /// @brief 按未乘厚度纹理的因子检查三个轴向乘积. 缓存命中和新编码对象共用同一准入条件.
+    static VolumeFallback CheckVolumePath(const ObjectPreparation &object, float thickness) noexcept
+    {
+        const auto *resident = std::get_if<std::shared_ptr<ObjectStorage>>(&object);
+        const auto &volume = resident ? (*resident)->volume : std::get<EncodedObject>(object).volume;
+        return volume.CheckPath(thickness);
     }
 
     /// @brief 比较实际 ABI 字段, 避免把 padding 或场景全局版本当成材质变化.
@@ -158,7 +175,8 @@ namespace Physara::Renderer::Detail
             a.normalBasis != b.normalBasis || a.alphaCutoff != b.alphaCutoff || a.alphaMode != b.alphaMode ||
             a.unlit != b.unlit || a.ior != b.ior || a.specular != b.specular || a.clearcoat != b.clearcoat ||
             a.coatNormalBasis != b.coatNormalBasis || a.sheen != b.sheen || a.anisotropy != b.anisotropy ||
-            a.iridescence != b.iridescence || a.transmissionFactor != b.transmissionFactor)
+            a.iridescence != b.iridescence || a.transmissionFactor != b.transmissionFactor ||
+            a.thicknessFactor != b.thicknessFactor || a.volumeAbsorption != b.volumeAbsorption)
         {
             return false;
         }
@@ -188,6 +206,19 @@ namespace Physara::Renderer::Detail
         out.unlit = source.unlit ? 1u : 0u;
         out.ior = source.ior;
         out.transmissionFactor = source.transmissionFactor;
+        out.thicknessFactor = source.thicknessFactor;
+        // 无限距离保留零初始化的 RGB, 三个通道在任意光程下均采用单位透过率.
+        if (const auto meters = source.attenuationDistance.meters)
+        {
+            // w 保留世界距离的 log2, 避免很小的正距离进入片元除法后下溢.
+            // RGB 为每单位衰减距离的光学厚度. 黑色通道用 -1 表示完全吸收.
+            for (std::size_t channel = 0; channel < 3; ++channel)
+            {
+                const auto color = source.attenuationColor[channel];
+                out.volumeAbsorption[channel] = color > 0 ? -std::log(color) : -1.f;
+            }
+            out.volumeAbsorption[3] = std::log2(*meters);
+        }
         out.specular = {source.specularColorFactor[0], source.specularColorFactor[1], source.specularColorFactor[2],
                         source.specularFactor};
         out.clearcoat = {source.clearcoatFactor, source.clearcoatRoughnessFactor, source.clearcoatNormalScale,
@@ -272,7 +303,8 @@ namespace Physara::Renderer::Detail
                 (i >= ClearcoatTextureCount && i < SheenTextureCount && !material.sheen) ||
                 (i >= SheenTextureCount && i < AnisotropyTextureCount && !material.anisotropy) ||
                 (i >= AnisotropyTextureCount && i < StaticAbi::TransmissionTextureIndex && !material.iridescence) ||
-                (i == StaticAbi::TransmissionTextureIndex && !material.transmission))
+                (i == StaticAbi::TransmissionTextureIndex && !material.transmission) ||
+                (i == StaticAbi::VolumeThicknessTextureIndex && !material.volume))
             {
                 continue;
             }
@@ -285,7 +317,8 @@ namespace Physara::Renderer::Detail
                     i < SheenTextureCount ? result.sheenAttributes :
                     i < AnisotropyTextureCount ? result.anisotropyAttributes :
                     i < StaticAbi::TransmissionTextureIndex ? result.iridescenceAttributes :
-                    result.transmissionAttributes;
+                    i == StaticAbi::TransmissionTextureIndex ? result.transmissionAttributes :
+                    result.volumeAttributes;
                 attributes |= uv;
                 if (i < AuxSurfaceTextureCount && (i != 0 || masked))
                 {
@@ -315,7 +348,7 @@ namespace Physara::Renderer::Detail
         {
             result.anisotropyAttributes |= VertexTangent;
         }
-        result.color = material.transmission ? Color::Refractive :
+        result.color = material.transmission ? (material.volume ? Color::Volume : Color::Refractive) :
             material.iridescence ? (material.clearcoat ? Color::IridescenceClearcoat : Color::Iridescence) :
             material.anisotropy ? Color::Anisotropy :
             material.sheen ? (material.clearcoat ? Color::SheenClearcoat : Color::Sheen) :
@@ -359,7 +392,8 @@ namespace Physara::Renderer::Detail
                           StaticAbi::IridescenceTextureSlot == StaticAbi::IridescenceTextureIndex + 1 &&
                           StaticAbi::IridescenceThicknessTextureSlot ==
                               StaticAbi::IridescenceThicknessTextureIndex + 1 &&
-                          StaticAbi::TransmissionTextureSlot == StaticAbi::TransmissionTextureIndex + 1);
+                          StaticAbi::TransmissionTextureSlot == StaticAbi::TransmissionTextureIndex + 1 &&
+                          StaticAbi::VolumeThicknessTextureSlot == StaticAbi::VolumeThicknessTextureIndex + 1);
             const auto slot = i + (i >= StaticAbi::MaterialTableSlot ? 1u : 0u);
             const auto &texture = i == 0 ? base : *row.textures[i];
             bindings.AddItem(RHI::BindingSetItem::Texture_SRV(slot, texture.texture.Get())
@@ -734,7 +768,7 @@ namespace Physara::Renderer::Detail
             if (transparent)
             {
                 skip(MaterialDrawSkipReason::RequiresPhysicalRefraction,
-                     "Thin transmission requires a normal Physical Lighting view");
+                     "Transmission requires a normal Physical Lighting view");
             }
             return;
         }
@@ -752,8 +786,38 @@ namespace Physara::Renderer::Detail
         {
             std::get<4>(key) = MaterialUse::OpaqueAuxiliary;
         }
+        // 排序使用双精度局部中心. 对象行沿用窄化后的局部基点作缓存键, 世界基点和余量仅在对象换代时编码.
+        assert(source.bounds);
+        std::array<double, 3> localCenter{};
+        std::array<float, 3> anchor{};
+        for (std::size_t axis = 0; axis < anchor.size(); ++axis)
+        {
+            localCenter[axis] = std::midpoint(double(source.bounds->minimum[axis]), double(source.bounds->maximum[axis]));
+            anchor[axis] = static_cast<float>(localCenter[axis]);
+        }
+        const ObjectRowKey objectKey{entity, anchor};
+        auto objectCandidate = ResolveObject(device, objectKey, object, frame.encodings);
+        if (const auto *error = std::get_if<std::string_view>(&objectCandidate))
+        {
+            skip(MaterialDrawSkipReason::ObjectTransform, *error);
+            if (phase == SurfacePhase::ShadowDepth)
+            {
+                throw ForwardFailure{ViewSettingReason::SceneUnsupported, *frame.degradation};
+            }
+            return;
+        }
         const auto requirements = cached ? cached->geometry : MaterialRequirements(*material);
-        const auto color = litColor ? requirements.color : MaterialColorProfile::Core;
+        auto color = litColor ? requirements.color : MaterialColorProfile::Core;
+        VolumeFallback volumeFallback{};
+        if (color == MaterialColorProfile::Volume)
+        {
+            volumeFallback = CheckVolumePath(objectCandidate, row ? row->values.thicknessFactor :
+                                                                    material->values.thicknessFactor);
+            if (volumeFallback != VolumeFallback::None)
+            {
+                color = MaterialColorProfile::Refractive;
+            }
+        }
         auto sampled = ColorTextureSlots(color);
         if (coverageOnly)
         {
@@ -794,26 +858,6 @@ namespace Physara::Renderer::Detail
             }
         }
 
-        // 排序使用双精度局部中心. 对象行沿用窄化后的局部基点作缓存键, 世界基点和余量仅在对象换代时编码.
-        assert(source.bounds);
-        std::array<double, 3> localCenter{};
-        std::array<float, 3> anchor{};
-        for (std::size_t axis = 0; axis < anchor.size(); ++axis)
-        {
-            localCenter[axis] = std::midpoint(double(source.bounds->minimum[axis]), double(source.bounds->maximum[axis]));
-            anchor[axis] = static_cast<float>(localCenter[axis]);
-        }
-        const ObjectRowKey objectKey{entity, anchor};
-        auto objectCandidate = ResolveObject(device, objectKey, object, frame.encodings);
-        if (const auto *error = std::get_if<std::string_view>(&objectCandidate))
-        {
-            skip(MaterialDrawSkipReason::ObjectTransform, *error);
-            if (phase == SurfacePhase::ShadowDepth)
-            {
-                throw ForwardFailure{ViewSettingReason::SceneUnsupported, *frame.degradation};
-            }
-            return;
-        }
         // 按实际角色取顶点流. 独立辅助表面无需颜色 UV, 即使本行已由颜色帧补齐.
         const bool coatColor = UsesClearcoat(color);
         const bool anisotropyColor = color == MaterialColorProfile::Anisotropy;
@@ -823,7 +867,8 @@ namespace Physara::Renderer::Detail
             (UsesSheen(color) ? requirements.sheenAttributes : 0) |
             (anisotropyColor ? requirements.anisotropyAttributes : 0) |
             (UsesIridescence(color) ? requirements.iridescenceAttributes : 0) |
-            (refraction ? requirements.transmissionAttributes : 0));
+            (refraction ? requirements.transmissionAttributes : 0) |
+            (color == MaterialColorProfile::Volume ? requirements.volumeAttributes : 0));
         if (coverageOnly)
         {
             attributes = requirements.shadowAttributes;
@@ -870,9 +915,11 @@ namespace Physara::Renderer::Detail
         }
         else
         {
-            const auto &encoded = std::get<StaticAbi::ForwardObject>(objectCandidate);
+            const auto &candidate = std::get<EncodedObject>(objectCandidate);
+            const auto &encoded = candidate.row;
             device.Reserve(sizeof(encoded), ResidentStorage::PageSlice);
             instance = std::make_shared<ObjectStorage>(device.capacity, sizeof(encoded), true);
+            instance->volume = candidate.volume;
             device.AllocateSlice(instance->storage, *instance, GraphUsage::ShaderRead,
                 std::uint8_t(TableLayout::Objects), sizeof(encoded), sizeof(encoded), StaticAbi::ObjectRowsCapacity);
             device.Use(*instance);
@@ -908,7 +955,7 @@ namespace Physara::Renderer::Detail
             frame.materialRows.push_back(std::move(row));
         }
         const bool mirror = object.orientation < 0;
-        const bool doubleSided = requirements.doubleSided;
+        const bool doubleSided = color != MaterialColorProfile::Volume && requirements.doubleSided;
         const auto &camera = *view.camera;
         const auto worldFromLocal = glm::make_mat4(object.worldFromLocal.data());
         const auto eye = glm::make_vec3(camera.worldFromView.data() + 12);
@@ -925,7 +972,8 @@ namespace Physara::Renderer::Detail
             slot->second, {}, {}, {}, static_cast<std::uint32_t>(
                 GeometryRequest(attributes, mirror, doubleSided, drawPhase, LightingProgram::Legacy).variant +
                 std::size_t(color) * GeometryPipelineSlots),
-            -z, index, attributes, mirror, doubleSided, color, litColor && requirements.iorSpecularBase});
+            -z, index, attributes, mirror, doubleSided, color, litColor && requirements.iorSpecularBase,
+            volumeFallback});
     }
 
     /// @brief 核心和阴影按状态排序, 采样集合按首次可见顺序编号.
@@ -960,7 +1008,7 @@ namespace Physara::Renderer::Detail
                 }
                 if (aAux)
                 {
-                    // 辅助表面和薄壁各自在自己的工作集内按冻结源序绘制. 等深时后画者获胜.
+                    // 辅助表面按冻结源序处理. 折射工作集也沿同一源序混排薄壁与体积, 等深时后画者获胜.
                     return a.source < b.source;
                 }
             }
@@ -1267,11 +1315,11 @@ namespace Physara::Renderer::Detail
                                FullListProgram(frame.environment.program), draw.color);
     }
 
-    /// @brief 三种不透明策略之后的薄壁批次共享全灯表和可写的后段 D32.
+    /// @brief 根据批首 Draw 的实际薄壁或体积角色选择全灯程序. 两类批次共享可写的后段 D32.
     static ShaderPipelineRequest RefractionShader(const ForwardFrameData &frame, const DrawRecord &draw) noexcept
     {
         return GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, SurfacePhase::Combined,
-                               FullListProgram(frame.environment.program), MaterialColorProfile::Refractive);
+                               FullListProgram(frame.environment.program), draw.color);
     }
 
     /// @brief 按批首材质选择表面写入角色. 取余保留布局, 绕序及剔面, 去掉颜色阶段的等深只读状态.
@@ -1650,6 +1698,13 @@ namespace Physara::Renderer::Detail
         }
         const bool hasBlend = !frame.blend.draws.empty();
         const bool hasRefraction = !frame.refraction.draws.empty();
+        if (std::ranges::any_of(frame.refraction.draws, [](const auto &draw)
+            { return draw.color == MaterialColorProfile::Volume; }) &&
+            (device.device.QueryFormatSupport(DepthFormat) & RHI::FormatSupport::ShaderSample) !=
+                RHI::FormatSupport::ShaderSample)
+        {
+            Reject(ViewSettingReason::SceneAttachmentLimit, "Volume refraction requires sampled opaque D32");
+        }
         const bool hasDraws = !frame.draws.empty() || hasBlend || hasRefraction;
         if (hasRefraction)
         {
@@ -2203,9 +2258,12 @@ namespace Physara::Renderer::Detail
             const auto program = frame.environment.program;
             frame.lightLayout = device.lightLayouts[LightLayoutIndex(program)];
             frame.sheenLightLayout = device.lightLayouts[LightLayoutIndex(program, true)];
-            if (!frame.refraction.batches.empty())
+            const auto fullList = FullListProgram(program);
+            for (const auto &batch : frame.refraction.batches)
             {
-                frame.refractionLightLayout = device.refractionLightLayouts[RefractionLayoutIndex(FullListProgram(program))];
+                const bool volume = frame.refraction.draws[batch.firstDraw].color == MaterialColorProfile::Volume;
+                auto &layout = volume ? frame.volumeLightLayout : frame.refractionLightLayout;
+                layout = device.refractionLightLayouts[RefractionLayoutIndex(fullList, volume)];
             }
             if (UsesFroxels(program))
             {

@@ -116,6 +116,13 @@ namespace Physara::Editor::Detail
         Set(node, "iridescenceThicknessMinimum", value.iridescenceThicknessMinimum);
         Set(node, "iridescenceThicknessMaximum", value.iridescenceThicknessMaximum);
         Set(node, "transmissionFactor", value.transmissionFactor);
+        Set(node, "thicknessFactor", value.thicknessFactor);
+        Set(node, "attenuationColor", value.attenuationColor);
+        if (value.attenuationDistance)
+        {
+            const auto &meters = value.attenuationDistance->meters;
+            node["attenuationDistance"] = meters ? Json(*meters) : Json(nullptr);
+        }
         if (value.alphaMode)
         {
             using Mode = Asset::ModelAlpha;

@@ -400,11 +400,15 @@ namespace Physara::Renderer::Detail
     }
 
     /// @brief 从 PerPass 生成布局筛选此次角色实际使用的资源. 诊断只消费查询表与深度.
-    static bool UsesLightingBinding(LightingProgram kind, bool sheen, bool refraction,
+    static bool UsesLightingBinding(LightingProgram kind, bool sheen, bool refraction, bool volume,
                                     const RHI::BindingLayoutItem &item) noexcept
     {
         using Type = RHI::ResourceType;
         const auto slot = item.slot;
+        if (slot == VolumeOpaqueDepthSlot && item.type == Type::Texture_SRV)
+        {
+            return volume;
+        }
         if (slot == RefractionBackgroundSlot && (item.type == Type::Texture_SRV || item.type == Type::Sampler))
         {
             return refraction;
@@ -484,7 +488,7 @@ namespace Physara::Renderer::Detail
         {
             constexpr std::array order{LightingProgram::Physical, LightingProgram::Ibl,
                 LightingProgram::PhysicalShadows, LightingProgram::IblShadows};
-            return order[Shader::RefractionProgramIndex(role)];
+            return order[Shader::RefractionProgramIndex(role) % order.size()];
         }
         if (Shader::IsIridescenceProgram(role))
         {
@@ -535,11 +539,26 @@ namespace Physara::Renderer::Detail
         static constexpr std::array<std::string_view, 11> IblShadows{
             "lightRows", "dfgImage", "environmentSampler", "refractionBackground", "refractionSampler",
             "environment", "reflectionImage", "shadowView", "shadowImage", "shadowLayers", "shadowReferences"};
+        constexpr auto withDepth = []<std::size_t N>(const std::array<std::string_view, N> &names)
+        {
+            std::array<std::string_view, N + 1> result{};
+            std::ranges::copy(names, result.begin());
+            result.back() = "volumeOpaqueDepth";
+            return result;
+        };
+        static constexpr auto VolumePhysical = withDepth(Physical);
+        static constexpr auto VolumeIbl = withDepth(Ibl);
+        static constexpr auto VolumePhysicalShadows = withDepth(PhysicalShadows);
+        static constexpr auto VolumeIblShadows = withDepth(IblShadows);
         static constexpr std::array resources{
             Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, Physical},
             Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, Ibl},
             Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, PhysicalShadows},
-            Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, IblShadows}};
+            Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, IblShadows},
+            Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, VolumePhysical},
+            Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, VolumeIbl},
+            Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, VolumePhysicalShadows},
+            Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, VolumeIblShadows}};
         return std::span(&resources[Shader::RefractionProgramIndex(role)], 1);
     }
 
@@ -598,19 +617,19 @@ namespace Physara::Renderer::Detail
 
     /// @brief 按实际 PerPass 灯、环境与阴影组合取得同设备可共享的布局.
     static RHI::BindingLayout *PrepareLightLayout(ForwardDevice &owner, LightingProgram kind, bool sheen = false,
-                                                  bool refraction = false)
+                                                  bool refraction = false, bool volume = false)
     {
         const auto fullList = FullListProgram(kind);
-        auto &layout = refraction ? owner.refractionLightLayouts[RefractionLayoutIndex(fullList)] :
+        auto &layout = refraction ? owner.refractionLightLayouts[RefractionLayoutIndex(fullList, volume)] :
                                    owner.lightLayouts[LightLayoutIndex(fullList, sheen)];
         if (!layout)
         {
             // 同一 schema 给出 set 3 的所有槽. 每个角色保留自己预期的活动绑定和布局.
             auto layoutsForProgram = StaticAbi::MakeBindingLayouts();
             auto &desc = layoutsForProgram.back();
-            std::erase_if(desc.bindings, [fullList, sheen, refraction](const auto &item)
+            std::erase_if(desc.bindings, [fullList, sheen, refraction, volume](const auto &item)
             {
-                return !UsesLightingBinding(fullList, sheen, refraction, item);
+                return !UsesLightingBinding(fullList, sheen, refraction, volume, item);
             });
             layout = owner.device.CreateBindingLayout(desc);
             if (!layout)
@@ -648,7 +667,7 @@ namespace Physara::Renderer::Detail
         if (color)
         {
             bindings.push_back(PrepareLightLayout(owner, lighting, Shader::IsSheenProgram(role),
-                                                  Shader::IsRefractionProgram(role)));
+                                                  Shader::IsRefractionProgram(role), Shader::IsVolumeProgram(role)));
         }
         return bindings;
     }
@@ -774,9 +793,9 @@ namespace Physara::Renderer::Detail
         {
             role = ProductShader::StaticShadowDepth;
         }
-        else if (color == MaterialColorProfile::Refractive)
+        else if (color == MaterialColorProfile::Refractive || color == MaterialColorProfile::Volume)
         {
-            const auto index = RefractionLayoutIndex(kind);
+            const auto index = RefractionLayoutIndex(kind, color == MaterialColorProfile::Volume);
             assert(phase == SurfacePhase::Combined && index < Shader::RefractionProgramCount);
             role = static_cast<ProductShader>(std::size_t(ProductShader::StaticForwardRefractivePhysical) + index);
         }

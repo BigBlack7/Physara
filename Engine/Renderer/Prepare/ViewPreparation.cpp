@@ -15,6 +15,7 @@
 #include "../Lighting/Froxel.hpp"
 #include "../Lighting/PunctualLights.hpp"
 #include "ViewFrustum.hpp"
+#include "VolumeGeometry.hpp"
 
 namespace Physara::Renderer
 {
@@ -289,6 +290,25 @@ namespace Physara::Renderer
         return m_Extracted ? std::get_if<SceneFrame>(&*m_Extracted) : nullptr;
     }
 
+    /// @brief 取冻结材质和实际实例的最大可能出口范围. 由已保留的入口图元调用.
+    static std::optional<Detail::VolumeExitBounds> VolumeBounds(const SceneFrame &frame,
+                                                               const PrimitiveRef &primitive) noexcept
+    {
+        const auto &material = primitive.materialOverride ? frame.materialOverrides[*primitive.materialOverride].values :
+            frame.models[primitive.model]->materials[primitive.material];
+        if (!(material.thicknessFactor > 0) || material.unlit || !frame.UsesThinTransmission(primitive))
+        {
+            return std::nullopt;
+        }
+        const auto &object = frame.objects[primitive.object];
+        const auto transform = Detail::EncodeVolumeTransform(glm::dmat3(glm::make_mat4(object.worldFromLocal.data())));
+        if (object.orientation == 0 || transform.CheckPath(material.thicknessFactor) != VolumeFallback::None)
+        {
+            return std::nullopt;
+        }
+        return Detail::VolumeExitBounds::FromEntrance(*primitive.bounds, transform, material.thicknessFactor);
+    }
+
     ViewWork::ViewWork() = default;
     ViewWork::~ViewWork() = default;
 
@@ -420,6 +440,7 @@ namespace Physara::Renderer
         const auto cullingStart = std::chrono::steady_clock::now();
         const auto planes = Frustum(*snapshot, *offsets);
         const auto origin = glm::make_vec3(camera->pose.translation.data());
+        std::optional<Detail::VolumeExitBounds> volumeExits;
         try
         {
             for (std::uint32_t index = 0; index < frame.primitives.size(); ++index)
@@ -431,16 +452,30 @@ namespace Physara::Renderer
                 }))
                 {
                     m_Primitives.push_back(index);
+                    if (preview == PreviewMode::PhysicalLighting && !requireShadowPreview)
+                    {
+                        if (const auto bounds = VolumeBounds(frame, primitive))
+                        {
+                            if (volumeExits)
+                            {
+                                volumeExits->Include(*bounds);
+                            }
+                            else
+                            {
+                                volumeExits = *bounds;
+                            }
+                        }
+                    }
                 }
             }
             for (std::uint32_t index = 0; index < frame.lights.size(); ++index)
             {
                 const auto &light = frame.lights[index];
-                // Scene 保证方向灯没有 range. 有限点光和聚光均用完整影响球, 不以灯心代替范围.
+                // 无 range 的灯直接保留. 有限灯的影响球可到达视锥或体积出口盒. 两处命中仍只写一次灯索引.
                 if (light.visible && (!light.light.range || std::ranges::none_of(planes, [&](const auto &plane)
                 {
                     return Outside(plane, glm::make_vec3(light.position.data()), origin, *light.light.range);
-                })))
+                }) || (volumeExits && volumeExits->Reaches(light.position, *light.light.range))))
                 {
                     m_Lights.push_back(index);
                 }
@@ -476,7 +511,8 @@ namespace Physara::Renderer
         // Lighting 读取冻结场景全表. 保持主可见集及其计时口径, 即使阴影预算拒绝也交付完整灯集.
         auto shadows = view.m_ShadowPlan.Prepare(frame, *snapshot, planes, {offsets->sideLimit.x, offsets->sideLimit.y},
             m_Lights, view.m_ShadowSettings, view.m_ShadowRequestRevision, shadowLimits,
-            result.shadowDiagnostic, requireShadowPreview, hasDiagnosticReceivers);
+            result.shadowDiagnostic, requireShadowPreview, hasDiagnosticReceivers,
+            volumeExits ? &*volumeExits : nullptr);
         // PreparedView 只借裸指针. 本槽保有这份计划, 让后续槽可以独立替换同一 View 的缓存.
         m_Shadows = std::move(shadows.plan);
         result.shadows = m_Shadows.get();

@@ -93,7 +93,8 @@ namespace Physara::Renderer
                 models[primitive.model]->materials[primitive.material].alphaMode;
         }
 
-        /// @brief 判断同一冻结材质是否可能需要薄壁透射. 零效果仍可参与不透明影图.
+        /// @brief 判断冻结材质是否需要折射后段. 薄壁和体积共用此判据, 供影图排除活动折射 caster.
+        /// 零透射或可确定的纯金属仍按实际覆盖模式决定投射资格.
         [[nodiscard]] bool UsesThinTransmission(const PrimitiveRef &primitive) const noexcept
         {
             if (primitive.materialOverride)

@@ -58,6 +58,9 @@ void FetchStaticVertex()
     DrawInstanceData instance = drawInstances.records[gl_InstanceIndex];
     ForwardObject object = objectRows.records[instance.objectRow];
     vMaterialRow = instance.materialRow;
+#ifdef PHYSARA_VOLUME
+    vVolumeScale = object.volumeScale;
+#endif
     vLightingAnchor = object.lightingAnchor;
     FetchLightingOffset(object, vLightingOffsetHigh, vLightingOffsetLow);
     // 主表面以眼点为原点, 阴影子视图以光空间投影原点为基准. 两者均使用对象行的高低位偏移.

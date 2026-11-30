@@ -76,7 +76,7 @@ namespace Physara::Asset::Gltf
             "baseColorTexture", "metallicRoughnessTexture", "normalTexture", "occlusionTexture", "emissiveTexture",
             "specularTexture", "specularColorTexture", "clearcoatTexture", "clearcoatRoughnessTexture",
             "clearcoatNormalTexture", "sheenColorTexture", "sheenRoughnessTexture", "anisotropyTexture",
-            "iridescenceTexture", "iridescenceThicknessTexture", "transmissionTexture"};
+            "iridescenceTexture", "iridescenceThicknessTexture", "transmissionTexture", "thicknessTexture"};
         for (std::size_t i = 0; i < surface.slots.size(); ++i)
         {
             if (const auto &slot = surface.slots[i]; slot)

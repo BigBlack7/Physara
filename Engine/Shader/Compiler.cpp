@@ -281,6 +281,7 @@ namespace Physara::Shader
                     std::to_string(approved.iridescence));
             require("requested PHYSARA_TRANSMISSION", std::to_string(requested.transmission),
                     std::to_string(approved.transmission));
+            require("requested PHYSARA_VOLUME", std::to_string(requested.volume), std::to_string(approved.volume));
         }
     }
 

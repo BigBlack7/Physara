@@ -5,6 +5,7 @@
 /// 局部灯按其有限体积筛选. 方向光在接收切片与发射轴上拟合, 随每级交付独立的世界投影.
 
 #include "ShadowPlan.hpp"
+#include "../Prepare/VolumeGeometry.hpp"
 
 namespace Physara::Renderer
 {
@@ -23,10 +24,11 @@ namespace Physara::Renderer::Detail
         double nearPlane;
         double farPlane;
         bool orthographic;
+        std::optional<VolumeExitBounds> volumeExits; ///< 本次 View 的世界空间出口范围, 与常规接收视锥一起进入缓存键.
         bool operator==(const ShadowReceiver &) const = default;
     };
 
-    /// @brief 根据灯的米制范围和接收视锥构造有限灯体. planes 使用相机相对坐标.
+    /// @brief 用有限影体检查接收视锥及可选的体积出口范围, 聚光沿实际外锥判定. planes 使用相机相对坐标.
     /// 成功后由 MakeLocalShadowPlan 按候选层边长编码投影, 此时尚未占用区域.
     [[nodiscard]] std::variant<LocalShadowVolume, ShadowPlanReason> MakeLocalShadowVolume(const ShadowReceiver &receiver,
         std::span<const CullingPlane, 6> planes, const LightRecord &light, double shadowDistance) noexcept;

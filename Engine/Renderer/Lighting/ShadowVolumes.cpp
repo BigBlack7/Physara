@@ -3,7 +3,7 @@
 
 /// @file
 /// @brief 拟合稳定接收段及灯空间有限范围, 在冻结场景全表中保守选择阴影投射物.
-/// 局部灯先检查接收视锥与有限灯体能否分离. 获准后才按各自的投射物范围筛选 Primitive.
+/// 局部灯先检查有限灯体与主视锥及体积出口的覆盖. 获准后才按各自的投射物范围筛选 Primitive.
 
 #include <algorithm>
 #include <cassert>
@@ -375,6 +375,40 @@ namespace Physara::Renderer::Detail
         return !corners.empty() && SpotOutside(corners, axis, volume.outerCone);
     }
 
+    /// @brief 检查有限影体能否触及出口盒. 聚光支持查询仅在能证明分离时剔除, 相切和未能判定时保留.
+    static bool ReachesVolumeExits(const VolumeExitBounds &exits, const LocalShadowVolume &volume) noexcept
+    {
+        if (!exits.Reaches(volume.position, volume.farPlane))
+        {
+            return false;
+        }
+        if (volume.outerCone == 0)
+        {
+            return true;
+        }
+
+        // 在灯心相对坐标中归一到单位半径. 裁至稍向外扩张的影响球外盒, 保留接触且限制支持运算尺度.
+        const auto center = glm::make_vec3(volume.position.data());
+        constexpr double reach = 1 + ProjectionRounding;
+        const auto minimum = glm::clamp((glm::make_vec3(exits.minimum.data()) - center) / volume.farPlane -
+                                       ProjectionRounding, -reach, reach);
+        const auto maximum = glm::clamp((glm::make_vec3(exits.maximum.data()) - center) / volume.farPlane +
+                                       ProjectionRounding, -reach, reach);
+        std::array<glm::dvec3, 8> corners;
+        std::size_t index = 0;
+        for (const double x : {minimum.x, maximum.x})
+        {
+            for (const double y : {minimum.y, maximum.y})
+            {
+                for (const double z : {minimum.z, maximum.z})
+                {
+                    corners[index++] = {x, y, z};
+                }
+            }
+        }
+        return !SpotOutside(corners, glm::make_vec3(volume.direction.data()), volume.outerCone);
+    }
+
     std::variant<LocalShadowVolume, ShadowPlanReason> MakeLocalShadowVolume(const ShadowReceiver &receiver,
         std::span<const CullingPlane, 6> planes, const LightRecord &light, double shadowDistance) noexcept
     {
@@ -394,20 +428,20 @@ namespace Physara::Renderer::Detail
         {
             return ShadowPlanReason::InvalidVolume;
         }
-        const auto position = glm::make_vec3(light.position.data());
-        const auto camera = glm::make_vec3(receiver.worldFromView.data() + 12);
-        // 逐面球测试先排除明显分离. 凸体检查再处理投影角落和聚光实际朝向.
-        if (std::ranges::any_of(planes, [&](const auto &plane) { return Outside(plane, position, camera, farPlane); }))
-        {
-            return ShadowPlanReason::NoReceiverCoverage;
-        }
         LocalShadowVolume volume{.position = light.position, .nearPlane = nearPlane, .farPlane = farPlane};
         if (spot)
         {
             volume.direction = Value(glm::normalize(glm::make_vec3(light.direction.data())));
             volume.outerCone = cone;
         }
-        if (SeparatedFromReceiver(receiver, volume))
+        const auto position = glm::make_vec3(light.position.data());
+        const auto camera = glm::make_vec3(receiver.worldFromView.data() + 12);
+        const bool reachesFrustum = std::ranges::none_of(planes, [&](const auto &plane)
+        {
+            return Outside(plane, position, camera, farPlane);
+        }) && !SeparatedFromReceiver(receiver, volume);
+        // 两种接收范围都分离时在选预算档前拒绝. 主视锥外的有效出口仍可取得对应影图.
+        if (!reachesFrustum && (!receiver.volumeExits || !ReachesVolumeExits(*receiver.volumeExits, volume)))
         {
             return ShadowPlanReason::NoReceiverCoverage;
         }

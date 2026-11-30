@@ -10,20 +10,25 @@
 #ifdef PHYSARA_FORWARD_SHADOWS
 #include <Source/Shadow/Visibility.glsl>
 #endif
+#ifdef PHYSARA_VOLUME
+#include <Source/Common/UnitDirection.glsl>
+#include <Source/Lighting/Volume.glsl>
+#endif
 
-// 距离按最大分量缩放, 避免 r^2 自身的溢出及除以零. D 为发射轴, L 由表面指向灯.
-vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, PixelParams pixel,
-                    SurfaceGeometry geometry, vec3 viewDirection, LightingSurface surface,
-                    float exposureMantissa, int exposureExponent, SpecularCompensation specularCompensation)
+// 局部灯距离拆成最大轴的尾数和指数. attenuation 已除以缩放向量的长度平方,
+// 调用者还需用尾数平方和两倍指数补齐逆平方衰减. 方向灯的距离因子为 1.
+struct LightIncident
 {
-    if (light.intensity == 0.0)
-    {
-        return vec3(0.0);
-    }
-    vec3 L = -light.direction;
-    float attenuation = 1.0;
-    float distanceMantissa = 1.0;
-    int distanceExponent = 0;
+    vec3 direction;
+    float attenuation;
+    float distanceMantissa;
+    int distanceExponent;
+};
+
+// 距离按最大分量缩放, 避免 r^2 溢出. 方向从求值位置指向灯.
+LightIncident ResolveIncident(ForwardLight light, bool directional, LightingSurface surface)
+{
+    LightIncident incident = LightIncident(-light.direction, 1.0, 1.0, 0);
     if (!directional)
     {
         // 高位携带灯位符号和指数. 剩余 29 位按 24 位低位和 5 位余量还原, 与高位不重叠.
@@ -49,35 +54,102 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
         float scale = max(max(abs(delta.x), abs(delta.y)), abs(delta.z));
         if (!(scale > 0.0))
         {
-            return vec3(0.0);
+            incident.attenuation = 0.0;
+            return incident;
         }
         // r^2 = scale^2 * dot(scaled, scaled). 非零差向量缩放后最大分量绝对值为 1.
         vec3 scaled = delta / scale;
         float lengthSquared = dot(scaled, scaled);
-        L = scaled * inversesqrt(lengthSquared);
+        incident.direction = scaled * inversesqrt(lengthSquared);
         if (light.range > 0.0)
         {
             float ratio = (scale / light.range) * float(1 << scaleShift);
             if (!(ratio < 1.0))
             {
-                return vec3(0.0);
+                incident.attenuation = 0.0;
+                return incident;
             }
             float ratioSquared = ratio * ratio * lengthSquared;
-            attenuation = max(1.0 - ratioSquared * ratioSquared, 0.0);
+            incident.attenuation = max(1.0 - ratioSquared * ratioSquared, 0.0);
         }
         if (light.outerChordSquared > light.innerChordSquared)
         {
             // 点光的弦长端点为零. 两单位方向差的平方等价于 2 * (1 - cos), 保留近轴过渡精度.
-            vec3 chord = light.direction + L;
+            vec3 chord = light.direction + incident.direction;
             float angle = clamp((light.outerChordSquared - dot(chord, chord)) /
                                 (light.outerChordSquared - light.innerChordSquared), 0.0, 1.0);
-            attenuation *= angle * angle;
+            incident.attenuation *= angle * angle;
         }
-        distanceMantissa = frexp(scale, distanceExponent);
-        distanceExponent += scaleShift;
-        attenuation /= lengthSquared;
+        incident.distanceMantissa = frexp(scale, incident.distanceExponent);
+        incident.distanceExponent += scaleShift;
+        incident.attenuation /= lengthSquared;
     }
+    return incident;
+}
 
+#ifdef PHYSARA_VOLUME
+// 非零路径独立从出口检查灯范围、角衰减及可见性. 入口只留给基底反射和漫反射.
+vec3 EvaluateVolumeDirect(ForwardLight light, uint lightIndex, bool directional, PixelParams pixel,
+                          SurfaceGeometry geometry, vec3 viewDirection, LightingSurface exitSurface,
+                          VolumePath volume, float exposureMantissa, int exposureExponent)
+{
+    if (dot(geometry.facingGeometricNormal, viewDirection) <= 0.0 ||
+        dot(geometry.shadingNormal, viewDirection) <= 0.0)
+    {
+        return vec3(0.0);
+    }
+    LightIncident incident = ResolveIncident(light, directional, exitSurface);
+    vec3 L = incident.direction;
+    float cosine = clamp(-dot(geometry.shadingNormal, L), 0.0, 1.0);
+    if (incident.attenuation == 0.0 || cosine == 0.0 || dot(geometry.facingGeometricNormal, L) >= 0.0)
+    {
+        return vec3(0.0);
+    }
+#ifdef PHYSARA_FORWARD_SHADOWS
+    incident.attenuation *= QueryShadow(shadowReferences.records[lightIndex].group,
+                                        exitSurface, geometry.geometricNormal).visibility;
+#endif
+    int intensityExponent;
+    float intensityMantissa = frexp(light.intensity, intensityExponent);
+    float weight = (cosine * incident.attenuation) * (intensityMantissa * exposureMantissa) /
+        (incident.distanceMantissa * incident.distanceMantissa);
+    vec3 btdf = EvaluateThinBtdf(pixel, geometry.shadingNormal, viewDirection, L, cosine);
+    // Beer-Lambert 的指数与灯强、距离和曝光同次交付. 单独生成透过率会丢失强光仍可补偿的值.
+    return ScaleWorkingLight(btdf * light.color * weight * volume.attenuationMantissa,
+        volume.attenuationExponent + (intensityExponent + exposureExponent - 2 * incident.distanceExponent));
+}
+#endif
+
+// 同一点的反射与薄壁透射沿原位置求值. 活动体积另外计算背侧的出口贡献.
+vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, PixelParams pixel,
+                    SurfaceGeometry geometry, vec3 viewDirection, LightingSurface surface,
+                    float exposureMantissa, int exposureExponent, SpecularCompensation specularCompensation
+#ifdef PHYSARA_VOLUME
+                    , VolumePath volume
+#endif
+                    )
+{
+    if (light.intensity == 0.0)
+    {
+        return vec3(0.0);
+    }
+    vec3 exitRadiance = vec3(0.0);
+#ifdef PHYSARA_VOLUME
+    if (volume.hasPath)
+    {
+        exitRadiance = EvaluateVolumeDirect(light, lightIndex, directional, pixel, geometry, viewDirection,
+            VolumeExit(surface, volume), volume, exposureMantissa, exposureExponent);
+    }
+#endif
+    LightIncident incident = ResolveIncident(light, directional, surface);
+    if (incident.attenuation == 0.0)
+    {
+        return exitRadiance;
+    }
+    vec3 L = incident.direction;
+    float attenuation = incident.attenuation;
+    float distanceMantissa = incident.distanceMantissa;
+    int distanceExponent = incident.distanceExponent;
     float shadingNoL = dot(geometry.shadingNormal, L);
     float noL = clamp(shadingNoL, 0.0, 1.0);
 #ifdef PHYSARA_TRANSMISSION
@@ -97,6 +169,9 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
             noL = 0.0;
             backCosine = clamp(-shadingNoL, 0.0, 1.0);
             transmitted = geometricNoL < 0.0 && backCosine > 0.0;
+#ifdef PHYSARA_VOLUME
+            transmitted = transmitted && !volume.hasPath;
+#endif
         }
     }
 #endif
@@ -116,7 +191,7 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
 #endif
 #endif
     {
-        return vec3(0.0);
+        return exitRadiance;
     }
 #ifdef PHYSARA_FORWARD_SHADOWS
     // 同点薄壁的两侧共用此位置. 查询按实际指向灯的方向确定偏移侧, 本灯只在所属半球内加权.
@@ -178,14 +253,18 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
         response += light.color * (coat * specularCompensation.coat * pixel.coatWeight * coatIncident);
     }
 #endif
-    return ScaleWorkingLight(response, intensityExponent + exposureExponent - 2 * distanceExponent);
+    return exitRadiance + ScaleWorkingLight(response, intensityExponent + exposureExponent - 2 * distanceExponent);
 }
 
 // 以预曝光自发光为起值, 按完整灯表的前缀顺序累加. 完整模式使用两个有效段, Froxel 使用方向灯段.
 // count 是从第零行起读取的条目数. 返回累加值及预曝光的尾数和指数, 供调用方继续逐行累加后限幅.
 vec3 EvaluateLightingPrefix(PixelParams pixel, SurfaceGeometry geometry, vec3 viewDirection,
                             LightingSurface surface, vec3 preExposedEmission, SpecularCompensation specularCompensation,
-                            uint count, out float exposure, out int exponent)
+                            uint count, out float exposure, out int exponent
+#ifdef PHYSARA_VOLUME
+                            , VolumePath volume
+#endif
+                            )
 {
     exposure = frexp(perView.preExposure, exponent);
     vec3 result = preExposedEmission;
@@ -193,18 +272,30 @@ vec3 EvaluateLightingPrefix(PixelParams pixel, SurfaceGeometry geometry, vec3 vi
     {
         result += EvaluateDirect(lightRows.records[index], index, index < perView.directionalCount, pixel, geometry,
                                  viewDirection, surface,
-                                 exposure, exponent, specularCompensation);
+                                 exposure, exponent, specularCompensation
+#ifdef PHYSARA_VOLUME
+                                 , volume
+#endif
+                                 );
     }
     return result;
 }
 
 // 完整灯模式也是 Froxel 不可查询或溢出时的着色入口. 自发光以工作域值进入累加.
 vec3 EvaluateLighting(PixelParams pixel, SurfaceGeometry geometry, vec3 viewDirection, LightingSurface surface,
-                      vec3 preExposedEmission, SpecularCompensation specularCompensation)
+                      vec3 preExposedEmission, SpecularCompensation specularCompensation
+#ifdef PHYSARA_VOLUME
+                      , VolumePath volume
+#endif
+                      )
 {
     float exposure;
     int exponent;
     return min(EvaluateLightingPrefix(pixel, geometry, viewDirection, surface, preExposedEmission, specularCompensation,
-                                      perView.directionalCount + perView.localCount, exposure, exponent),
+                                      perView.directionalCount + perView.localCount, exposure, exponent
+#ifdef PHYSARA_VOLUME
+                                      , volume
+#endif
+                                      ),
                vec3(MaxWorkingLight));
 }

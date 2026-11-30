@@ -142,11 +142,13 @@ A 建议本阶段采用 M 档（GPT-6.2 Astra `high`）。T02 的预曝光背景
 <a id="d13-t04"></a>
 ### D13-T04 · 实现 volume 吸收与厚度
 
+2026-11-30 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-11-30-add-volume-absorption/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-11-30-add-volume-absorption/tasks.md#archive-closeout)
+
 **职责位置：** Asset、Materials、Shaders/Material/Lighting。**前置：** [D13-T03](#d13-t03)。**架构依据：** [8.5](../Architecture.md#materials)、[8.8](../Architecture.md#transparency)。
 
-- [ ] 导入 thickness、attenuationColor/Distance 与依赖关系，定义长度单位和无穷/零边界。
-- [ ] 按 Beer–Lambert 实现路径长度/厚度的吸收近似；明确 mesh 空间厚度与 world 空间吸收距离的转换，验证实例缩放及 shear 限制，并与 transmission、折射方向和现有层组合。
-- [ ] 验证标准体积材质、尺度变化、薄壁/厚物体、能量/颜色及三路径，补参数编辑和几何覆盖回归。
+- [x] 导入 thickness、attenuationColor/Distance 与依赖关系，定义长度单位和无穷/零边界。
+- [x] 按 Beer–Lambert 实现路径长度/厚度的吸收近似；明确 mesh 空间厚度与 world 空间吸收距离的转换，验证实例缩放及 shear 限制，并与 transmission、折射方向和现有层组合。
+- [x] 验证标准体积材质、尺度变化、薄壁/厚物体、能量/颜色及三路径，补参数编辑和几何覆盖回归。
 
 **完成条件：** 体积扩展的吸收与覆盖 alpha 分离，不声称屏幕折射已实现任意多次体散射。
 

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -109,6 +110,7 @@ namespace Physara::Asset
         Iridescence,
         IridescenceThickness,
         Transmission,
+        VolumeThickness,
         Count
     };
 
@@ -140,14 +142,14 @@ namespace Physara::Asset
     enum class ModelExtension : std::uint8_t
     {
         PunctualLights, Unlit, EmissiveStrength, TextureTransform, Ior, Specular, Clearcoat, Sheen,
-        Anisotropy, Iridescence, SpecularGlossiness, Transmission, Count
+        Anisotropy, Iridescence, SpecularGlossiness, Transmission, Volume, Count
     };
 
     inline constexpr std::array<std::string_view, static_cast<std::size_t>(ModelExtension::Count)> ModelExtensionNames{
         "KHR_lights_punctual", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_texture_transform",
         "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_materials_sheen",
         "KHR_materials_anisotropy", "KHR_materials_iridescence", "KHR_materials_pbrSpecularGlossiness",
-        "KHR_materials_transmission"};
+        "KHR_materials_transmission", "KHR_materials_volume"};
 
     enum class ModelExtensionDeclaration : std::uint8_t { Absent, Optional, Required };
 
@@ -173,6 +175,27 @@ namespace Physara::Asset
 
     /// @brief 活动薄壁透射超出本配方范围时, 保存对实际覆盖或叠层的诊断.
     enum class TransmissionConflict : std::uint8_t { None, Blend, Layers };
+
+    inline constexpr char VolumeDependencyReason[] = "Volume requires supported transmission on the same material";
+
+    /// @brief 世界空间的衰减距离, 单位为米. 无有限值表示无限距离.
+    struct VolumeDistance
+    {
+        std::optional<float> meters;
+
+        bool operator==(const VolumeDistance &) const = default;
+    };
+
+    /// @brief 校验源或文档中的长度, 保留零与非零的物理含义. 距离调用方还须排除零.
+    [[nodiscard]] inline std::optional<float> NarrowVolumeLength(double length) noexcept
+    {
+        if (!(length >= 0 && length <= std::numeric_limits<float>::max()))
+        {
+            return std::nullopt;
+        }
+        const auto narrowed = static_cast<float>(length);
+        return length > 0 && narrowed == 0 ? std::nullopt : std::optional{narrowed};
+    }
 
     /// @brief 无金属度图且金属因子为 1 时没有介质份额. 有图时保留可能透射的颜色需求.
     [[nodiscard]] constexpr bool HasTransmissionEffect(float factor, float metallic, bool metallicTexture) noexcept
@@ -273,6 +296,11 @@ namespace Physara::Asset
         float transmissionFactor{}; ///< [0, 1] 的介质透射份额, 片元乘以线性 R.
         bool hasTransmissionExtension = false; ///< 通过源校验的声明, 包含零效果.
         TransmissionConflict transmissionSourceFallback{}; ///< 可选透射省略原因, 属于固定源材质.
+        float thicknessFactor{}; ///< mesh 空间厚度, 乘该材质的线性 G.
+        std::array<float, 3> attenuationColor{1, 1, 1}; ///< 沿衰减距离前进后的线性透过率.
+        VolumeDistance attenuationDistance;
+        bool hasVolumeExtension = false; ///< 保留的源声明, 包含未产生体积响应的合法值.
+        bool volumeSourceOmitted = false; ///< 源透射依赖不可用导致的可选扩展省略.
         bool hasEmissiveStrengthExtension = false; ///< 显式使用标准发射强度, 含无活动发射的材质.
     };
 

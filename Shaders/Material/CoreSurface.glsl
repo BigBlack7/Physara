@@ -46,6 +46,12 @@ struct PixelParams
     float transmission;
     float transmissionRoughness; // IOR 调制后的感知粗糙度, 直接光与间接光共用.
 #endif
+#ifdef PHYSARA_VOLUME
+    float volumeThicknessG;
+    float thicknessFactor;
+    float volumeIor;
+    vec4 volumeAbsorption;
+#endif
 };
 
 const float MinPerceptualRoughness = 0.045; // 固定 Filament 的桌面感知粗糙度下限.
@@ -96,6 +102,9 @@ PixelParams CorePixelParams(vec3 baseColor, float metallic, float filteredRoughn
 #ifdef PHYSARA_TRANSMISSION
                        , 0.0, 0.0
 #endif
+#ifdef PHYSARA_VOLUME
+                       , 1.0, 0.0, 1.5, vec4(0.0)
+#endif
                        );
 }
 
@@ -143,6 +152,12 @@ PixelParams BuildPixelParams(MaterialInputs inputs, float kernel)
     // IOR=0 沿兼容 Fresnel, 扩散取调制上限. IOR=1 的背景采样保持基础级.
     float spread = inputs.ior == 0.0 ? 1.0 : 2.0 * clamp(inputs.ior - 1.0, 0.0, 0.5);
     pixel.transmissionRoughness = roughness * spread;
+#endif
+#ifdef PHYSARA_VOLUME
+    pixel.volumeThicknessG = inputs.volumeThicknessG;
+    pixel.thicknessFactor = inputs.thicknessFactor;
+    pixel.volumeIor = inputs.ior;
+    pixel.volumeAbsorption = inputs.volumeAbsorption;
 #endif
     return pixel;
 }

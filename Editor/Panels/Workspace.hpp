@@ -96,7 +96,7 @@ namespace Physara::Editor::Detail
         std::optional<CameraSource> camera;
         std::optional<PhysicalCameraEdit> physicalCamera;
         std::vector<PhysicalEdit> physicalEdits;
-        std::optional<Core::BoundedText> physicalInputError; ///< 仅确认文本解析失败时提交诊断.
+        std::optional<Core::BoundedText> physicalInputError; ///< 确认后的草稿解析或控件范围诊断.
         std::optional<PhysicalResourceIntent> physicalSource;
         bool cancelPhysicalSource = false;
         std::optional<Renderer::AntiAliasing> antiAliasing; ///< 持久化意图, 走主 View 文档事务.
