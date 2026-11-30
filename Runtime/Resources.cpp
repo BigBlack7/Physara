@@ -84,6 +84,11 @@ namespace Physara::Runtime
         {
             result.forward.iridescenceColors[i] = (directory / IridescencePackageRelatives[i]).lexically_normal();
         }
+        static_assert(std::size(RefractionPackageRelatives) == Shader::RefractionProgramCount);
+        for (std::size_t i = 0; i < result.forward.refractionColors.size(); ++i)
+        {
+            result.forward.refractionColors[i] = (directory / RefractionPackageRelatives[i]).lexically_normal();
+        }
         return result;
     }
 }

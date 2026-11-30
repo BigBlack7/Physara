@@ -117,6 +117,15 @@ MaterialInputs SampleMaterialInputs(vec4 baseColor, MaterialUvGradients gradient
         thickness = t <= 0.5 ? fma(t, film.w - film.z, film.z) : fma(1.0 - t, film.z - film.w, film.w);
     }
 #endif
+#ifdef PHYSARA_TRANSMISSION
+    float transmission = PHYSARA_FORWARD_MATERIAL.transmissionFactor;
+    const int transmissionSlot = int(TransmissionTextureIndex);
+    if (HasMaterialTexture(transmissionSlot))
+    {
+        MaterialUvSample uv = MaterialUv(transmissionSlot, gradients);
+        transmission *= textureGrad(sampler2D(transmissionImage, transmissionSampler), uv.uv, uv.dx, uv.dy).r;
+    }
+#endif
     return MaterialInputs(baseColor, roughnessMetallic.x, roughnessMetallic.y,
                           mix(1.0, occlusion, PHYSARA_FORWARD_MATERIAL.surface.z)
 #ifdef PHYSARA_HAS_SPECULAR_INPUTS
@@ -136,6 +145,9 @@ MaterialInputs SampleMaterialInputs(vec4 baseColor, MaterialUvGradients gradient
 #endif
 #ifdef PHYSARA_IRIDESCENCE
                           , vec3(film.x, film.y, thickness)
+#endif
+#ifdef PHYSARA_TRANSMISSION
+                          , transmission
 #endif
                           );
 }

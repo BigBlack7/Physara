@@ -275,6 +275,7 @@ namespace Physara::Asset
         case ImageUse::Anisotropy:
         case ImageUse::Iridescence:
         case ImageUse::IridescenceThickness:
+        case ImageUse::Transmission:
             return ImageSampling{ImageDomain::LinearData, AlphaMeaning::Ignored};
         case ImageUse::LinearData:
         case ImageUse::Specular:

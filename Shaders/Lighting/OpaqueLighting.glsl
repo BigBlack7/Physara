@@ -10,6 +10,9 @@
 #ifdef PHYSARA_PHYSICAL_LIGHTING
 #include <Source/Lighting/Environment.glsl>
 #endif
+#ifdef PHYSARA_TRANSMISSION
+#include <Source/Lighting/Transmission.glsl>
+#endif
 
 // 屏幕效果关闭时没有对应纹理或历史依赖. 反射辐亮度的输入已预曝光并预乘置信度.
 struct ScreenLighting
@@ -66,6 +69,9 @@ vec3 EvaluateOpaqueLighting(PixelParams pixel, SurfaceGeometry geometry, vec3 vi
 #if PHYSARA_PHYSICAL_LIGHTING == 2
     result += EvaluateIbl(pixel, geometry, viewDirection, min(materialAo, screen.ao), terms,
                           screen.reflectionConfidence, screen.preExposedReflection);
+#endif
+#ifdef PHYSARA_TRANSMISSION
+    result += EvaluateThinIndirect(pixel, viewDirection, terms);
 #endif
     return min(result, vec3(MaxWorkingLight));
 }

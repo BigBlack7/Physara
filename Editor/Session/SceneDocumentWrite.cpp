@@ -115,6 +115,7 @@ namespace Physara::Editor::Detail
         Set(node, "iridescenceIor", value.iridescenceIor);
         Set(node, "iridescenceThicknessMinimum", value.iridescenceThicknessMinimum);
         Set(node, "iridescenceThicknessMaximum", value.iridescenceThicknessMaximum);
+        Set(node, "transmissionFactor", value.transmissionFactor);
         if (value.alphaMode)
         {
             using Mode = Asset::ModelAlpha;

@@ -26,7 +26,8 @@ namespace Physara::Editor::Detail
         "Specular strength texture [A]", "Specular color texture [sRGB]", "Clearcoat strength texture [R]",
         "Clearcoat roughness texture [G]", "Clearcoat normal texture [linear]", "Sheen color texture [sRGB]",
         "Sheen roughness texture [A]", "Anisotropy texture [linear RGB]",
-        "Iridescence strength texture [linear R]", "Iridescence thickness texture [linear G]"};
+        "Iridescence strength texture [linear R]", "Iridescence thickness texture [linear G]",
+        "Transmission texture [linear R]"};
     static_assert(TextureNames.size() == Scene::MaterialSlotCount);
     static constexpr double DegreesPerRadian = 180.0 / std::numbers::pi;
 
@@ -310,6 +311,10 @@ namespace Physara::Editor::Detail
         {
             ImGui::TextWrapped("Source iridescence omitted. %s.", reason);
         }
+        if (const auto *reason = Asset::TransmissionConflictReason(material.transmissionSourceFallback))
+        {
+            ImGui::TextWrapped("Source transmission omitted. %s.", reason);
+        }
     }
 
     /// @brief 同时展示已接受的视口输出、当前 View 的准备状态和选中目标的正常颜色回执.
@@ -317,7 +322,7 @@ namespace Physara::Editor::Detail
                                      const Renderer::RenderedMaterialTarget &target)
     {
         static constexpr std::array Profiles{"core", "IOR/specular", "clearcoat", "sheen", "sheen + clearcoat",
-            "anisotropy", "iridescence", "iridescence + clearcoat"};
+            "anisotropy", "iridescence", "iridescence + clearcoat", "Refractive"};
         static constexpr std::array Paths{"Forward", "Forward+", "Deferred"};
         const auto preview = view.Preview();
         const bool litPreview = Renderer::IsLitPreview(preview);
@@ -381,6 +386,9 @@ namespace Physara::Editor::Detail
                 case UnsupportedBlend: ImGui::TextUnformatted("BLEND with an extended lighting profile is unsupported"); break;
                 case ObjectTransform: ImGui::TextUnformatted("Object transform is unsupported"); break;
                 case TangentFrame: ImGui::TextUnformatted("Required tangent frame is unavailable"); break;
+                case RequiresPhysicalRefraction:
+                    ImGui::TextUnformatted("Thin transmission requires a normal Physical Lighting view");
+                    break;
                 }
             }
         }
@@ -413,12 +421,14 @@ namespace Physara::Editor::Detail
         using Material = Scene::MaterialOverride;
         constexpr auto DirectionSlot = std::size_t(Asset::MaterialSlot::Anisotropy);
         constexpr auto NormalSlot = std::size_t(Asset::MaterialSlot::Normal);
+        constexpr auto TransmissionSlot = std::size_t(Asset::MaterialSlot::Transmission);
         // 源状态取自固定模型. 请求使用当前实例合成值, 最近颜色以同一实体及源槽向 View 查询.
         DrawSourceExtensions(model, primitive.material);
-        ImGui::Text("Requested material: %s%s%s%s%s",
+        ImGui::Text("Requested material: %s%s%s%s%s%s",
             value.unlit ? "Unlit base" : (effective->iorSpecular ? "IOR/specular base" : "Metallic-roughness base"),
             effective->sheen ? " + sheen" : "", effective->anisotropy ? " + anisotropy" : "",
-            effective->iridescence ? " + iridescence" : "", effective->clearcoat ? " + clearcoat" : "");
+            effective->iridescence ? " + iridescence" : "", effective->clearcoat ? " + clearcoat" : "",
+            effective->transmission ? " + thin transmission" : "");
         if (view)
         {
             DrawMaterialDelivery(scene, *view, {target.entity, target.model, target.revision, target.primitive});
@@ -431,6 +441,20 @@ namespace Physara::Editor::Detail
         const bool editAnisotropy = editIridescence &&
             (hasAnisotropy || (!effective->clearcoat && !effective->sheen && !effective->iridescence &&
                 (primitive.hasSourceTangent || effective->textures[NormalSlot])));
+        // 仍展示无效果的源字段和已有覆盖, 使每个独立字段都能恢复继承.
+        const bool hasTransmission = value.hasTransmissionExtension || sparse.transmissionFactor ||
+            (over && over->textures[TransmissionSlot]);
+        const bool editTransmission = hasTransmission || (editIridescence && value.clearcoatFactor == 0 &&
+            !effective->sheen && !effective->anisotropy && !effective->iridescence);
+        if (effective->transmission)
+        {
+            ImGui::TextWrapped("Thin transmission samples the opaque scene and sky. The lighting environment fills "
+                               "missing screen coverage. Overlapping layers share one background.");
+            if (view && view->Preview() != Renderer::PreviewMode::PhysicalLighting)
+            {
+                ImGui::TextUnformatted("Thin transmission requires Physical Lighting.");
+            }
+        }
         DrawMaterialField("Base color (linear RGBA)", target, &Material::baseColor, sparse, value.baseColor, frame);
         if (!value.unlit)
         {
@@ -455,6 +479,11 @@ namespace Physara::Editor::Detail
                               value.specularColorFactor, frame);
             if (!value.hasSpecularGlossinessExtension)
             {
+                if (editTransmission)
+                {
+                    DrawMaterialField("Transmission factor", target, &Material::transmissionFactor, sparse,
+                                      value.transmissionFactor, frame, true);
+                }
                 DrawMaterialField("Clearcoat factor", target, &Material::clearcoatFactor, sparse,
                                   value.clearcoatFactor, frame);
                 DrawMaterialField("Clearcoat roughness", target, &Material::clearcoatRoughnessFactor, sparse,
@@ -493,7 +522,7 @@ namespace Physara::Editor::Detail
         DrawMaterialField("Double sided", target, &Material::doubleSided, sparse, value.doubleSided, frame);
         const auto textures = value.unlit ? 1 : value.hasSpecularGlossinessExtension ?
             static_cast<std::size_t>(Asset::MaterialSlot::Clearcoat) :
-            editIridescence ? TextureNames.size() : DirectionSlot;
+            editIridescence ? TransmissionSlot : DirectionSlot;
         for (std::size_t i = 0; i < textures; ++i)
         {
             if (i == DirectionSlot && !editAnisotropy)
@@ -502,6 +531,12 @@ namespace Physara::Editor::Detail
             }
             DrawTexture({target, static_cast<Asset::MaterialSlot>(i)}, primitive, effective->textures[i],
                         over ? over->textures[i] : std::nullopt, frame);
+        }
+        if (editTransmission)
+        {
+            DrawTexture({target, Asset::MaterialSlot::Transmission}, primitive,
+                        effective->textures[TransmissionSlot], over ? over->textures[TransmissionSlot] : std::nullopt,
+                        frame);
         }
     }
 

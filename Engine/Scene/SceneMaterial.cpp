@@ -34,7 +34,8 @@ namespace Physara::Scene
         {Asset::ImageUse::SheenRoughness, "Sheen roughness"},
         {Asset::ImageUse::Anisotropy, "Anisotropy"},
         {Asset::ImageUse::Iridescence, "Iridescence strength"},
-        {Asset::ImageUse::IridescenceThickness, "Iridescence thickness"}
+        {Asset::ImageUse::IridescenceThickness, "Iridescence thickness"},
+        {Asset::ImageUse::Transmission, "Transmission"}
     }};
 
     static constexpr auto Normal = static_cast<std::size_t>(Asset::MaterialSlot::Normal);
@@ -46,6 +47,8 @@ namespace Physara::Scene
     static constexpr auto Anisotropy = static_cast<std::size_t>(Asset::MaterialSlot::Anisotropy);
     static constexpr auto Iridescence = static_cast<std::size_t>(Asset::MaterialSlot::Iridescence);
     static constexpr auto IridescenceThickness = static_cast<std::size_t>(Asset::MaterialSlot::IridescenceThickness);
+    static constexpr auto Transmission = static_cast<std::size_t>(Asset::MaterialSlot::Transmission);
+    static constexpr auto MetallicRoughness = static_cast<std::size_t>(Asset::MaterialSlot::MetallicRoughness);
 
     /// @brief sheen 是否需要颜色角色只由采样前的有效因子决定.
     static bool HasSheenColor(const std::array<float, 3> &color) noexcept
@@ -192,6 +195,10 @@ namespace Physara::Scene
         {
             return "Iridescence maximum thickness must be finite and nonnegative (nm)";
         }
+        if (v.transmissionFactor && !unit(*v.transmissionFactor))
+        {
+            return "Transmission factor must be finite and in [0, 1]";
+        }
         using Alpha = Asset::ModelAlpha;
         if (v.alphaMode && *v.alphaMode != Alpha::Opaque && *v.alphaMode != Alpha::Mask && *v.alphaMode != Alpha::Blend)
         {
@@ -309,6 +316,11 @@ namespace Physara::Scene
         {
             return Core::BoundedText("Iridescence overrides require a compatible lit metallic-roughness material");
         }
+        if ((value.material.transmissionFactor || value.textures[Transmission]) &&
+            (base.unlit || base.hasSpecularGlossinessExtension))
+        {
+            return Core::BoundedText("Transmission overrides require a compatible lit metallic-roughness material");
+        }
         for (std::size_t i = 0; i < value.textures.size(); ++i)
         {
             if (!value.textures[i])
@@ -336,12 +348,25 @@ namespace Physara::Scene
             return Core::BoundedText("Anisotropy combined with clearcoat or active sheen is unsupported");
         }
         // 冲突取完整的有效值, 修改 sheen、anisotropy 或厚度图同样可能使薄膜变为活动状态.
-        if (Asset::HasIridescenceEffect(film.iridescenceFactor.value_or(base.iridescenceFactor),
+        const bool filmActive = Asset::HasIridescenceEffect(film.iridescenceFactor.value_or(base.iridescenceFactor),
                 film.iridescenceThicknessMinimum.value_or(base.iridescenceThicknessMinimum),
                 film.iridescenceThicknessMaximum.value_or(base.iridescenceThicknessMaximum),
-                base.slots[IridescenceThickness] || value.textures[IridescenceThickness]))
+                base.slots[IridescenceThickness] || value.textures[IridescenceThickness]);
+        if (filmActive)
         {
             if (const auto *reason = Asset::IridescenceConflictReason(Asset::IridescenceConflict(sheen, strength)))
+            {
+                return Core::BoundedText(reason);
+            }
+        }
+        if (Asset::HasTransmissionEffect(value.material.transmissionFactor.value_or(base.transmissionFactor),
+                value.material.metallic.value_or(base.metallic),
+                base.slots[MetallicRoughness] || value.textures[MetallicRoughness]))
+        {
+            const auto conflict = Asset::ThinTransmissionConflict(value.material.alphaMode.value_or(base.alphaMode),
+                value.material.clearcoatFactor.value_or(base.clearcoatFactor) > 0 || sheen || strength > 0 ||
+                filmActive);
+            if (const auto *reason = Asset::TransmissionConflictReason(conflict))
             {
                 return Core::BoundedText(reason);
             }
@@ -398,6 +423,7 @@ namespace Physara::Scene
         out.iridescenceIor = value.iridescenceIor.value_or(out.iridescenceIor);
         out.iridescenceThicknessMinimum = value.iridescenceThicknessMinimum.value_or(out.iridescenceThicknessMinimum);
         out.iridescenceThicknessMaximum = value.iridescenceThicknessMaximum.value_or(out.iridescenceThicknessMaximum);
+        out.transmissionFactor = value.transmissionFactor.value_or(out.transmissionFactor);
     }
 
     /// @brief 解析源图像和 sampler, 可分别以实例值替换.
@@ -478,6 +504,8 @@ namespace Physara::Scene
         result.iridescence = Asset::HasIridescenceEffect(result.values.iridescenceFactor,
             result.values.iridescenceThicknessMinimum, result.values.iridescenceThicknessMaximum,
             bool(result.textures[IridescenceThickness]));
+        result.transmission = Asset::HasTransmissionEffect(result.values.transmissionFactor, result.values.metallic,
+            bool(result.textures[MetallicRoughness]));
         return result;
     }
 }

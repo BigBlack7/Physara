@@ -34,6 +34,8 @@ namespace Physara::Asset
         const bool iridescenceActive = HasIridescenceEffect(material.iridescenceFactor,
             material.iridescenceThicknessMinimum, material.iridescenceThicknessMaximum,
             material.slots[std::size_t(Slot::IridescenceThickness)].has_value());
+        const bool transmissionActive = HasTransmissionEffect(material.transmissionFactor, material.metallic,
+            material.slots[std::size_t(Slot::MetallicRoughness)].has_value());
 
         set(Extension::Unlit, material.unlit);
         set(Extension::EmissiveStrength, material.hasEmissiveStrengthExtension, emissiveActive);
@@ -45,6 +47,8 @@ namespace Physara::Asset
             material.anisotropySourceFallback != AnisotropySourceFallback::None);
         set(Extension::Iridescence, material.hasIridescenceExtension, iridescenceActive,
             material.iridescenceSourceFallback != IridescenceSourceFallback::None);
+        set(Extension::Transmission, material.hasTransmissionExtension, transmissionActive,
+            material.transmissionSourceFallback != TransmissionConflict::None);
         if (material.hasSpecularGlossinessExtension)
         {
             result[std::size_t(Extension::SpecularGlossiness)] = Support::Omitted;
@@ -88,6 +92,7 @@ namespace Physara::Asset
             case Slot::Iridescence: return iridescenceActive;
             case Slot::IridescenceThickness:
                 return iridescenceActive && material.iridescenceThicknessMinimum != material.iridescenceThicknessMaximum;
+            case Slot::Transmission: return transmissionActive;
             case Slot::Count: break;
             }
             return false;

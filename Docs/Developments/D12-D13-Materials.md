@@ -129,13 +129,13 @@ A 建议本阶段采用 M 档（GPT-6.2 Astra `high`）。T02 的预曝光背景
 <a id="d13-t03"></a>
 ### D13-T03 · 实现 transmission 与折射路由
 
-**状态** D13-T02 前置已满足，待提案。 [前置验收](../../openspec/changes/archive/2026-11-29-add-refraction-background-mips/tasks.md#final-verification)
+2026-11-30 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-11-30-add-transmission-refraction/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-11-30-add-transmission-refraction/tasks.md#archive-closeout)
 
 **职责位置：** Asset、Materials、Shaders/Material/Lighting、Renderer/Paths。**前置：** [D13-T02](#d13-t02)。**架构依据：** [8.5](../Architecture.md#materials)、[8.8](../Architecture.md#transparency)、[8.6](../Architecture.md#lighting)。
 
-- [ ] 导入 transmission 因子/纹理及 IOR 依赖，设置 Refractive 路由、背景采样输入和能力状态。
-- [ ] 实现反射/透射能量分配、直接光 BTDF、粗糙折射背景 mip 和屏幕外环境退路；直接光、背景与 IBL 一起验收，背景采样沿一致预曝光域。
-- [ ] 验证 coverage/optical transmission 分离、背景遮挡/越界、直接光/IBL 与三路径一致，补 Inspector/覆盖/历史失效。
+- [x] 导入 transmission 因子/纹理及 IOR 依赖，设置 Refractive 路由、背景采样输入和能力状态。
+- [x] 实现反射/透射能量分配、直接光 BTDF、粗糙折射背景 mip 和屏幕外环境退路；直接光、背景与 IBL 一起验收，背景采样沿一致预曝光域。
+- [x] 验证 coverage/optical transmission 分离、背景遮挡/越界、直接光/IBL 与三路径一致，补 Inspector/覆盖/历史失效。
 
 **完成条件：** 透射不是简单降低 alpha，屏幕近似和有限背景信息的限制在 profile 中清楚定义。
 

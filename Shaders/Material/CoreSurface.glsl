@@ -42,6 +42,10 @@ struct PixelParams
 #ifdef PHYSARA_IRIDESCENCE
     vec3 iridescence; // 强度为零表示对应无膜响应, 其余分量为 IOR 和 nm 厚度.
 #endif
+#ifdef PHYSARA_TRANSMISSION
+    float transmission;
+    float transmissionRoughness; // IOR 调制后的感知粗糙度, 直接光与间接光共用.
+#endif
 };
 
 const float MinPerceptualRoughness = 0.045; // 固定 Filament 的桌面感知粗糙度下限.
@@ -89,6 +93,9 @@ PixelParams CorePixelParams(vec3 baseColor, float metallic, float filteredRoughn
 #ifdef PHYSARA_IRIDESCENCE
                        , vec3(0.0)
 #endif
+#ifdef PHYSARA_TRANSMISSION
+                       , 0.0, 0.0
+#endif
                        );
 }
 
@@ -130,6 +137,12 @@ PixelParams BuildPixelParams(MaterialInputs inputs, float kernel)
         pixel.dielectricF0 = min(vec3(1.0), reflectance * inputs.specularColor);
         pixel.specularWeight = inputs.specularWeight;
     }
+#endif
+#ifdef PHYSARA_TRANSMISSION
+    pixel.transmission = inputs.metallic < 1.0 ? inputs.transmission : 0.0;
+    // IOR=0 沿兼容 Fresnel, 扩散取调制上限. IOR=1 的背景采样保持基础级.
+    float spread = inputs.ior == 0.0 ? 1.0 : 2.0 * clamp(inputs.ior - 1.0, 0.0, 0.5);
+    pixel.transmissionRoughness = roughness * spread;
 #endif
     return pixel;
 }

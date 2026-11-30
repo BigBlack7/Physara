@@ -108,6 +108,7 @@ namespace Physara::Asset
         Anisotropy,
         Iridescence,
         IridescenceThickness,
+        Transmission,
         Count
     };
 
@@ -139,13 +140,14 @@ namespace Physara::Asset
     enum class ModelExtension : std::uint8_t
     {
         PunctualLights, Unlit, EmissiveStrength, TextureTransform, Ior, Specular, Clearcoat, Sheen,
-        Anisotropy, Iridescence, SpecularGlossiness, Count
+        Anisotropy, Iridescence, SpecularGlossiness, Transmission, Count
     };
 
     inline constexpr std::array<std::string_view, static_cast<std::size_t>(ModelExtension::Count)> ModelExtensionNames{
         "KHR_lights_punctual", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_texture_transform",
         "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_materials_sheen",
-        "KHR_materials_anisotropy", "KHR_materials_iridescence", "KHR_materials_pbrSpecularGlossiness"};
+        "KHR_materials_anisotropy", "KHR_materials_iridescence", "KHR_materials_pbrSpecularGlossiness",
+        "KHR_materials_transmission"};
 
     enum class ModelExtensionDeclaration : std::uint8_t { Absent, Optional, Required };
 
@@ -168,6 +170,37 @@ namespace Physara::Asset
         Sheen,
         Anisotropy
     };
+
+    /// @brief 活动薄壁透射超出本配方范围时, 保存对实际覆盖或叠层的诊断.
+    enum class TransmissionConflict : std::uint8_t { None, Blend, Layers };
+
+    /// @brief 无金属度图且金属因子为 1 时没有介质份额. 有图时保留可能透射的颜色需求.
+    [[nodiscard]] constexpr bool HasTransmissionEffect(float factor, float metallic, bool metallicTexture) noexcept
+    {
+        return factor > 0 && (metallic < 1 || metallicTexture);
+    }
+
+    /// @brief 用已经合成的覆盖和活动层判定薄壁透射组合, 供源导入和实例事务共用.
+    [[nodiscard]] constexpr TransmissionConflict ThinTransmissionConflict(ModelAlpha alpha, bool hasLayers) noexcept
+    {
+        if (alpha == ModelAlpha::Blend)
+        {
+            return TransmissionConflict::Blend;
+        }
+        return hasLayers ? TransmissionConflict::Layers : TransmissionConflict::None;
+    }
+
+    /// @brief 返回该固定源省略或实例覆盖拒绝使用的原因.
+    [[nodiscard]] constexpr const char *TransmissionConflictReason(TransmissionConflict conflict) noexcept
+    {
+        switch (conflict)
+        {
+        case TransmissionConflict::Blend: return "Thin transmission combined with BLEND coverage is unsupported";
+        case TransmissionConflict::Layers:
+            return "Thin transmission combined with active clearcoat, sheen, anisotropy or iridescence is unsupported";
+        default: return nullptr;
+        }
+    }
 
     /// @brief 根据已验证的因子和当前厚度来源判定是否需要薄膜颜色. 无厚度图时只使用 maximum.
     [[nodiscard]] constexpr bool HasIridescenceEffect(float factor, float minimumNm, float maximumNm,
@@ -237,6 +270,9 @@ namespace Physara::Asset
         float iridescenceThicknessMaximum = 400.f; ///< nm, 对应厚度图 G=1 或无图, 可小于 minimum.
         bool hasIridescenceExtension = false; ///< 合法的源声明, 包含零效果.
         IridescenceSourceFallback iridescenceSourceFallback{}; ///< 固定源的局部降级, 与实例覆盖独立.
+        float transmissionFactor{}; ///< [0, 1] 的介质透射份额, 片元乘以线性 R.
+        bool hasTransmissionExtension = false; ///< 通过源校验的声明, 包含零效果.
+        TransmissionConflict transmissionSourceFallback{}; ///< 可选透射省略原因, 属于固定源材质.
         bool hasEmissiveStrengthExtension = false; ///< 显式使用标准发射强度, 含无活动发射的材质.
     };
 

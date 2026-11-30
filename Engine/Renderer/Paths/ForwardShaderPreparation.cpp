@@ -159,6 +159,10 @@ namespace Physara::Renderer::Detail
     static constexpr std::array IridescenceSamples{
         MaterialSampleNames{"iridescenceImage", "iridescenceSampler"},
         MaterialSampleNames{"iridescenceThicknessImage", "iridescenceThicknessSampler"}};
+    static constexpr std::array<MaterialSampleNames, 1> TransmissionSamples{{
+        {"transmissionImage", "transmissionSampler"}}};
+    static constexpr std::array<MaterialSampleNames, 1> RefractionSamples{{
+        {"refractionBackground", "refractionSampler"}}};
 
     /// @brief 每张图及其 sampler 只允许出现在本槽的实际 IR 采样对中.
     /// @pre 已核对 samples 中标明的资源都是此角色的活动片元资源.
@@ -219,7 +223,8 @@ namespace Physara::Renderer::Detail
         const bool sheen = Shader::IsSheenProgram(role);
         const bool anisotropy = Shader::IsAnisotropyProgram(role);
         const bool iridescence = Shader::IsIridescenceProgram(role);
-        const bool extendedColor = iorSpecular || clearcoat || sheen || anisotropy || iridescence;
+        const bool refraction = Shader::IsRefractionProgram(role);
+        const bool extendedColor = iorSpecular || clearcoat || sheen || anisotropy || iridescence || refraction;
         const bool aux = role == ProductShader::StaticSurfaceAux;
         const auto attachments = SurfaceAttachments(role);
         for (const auto &module : package.modules)
@@ -236,7 +241,7 @@ namespace Physara::Renderer::Detail
                 const auto attributes = std::span(Attributes).first(Attributes.size() - (clearcoat ? 0u : 1u));
                 const auto varyings = std::span(Varyings).first(Varyings.size() - (clearcoat ? 0u : 1u));
                 if (const auto failure = CheckLayerIo(module, fragment ? varyings : attributes,
-                                                      package.productName, true, iridescence))
+                                                      package.productName, true, iridescence || refraction))
                 {
                     return failure;
                 }
@@ -378,6 +383,7 @@ namespace Physara::Renderer::Detail
             // 薄膜角色可在运行时选择 IOR/specular 基底. 四个薄膜名称对应两个图像和两个 sampler.
             static constexpr auto IridescenceMaterial = withSamples(IorSpecularMaterial, IridescenceSamples);
             static constexpr auto IridescenceClearcoatMaterial = withSamples(ClearcoatMaterial, IridescenceSamples);
+            static constexpr auto RefractionMaterial = withSamples(IorSpecularMaterial, TransmissionSamples);
             std::span<const std::string_view> material = ColorMaterial;
             if (iridescence)
             {
@@ -400,6 +406,10 @@ namespace Physara::Renderer::Detail
             else if (iorSpecular)
             {
                 material = IorSpecularMaterial;
+            }
+            else if (refraction)
+            {
+                material = RefractionMaterial;
             }
             const std::array color{
                 Shader::ExpectedActiveResources{Shader::Stage::Fragment, 0,
@@ -425,9 +435,27 @@ namespace Physara::Renderer::Detail
                         return failure;
                     }
                 }
+                if (refraction)
+                {
+                    if (const auto failure = CheckMaterialSamplePairs(*fragment, package.productName, TransmissionSamples))
+                    {
+                        return failure;
+                    }
+                }
             }
         }
-        return Shader::CheckActiveResources(package, groups);
+        if (const auto failure = Shader::CheckActiveResources(package, groups))
+        {
+            return failure;
+        }
+        if (refraction)
+        {
+            // set 3 的资源名已在上一步核对, 此处再验证背景和专用 sampler 在片元 IR 中成对使用.
+            const auto fragment = std::ranges::find(package.modules, Shader::Stage::Fragment,
+                                                    &Shader::ShaderModule::stage);
+            return CheckMaterialSamplePairs(*fragment, package.productName, RefractionSamples);
+        }
+        return std::nullopt;
     }
 
     /// @brief 核对深度或混合 MRT 的精确片元配方, 包括整数采样及预览色输出. 未选中的热包也须通过.

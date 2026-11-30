@@ -103,7 +103,11 @@ set(iridescencePrograms
     StaticForwardPlusIridescenceClearcoat StaticForwardPlusIridescenceClearcoatPhysical StaticForwardPlusIridescenceClearcoatIbl
     StaticForwardPlusIridescenceClearcoatShadows StaticForwardPlusIridescenceClearcoatPhysicalShadows StaticForwardPlusIridescenceClearcoatIblShadows
 )
-foreach(program IN LISTS iorSpecularPrograms clearcoatPrograms sheenPrograms anisotropyPrograms iridescencePrograms)
+# 折射后段固定使用全灯表, 按 DFG、环境与阴影的实际绑定生成四个产品包.
+set(refractionPrograms StaticForwardRefractivePhysical StaticForwardRefractiveIbl
+    StaticForwardRefractivePhysicalShadows StaticForwardRefractiveIblShadows)
+foreach(program IN LISTS iorSpecularPrograms clearcoatPrograms sheenPrograms anisotropyPrograms iridescencePrograms
+        refractionPrograms)
     physara_add_shader_program(${program} StaticForward ../Shaders/Passes/Forward/${program}.json ../Shaders PRODUCT)
 endforeach()
 # 核心屏幕光照使用相同的灯光 ABI. 每个 role 只建立一个 RGBA16F 全屏 Pipeline.
@@ -167,13 +171,14 @@ set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_CLEARCOAT_PROGRAMS "${clear
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SHEEN_PROGRAMS "${sheenPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_ANISOTROPY_PROGRAMS "${anisotropyPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_IRIDESCENCE_PROGRAMS "${iridescencePrograms}")
+set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_REFRACTION_PROGRAMS "${refractionPrograms}")
 foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth ForwardDisplay StaticForwardPhysical StaticForwardIbl ForwardSky
         DisplayColorGrading DisplayFxaa DisplayScale StaticShadowDepth StaticCascadePreview
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
         StaticForwardIblShadows StaticForwardPlus StaticForwardPlusPhysical StaticForwardPlusIbl
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
         ${surfacePreviewPrograms} ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
-        ${iridescencePrograms})
+        ${iridescencePrograms} ${refractionPrograms})
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_PACKAGE" "${${program}Package}")
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_TARGET" "${${program}PackageTarget}")
 endforeach()

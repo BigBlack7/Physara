@@ -56,6 +56,7 @@ namespace Physara::Renderer
         std::array<std::filesystem::path, Shader::AnisotropyProgramCount> anisotropyColors{};
         /// @brief 前十二项为独立薄膜, 后十二项叠加清漆. 每组先全灯后 Froxel, 对应 IridescenceProgramIndex.
         std::array<std::filesystem::path, Shader::IridescenceProgramCount> iridescenceColors{};
+        std::array<std::filesystem::path, Shader::RefractionProgramCount> refractionColors{};
     };
 
     /// @brief 按实际消费者准备表面. 普通主视口由 ShadeOpaque 同时写颜色和深度.
@@ -152,15 +153,17 @@ namespace Physara::Renderer
     {
         std::optional<CoreGBufferOutput> coreGBuffer;
         TextureId workingColor; ///< 显示映射与预显示读回消费的最终场景色.
-        TextureId depth; ///< 与工作色配对的主 Reverse-Z 深度. 透明颜色测试此不透明表面版本.
+        TextureId depth; ///< 透明前的主 Reverse-Z 深度, 与核心及辅助表面配对.
         TextureId displayColor;
         ForwardWorkingSource source;
-        /// 背景与 source 共用当帧相机、曝光和 View 身份. 仅显式请求的颜色图提供此版本.
+        /// 显式背景请求或可绘的薄壁批次会声明此版本. 它与 source 共用本轮相机, 曝光和渲染矩形.
         std::optional<RefractionBackgroundOutput> refractionBackground;
+        TextureId refractionDepth; ///< 有薄壁后段时供普通 BLEND 测试, 原不透明 D32 可独立读取.
         PassId depthPass; ///< 普通 Forward 的独立深度预通道. 使用最终表面 D32 时此 ID 为空.
         PassId colorPass; ///< 普通路径为 ShadeOpaque, 接续核心工作色时为辅助重画. 无辅助批次时后者为空.
         PassId lastOpaquePass; ///< 天空之后且透明之前, 保持不透明统计的阶段边界.
-        PassId blendPass; ///< 有透明颜色需求时记录共享后段.
+        PassId blendPass; ///< 本路有普通 BLEND 批次时记录其只读深度的合成阶段.
+        PassId refractionPass; ///< 实际合成薄壁 HDR 及其覆盖深度.
         PassId lastWorkingPass; ///< 实际合成色的最后阶段, 早于显示及诊断消费.
         TextureId shadowDepth; ///< 本图用于受光或诊断的分层常规深度.
         std::uint64_t shadowBytes{}; ///< 这路消费的紧凑数组字节, 用于图准入.
@@ -199,6 +202,7 @@ namespace Physara::Renderer
     {
         struct Allocation;
         struct BufferPage;
+        struct ForwardFrameData;
         struct ForwardFrameStorage;
         struct ForwardDevice;
     }
@@ -310,13 +314,13 @@ namespace Physara::Renderer
 
         /// @brief 声明共享上传及被选中的各路 Forward 输出. 先声明 UI 纹理, 最后声明 UI 缓冲.
         /// @pre selected 只包含有完整准备值的路, 本槽继续保有图借用直至执行结束.
-        /// 封存前按槽撤回未选路的私有缓冲和显示预留. 选中路从本图的上传结果取得 Froxel 读版本.
+        /// 只声明选中路的私有及共享生产者, 保留原始准备载荷供容量拒绝后以其它选择重新组图.
         /// @note 调用方用 UI 采样或显式导出建立颜色消费者. 本路新生产的 shadowDepth 若要跨帧复用,
         /// 调用方为其声明完整层范围的 ShaderRead 出口, 在本路颜色获接受后确认. 只读导入沿用原回执.
         /// 调用方也可按实际范围为 shadowDepth 独立声明读回.
         [[nodiscard]] GraphResult<ForwardGraph> Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
             const std::array<bool, ForwardViewCount> &selected = {true, false});
-        /// @brief 丢弃候选图专用的合并载荷, 保留已冻结的准备值以重新声明同一组场景路.
+        /// @brief 丢弃候选图专用的合并载荷, 保留已冻结的准备值以重新选择场景路.
         /// @pre 旧图及其所有 CPU 借用均已销毁, 该候选尚未开放原生命令列表.
         void AbandonGraphDeclaration() noexcept;
         /// @brief 完整正常图获接受后, 分别确认全部所需写入均存活的存储代.
@@ -439,6 +443,12 @@ namespace Physara::Renderer
         void RecordShaderDiagnostic(const Core::BoundedText &reason) noexcept;
 
     private:
+        /// @brief 计量已校验布局和实际批次的附件, 可额外计入同画布的表面预览色.
+        /// 折射背景按源矩形逐级计费, 后段 D32 和预览色按完整渲染画布计费, 共享同一 View 上限.
+        [[nodiscard]] static std::optional<ForwardFailure> CheckPreparedAttachmentBytes(
+            const Detail::ForwardFrameData &data, const ViewLayouts &layouts, ViewResourceNeeds needs,
+            DisplaySettings display, bool surfacePreview = false) noexcept;
+
         /// @brief 设备准备器首次接管前的当前请求与回执. 更新的修订撤销旧回执, 设备失败后仍可交接.
         struct InitialShaderPreparation
         {

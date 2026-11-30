@@ -18,7 +18,7 @@ vec3 ApplyMappedNormal(vec3 geometricNormal, vec4 frameTangent, vec3 tangentNorm
     return UnitOr(mat3(tangent, bitangent, geometricNormal) * tangentNormal, geometricNormal);
 }
 
-// 两层各自从未扰动的几何法线构造表面. Pipeline 已将实例镜像计入 gl_FrontFacing.
+// 先用未扰动的几何法线构造贴图框架, 再沿 gl_FrontFacing 定向着色法线. Pipeline 的绕序已计入实例镜像.
 SurfaceGeometry PrepareSurfaceGeometry(vec3 tangentNormal, bool usesNormalMap)
 {
     vec3 geometricNormal = GeometricNormal();
@@ -32,7 +32,7 @@ SurfaceGeometry PrepareSurfaceGeometry(vec3 tangentNormal, bool usesNormalMap)
 #ifdef PHYSARA_CLEARCOAT
         , gl_FrontFacing ? geometricNormal : -geometricNormal
 #endif
-#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN)
+#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN) || defined(PHYSARA_TRANSMISSION)
         , gl_FrontFacing ? geometricNormal : -geometricNormal
 #endif
     );

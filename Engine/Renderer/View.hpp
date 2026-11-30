@@ -282,7 +282,7 @@ namespace Physara::Renderer
     {
         std::array<char, 64> forwardColor{}, forwardExtensionColor{}, clearcoatColor{}, sky{}, earlyDepth{}, shadowDepth{},
             coreSurface{}, surfaceAux{}, deferredColor{}, sheenColor{}, sheenClearcoatColor{}, anisotropyColor{},
-            iridescenceColor{}, iridescenceClearcoatColor{}, blendColor{};
+            iridescenceColor{}, iridescenceClearcoatColor{}, blendColor{}, refractionColor{};
         RHI::Format color = RHI::Format::UNKNOWN;
         RHI::Format depth = RHI::Format::UNKNOWN;
         std::uint32_t samples = 1;
@@ -319,19 +319,19 @@ namespace Physara::Renderer
         bool diagnostic;
     };
 
-    enum class MaterialLayer : std::uint8_t { Clearcoat, Sheen, Anisotropy, Iridescence, IorSpecular };
+    enum class MaterialLayer : std::uint8_t { Clearcoat, Sheen, Anisotropy, Iridescence, IorSpecular, Transmission };
 
     /// @brief 冻结的颜色家族. 同一家族内的基底、采样和受光配方随实际 Draw 与 View 确定.
     enum class MaterialColorProfile : std::uint8_t
     {
-        Core, IorSpecular, Clearcoat, Sheen, SheenClearcoat, Anisotropy, Iridescence, IridescenceClearcoat
+        Core, IorSpecular, Clearcoat, Sheen, SheenClearcoat, Anisotropy, Iridescence, IridescenceClearcoat, Refractive
     };
 
     /// @brief 排序混合支持核心受光与 Unlit. 以实例覆盖合成后的颜色家族判断.
     [[nodiscard]] inline bool SupportsSortedAlphaBlend(const Scene::EffectiveMaterial &material) noexcept
     {
         return material.values.unlit || !(material.iorSpecular || material.clearcoat || material.sheen ||
-                                          material.anisotropy || material.iridescence);
+                                          material.anisotropy || material.iridescence || material.transmission);
     }
 
     [[nodiscard]] constexpr bool UsesSheen(MaterialColorProfile profile) noexcept
@@ -367,14 +367,17 @@ namespace Physara::Renderer
         MaterialColorProfile profile;
         bool iorSpecularBase;
         bool unlit;
-        bool sortedAlphaBlend = false; ///< 本次颜色计划将此 Draw 排入共享透明后段.
+        bool sortedAlphaBlend = false; ///< 本次 Draw 按覆盖率做排序混合. 薄壁 Draw 的身份由 Refractive 家族记录.
 
         /// @brief 判断本次 Draw 的程序家族或基底是否包含指定层. 清漆家族可保留零强度声明.
         [[nodiscard]] bool Uses(MaterialLayer layer) const noexcept;
     };
 
     /// @brief 已进入 View 可见集, 但在正常颜色计划中被局部拒绝的原因.
-    enum class MaterialDrawSkipReason : std::uint8_t { UnsupportedBlend, ObjectTransform, TangentFrame };
+    enum class MaterialDrawSkipReason : std::uint8_t
+    {
+        UnsupportedBlend, ObjectTransform, TangentFrame, RequiresPhysicalRefraction
+    };
 
     /// @brief 单个固定源槽在本次颜色计划中的局部拒绝. 所属 View 和票据由外层接受记录提供.
     struct SkippedMaterialDraw
@@ -396,7 +399,7 @@ namespace Physara::Renderer
     {
         RenderedLayerDraws plan;
         std::array<char, 64> clearcoat{}, sheen{}, sheenClearcoat{}, anisotropy{},
-            iridescence{}, iridescenceClearcoat{}, iorSpecular{}, forward{}, deferred{}, blend{};
+            iridescence{}, iridescenceClearcoat{}, iorSpecular{}, forward{}, deferred{}, blend{}, refraction{};
 
         /// @return 借出匹配实体代、模型版本和源槽的 Draw, 未参绘时返回空. 共享 Draw 集释放后指针失效.
         [[nodiscard]] const RenderedLayerDraw *Find(const RenderedMaterialTarget &target) const noexcept;

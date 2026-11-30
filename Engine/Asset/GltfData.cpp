@@ -161,6 +161,7 @@ namespace Physara::Asset::Gltf
         const auto sheen = extensions.Field("KHR_materials_sheen");
         const auto anisotropy = extensions.Field("KHR_materials_anisotropy");
         const auto iridescence = extensions.Field("KHR_materials_iridescence");
+        const auto transmission = extensions.Field("KHR_materials_transmission");
         const auto coatNormal = clearcoat.Field("clearcoatNormalTexture");
         unlit.Object();
         ior.Object();
@@ -169,6 +170,7 @@ namespace Physara::Asset::Gltf
         sheen.Object();
         anisotropy.Object();
         iridescence.Object();
+        transmission.Object();
         const auto specularGlossiness = extensions.Field("KHR_materials_pbrSpecularGlossiness");
         // 在 Unlit 的基色专用分支之前判定同材质排斥. 空扩展对象也保留声明身份.
         if (clearcoat && (unlit || specularGlossiness))
@@ -312,6 +314,49 @@ namespace Physara::Asset::Gltf
             }
         }
 
+        const auto metallicTexture = pbr.Field("metallicRoughnessTexture");
+        if (transmission)
+        {
+            // 前面的可选层已完成取舍. 用实际保留的波瓣判冲突, 有效透射槽随后才登记为模型依赖.
+            if (unlit || specularGlossiness)
+            {
+                transmission.Error(
+                    "Transmission cannot be combined with KHR_materials_unlit or KHR_materials_pbrSpecularGlossiness");
+            }
+            const auto factor = Scalar(transmission.Field("transmissionFactor"), 0, 0, 1);
+            if (HasTransmissionEffect(factor, material.metallic, bool(metallicTexture)))
+            {
+                const bool sheenActive = std::ranges::any_of(material.sheenColorFactor,
+                    [](float component) { return component > 0; });
+                const bool filmActive = HasIridescenceEffect(material.iridescenceFactor,
+                    material.iridescenceThicknessMinimum, material.iridescenceThicknessMaximum, bool(filmThickness));
+                material.transmissionSourceFallback = ThinTransmissionConflict(material.alphaMode,
+                    material.clearcoatFactor > 0 || sheenActive || material.anisotropyStrength > 0 || filmActive);
+                if (const auto *reason = TransmissionConflictReason(material.transmissionSourceFallback))
+                {
+                    const bool required = m_Record.declaredExtensions[std::size_t(ModelExtension::Transmission)] ==
+                        ModelExtensionDeclaration::Required;
+                    // BLEND 回退只能使用已支持的核心着色. 其它叠层继续沿本材质已解析的路由.
+                    const bool unsupportedBlendFallback = material.alphaMode == ModelAlpha::Blend &&
+                        (ior || specular || clearcoat || sheenActive || material.anisotropyStrength > 0 || filmActive);
+                    if (required || unsupportedBlendFallback)
+                    {
+                        transmission.Error(reason, AssetError::UnsupportedModel);
+                    }
+                    m_Record.supportReport.Append(m_Record.supportReport.View().empty() ? "" : "\n");
+                    m_Record.supportReport.Append(transmission.Location());
+                    m_Record.supportReport.Append(": ");
+                    m_Record.supportReport.Append(reason);
+                    m_Record.supportReport.Append("; optional transmission omitted");
+                }
+            }
+            if (material.transmissionSourceFallback == TransmissionConflict::None)
+            {
+                material.hasTransmissionExtension = true;
+                material.transmissionFactor = factor;
+            }
+        }
+
         auto add = [this, &material](MaterialSlot kind, const Json &texture, ImageUse usage)
         {
             if (texture)
@@ -325,7 +370,7 @@ namespace Physara::Asset::Gltf
             // Unlit 仅消费基础颜色. 这些 PBR 纹理无需加入所选模型的依赖快照.
             return material;
         }
-        add(MaterialSlot::MetallicRoughness, pbr.Field("metallicRoughnessTexture"), ImageUse::OcclusionRoughnessMetallic);
+        add(MaterialSlot::MetallicRoughness, metallicTexture, ImageUse::OcclusionRoughnessMetallic);
         add(MaterialSlot::Normal, normal, ImageUse::Normal);
         add(MaterialSlot::Occlusion, occ, ImageUse::OcclusionRoughnessMetallic);
         add(MaterialSlot::Emissive, field.Field("emissiveTexture"), ImageUse::Emissive);
@@ -344,6 +389,10 @@ namespace Physara::Asset::Gltf
         {
             add(MaterialSlot::Iridescence, iridescence.Field("iridescenceTexture"), ImageUse::Iridescence);
             add(MaterialSlot::IridescenceThickness, filmThickness, ImageUse::IridescenceThickness);
+        }
+        if (material.hasTransmissionExtension)
+        {
+            add(MaterialSlot::Transmission, transmission.Field("transmissionTexture"), ImageUse::Transmission);
         }
         return material;
     }

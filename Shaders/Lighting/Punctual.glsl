@@ -1,4 +1,4 @@
-// 不透明表面的逐灯求值. 灯量保留 lux/candela, 距离为米, 输出为当轮预曝光线性工作色.
+// 供静态颜色角色共用的逐灯求值. 灯量保留 lux/candela, 距离为米, 输出为当轮预曝光线性工作色.
 // 衰减采用项目的四次距离窗和 Khronos 余弦平方角衰减. 各材质波瓣由共享 BRDF 提供.
 #include <Source/BRDF/CoreBrdf.glsl>
 #include <Source/Geometry/LightingPosition.glsl>
@@ -78,7 +78,28 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
         attenuation /= lengthSquared;
     }
 
-    float noL = clamp(dot(geometry.shadingNormal, L), 0.0, 1.0);
+    float shadingNoL = dot(geometry.shadingNormal, L);
+    float noL = clamp(shadingNoL, 0.0, 1.0);
+#ifdef PHYSARA_TRANSMISSION
+    float backCosine = 0.0;
+    bool transmitted = false;
+    if (pixel.transmission > 0.0)
+    {
+        // 两个直接波瓣都需要可见的出射方向. Smith 的余弦下限只处理已选中波瓣的数值边界.
+        if (dot(geometry.facingGeometricNormal, viewDirection) <= 0.0 ||
+            dot(geometry.shadingNormal, viewDirection) <= 0.0)
+        {
+            return vec3(0.0);
+        }
+        float geometricNoL = dot(geometry.facingGeometricNormal, L);
+        if (geometricNoL <= 0.0)
+        {
+            noL = 0.0;
+            backCosine = clamp(-shadingNoL, 0.0, 1.0);
+            transmitted = geometricNoL < 0.0 && backCosine > 0.0;
+        }
+    }
+#endif
 #ifdef PHYSARA_CLEARCOAT
     float coatNoL = 0.0;
     if (pixel.coatWeight > 0.0 && CoatFacesView(geometry, viewDirection) &&
@@ -88,22 +109,41 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
     }
     if ((noL == 0.0 && coatNoL == 0.0) || attenuation == 0.0)
 #else
+#ifdef PHYSARA_TRANSMISSION
+    if ((!transmitted && noL == 0.0) || attenuation == 0.0)
+#else
     if (noL == 0.0 || attenuation == 0.0)
+#endif
 #endif
     {
         return vec3(0.0);
     }
 #ifdef PHYSARA_FORWARD_SHADOWS
-    // 本灯的可见性只改变它的直接入射量, 反射波瓣继续使用材质法线.
+    // 同点薄壁的两侧共用此位置. 查询按实际指向灯的方向确定偏移侧, 本灯只在所属半球内加权.
     attenuation *= QueryShadow(shadowReferences.records[lightIndex].group,
                                surface, geometry.geometricNormal).visibility;
 #endif
-    CoreBrdfLobes lobes = EvaluateCoreBrdf(pixel, geometry.shadingNormal, viewDirection, L);
     // BRDF 波瓣按 sr^-1 返回. NoL 在权重中乘一次, 强度, 曝光和距离尺度的指数在最后合并.
     int intensityExponent;
     float intensityMantissa = frexp(light.intensity, intensityExponent);
-    float weight = (noL * attenuation) * (intensityMantissa * exposureMantissa) /
+    float cosine = noL;
+#ifdef PHYSARA_TRANSMISSION
+    cosine = transmitted ? backCosine : noL;
+#endif
+    float weight = (cosine * attenuation) * (intensityMantissa * exposureMantissa) /
                    (distanceMantissa * distanceMantissa);
+#ifdef PHYSARA_TRANSMISSION
+    if (transmitted)
+    {
+        vec3 btdf = EvaluateThinBtdf(pixel, geometry.shadingNormal, viewDirection, L, backCosine);
+        return ScaleWorkingLight(btdf * light.color * weight,
+                                 intensityExponent + exposureExponent - 2 * distanceExponent);
+    }
+#endif
+    CoreBrdfLobes lobes = EvaluateCoreBrdf(pixel, geometry.shadingNormal, viewDirection, L);
+#ifdef PHYSARA_TRANSMISSION
+    lobes.diffuse *= 1.0 - pixel.transmission;
+#endif
     vec3 specular = lobes.specular * specularCompensation.base;
     if (UsesIorSpecular(pixel))
     {

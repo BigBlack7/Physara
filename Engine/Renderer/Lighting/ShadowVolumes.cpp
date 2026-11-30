@@ -483,12 +483,12 @@ namespace Physara::Renderer::Detail
         }
     };
 
-    /// @brief 用实例有效覆盖模式筛选投射物, 同时约束方向光拟合和局部光 caster 列表.
-    /// 此处只决定投射资格. 透明颜色的接收查询仍使用该 View 实际准入的灯组.
+    /// @brief 用冻结实例的覆盖模式及光学路由筛选投射物, 供方向光拟合和局部光 caster 列表共用.
+    /// 活动薄壁只接收已有影图. 透射失效且覆盖为 OPAQUE/MASK 时, 几何重新获得投射资格.
     static bool CanCast(const SceneFrame &scene, const PrimitiveRef &primitive) noexcept
     {
         return primitive.visible && primitive.castsShadow && primitive.bounds &&
-            scene.AlphaMode(primitive) != Asset::ModelAlpha::Blend;
+            scene.AlphaMode(primitive) != Asset::ModelAlpha::Blend && !scene.UsesThinTransmission(primitive);
     }
 
     /// @brief 按交付精度拟合右手透视相机. 横向投影或近端写入深度不可用时返回空.

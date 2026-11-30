@@ -15,6 +15,7 @@ get_target_property(clearcoatPrograms PhysaraRenderer PHYSARA_CLEARCOAT_PROGRAMS
 get_target_property(sheenPrograms PhysaraRenderer PHYSARA_SHEEN_PROGRAMS)
 get_target_property(anisotropyPrograms PhysaraRenderer PHYSARA_ANISOTROPY_PROGRAMS)
 get_target_property(iridescencePrograms PhysaraRenderer PHYSARA_IRIDESCENCE_PROGRAMS)
+get_target_property(refractionPrograms PhysaraRenderer PHYSARA_REFRACTION_PROGRAMS)
 foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth ForwardDisplay StaticForwardPhysical StaticForwardIbl ForwardSky
         DisplayColorGrading DisplayFxaa DisplayScale StaticShadowDepth StaticCascadePreview
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
@@ -22,7 +23,8 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows
         DeferredLighting DeferredLightingPhysical DeferredLightingIbl DeferredLightingShadows
         DeferredLightingPhysicalShadows DeferredLightingIblShadows SurfaceDepthPreview SurfaceGBufferPreview
-        ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms} ${iridescencePrograms})
+        ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms} ${iridescencePrograms}
+        ${refractionPrograms})
     get_target_property(${program}Package PhysaraRenderer "PHYSARA_${program}_PACKAGE")
     get_target_property(packageTarget PhysaraRenderer "PHYSARA_${program}_TARGET")
     add_dependencies(Physara ${packageTarget})
@@ -46,6 +48,11 @@ set(anisotropyResourcePaths "")
 foreach(program IN LISTS anisotropyPrograms)
     string(APPEND anisotropyResourcePaths "        ${program}PackageRelative,\n")
 endforeach()
+# 按 Renderer 发布的角色次序生成相对路径数组, 运行时以同一下标选择当前光照和阴影配方.
+set(refractionResourcePaths "")
+foreach(program IN LISTS refractionPrograms)
+    string(APPEND refractionResourcePaths "        ${program}PackageRelative,\n")
+endforeach()
 set(iridescenceResourcePaths "")
 foreach(program IN LISTS iridescencePrograms)
     string(APPEND iridescenceResourcePaths "        ${program}PackageRelative,\n")
@@ -53,7 +60,7 @@ endforeach()
 # 每个构建配置生成自己的私有路径头. Resources.cpp 以 Win32 查询到的 exe 目录为基准拼接.
 # CPU 资产根直接使用该 exe 目录, 不把开发机的项目源目录写入产品.
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Private/$<CONFIG>/RuntimeResources.hpp"
-    CONTENT "#pragma once\nnamespace Physara::Runtime\n{\n    inline constexpr auto EditorUiPackageRelative = \"$<PATH:RELATIVE_PATH,${editorUiPackage},$<TARGET_FILE_DIR:Physara>>\";\n${forwardResourcePaths}    inline constexpr const char *IorSpecularPackageRelatives[]{\n${iorSpecularResourcePaths}    };\n    inline constexpr const char *ClearcoatPackageRelatives[]{\n${clearcoatResourcePaths}    };\n    inline constexpr const char *SheenPackageRelatives[]{\n${sheenResourcePaths}    };\n    inline constexpr const char *AnisotropyPackageRelatives[]{\n${anisotropyResourcePaths}    };\n    inline constexpr const char *IridescencePackageRelatives[]{\n${iridescenceResourcePaths}    };\n}\n")
+    CONTENT "#pragma once\nnamespace Physara::Runtime\n{\n    inline constexpr auto EditorUiPackageRelative = \"$<PATH:RELATIVE_PATH,${editorUiPackage},$<TARGET_FILE_DIR:Physara>>\";\n${forwardResourcePaths}    inline constexpr const char *IorSpecularPackageRelatives[]{\n${iorSpecularResourcePaths}    };\n    inline constexpr const char *ClearcoatPackageRelatives[]{\n${clearcoatResourcePaths}    };\n    inline constexpr const char *SheenPackageRelatives[]{\n${sheenResourcePaths}    };\n    inline constexpr const char *AnisotropyPackageRelatives[]{\n${anisotropyResourcePaths}    };\n    inline constexpr const char *IridescencePackageRelatives[]{\n${iridescenceResourcePaths}    };\n    inline constexpr const char *RefractionPackageRelatives[]{\n${refractionResourcePaths}    };\n}\n")
 target_include_directories(Physara PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Private/$<CONFIG>")
 # Runtime 装配开发会话的 Shader 源观察, 编译依赖保持在 Shader 模块中.
 target_link_libraries(Physara PRIVATE PhysaraPlatform PhysaraCore PhysaraAsset PhysaraScene PhysaraEditor PhysaraRenderer

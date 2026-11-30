@@ -15,7 +15,7 @@
 #include <Asset/StaticTangents.hpp>
 
 /// @file
-/// @brief 从冻结的 SceneFrame 为不透明表面, 排序透明颜色和各阴影子视图准备 Draw.
+/// @brief 从冻结的 SceneFrame 为不透明表面, 薄壁折射, 排序混合及各阴影视图准备 Draw.
 /// 各工作集独立排列实例和间接命令, 共享几何及材质驻留. 同槽各路的待写字节由一个上传批持有.
 
 namespace Physara::Renderer::Detail
@@ -158,7 +158,7 @@ namespace Physara::Renderer::Detail
             a.normalBasis != b.normalBasis || a.alphaCutoff != b.alphaCutoff || a.alphaMode != b.alphaMode ||
             a.unlit != b.unlit || a.ior != b.ior || a.specular != b.specular || a.clearcoat != b.clearcoat ||
             a.coatNormalBasis != b.coatNormalBasis || a.sheen != b.sheen || a.anisotropy != b.anisotropy ||
-            a.iridescence != b.iridescence)
+            a.iridescence != b.iridescence || a.transmissionFactor != b.transmissionFactor)
         {
             return false;
         }
@@ -187,6 +187,7 @@ namespace Physara::Renderer::Detail
         out.alphaMode = std::uint32_t(source.alphaMode);
         out.unlit = source.unlit ? 1u : 0u;
         out.ior = source.ior;
+        out.transmissionFactor = source.transmissionFactor;
         out.specular = {source.specularColorFactor[0], source.specularColorFactor[1], source.specularColorFactor[2],
                         source.specularFactor};
         out.clearcoat = {source.clearcoatFactor, source.clearcoatRoughnessFactor, source.clearcoatNormalScale,
@@ -270,7 +271,8 @@ namespace Physara::Renderer::Detail
             if ((i >= IorSpecularTextureCount && i < ClearcoatTextureCount && !coatEnabled) ||
                 (i >= ClearcoatTextureCount && i < SheenTextureCount && !material.sheen) ||
                 (i >= SheenTextureCount && i < AnisotropyTextureCount && !material.anisotropy) ||
-                (i >= AnisotropyTextureCount && !material.iridescence))
+                (i >= AnisotropyTextureCount && i < StaticAbi::TransmissionTextureIndex && !material.iridescence) ||
+                (i == StaticAbi::TransmissionTextureIndex && !material.transmission))
             {
                 continue;
             }
@@ -281,7 +283,9 @@ namespace Physara::Renderer::Detail
                     i < IorSpecularTextureCount ? result.specularAttributes :
                     i < ClearcoatTextureCount ? result.coatAttributes :
                     i < SheenTextureCount ? result.sheenAttributes :
-                    i < AnisotropyTextureCount ? result.anisotropyAttributes : result.iridescenceAttributes;
+                    i < AnisotropyTextureCount ? result.anisotropyAttributes :
+                    i < StaticAbi::TransmissionTextureIndex ? result.iridescenceAttributes :
+                    result.transmissionAttributes;
                 attributes |= uv;
                 if (i < AuxSurfaceTextureCount && (i != 0 || masked))
                 {
@@ -304,14 +308,15 @@ namespace Physara::Renderer::Detail
                 result.coatAttributes |= VertexCoatTangent;
             }
         }
-        // 同一清漆或薄膜程序可处理两种基底. 单独冻结基底选择, 供几何属性准备及逐实例颜色回执使用.
+        // 多种颜色角色共用核心和 IOR/specular 两种基底. 单独冻结此位, 使顶点流和颜色回执匹配同一材质.
         result.iorSpecularBase = material.iorSpecular;
         using Color = MaterialColorProfile;
         if (material.anisotropy)
         {
             result.anisotropyAttributes |= VertexTangent;
         }
-        result.color = material.iridescence ? (material.clearcoat ? Color::IridescenceClearcoat : Color::Iridescence) :
+        result.color = material.transmission ? Color::Refractive :
+            material.iridescence ? (material.clearcoat ? Color::IridescenceClearcoat : Color::Iridescence) :
             material.anisotropy ? Color::Anisotropy :
             material.sheen ? (material.clearcoat ? Color::SheenClearcoat : Color::Sheen) :
             material.clearcoat ? Color::Clearcoat : material.iorSpecular ? Color::IorSpecular : Color::Core;
@@ -353,7 +358,8 @@ namespace Physara::Renderer::Detail
                           StaticAbi::AnisotropyTextureSlot == StaticAbi::AnisotropyTextureIndex + 1 &&
                           StaticAbi::IridescenceTextureSlot == StaticAbi::IridescenceTextureIndex + 1 &&
                           StaticAbi::IridescenceThicknessTextureSlot ==
-                              StaticAbi::IridescenceThicknessTextureIndex + 1);
+                              StaticAbi::IridescenceThicknessTextureIndex + 1 &&
+                          StaticAbi::TransmissionTextureSlot == StaticAbi::TransmissionTextureIndex + 1);
             const auto slot = i + (i >= StaticAbi::MaterialTableSlot ? 1u : 0u);
             const auto &texture = i == 0 ? base : *row.textures[i];
             bindings.AddItem(RHI::BindingSetItem::Texture_SRV(slot, texture.texture.Get())
@@ -376,6 +382,10 @@ namespace Physara::Renderer::Detail
         if (material.values.unlit)
         {
             return OpaqueSurfaceRoute::Unlit;
+        }
+        if (material.transmission)
+        {
+            return OpaqueSurfaceRoute::Refractive;
         }
         return SupportsSortedAlphaBlend(material) ? OpaqueSurfaceRoute::CoreDeferred :
                                                     OpaqueSurfaceRoute::OpaqueForwardExtension;
@@ -613,6 +623,12 @@ namespace Physara::Renderer::Detail
         }
         value.mode = static_cast<std::uint32_t>(mode);
         value.preExposure = camera.exposure.preExposure;
+        if (!frame.refraction.draws.empty())
+        {
+            const auto &rect = frame.source.layout.rect;
+            value.refractionRect = {rect.x, rect.y, rect.extent.width, rect.extent.height};
+            value.refractionMaxMip = RefractionMipCount(rect.extent) - 1;
+        }
         if (frame.activeLights)
         {
             value.directionalCount = frame.activeLights->directionalCount;
@@ -636,6 +652,7 @@ namespace Physara::Renderer::Detail
         if (!frame.view->accepted || !previous || previous->mode != value.mode ||
             previous->preExposure != value.preExposure || previous->orthographic != value.orthographic ||
             previous->orthographicDirection != value.orthographicDirection ||
+            previous->refractionRect != value.refractionRect || previous->refractionMaxMip != value.refractionMaxMip ||
             previous->directionalCount != value.directionalCount || previous->localCount != value.localCount ||
             !SameRasterTransform(value, *previous))
         {
@@ -650,10 +667,12 @@ namespace Physara::Renderer::Detail
     /// @brief 将主可见集或当前阴影子视图中的一个 Primitive 加入调用方的批次输入.
     /// 按覆盖、独立表面或颜色的消费范围准备纹理. Shader 句柄由 View 完成规划后的选代阶段填写.
     /// @param transparent 颜色计划的透明工作集. 仅表面或阴影调用传空, 在准备几何和纹理前排除 BLEND.
+    /// @param refractive 只有正常 Physical Lighting 颜色计划传入. 独立表面和影图只准备实际不透明路由.
     /// @param opaque 同时收集这次准备的跳过摘要. 正常受光另记录具体实体代和源槽供 Inspector 查询.
     static void PrepareDraw(ForwardDevice &device, StaticDrawWork &opaque, const PreparedView &view,
         std::uint32_t index, std::map<MaterialRow *, std::size_t> &rows, SurfacePhase phase, bool coverageOnly,
-        bool litColor = false, bool surfaceOnly = false, StaticDrawWork *transparent = nullptr)
+        bool litColor = false, bool surfaceOnly = false, StaticDrawWork *transparent = nullptr,
+        StaticDrawWork *refractive = nullptr)
     {
         const auto &ref = view.scene.primitives[index];
         const auto &model = *view.scene.models[ref.model];
@@ -709,13 +728,23 @@ namespace Physara::Renderer::Detail
             return;
         }
         const auto route = row ? row->route : SurfaceRoute(*material);
+        const bool refraction = route == OpaqueSurfaceRoute::Refractive;
+        if (refraction && !refractive)
+        {
+            if (transparent)
+            {
+                skip(MaterialDrawSkipReason::RequiresPhysicalRefraction,
+                     "Thin transmission requires a normal Physical Lighting view");
+            }
+            return;
+        }
         if (blend && route == OpaqueSurfaceRoute::OpaqueForwardExtension)
         {
             skip(MaterialDrawSkipReason::UnsupportedBlend, "BLEND with an extended lighting profile is unsupported");
             return;
         }
-        auto &frame = blend ? *transparent : opaque;
-        const auto drawPhase = blend ? SurfacePhase::AlphaBlend : phase;
+        auto &frame = refraction ? *refractive : blend ? *transparent : opaque;
+        const auto drawPhase = refraction ? SurfacePhase::Combined : blend ? SurfacePhase::AlphaBlend : phase;
         const bool auxiliaryOnly = surfaceOnly && route != OpaqueSurfaceRoute::CoreDeferred;
         const bool masked = alpha == StaticAbi::AlphaModeMask;
         const auto cachedUse = std::get<4>(key);
@@ -793,7 +822,8 @@ namespace Physara::Renderer::Detail
             (coatColor ? requirements.coatAttributes : 0) |
             (UsesSheen(color) ? requirements.sheenAttributes : 0) |
             (anisotropyColor ? requirements.anisotropyAttributes : 0) |
-            (UsesIridescence(color) ? requirements.iridescenceAttributes : 0));
+            (UsesIridescence(color) ? requirements.iridescenceAttributes : 0) |
+            (refraction ? requirements.transmissionAttributes : 0));
         if (coverageOnly)
         {
             attributes = requirements.shadowAttributes;
@@ -871,7 +901,7 @@ namespace Physara::Renderer::Detail
             row = PrepareMaterial(device, frame, key, ref.materialRevision, *material, requirements, row.get(),
                                   route, sampled);
         }
-        // 同一缓存行的 alpha 模式固定, 行下标只会用于该模式所属的工作集.
+        // 同一驻留行的覆盖模式及表面路由固定, 因此共享索引表中的行号只会在其所属工作集使用.
         const auto [slot, newRow] = rows.try_emplace(row.get(), frame.materialRows.size());
         if (newRow)
         {
@@ -930,7 +960,7 @@ namespace Physara::Renderer::Detail
                 }
                 if (aAux)
                 {
-                    // 两者都写辅助表面. 深度相等时后画者获胜, 批次状态只用于合并已经相邻的 Draw.
+                    // 辅助表面和薄壁各自在自己的工作集内按冻结源序绘制. 等深时后画者获胜.
                     return a.source < b.source;
                 }
             }
@@ -1235,6 +1265,13 @@ namespace Physara::Renderer::Detail
     {
         return GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, SurfacePhase::AlphaBlend,
                                FullListProgram(frame.environment.program), draw.color);
+    }
+
+    /// @brief 三种不透明策略之后的薄壁批次共享全灯表和可写的后段 D32.
+    static ShaderPipelineRequest RefractionShader(const ForwardFrameData &frame, const DrawRecord &draw) noexcept
+    {
+        return GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, SurfacePhase::Combined,
+                               FullListProgram(frame.environment.program), MaterialColorProfile::Refractive);
     }
 
     /// @brief 按批首材质选择表面写入角色. 取余保留布局, 绕序及剔面, 去掉颜色阶段的等深只读状态.
@@ -1595,6 +1632,7 @@ namespace Physara::Renderer::Detail
         const bool litColor = needsColor && !shadowLight && IsLitPreview(mode);
         const bool surfaceOnly = needsSurface && (!needsColor || shadowLight);
         auto *blend = needsColor && !shadowLight ? &frame.blend : nullptr;
+        auto *refraction = blend && mode == PreviewMode::PhysicalLighting ? &frame.refraction : nullptr;
         {
             // 采集实际 Draw 时只有上次安全槽留下的绘制缓存, 冷分配受阻即可回收. 离开作用域或失败均结束借用.
             struct ClearDrawCacheBorrow
@@ -1607,28 +1645,46 @@ namespace Physara::Renderer::Detail
             for (const auto index : view.primitives)
             {
                 PrepareDraw(device, frame, view, index, rows, phase, shadowLight != nullptr && !needsSurface, litColor,
-                            surfaceOnly, blend);
+                            surfaceOnly, blend, refraction);
             }
         }
         const bool hasBlend = !frame.blend.draws.empty();
-        const bool hasDraws = !frame.draws.empty() || hasBlend;
+        const bool hasRefraction = !frame.refraction.draws.empty();
+        const bool hasDraws = !frame.draws.empty() || hasBlend || hasRefraction;
+        if (hasRefraction)
+        {
+            frame.needs.refractionBackground = true;
+            if (frame.alternate)
+            {
+                frame.alternate->needs.refractionBackground = true;
+            }
+        }
         if (frame.draws.empty())
         {
             frame.deferredView.reset();
         }
-        // 冻结等深覆盖顺序和透明远到近顺序. 两组均按真实命令跨度结算旧存储, 再申请本轮资源.
+        // 不透明及折射工作集各自确定等深覆盖顺序, BLEND 按当前相机从远到近排列.
+        // 间接参数与实例块按各自实际批次计量, 先归还形状不匹配的旧存储再申请本轮资源.
         SortDraws(frame, true);
         BuildBatches(device, frame, OpaqueBatchPasses(frame.needs, shadowLight != nullptr),
                      frame.batches, frame.indirectArguments);
         std::vector<RHI::DrawIndexedIndirectArguments> blendArguments;
+        std::vector<RHI::DrawIndexedIndirectArguments> refractionArguments;
         if (hasBlend)
         {
             SortBlendDraws(frame.blend, view.scene);
             BuildBatches(device, frame.blend, {.sortedBlend = true}, frame.blend.batches, blendArguments);
         }
+        if (hasRefraction)
+        {
+            SortDraws(frame.refraction, true);
+            BuildBatches(device, frame.refraction, {}, frame.refraction.batches, refractionArguments);
+        }
         const auto blendValues = std::as_bytes(std::span(blendArguments));
+        const auto refractionValues = std::as_bytes(std::span(refractionArguments));
         TrimDrawBuffers(device, frame, std::span(frame.indirectArguments).size_bytes());
         TrimDrawBuffers(device, frame.blend, blendValues.size());
+        TrimDrawBuffers(device, frame.refraction, refractionValues.size());
         if (!hasDraws && frame.degradation)
         {
             throw ForwardFailure{ViewSettingReason::SceneUnsupported, *frame.degradation};
@@ -1636,7 +1692,8 @@ namespace Physara::Renderer::Detail
         // 不透明受光驱动 Froxel. 只要有受光颜色, 就准备本 View 所需的灯表、阴影及环境.
         const auto lit = [](const auto &row) { return row->values.unlit == 0; };
         frame.usesLighting = litColor && std::ranges::any_of(frame.materialRows, lit);
-        const bool usesLighting = frame.usesLighting || (litColor && std::ranges::any_of(frame.blend.materialRows, lit));
+        const bool usesLighting = frame.usesLighting || hasRefraction ||
+            (litColor && std::ranges::any_of(frame.blend.materialRows, lit));
         if (shadowLight)
         {
             if (const auto *local = std::get_if<LocalShadowSelection>(&view.shadowDiagnostic))
@@ -1696,17 +1753,24 @@ namespace Physara::Renderer::Detail
             PrepareInstanceBlocks(device, frame);
             BindBatches(device, frame, frame.batches);
         }
-        if (hasBlend)
+        const auto preparePostColor = [&](StaticDrawWork &work, std::span<const std::byte> arguments,
+                                          auto shader)
         {
-            PrepareInstanceBlocks(device, frame.blend);
-            BindBatches(device, frame.blend, frame.blend.batches);
-            PrepareDrawBuffer(device, frame.blend, frame.blend.indirect, GraphUsage::IndirectArgument, blendValues);
-            frame.blend.view = frame.view;
-            for (const auto &batch : frame.blend.batches)
+            if (arguments.empty())
             {
-                device.shaderDemand.Add(BlendShader(frame, frame.blend.draws[batch.firstDraw]));
+                return;
             }
-        }
+            PrepareInstanceBlocks(device, work);
+            BindBatches(device, work, work.batches);
+            PrepareDrawBuffer(device, work, work.indirect, GraphUsage::IndirectArgument, arguments);
+            work.view = frame.view;
+            for (const auto &batch : work.batches)
+            {
+                device.shaderDemand.Add(shader(frame, work.draws[batch.firstDraw]));
+            }
+        };
+        preparePostColor(frame.refraction, refractionValues, RefractionShader);
+        preparePostColor(frame.blend, blendValues, BlendShader);
         if (frame.environment.sky)
         {
             device.shaderDemand.Add({Shader::ProductShader::ForwardSky, 0});
@@ -1766,6 +1830,10 @@ namespace Physara::Renderer::Detail
         for (const auto &batch : frame.blend.batches)
         {
             visit(BlendShader(frame, frame.blend.draws[batch.firstDraw]));
+        }
+        for (const auto &batch : frame.refraction.batches)
+        {
+            visit(RefractionShader(frame, frame.refraction.draws[batch.firstDraw]));
         }
         return issue;
     }
@@ -1843,6 +1911,7 @@ namespace Physara::Renderer::Detail
         MaterialBinding auxiliary;
     };
 
+    /// @brief 在切换路径前暂存 OPAQUE 的替代采样集合. MASK 沿用真实覆盖纹理, 成功后才更新批次.
     static std::vector<OpaqueRasterBindings> PrepareOpaqueRasterBindings(ForwardDevice &device,
         const StaticDrawWork &work, std::span<const DrawBatch> batches, BatchPasses passes,
         std::shared_ptr<ResidentTexture> &depthTexture)
@@ -2102,6 +2171,12 @@ namespace Physara::Renderer::Detail
             draw.pipeline = device.RequestShader(BlendShader(frame, draw));
             shaderReady &= bool(draw.pipeline);
         }
+        for (const auto &batch : frame.refraction.batches)
+        {
+            auto &draw = frame.refraction.draws[batch.firstDraw];
+            draw.pipeline = device.RequestShader(RefractionShader(frame, draw));
+            shaderReady &= bool(draw.pipeline);
+        }
         if (!shaderReady)
         {
             Reject(ViewSettingReason::ShaderPending, "Waiting for prepared Forward pipelines");
@@ -2128,6 +2203,10 @@ namespace Physara::Renderer::Detail
             const auto program = frame.environment.program;
             frame.lightLayout = device.lightLayouts[LightLayoutIndex(program)];
             frame.sheenLightLayout = device.lightLayouts[LightLayoutIndex(program, true)];
+            if (!frame.refraction.batches.empty())
+            {
+                frame.refractionLightLayout = device.refractionLightLayouts[RefractionLayoutIndex(FullListProgram(program))];
+            }
             if (UsesFroxels(program))
             {
                 assert(device.froxelViewLayout);

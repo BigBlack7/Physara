@@ -179,6 +179,26 @@ CoreBrdfLobes EvaluateCoreBrdf(PixelParams pixel, vec3 normal, vec3 viewDirectio
     return lobes;
 }
 
+#ifdef PHYSARA_TRANSMISSION
+// 无体积薄壁以镜像背面入射构造透射半向量. GGX D/Smith V 的测度与反射共用.
+// cosine 是背面光线与负着色法线的正余弦, 用于镜像方向和 Smith 项. 调用方按原方向查询阴影并乘入射余弦.
+vec3 EvaluateThinBtdf(PixelParams pixel, vec3 normal, vec3 viewDirection, vec3 lightDirection, float cosine)
+{
+    vec3 mirroredLight = lightDirection + (2.0 * cosine) * normal;
+    vec3 halfDirection = UnitOr(viewDirection + mirroredLight, normal);
+    float noH = clamp(dot(normal, halfDirection), 0.0, 1.0);
+    float loH = clamp(dot(mirroredLight, halfDirection), 0.0, 1.0);
+    float g = 1.0 - loH;
+    float g2 = g * g;
+    vec3 fresnel = mix(pixel.dielectricF0, vec3(1.0), g2 * g2 * g) * pixel.specularWeight;
+    float p = max(pixel.transmissionRoughness, MinPerceptualRoughness);
+    float distribution = IsotropicMicrofacet(normal, halfDirection, p * p, noH,
+        CoreNormalViewCosine(normal, viewDirection), cosine);
+    float dielectric = (1.0 - pixel.metallic) * (1.0 - MaxReflectance(fresnel));
+    return pixel.baseColor * (pixel.transmission * dielectric * distribution);
+}
+#endif
+
 #ifdef PHYSARA_CLEARCOAT
 // 上层镜面使用单位 Fresnel 的 GGX. 出射 Fresnel 已由表面的层权重携带.
 float EvaluateCoatBrdf(PixelParams pixel, vec3 normal, vec3 viewDirection, vec3 lightDirection, float noL)

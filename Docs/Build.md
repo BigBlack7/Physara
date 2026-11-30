@@ -32,9 +32,11 @@ PhysaraAsset 使用 Core 的受控读取、SHA-256 和 CPU 作业, 通过私有�
 
 单样本 OPAQUE/MASK 材质支持核心 metallic-roughness、IOR/specular 基底，以及清漆、sheen、sheen 加清漆、各向异性、薄膜、薄膜加清漆。每个合法 lit 组合支持实际采样槽的 UV0/UV1 与 `KHR_texture_transform`，以及标准发射强度。Unlit 使用变换后的基色和覆盖。导入按规范拒绝相斥声明，按相应 required 或 optional 合同处理超出当前范围的同材质组合。Inspector 可查询固定源局部降级、当前准备原因和实际接受的颜色角色、路径、Shader 代及票据。[组合范围与验收](../openspec/changes/archive/2026-11-29-verify-opaque-material-combinations/tasks.md#local-capability-results)
 
-单样本 BLEND 支持核心 metallic-roughness 和标准 Unlit。Inspector 可为兼容实例将 `Alpha mode` 设为 BLEND，修改 `Base color (linear RGBA)` 的 A 分量，或恢复继承。覆盖率取基色因子 A、顶点 A 和基色纹理 A 的乘积。`Alpha cutoff` 只用于 MASK。Forward、Forward+ 和 Deferred 共用天空后的透明合成，以最终不透明深度测试片元，保留该深度和目的覆盖标记。受光 BLEND 接收灯光、环境和阴影，透明 Primitive 不产生影图深度。需要扩展着色的 BLEND 在 Inspector 显示受限原因。正常受光帧确认实际参与颜色合成后，Inspector 显示 `Sorted Alpha Blend` 角色和对应票据。[透明合成合同](Architecture.md#transparency)
+单样本 BLEND 支持核心 metallic-roughness 和标准 Unlit。Inspector 可为兼容实例将 `Alpha mode` 设为 BLEND，修改 `Base color (linear RGBA)` 的 A 分量，或恢复继承。覆盖率取基色因子 A、顶点 A 和基色纹理 A 的乘积。`Alpha cutoff` 只用于 MASK。Forward、Forward+ 和 Deferred 共用天空后的透明合成。BLEND 测试可见折射面参与后的深度，无折射时使用最终不透明深度。合成保留目标深度和覆盖标记。受光 BLEND 接收灯光、环境和阴影，透明 Primitive 不产生影图深度。需要扩展着色的 BLEND 在 Inspector 显示受限原因。正常受光帧确认实际参与颜色合成后，Inspector 显示 `Sorted Alpha Blend` 角色和对应票据。[透明合成合同](Architecture.md#transparency)
 
 透明顺序以各 Primitive 的包围盒中心在当前相机中的深度为准，从远到近绘制。同深度按稳定实例身份和源槽排序。相交 Primitive 与同一 Primitive 内的自重叠可能出现排序伪影。
+
+薄壁透射在正常 `Physical Lighting` 中支持核心 metallic-roughness 和 IOR/specular 的 OPAQUE/MASK 实例。Inspector 提供 `Transmission factor` 和 `Transmission texture [linear R]` 的实例覆盖与继承，使用原覆盖模式决定像素是否可见。折射面共用不透明场景和天空的预曝光背景，照明环境补充屏幕采样缺失的部分。Inspector 显示固定源处理结果、当前准备原因和已接受的 `Refractive` 角色及票据。[透明合成合同](Architecture.md#transparency)
 
 产品从实际 exe 目录解析 Assets, 作业线程在首次有效请求时启动. 从任意工作目录启动时, 资产根和 UI Shader 包位置均以 exe 为基准.
 

@@ -128,6 +128,10 @@ namespace Physara::Shader
         StaticForwardPlusIridescenceClearcoatShadows,
         StaticForwardPlusIridescenceClearcoatPhysicalShadows,
         StaticForwardPlusIridescenceClearcoatIblShadows,
+        StaticForwardRefractivePhysical,
+        StaticForwardRefractiveIbl,
+        StaticForwardRefractivePhysicalShadows,
+        StaticForwardRefractiveIblShadows,
         Count
     };
 
@@ -138,6 +142,7 @@ namespace Physara::Shader
     inline constexpr std::string_view SheenField = "PHYSARA_SHEEN";
     inline constexpr std::string_view AnisotropyField = "PHYSARA_ANISOTROPY";
     inline constexpr std::string_view IridescenceField = "PHYSARA_IRIDESCENCE";
+    inline constexpr std::string_view TransmissionField = "PHYSARA_TRANSMISSION";
     inline constexpr std::size_t IorSpecularProgramCount =
         std::size_t(ProductShader::StaticForwardPlusIorSpecularIblShadows) -
         std::size_t(ProductShader::StaticForwardIorSpecular) + 1;
@@ -231,6 +236,23 @@ namespace Physara::Shader
         return std::size_t(role) - std::size_t(ProductShader::StaticForwardIridescence);
     }
 
+    inline constexpr std::size_t RefractionProgramCount = 4;
+
+    [[nodiscard]] constexpr bool IsRefractionProgram(ProductShader role) noexcept
+    {
+        return role >= ProductShader::StaticForwardRefractivePhysical &&
+            role <= ProductShader::StaticForwardRefractiveIblShadows;
+    }
+
+    /// @brief 薄壁只在 Physical Lighting 中使用全灯表, 两组各按 DFG-only、IBL 排列.
+    /// @pre IsRefractionProgram(role) 成立.
+    [[nodiscard]] constexpr std::size_t RefractionProgramIndex(ProductShader role) noexcept
+    {
+        return std::size_t(role) - std::size_t(ProductShader::StaticForwardRefractivePhysical);
+    }
+    static_assert(RefractionProgramIndex(ProductShader::StaticForwardRefractiveIblShadows) + 1 ==
+                  RefractionProgramCount);
+
     /// @brief 固定产品角色及获准的结构值. 零表示相应 define 缺席.
     struct VariantKey
     {
@@ -241,6 +263,7 @@ namespace Physara::Shader
         std::uint32_t sheen = 0;
         std::uint32_t anisotropy = 0;
         std::uint32_t iridescence = 0;
+        std::uint32_t transmission = 0;
         bool operator==(const VariantKey &) const noexcept = default;
     };
 

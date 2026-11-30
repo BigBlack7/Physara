@@ -31,7 +31,8 @@ namespace Physara::Renderer::Detail
     inline constexpr std::size_t BaseForwardColorPrograms = ForwardPerPassLayouts + 6;
     inline constexpr std::size_t ForwardColorPrograms =
         BaseForwardColorPrograms + Shader::IorSpecularProgramCount + Shader::ClearcoatProgramCount +
-        Shader::SheenProgramCount + Shader::AnisotropyProgramCount + Shader::IridescenceProgramCount;
+        Shader::SheenProgramCount + Shader::AnisotropyProgramCount + Shader::IridescenceProgramCount +
+        Shader::RefractionProgramCount;
     inline constexpr std::size_t CorePipelineBase = GeometryPipelineSlots * ForwardColorPrograms;
     inline constexpr std::size_t SurfaceAuxPipelineBase = CorePipelineBase + GeometryPhaseSlots;
     inline constexpr std::size_t DeferredPipelineBase = SurfaceAuxPipelineBase + GeometryPhaseSlots;

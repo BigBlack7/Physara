@@ -400,10 +400,15 @@ namespace Physara::Renderer::Detail
     }
 
     /// @brief 从 PerPass 生成布局筛选此次角色实际使用的资源. 诊断只消费查询表与深度.
-    static bool UsesLightingBinding(LightingProgram kind, bool sheen, const RHI::BindingLayoutItem &item) noexcept
+    static bool UsesLightingBinding(LightingProgram kind, bool sheen, bool refraction,
+                                    const RHI::BindingLayoutItem &item) noexcept
     {
         using Type = RHI::ResourceType;
         const auto slot = item.slot;
+        if (slot == RefractionBackgroundSlot && (item.type == Type::Texture_SRV || item.type == Type::Sampler))
+        {
+            return refraction;
+        }
         const bool shadow = (item.type == Type::ConstantBuffer && slot == ShadowConstantsSlot) ||
             (item.type == Type::Texture_SRV && slot == ShadowImageSlot) ||
             (item.type == Type::StructuredBuffer_SRV && slot == ShadowLayersSlot);
@@ -440,13 +445,18 @@ namespace Physara::Renderer::Detail
     // 各颜色程序有独立原生槽. 扩展角色沿同一光照种类复用 PerView/PerPass 绑定.
     static std::size_t LightingIndex(ProductShader role) noexcept
     {
+        constexpr auto endIridescence = ForwardColorPrograms - Shader::RefractionProgramCount;
+        if (Shader::IsRefractionProgram(role))
+        {
+            return endIridescence + Shader::RefractionProgramIndex(role);
+        }
         if (Shader::IsIridescenceProgram(role))
         {
-            return ForwardColorPrograms - Shader::IridescenceProgramCount + Shader::IridescenceProgramIndex(role);
+            return endIridescence - Shader::IridescenceProgramCount + Shader::IridescenceProgramIndex(role);
         }
         if (Shader::IsAnisotropyProgram(role))
         {
-            return ForwardColorPrograms - Shader::IridescenceProgramCount - Shader::AnisotropyProgramCount +
+            return endIridescence - Shader::IridescenceProgramCount - Shader::AnisotropyProgramCount +
                 Shader::AnisotropyProgramIndex(role);
         }
         if (Shader::IsSheenProgram(role))
@@ -470,6 +480,12 @@ namespace Physara::Renderer::Detail
     /// @brief 扩展颜色按同一受光顺序排列, 跳过仅用于诊断的三项.
     static LightingProgram LightingKind(ProductShader role) noexcept
     {
+        if (Shader::IsRefractionProgram(role))
+        {
+            constexpr std::array order{LightingProgram::Physical, LightingProgram::Ibl,
+                LightingProgram::PhysicalShadows, LightingProgram::IblShadows};
+            return order[Shader::RefractionProgramIndex(role)];
+        }
         if (Shader::IsIridescenceProgram(role))
         {
             const auto index = Shader::IridescenceProgramIndex(role) % Shader::ClearcoatProgramCount;
@@ -505,6 +521,28 @@ namespace Physara::Renderer::Detail
         return std::ranges::find(froxelRoles, role) != froxelRoles.end();
     }
 
+    /// @brief 每种折射配方在基础灯输入外读取同一背景及 sampler. 反射同时用于环境入射退路.
+    static std::span<const Shader::ExpectedActiveResources> RefractionProgramResources(ProductShader role) noexcept
+    {
+        static constexpr std::array<std::string_view, 5> Physical{
+            "lightRows", "dfgImage", "environmentSampler", "refractionBackground", "refractionSampler"};
+        static constexpr std::array<std::string_view, 7> Ibl{
+            "lightRows", "dfgImage", "environmentSampler", "refractionBackground", "refractionSampler",
+            "environment", "reflectionImage"};
+        static constexpr std::array<std::string_view, 9> PhysicalShadows{
+            "lightRows", "dfgImage", "environmentSampler", "refractionBackground", "refractionSampler",
+            "shadowView", "shadowImage", "shadowLayers", "shadowReferences"};
+        static constexpr std::array<std::string_view, 11> IblShadows{
+            "lightRows", "dfgImage", "environmentSampler", "refractionBackground", "refractionSampler",
+            "environment", "reflectionImage", "shadowView", "shadowImage", "shadowLayers", "shadowReferences"};
+        static constexpr std::array resources{
+            Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, Physical},
+            Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, Ibl},
+            Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, PhysicalShadows},
+            Shader::ExpectedActiveResources{Shader::Stage::Fragment, 3, IblShadows}};
+        return std::span(&resources[Shader::RefractionProgramIndex(role)], 1);
+    }
+
     std::span<const Shader::ExpectedActiveResources> OpaqueProgramResources(ProductShader role) noexcept
     {
         if (IsDeferredLighting(role))
@@ -526,6 +564,10 @@ namespace Physara::Renderer::Detail
         if (IsDepthRole(role))
         {
             return std::span(&CoverageResources, 1);
+        }
+        if (Shader::IsRefractionProgram(role))
+        {
+            return RefractionProgramResources(role);
         }
         return LightingResources(FullListProgram(LightingKind(role)), Shader::IsSheenProgram(role));
     }
@@ -555,18 +597,20 @@ namespace Physara::Renderer::Detail
     }
 
     /// @brief 按实际 PerPass 灯、环境与阴影组合取得同设备可共享的布局.
-    static RHI::BindingLayout *PrepareLightLayout(ForwardDevice &owner, LightingProgram kind, bool sheen = false)
+    static RHI::BindingLayout *PrepareLightLayout(ForwardDevice &owner, LightingProgram kind, bool sheen = false,
+                                                  bool refraction = false)
     {
         const auto fullList = FullListProgram(kind);
-        auto &layout = owner.lightLayouts[LightLayoutIndex(fullList, sheen)];
+        auto &layout = refraction ? owner.refractionLightLayouts[RefractionLayoutIndex(fullList)] :
+                                   owner.lightLayouts[LightLayoutIndex(fullList, sheen)];
         if (!layout)
         {
             // 同一 schema 给出 set 3 的所有槽. 每个角色保留自己预期的活动绑定和布局.
             auto layoutsForProgram = StaticAbi::MakeBindingLayouts();
             auto &desc = layoutsForProgram.back();
-            std::erase_if(desc.bindings, [fullList, sheen](const auto &item)
+            std::erase_if(desc.bindings, [fullList, sheen, refraction](const auto &item)
             {
-                return !UsesLightingBinding(fullList, sheen, item);
+                return !UsesLightingBinding(fullList, sheen, refraction, item);
             });
             layout = owner.device.CreateBindingLayout(desc);
             if (!layout)
@@ -603,7 +647,8 @@ namespace Physara::Renderer::Detail
         }
         if (color)
         {
-            bindings.push_back(PrepareLightLayout(owner, lighting, Shader::IsSheenProgram(role)));
+            bindings.push_back(PrepareLightLayout(owner, lighting, Shader::IsSheenProgram(role),
+                                                  Shader::IsRefractionProgram(role)));
         }
         return bindings;
     }
@@ -653,6 +698,10 @@ namespace Physara::Renderer::Detail
         else if (Shader::IsIridescenceProgram(role))
         {
             path = &paths.iridescenceColors[Shader::IridescenceProgramIndex(role)];
+        }
+        else if (Shader::IsRefractionProgram(role))
+        {
+            path = &paths.refractionColors[Shader::RefractionProgramIndex(role)];
         }
         colors[index] = LoadProgram(owner.device, role, *path, packages, StaticAbi::AbiHash);
     }
@@ -724,6 +773,12 @@ namespace Physara::Renderer::Detail
         else if (phase == SurfacePhase::ShadowDepth)
         {
             role = ProductShader::StaticShadowDepth;
+        }
+        else if (color == MaterialColorProfile::Refractive)
+        {
+            const auto index = RefractionLayoutIndex(kind);
+            assert(phase == SurfacePhase::Combined && index < Shader::RefractionProgramCount);
+            role = static_cast<ProductShader>(std::size_t(ProductShader::StaticForwardRefractivePhysical) + index);
         }
         else if (color != MaterialColorProfile::Core)
         {
@@ -1285,6 +1340,7 @@ namespace Physara::Renderer::Detail
             frame->ReleaseDrawBuffers();
             frame->deferredView.reset();
             frame->blend.ReleaseDrawBuffers();
+            frame->refraction.ReleaseDrawBuffers();
         }
     }
 

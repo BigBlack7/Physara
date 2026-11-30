@@ -96,7 +96,7 @@ namespace Physara::Runtime
         FrameStatistics &statistics, Shader::SourceReload *reload, std::optional<Shader::ReloadResult> startupFailure,
         bool hasFramePlan) noexcept;
 
-    /// @brief 从封存 UI 推进一次取得, 执行前最多建立一张独立安全图.
+    /// @brief 从封存 UI 推进一次取得. Open 前容量拒绝时可去掉预览并依次准入单路场景, 最后可独立提交安全 UI.
     /// @pre slot 对应 presentation 的安全取得, commands 来自同一宿主且无活动录制.
     /// editorFrame 来自本轮尚未失效的 Advance, editor 已装配 Scene 文档.
     /// remainingDiagnosticBytes 已扣除其它槽的在途额度.

@@ -29,7 +29,10 @@
     "IridescenceTextureIndex": 13,
     "IridescenceTextureSlot": 14,
     "IridescenceThicknessTextureIndex": 14,
-    "IridescenceThicknessTextureSlot": 15
+    "IridescenceThicknessTextureSlot": 15,
+    "TransmissionTextureIndex": 15,
+    "TransmissionTextureSlot": 16,
+    "RefractionBackgroundSlot": 7
   },
   "blocks": [
     {
@@ -45,7 +48,9 @@
         { "name": "originHigh", "type": "float3" },
         { "name": "originLow", "type": "float3" },
         { "name": "originResidual", "type": "float3" },
-        { "name": "orthographicDirection", "type": "float3" }
+        { "name": "orthographicDirection", "type": "float3" },
+        { "name": "refractionRect", "type": "uint4" },
+        { "name": "refractionMaxMip", "type": "uint32" }
       ]
     },
     {
@@ -181,8 +186,8 @@
         { "name": "emissive", "type": "float4" },
         { "name": "surface", "type": "float4" },
         { "name": "normalBasis", "type": "float4" },
-        { "name": "uvX", "type": "float4", "array": 15 },
-        { "name": "uvY", "type": "float4", "array": 15 },
+        { "name": "uvX", "type": "float4", "array": 16 },
+        { "name": "uvY", "type": "float4", "array": 16 },
         { "name": "alphaCutoff", "type": "float32" },
         { "name": "alphaMode", "type": "uint32" },
         { "name": "unlit", "type": "uint32" },
@@ -192,7 +197,8 @@
         { "name": "coatNormalBasis", "type": "float4" },
         { "name": "sheen", "type": "float4" },
         { "name": "anisotropy", "type": "float4" },
-        { "name": "iridescence", "type": "float4" }
+        { "name": "iridescence", "type": "float4" },
+        { "name": "transmissionFactor", "type": "float32" }
       ]
     },
     {
@@ -249,6 +255,8 @@
     { "name": "iridescenceSampler", "kind": "sampler", "set": 2, "slot": 14, "stages": ["fragment"] },
     { "name": "iridescenceThicknessImage", "kind": "texture2d", "set": 2, "slot": 15, "stages": ["fragment"] },
     { "name": "iridescenceThicknessSampler", "kind": "sampler", "set": 2, "slot": 15, "stages": ["fragment"] },
+    { "name": "transmissionImage", "kind": "texture2d", "set": 2, "slot": 16, "stages": ["fragment"] },
+    { "name": "transmissionSampler", "kind": "sampler", "set": 2, "slot": 16, "stages": ["fragment"] },
     { "name": "lightRows", "kind": "structured-buffer", "set": 3, "slot": 0, "stages": ["fragment"], "block": "ForwardLight", "capacity": 16384 },
     { "name": "environment", "kind": "constant-buffer", "set": 3, "slot": 0, "stages": ["fragment"], "block": "ForwardEnvironment" },
     { "name": "dfgImage", "kind": "texture2d", "set": 3, "slot": 1, "stages": ["fragment"] },
@@ -258,7 +266,9 @@
     { "name": "shadowImage", "kind": "texture2d-array", "set": 3, "slot": 3, "stages": ["fragment"] },
     { "name": "shadowLayers", "kind": "structured-buffer", "set": 3, "slot": 4, "stages": ["fragment"], "block": "ForwardShadowLayer", "capacity": 16 },
     { "name": "shadowReferences", "kind": "structured-buffer", "set": 3, "slot": 5, "stages": ["fragment"], "block": "ForwardShadowReference", "capacity": 16384 },
-    { "name": "sheenReflectionImage", "kind": "texturecube", "set": 3, "slot": 6, "stages": ["fragment"] }
+    { "name": "sheenReflectionImage", "kind": "texturecube", "set": 3, "slot": 6, "stages": ["fragment"] },
+    { "name": "refractionBackground", "kind": "texture2d", "set": 3, "slot": 7, "stages": ["fragment"] },
+    { "name": "refractionSampler", "kind": "sampler", "set": 3, "slot": 7, "stages": ["fragment"] }
   ],
   "io": [
     { "stage": "vertex", "direction": "in", "name": "aPosition", "location": 0, "type": "float3" },

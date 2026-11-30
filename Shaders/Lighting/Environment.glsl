@@ -96,12 +96,18 @@ vec3 DiffuseVisibility(float a, vec3 albedo)
     return min(max(vec3(a), ((a * x + y) * a + z) * a), vec3(1.0));
 }
 
+// 环境预滤波的感知粗糙度映射, 共用实际产品的最大 mip.
+float EnvironmentLod(float p)
+{
+    return environment.maxMip * p * (2.0 - p);
+}
+
 // reflected 是波瓣在世界空间的反射向量. 主导方向向原波瓣法线收拢, LOD 使用过滤后的感知粗糙度 p.
 vec3 SampleEnvironmentReflection(vec3 normal, vec3 reflected, float alpha, float p)
 {
     vec3 dominant = mix(reflected, normal, alpha * alpha);
     vec3 direction = environment.environmentFromWorld * UnitOr(dominant, normal);
-    float lod = environment.maxMip * p * (2.0 - p);
+    float lod = EnvironmentLod(p);
     return textureLod(samplerCube(reflectionImage, environmentSampler), direction, lod).rgb;
 }
 
@@ -125,6 +131,9 @@ vec3 EvaluateIbl(PixelParams pixel, SurfaceGeometry geometry, vec3 viewDirection
     {
         diffuseFactor *= 1.0 - pixel.metallic;
     }
+#ifdef PHYSARA_TRANSMISSION
+    diffuseFactor *= 1.0 - pixel.transmission;
+#endif
     vec3 reflectionNormal = normal;
 #ifdef PHYSARA_ANISOTROPY
     if (pixel.anisotropyStrength > 0.0)

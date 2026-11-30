@@ -25,9 +25,9 @@ namespace Physara::Editor::Detail
     inline constexpr std::array<std::string_view, Scene::MaterialSlotCount> DocumentTextureSlots{
         "baseColor", "metallicRoughness", "normal", "occlusion", "emissive", "specular", "specularColor",
         "clearcoat", "clearcoatRoughness", "clearcoatNormal", "sheenColor", "sheenRoughness", "anisotropy",
-        "iridescence", "iridescenceThickness"};
+        "iridescence", "iridescenceThickness", "transmission"};
     /// @brief 外置图像引用另存 use. 遮蔽与金属粗糙度两个槽共用同一线性数据用途.
-    inline constexpr std::array<std::pair<std::string_view, Asset::ImageUse>, 14> DocumentTextureUses{{
+    inline constexpr std::array<std::pair<std::string_view, Asset::ImageUse>, 15> DocumentTextureUses{{
         {"baseColor", Asset::ImageUse::BaseColor},
         {"occlusionRoughnessMetallic", Asset::ImageUse::OcclusionRoughnessMetallic},
         {"normal", Asset::ImageUse::Normal}, {"emissive", Asset::ImageUse::Emissive},
@@ -36,7 +36,8 @@ namespace Physara::Editor::Detail
         {"clearcoatNormal", Asset::ImageUse::ClearcoatNormal},
         {"sheenColor", Asset::ImageUse::SheenColor}, {"sheenRoughness", Asset::ImageUse::SheenRoughness},
         {"anisotropy", Asset::ImageUse::Anisotropy}, {"iridescence", Asset::ImageUse::Iridescence},
-        {"iridescenceThickness", Asset::ImageUse::IridescenceThickness}
+        {"iridescenceThickness", Asset::ImageUse::IridescenceThickness},
+        {"transmission", Asset::ImageUse::Transmission}
     }};
 
     /// @brief 指向 entities 中实例根的未解析模型引用. scene 和摘要共同限定源节点的解释版本.

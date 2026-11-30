@@ -323,7 +323,7 @@ namespace Physara::Editor::Detail
                       "specularColorFactor", "clearcoatFactor", "clearcoatRoughnessFactor", "clearcoatNormalScale",
                       "sheenColorFactor", "sheenRoughnessFactor", "anisotropyStrength", "anisotropyRotation",
                       "iridescenceFactor", "iridescenceIor", "iridescenceThicknessMinimum",
-                      "iridescenceThicknessMaximum"});
+                      "iridescenceThicknessMaximum", "transmissionFactor"});
         Scene::MaterialOverride value;
         if (const auto color = field.Optional("baseColor"))
         {
@@ -384,6 +384,10 @@ namespace Physara::Editor::Detail
         if (const auto thickness = field.Optional("iridescenceThicknessMaximum"))
         {
             value.iridescenceThicknessMaximum = MaterialFactor(*thickness, 0, FloatMax);
+        }
+        if (const auto factor = field.Optional("transmissionFactor"))
+        {
+            value.transmissionFactor = MaterialFactor(*factor, 0, 1);
         }
         if (const auto ior = field.Optional("ior"))
         {

@@ -92,6 +92,18 @@ namespace Physara::Renderer
             return primitive.materialOverride ? materialOverrides[*primitive.materialOverride].values.alphaMode :
                 models[primitive.model]->materials[primitive.material].alphaMode;
         }
+
+        /// @brief 判断同一冻结材质是否可能需要薄壁透射. 零效果仍可参与不透明影图.
+        [[nodiscard]] bool UsesThinTransmission(const PrimitiveRef &primitive) const noexcept
+        {
+            if (primitive.materialOverride)
+            {
+                return materialOverrides[*primitive.materialOverride].transmission;
+            }
+            const auto &material = models[primitive.model]->materials[primitive.material];
+            return Asset::HasTransmissionEffect(material.transmissionFactor, material.metallic,
+                material.slots[std::size_t(Asset::MaterialSlot::MetallicRoughness)].has_value());
+        }
     };
 
     /// @brief 一个 FrameSlot 的拥有型提取存储, 独立于每次图尝试的 arena.

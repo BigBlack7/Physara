@@ -100,7 +100,7 @@
 
 ### Requirement: Report extension support and valid core fallback
 
-模型 SHALL 公布足以定位的支持报告。在全文件声明中，任何当前未支持的 `extensionsRequired` 成员 SHALL 拒绝。当前 CPU 支持 `KHR_lights_punctual`、`KHR_materials_unlit`、`KHR_materials_emissive_strength`、`KHR_texture_transform`、`KHR_materials_ior`、`KHR_materials_specular`、`KHR_materials_clearcoat`、`KHR_materials_sheen` 、`KHR_materials_anisotropy` 和 `KHR_materials_iridescence` 在本规格中的标准描述。其它 optional 扩展有完整可用的核心回退时 SHALL 沿该回退导入并报告降级，缺少选定场景必需的可用核心数据时 SHALL 报告不支持。对于所选静态场景，anisotropy 与 iridescence 的 CPU 支持 SHALL 按实际通过校验的材质与组合报告。
+模型 SHALL 公布足以定位的支持报告。在全文件声明中，任何当前未支持的 `extensionsRequired` 成员 SHALL 拒绝。当前 CPU 支持 `KHR_lights_punctual`、`KHR_materials_unlit`、`KHR_materials_emissive_strength`、`KHR_texture_transform`、`KHR_materials_ior`、`KHR_materials_specular`、`KHR_materials_clearcoat`、`KHR_materials_sheen` 、`KHR_materials_anisotropy`、`KHR_materials_iridescence` 和 `KHR_materials_transmission` 在本规格中的标准描述。其它 optional 扩展有完整可用的核心回退时 SHALL 沿该回退导入并报告降级，缺少选定场景必需的可用核心数据时 SHALL 报告不支持。对于所选静态场景，anisotropy、iridescence 和 transmission 的 CPU 支持 SHALL 按实际通过校验的材质与组合报告。
 
 对所选静态场景的可达 Primitive，支持报告 SHALL 区分文件声明、该固定源材质已通过的 CPU 组合、已保留但无活动响应的输入、以及实际省略的扩展和原因。只在未选场景使用的已知声明 SHALL 仅报告声明信息。同一模型的材质分别给出结果，部分材质中的扩展可用时，其他材质的同名省略 SHALL 仍有可定位的结论。当前请求失败时，先前固定版本的报告 SHALL 与该版本的数据一同保留。
 
@@ -162,6 +162,11 @@
 
 - **WHEN** 黑色 MASK 基色、镜面强度和 sheen 粗糙度分别使用一对保留同样 UV1 变换的 RGB 与 RGBA 源图，且各材质的源因子允许相应的 A 通道影响结果
 - **THEN** 三个采样固定 A 值的槽报告无活动效果，三个具有源 A 通道的槽报告已通过 CPU 校验。任一活动 RGB 变换仍能确认整体支持，缺少该材质的保留槽所需 UV1 时仍拒绝导入
+
+#### Scenario: Report thin transmission support for the pinned material
+
+- **WHEN** 可达材质包含通过验证的 required transmission、保留的无活动透射声明及有可用回退的 optional 组合，各自可从所选源 Primitive 查询
+- **THEN** 按实际源材质分别显示 CPU 支持、无活动效果及定位明确的省略。仅声明而未被所选场景使用的已知扩展保持声明信息，实际 Refractive 颜色由匹配的 View 接受状态表达
 
 ### Requirement: Publish complete model records with dependency identity
 
@@ -279,7 +284,7 @@ specularTexture SHALL 使用线性 A 通道数据，specularColorTexture SHALL �
 - **THEN** required 冲突在该材质报告失败。optional 冲突交付有效的其余响应并报告仅省略薄膜，省略的槽不产生专用图像依赖。其余对照按实际材质和几何校验保留薄膜声明
 ### Requirement: Resolve the finite opaque material combinations at import
 
-对所选静态场景可达的 OPAQUE 和 MASK 材质，导入 SHALL 按下列范围保留合法标准参数、声明及有效纹理槽。每个可达 Primitive 仍 SHALL 满足其实际槽和切线空间前提。
+对所选静态场景可达且使用非折射配方的 OPAQUE 和 MASK 材质，导入 SHALL 按下列范围保留合法标准参数、声明及有效纹理槽。每个可达 Primitive 仍 SHALL 满足其实际槽和切线空间前提。
 
 | 材质基底 | 同一材质支持的其他活动层 |
 |---|---|
@@ -288,7 +293,7 @@ specularTexture SHALL 使用线性 A 通道数据，specularColorTexture SHALL �
 
 受支持的 lit 组合 SHALL 保留各实际槽的 `KHR_texture_transform` 和标准发射输入，包括 `KHR_materials_emissive_strength`。Unlit SHALL 按基色、alpha 和双面合同着色，忽略回退用的受光和发射贡献。同一活动材质同时声明 IOR、specular、clearcoat、sheen、anisotropy 或 iridescence 中任一项与 unlit 或旧 specular-glossiness 时，导入 SHALL 定位材质及排斥项并拒绝候选。该规则按声明判断，覆盖缺省值及零因子的扩展对象。不同材质各自通过组合校验后 SHALL 能在同一场景并存。
 
-正强度 anisotropy 与清漆声明或非零 sheen 因子联用时，按已采纳的各向异性范围处理。薄膜 SHALL 根据可产生的非零响应及此前留下的 anisotropy 和 sheen 判定兼容性。超出该产品范围的扩展若列为 required，SHALL 导致该材质的候选失败。若该扩展为 optional 且其余响应可用，SHALL 省略该项及其专用图像依赖，保留可用材质和明确原因。在清漆声明保留、各向异性省略的输入中，允许与清漆联用的薄膜 SHALL 仍可通过其自身校验。可用的零效果声明 SHALL 遵循各扩展现有的字段和槽校验。全文件 required 声明继续由导入入口判定，BLEND 与透射继续适用现有范围。
+正强度 anisotropy 与清漆声明或非零 sheen 因子联用时，按已采纳的各向异性范围处理。薄膜 SHALL 根据可产生的非零响应及此前留下的 anisotropy 和 sheen 判定兼容性。超出该产品范围的扩展若列为 required，SHALL 导致该材质的候选失败。若该扩展为 optional 且其余响应可用，SHALL 省略该项及其专用图像依赖，保留可用材质和明确原因。在清漆声明保留、各向异性省略的输入中，允许与清漆联用的薄膜 SHALL 仍可通过其自身校验。可用的零效果声明 SHALL 遵循各扩展现有的字段和槽校验。全文件 required 声明继续由导入入口判定，活动透射适用薄壁输入要求的有限范围。普通 BLEND 继续适用其现有合同。
 
 #### Scenario: Preserve supported layers and per-slot data in distinct opaque materials
 
@@ -304,3 +309,19 @@ specularTexture SHALL 使用线性 A 通道数据，specularColorTexture SHALL �
 
 - **WHEN** 同一可达材质要求非零薄膜、正强度各向异性和清漆，其中各向异性分别列为 optional 和 required，另有活动 sheen 与薄膜的冲突标样
 - **THEN** optional 各向异性被省略并明确报告，清漆与薄膜的合法剩余组合继续可用。required 各向异性导致候选失败。对第二组，optional 薄膜可报告降级后保留 sheen，required 薄膜报告材质和组合并拒绝。未达到活动条件的薄膜或各向异性按各自的源槽合同保留
+
+### Requirement: Import the standard thin transmission inputs
+
+兼容静态 lit glTF/GLB SHALL 保存 `KHR_materials_transmission` 的声明、有限 FP32 `transmissionFactor`（[0,1]，缺省为 0）及可选 `transmissionTexture`。纹理 SHALL 按线性 R 取样，沿用有效 UV0/UV1、sampler、每槽 `KHR_texture_transform` 及固定源图像依赖。同一图像可同时作为此线性槽和 sRGB 槽。缺省纹理乘数为 1。保留的槽即使因子为零也 SHALL 校验源引用与所需 UV。基底 IOR 可以缺省，沿现有标准 IOR/specular 输入和默认值 1.5。
+
+可达材质的非法字段，或与 Unlit、旧 specular-glossiness 同一材质的标准排斥，SHALL 定位到候选源并拒绝，排斥覆盖零值声明。活动薄壁 profile SHALL 支持核心或 IOR/specular 基底的 lit OPAQUE/MASK。源因子为零，或金属因子为 1 且无金属度采样时，透射 SHALL 可报告为无活动效果。需同时求值 BLEND 或既有组合解析后仍活动的清漆、sheen、anisotropy、iridescence 时，required 透射 SHALL 拒绝候选。optional 透射在剩余响应可用时 SHALL 省略本层及其专用槽，保留剩余响应及固定材质定位原因，缺少可用回退时 SHALL 报告不支持。其它扩展继续按各自文件声明和产品范围判定。
+
+#### Scenario: Preserve a linear transmission slot and its source identity
+
+- **WHEN** 选定 glTF/GLB 的可达材质使用缺省 IOR、带有效 UV1 变换的透射槽，图像 RGB 通道不同且也用作基色，随后只替换该外部图像
+- **THEN** 活动透射保存各槽独立的颜色域、采样器和变换。新图像进入新固定版本，旧版本继续可读。无纹理或无因子的配方各采用其标准缺省值
+
+#### Scenario: Validate inactive declarations and diagnose a limited combination
+
+- **WHEN** 同一测试输入含零因子但槽所需 UV 缺失、与 Unlit 联用的缺省声明，以及分别为 required 和 optional 的活动透射与 BLEND 或保留 D12 活动层
+- **THEN** 非法字段、缺失 UV 和标准排斥有可定位的失败。活动冲突在 required 候选失败，optional 候选在有可用回退时只省略透射及其专用图像依赖。合法无活动对照保存已校验字段和槽。未发布任何失败候选的部分数据

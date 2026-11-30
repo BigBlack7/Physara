@@ -1,7 +1,8 @@
 #ifndef PHYSARA_MATERIAL_INPUTS_GLSL
 #define PHYSARA_MATERIAL_INPUTS_GLSL
 
-#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN) || defined(PHYSARA_ANISOTROPY) || defined(PHYSARA_IRIDESCENCE)
+#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN) || defined(PHYSARA_ANISOTROPY) || \
+    defined(PHYSARA_IRIDESCENCE) || defined(PHYSARA_TRANSMISSION)
 #define PHYSARA_SELECT_SPECULAR_BASE
 #endif
 #if defined(PHYSARA_IOR_SPECULAR) || defined(PHYSARA_SELECT_SPECULAR_BASE)
@@ -40,6 +41,9 @@ struct MaterialInputs
 #endif
 #ifdef PHYSARA_IRIDESCENCE
     vec3 iridescence; // 取样后的强度, 薄膜 IOR, 厚度 nm.
+#endif
+#ifdef PHYSARA_TRANSMISSION
+    float transmission; // 标准因子乘线性 R, 与覆盖率无关.
 #endif
 };
 

@@ -10,8 +10,8 @@ struct SurfaceGeometry
 #ifdef PHYSARA_CLEARCOAT
     vec3 coatNormal;
 #endif
-#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN)
-    vec3 facingGeometricNormal; // 用于分层受光的实际半球, 原 geometricNormal 仍供阴影查询.
+#if defined(PHYSARA_CLEARCOAT) || defined(PHYSARA_SHEEN) || defined(PHYSARA_TRANSMISSION)
+    vec3 facingGeometricNormal; // 已按光栅面向翻转, 用于分层受光和薄壁入射侧判断. 原法线仍供阴影偏移.
 #endif
 };
 

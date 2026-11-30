@@ -15,7 +15,7 @@
 /// @brief 在同一图中登记共享上传及各 View 的几何, 阴影深度, 天空和显示转换.
 /// 受光分支按准入组紧排深度层, 诊断只取选中组. 深度逐层写入或整体只读导入, 颜色 Pass 绑定连续数组视图.
 /// 显式表面请求先写核心 MRT, 再按辅助覆盖更新 G1, G3 和 D32. Deferred 从这些最终版本着色,
-/// 与 Forward+ 共用本 View 的 Froxel 上传. 天空后的预曝光色可生成独立背景, 显示消费透明合成后的版本.
+/// 与 Forward+ 共用本 View 的 Froxel 上传. 薄壁读取天空后的独立背景并写后段 D32, 普通混合沿该深度测试.
 
 namespace Physara::Renderer
 {
@@ -35,7 +35,7 @@ namespace Physara::Renderer
         }
         const auto &view = m_Data->views[index];
         const auto &lights = view.activeLights;
-        return {.draws = view.draws.size() + view.blend.draws.size(),
+        return {.draws = view.draws.size() + view.blend.draws.size() + view.refraction.draws.size(),
                 .lights = lights ? std::size_t(lights->directionalCount) + lights->localCount : 0};
     }
 
@@ -68,14 +68,20 @@ namespace Physara::Renderer
         {
             counts.color = work;
         }
-        if (IsLivePass(plan, output.blendPass))
+        const auto addPostColor = [&](PassId pass, const Detail::StaticDrawWork &post)
         {
-            counts.color.batches += view.blend.batches.size();
-            for (const auto &batch : view.blend.batches)
+            if (!IsLivePass(plan, pass))
+            {
+                return;
+            }
+            counts.color.batches += post.batches.size();
+            for (const auto &batch : post.batches)
             {
                 counts.color.records += batch.commandCount;
             }
-        }
+        };
+        addPostColor(output.refractionPass, view.refraction);
+        addPostColor(output.blendPass, view.blend);
         return counts;
     }
 
@@ -208,6 +214,8 @@ namespace Physara::Renderer
         ResetDrawWork(view);
         ResetDrawWork(view.blend);
         view.blend.view.reset();
+        ResetDrawWork(view.refraction);
+        view.refraction.view.reset();
         view.indirectArguments.clear();
         if (view.shadow)
         {
@@ -223,6 +231,7 @@ namespace Physara::Renderer
         view.opaqueResourcesReady = false;
         view.lightLayout = nullptr;
         view.sheenLightLayout = nullptr;
+        view.refractionLightLayout = nullptr;
         view.froxelViewLayout = nullptr;
         view.deferredColor.reset();
         view.deferredViewValues.reset();
@@ -363,6 +372,12 @@ namespace Physara::Renderer
                 Detail::FullListProgram(view.environment.program));
             store(production.blendColor, key.role);
         }
+        if (!view.refraction.batches.empty())
+        {
+            const auto key = Detail::GeometryRequest(0, false, false, Detail::SurfacePhase::Combined,
+                Detail::FullListProgram(view.environment.program), MaterialColorProfile::Refractive);
+            store(production.refractionColor, key.role);
+        }
         if (view.shadow && view.shadow->depth.variants.any())
         {
             store(production.shadowDepth, Shader::ProductShader::StaticShadowDepth);
@@ -374,14 +389,15 @@ namespace Physara::Renderer
     static RenderedLayerDraws CollectLayerDraws(const SceneFrame &scene, Detail::ForwardFrameData &view)
     try
     {
-        if ((view.draws.empty() && view.blend.draws.empty()) || view.needs.surfaceOnly || !IsLitPreview(view.source.mode) ||
+        if ((view.draws.empty() && view.blend.draws.empty() && view.refraction.draws.empty()) ||
+            view.needs.surfaceOnly || !IsLitPreview(view.source.mode) ||
             view.source.directionalCascades || view.source.localShadow)
         {
             return {};
         }
         MaterialDrawPlan plan;
         // 一个间接批次可合并多个实例. 各 Draw 保留自己的目标和基底, 程序摘要则由该 View 的生产记录共享.
-        plan.draws.reserve(view.draws.size() + view.blend.draws.size());
+        plan.draws.reserve(view.draws.size() + view.blend.draws.size() + view.refraction.draws.size());
         const auto collect = [&](const Detail::StaticDrawWork &work, bool blended)
         {
             for (const auto &draw : work.draws)
@@ -394,6 +410,7 @@ namespace Physara::Renderer
             }
         };
         collect(view, false);
+        collect(view.refraction, false);
         collect(view.blend, true);
         plan.skipped = std::move(view.skippedMaterialDraws);
         return std::make_shared<const MaterialDrawPlan>(std::move(plan));
@@ -443,6 +460,10 @@ namespace Physara::Renderer
             if (view.needs.refractionBackground)
             {
                 bytes += 2 * 256; // 两个小型传输 Pass 的数据、回调和对齐, 沿用上传 Pass 的预留粒度.
+            }
+            if (!view.refraction.batches.empty())
+            {
+                bytes += 2048 + 256; // 薄壁颜色的光栅配方与独立 D32 复制.
             }
             if (view.needs.NeedsCoreSurface())
             {
@@ -676,6 +697,61 @@ namespace Physara::Renderer
         return result;
     }
 
+    /// @brief 核算已校验尺寸上的单路附件预算. 有实际折射批次时计入其完整 D32 与可见矩形 mip 链.
+    static std::optional<ForwardFailure> CheckAttachmentBytes(ViewExtent render, ViewExtent output,
+        DisplaySettings display, bool resample, ViewResourceNeeds needs, bool surfacePreview,
+        std::optional<ViewExtent> refractionSource = std::nullopt) noexcept
+    {
+        // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
+        std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
+        if (!needs.surfaceOnly)
+        {
+            const bool fxaa = display.antiAliasing == AntiAliasing::Fxaa;
+            renderBytesPerPixel += 8 * (1 + std::size_t(fxaa) + std::size_t(resample));
+            renderBytesPerPixel += surfacePreview ? 4 : 0;
+            if (!needs.deferredLighting && needs.coreGBuffer)
+            {
+                renderBytesPerPixel += 4;
+            }
+        }
+        if (render.height > ForwardAttachmentBudget / renderBytesPerPixel / render.width)
+        {
+            const auto text = needs.NeedsCoreSurface() ? "GBuffer attachments exceed the view byte budget" :
+                "Forward attachments exceed the view byte budget";
+            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit, Core::BoundedText(text)};
+        }
+        if (needs.surfaceOnly)
+        {
+            return std::nullopt;
+        }
+        const auto renderPixels = std::size_t(render.width) * render.height;
+        const auto afterRender = ForwardAttachmentBudget - renderPixels * renderBytesPerPixel;
+        // 用余量核算显示画布的 SRGBA8. 两套栅格均先按行宽折算可容纳的高度, 避免直接相乘越界.
+        if (output.height > afterRender / 4 / output.width)
+        {
+            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                                  Core::BoundedText("Display output exceeds the view byte budget")};
+        }
+        if (refractionSource)
+        {
+            assert(refractionSource->width <= render.width && refractionSource->height <= render.height);
+            const auto afterDisplay = afterRender - std::size_t(output.width) * output.height * 4;
+            auto extraBytes = renderPixels * 4;
+            for (std::uint32_t level = 0; level < Detail::RefractionMipCount(*refractionSource); ++level)
+            {
+                const auto width = std::max(1u, refractionSource->width >> level);
+                const auto height = std::max(1u, refractionSource->height >> level);
+                extraBytes += std::size_t(width) * height * 8;
+            }
+            if (extraBytes > afterDisplay)
+            {
+                return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                    Core::BoundedText("Refraction background and depth exceed the view attachment byte budget")};
+            }
+        }
+        return std::nullopt;
+    }
+
     std::optional<ForwardFailure> ForwardRenderer::CheckAttachments(ViewExtent render, ViewExtent output,
         DisplaySettings display, bool resample, ViewResourceNeeds needs, std::uint32_t samples,
         bool surfacePreview) const noexcept
@@ -726,36 +802,20 @@ namespace Physara::Renderer
                 return failure;
             }
         }
-        // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
-        std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
-        if (!needs.surfaceOnly)
-        {
-            const bool fxaa = display.antiAliasing == AntiAliasing::Fxaa;
-            renderBytesPerPixel += 8 * (1 + std::size_t(fxaa) + std::size_t(resample));
-            renderBytesPerPixel += surfacePreview ? 4 : 0;
-            if (!needs.deferredLighting && needs.coreGBuffer)
-            {
-                renderBytesPerPixel += 4;
-            }
-        }
-        if (render.height > ForwardAttachmentBudget / renderBytesPerPixel / render.width)
-        {
-            const auto text = needs.NeedsCoreSurface() ? "GBuffer attachments exceed the view byte budget" :
-                "Forward attachments exceed the view byte budget";
-            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit, Core::BoundedText(text)};
-        }
-        if (needs.surfaceOnly)
+        return CheckAttachmentBytes(render, output, display, resample, needs, surfacePreview);
+    }
+
+    std::optional<ForwardFailure> ForwardRenderer::CheckPreparedAttachmentBytes(const Detail::ForwardFrameData &data,
+        const ViewLayouts &layouts, ViewResourceNeeds needs, DisplaySettings display, bool surfacePreview) noexcept
+    {
+        const auto background = data.refraction.batches.empty() ? std::nullopt :
+            std::optional{data.source.layout.rect.extent};
+        if (!background && !surfacePreview)
         {
             return std::nullopt;
         }
-        const auto renderBytes = std::size_t(render.width) * render.height * renderBytesPerPixel;
-        // 用余量核算显示画布的 SRGBA8. 两套栅格均先按行宽折算可容纳的高度, 避免直接相乘越界.
-        if (output.height > (ForwardAttachmentBudget - renderBytes) / 4 / output.width)
-        {
-            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
-                                  Core::BoundedText("Display output exceeds the view byte budget")};
-        }
-        return std::nullopt;
+        return CheckAttachmentBytes(layouts.render.outputExtent, layouts.display.outputExtent, display,
+                                    layouts.render != layouts.display, needs, surfacePreview, background);
     }
 
     /// @brief 同一槽内有任一路为待写的共享 LUT 保留额度.
@@ -811,6 +871,7 @@ namespace Physara::Renderer
         ResetView(view);
         // 被撤回的透明准备未入图. 当前安全槽可归还其私有存储, 不影响其它槽的提交.
         view.blend.ReleaseDrawBuffers();
+        view.refraction.ReleaseDrawBuffers();
         frame.planned.reset(index);
         // 另一路可能已经登记了本批写入, 尚在等待 FinishView. 保留它所依赖的上传载荷和准备代.
         if (!frame.hasPreparedView && frame.planned.none())
@@ -1083,6 +1144,12 @@ namespace Physara::Renderer
                 report(issue->reason, &issue->description);
                 return std::nullopt;
             }
+            const auto display = ResolveDisplaySettings(view.preview, view.requestedAa);
+            if (const auto issue = CheckPreparedAttachmentBytes(data, view.layouts, candidate.needs, display))
+            {
+                report(issue->reason, &issue->description);
+                return std::nullopt;
+            }
             // 局部失败仍可交付已准备的有效策略. 路径和工作集在私有资源就绪后一起切换.
             try
             {
@@ -1136,6 +1203,13 @@ namespace Physara::Renderer
         const auto displayMode = Detail::IsShadowPreview(data.environment.program) ?
             PreviewMode::BaseColor : data.source.mode;
         const auto display = ResolveDisplaySettings(displayMode, view.requestedAa);
+        if (!data.opaqueResourcesReady)
+        {
+            if (const auto issue = CheckPreparedAttachmentBytes(data, view.layouts, data.needs, display))
+            {
+                throw *issue;
+            }
+        }
         if (!data.needs.surfaceOnly && !m_Resources->RequestDisplay(view.layouts, display))
         {
             Detail::Reject(ViewSettingReason::ShaderPending, "Waiting for prepared display pipelines");
@@ -1254,6 +1328,7 @@ namespace Physara::Renderer
                 }
             };
             collect(view);
+            collect(view.refraction);
             collect(view.blend);
             if (view.shadow && !view.shadow->depth.retained)
             {
@@ -1356,6 +1431,19 @@ namespace Physara::Renderer
     {
         const auto &batch = frame.uploads;
         SceneGraphResources resources;
+        // 选择针对本图. 共享上传可由任一选中准备代保住, 未选路的原始载荷留给后继尝试.
+        const auto used = [&](const Detail::Allocation &storage)
+        {
+            for (std::size_t index = 0; index < selected.size(); ++index)
+            {
+                const auto stamp = frame.views[index].preparationStamp;
+                if (selected[index] && stamp != 0 && storage.lastUse[index] == stamp)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
         // 一代几何可有两块缓冲, 一个 cube 可有多个面和 mip. 确认时须能逐笔找到同一代的写入.
         const auto record = [&](Detail::Allocation *storage, std::size_t first, GraphUploadSource source,
                                 std::optional<std::size_t> view = {})
@@ -1374,6 +1462,10 @@ namespace Physara::Renderer
         };
         for (const auto &upload : batch.textures)
         {
+            if (!used(*upload.revision))
+            {
+                continue;
+            }
             const auto first = uploads.size();
             const auto &texture = upload.revision->texture;
             auto version = TakeGraph(graph.ImportTexture(texture, {TextureBoundary, TextureBoundary, false}));
@@ -1389,6 +1481,10 @@ namespace Physara::Renderer
         }
         for (const auto &upload : batch.environmentTextures)
         {
+            if (!used(*upload.revision))
+            {
+                continue;
+            }
             const auto first = uploads.size();
             const auto &texture = upload.revision->texture;
             const auto &desc = texture->GetDesc();
@@ -1416,7 +1512,7 @@ namespace Physara::Renderer
         }
         for (const auto &upload : batch.buffers)
         {
-            if (upload.page)
+            if (upload.page || (upload.view ? !selected[*upload.view] : !used(*upload.revision)))
             {
                 continue;
             }
@@ -1461,6 +1557,7 @@ namespace Physara::Renderer
         std::optional<TextureAccess> dfg;
         std::optional<TextureAccess> reflection;
         std::optional<TextureAccess> sheenReflection;
+        std::optional<TextureAccess> refractionBackground;
         RHI::Sampler *environmentSampler = nullptr;
         std::optional<BufferAccess> shadowConstants;
         std::optional<BufferAccess> shadowRows;
@@ -1593,7 +1690,8 @@ namespace Physara::Renderer
     static SceneRaster RasterInputs(RenderGraph &graph, SceneGraphResources &versions,
         const Detail::StaticDrawWork &work, const ViewImageRect &rect, RasterReads &reads,
         const Detail::ForwardFrameData *color = nullptr, TextureId shadowDepth = {},
-        const Detail::FroxelGraphInputs *froxels = nullptr, RasterSurfaces surfaces = RasterSurfaces::All)
+        const Detail::FroxelGraphInputs *froxels = nullptr, RasterSurfaces surfaces = RasterSurfaces::All,
+        const RefractionBackgroundOutput *background = nullptr)
     {
         SceneRaster raster;
         raster.viewport = RasterViewport(rect);
@@ -1653,9 +1751,17 @@ namespace Physara::Renderer
                 }
             }
             raster.sheenLightLayout = sheenLighting ? color->sheenLightLayout.Get() : nullptr;
-            auto *baseLayout = baseLighting ? color->lightLayout.Get() : nullptr;
+            auto *baseLayout = background ? color->refractionLightLayout.Get() :
+                baseLighting ? color->lightLayout.Get() : nullptr;
             raster.lighting = ReadLightingInputs(graph, versions, reads, *color, shadowDepth,
                                                  baseLayout, raster.sheenLightLayout);
+            if (background)
+            {
+                // 透射 LOD 与相邻取样级由同一背景视图决定, 精确声明整个存活的 mip 链.
+                const TextureAccess access{background->color, {.mipCount = background->mipCount}, GraphUsage::Sampled};
+                raster.lighting.refractionBackground = access;
+                reads.textures.try_emplace(background->color.Identity().index, access);
+            }
         }
         const bool preview = color && Detail::IsShadowPreview(color->environment.program);
         // 同一批的实例可以选取不同对象行和材质行. 逐表面登记这些行及几何区间, 重复的读由 readBuffer 合并.
@@ -1819,7 +1925,7 @@ namespace Physara::Renderer
         {
             return;
         }
-        std::array<RHI::BindingSetItem, 10> items; ///< sheen IBL 与阴影同时启用时的完整 PerPass 配方.
+        std::array<RHI::BindingSetItem, 11> items; ///< 折射 IBL 与阴影同时启用时的完整 PerPass 配方.
         std::size_t count = 0;
         for (const auto &slot : layout->GetDesc()->bindings)
         {
@@ -1844,6 +1950,12 @@ namespace Physara::Renderer
                 const auto &access = *data.shadowImage;
                 binding = preparation.SampledTexture(slot.slot, access.resource, access.range,
                                                      RHI::TextureDimension::Texture2DArray);
+            }
+            else if (slot.slot == Detail::RefractionBackgroundSlot)
+            {
+                const auto &access = *data.refractionBackground;
+                binding = preparation.SampledTexture(slot.slot, access.resource, access.range,
+                                                     RHI::TextureDimension::Texture2D);
             }
             else
             {
@@ -2016,7 +2128,7 @@ namespace Physara::Renderer
     {
         static constexpr TextureRange BaseMip{};
         const auto [width, height] = rect.extent;
-        const auto mipCount = static_cast<std::uint32_t>(std::bit_width(std::max(width, height)));
+        const auto mipCount = Detail::RefractionMipCount(rect.extent);
         auto color = TakeGraph(graph.CreateTexture({.width = width, .height = height, .mipLevels = mipCount,
             .format = WorkingFormat, .debugName = "Refraction background", .isRenderTarget = true}));
         // 源矩形带渲染画布偏移, 目标 mip 0 的整层恰好等于矩形大小. 复制时不重采样或施加曝光.
@@ -2306,6 +2418,60 @@ namespace Physara::Renderer
             }, DrawScene, PrepareRasterBindings));
     }
 
+    /// @brief 初始化薄壁颜色自己的 D32. 透明前 D32 保持可独立读取, 全画布复制也保留留边.
+    static TextureId CopyRefractionDepth(RenderGraph &graph, TextureId opaqueDepth, ViewExtent extent)
+    {
+        auto depth = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
+            .format = DepthFormat, .debugName = "Refraction reverse depth", .isRenderTarget = true}));
+        struct DepthCopy
+        {
+            TextureId source, destination;
+        };
+        static_cast<void>(TakeGraph(graph.AddPass<DepthCopy>("Copy refraction depth",
+            [&](PassBuilder &builder, DepthCopy &data)
+            {
+                depth = builder.Write(depth, GraphUsage::CopyDestination, {.coverage = WriteCoverage::Full},
+                                      OpaqueDepthRange);
+                data = {opaqueDepth.AsReadOnly(), depth};
+                return depth.IsValid() && builder.Read(opaqueDepth, GraphUsage::CopySource, OpaqueDepthRange);
+            }, +[](PassResources &resources, const DepthCopy &data, RHI::CommandList &commands) noexcept -> GraphFailure
+            {
+                auto *source = resources.Resolve(data.source, GraphUsage::CopySource, OpaqueDepthRange);
+                auto *destination = resources.Resolve(data.destination, GraphUsage::CopyDestination, OpaqueDepthRange);
+                if (source && destination)
+                {
+                    commands.CopyTexture(destination, {}, source, {});
+                }
+                return std::nullopt;
+            })));
+        return depth;
+    }
+
+    /// @brief 薄壁颜色读取透明前背景并写入最近覆盖面. 后段 BLEND 只读新深度.
+    static PassId AddThinRefraction(RenderGraph &graph, SceneGraphResources &versions,
+        const Detail::ForwardFrameData &frame, ForwardOutput &output)
+    {
+        assert(!frame.refraction.batches.empty() && output.refractionBackground);
+        output.refractionDepth = CopyRefractionDepth(graph, output.depth, frame.source.layout.outputExtent);
+        RasterReads reads;
+        auto raster = RasterInputs(graph, versions, frame.refraction, frame.source.layout.rect, reads, &frame,
+                                  output.shadowDepth, nullptr, RasterSurfaces::All, &*output.refractionBackground);
+        return TakeGraph(graph.AddPass<SceneRaster>("Thin refraction",
+            [&](PassBuilder &builder, SceneRaster &data)
+            {
+                data = std::move(raster);
+                if (!DeclareRasterReads(builder, reads))
+                {
+                    return false;
+                }
+                output.workingColor = builder.Write(output.workingColor, GraphUsage::ColorAttachment,
+                                                   {.load = LoadOp::Load});
+                output.refractionDepth = builder.Write(output.refractionDepth, GraphUsage::DepthStencilAttachment,
+                                                      {.load = LoadOp::Load}, OpaqueDepthRange);
+                return output.workingColor.IsValid() && output.refractionDepth.IsValid();
+            }, DrawScene, PrepareRasterBindings));
+    }
+
     /// @brief 三条不透明路径共用透明后段. 固定混合加载目的色, 深度只作遮挡测试.
     static PassId AddSortedAlphaBlend(RenderGraph &graph, SceneGraphResources &versions,
         const Detail::ForwardFrameData &frame, TextureId depth, TextureId &color, TextureId shadowDepth)
@@ -2418,15 +2584,20 @@ namespace Physara::Renderer
         output.lastOpaquePass = graph.Passes().back().id;
         if (frame.needs.refractionBackground)
         {
-            // 登记对当前工作色的读, 图据此将实际存活的复制排在 Blend 覆写之前.
+            // 将背景固定在透明前工作色. 声明这个读后, 存活的复制会先于薄壁或普通混合对工作色的覆写.
             output.refractionBackground =
                 AddRefractionBackground(graph, output.workingColor, frame.source.layout.rect);
         }
-        output.blendPass = AddSortedAlphaBlend(graph, versions, frame, output.depth, output.workingColor,
+        if (!frame.refraction.batches.empty())
+        {
+            output.refractionPass = AddThinRefraction(graph, versions, frame, output);
+        }
+        const auto blendDepth = output.refractionDepth.IsValid() ? output.refractionDepth : output.depth;
+        output.blendPass = AddSortedAlphaBlend(graph, versions, frame, blendDepth, output.workingColor,
                                               output.shadowDepth);
-        // 背景分支只写自己的纹理. 没有透明绘制时, 原工作色的生产者仍是 lastOpaquePass.
-        output.lastWorkingPass = output.blendPass.IsValid() ? output.blendPass : output.lastOpaquePass;
-        // 后处理与同图读回消费同一最终工作色. D32 仍对应原不透明表面.
+        // 显示及 HDR 读回消费后段实际工作色. 原不透明表面的 D32 仍供其独立消费者.
+        output.lastWorkingPass = output.blendPass.IsValid() ? output.blendPass :
+            output.refractionPass.IsValid() ? output.refractionPass : output.lastOpaquePass;
         const auto first = uploads.size();
         output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.workingColor,
                                                               frame.display.UsesLut() ? lut : TextureId{}));
@@ -2444,14 +2615,6 @@ namespace Physara::Renderer
     try
     {
         assert(m_Data && !m_Data->uploads.sealed);
-        for (std::size_t index = 0; index < selected.size(); ++index)
-        {
-            if (!selected[index])
-            {
-                // 撤回未选路的准备代. 几何等共享写入只在其它路仍使用它时保留, 显示预留另行结算.
-                DiscardViewUploads(*m_Data, index);
-            }
-        }
         m_Data->uploads.sealed = true;
         ForwardGraph output;
         TextureId lut;

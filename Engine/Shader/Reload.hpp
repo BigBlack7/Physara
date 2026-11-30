@@ -18,8 +18,8 @@ namespace Physara::Shader
     struct ReloadLimits
     {
         std::size_t entries = 2 * ProductShaderCount;
-        /// @brief 以当前活动代和共享接口重编候选的共驻字节定额, 按实际包编码大小计费.
-        std::size_t bytes = 32 * 1024 * 1024;
+        /// @brief 按完整包编码字节计费. D13-T03 的完整源码代与共享接口重编候选实测共驻约 32.6 MiB.
+        std::size_t bytes = 34 * 1024 * 1024;
     };
 
     /// @brief worker 最近一次交付的占用, 以及累计包命中, 构建尝试和实际编译.

@@ -361,6 +361,18 @@ namespace Physara::Shader
          "StaticForwardPlusIridescenceClearcoatIblShadows", "StaticForward",
          "Passes/Forward/StaticForwardPlusIridescenceClearcoatIblShadows.json",
          "Passes/Forward/Static.vert", "Passes/Forward/FroxelShadowColor.frag"},
+        {{ProductShader::StaticForwardRefractivePhysical, 1, 0, 0, 0, 0, 0, 1},
+         "StaticForwardRefractivePhysical", "StaticForward", "Passes/Forward/StaticForwardRefractivePhysical.json",
+         "Passes/Forward/Static.vert", "Passes/Forward/Color.frag"},
+        {{ProductShader::StaticForwardRefractiveIbl, 2, 0, 0, 0, 0, 0, 1},
+         "StaticForwardRefractiveIbl", "StaticForward", "Passes/Forward/StaticForwardRefractiveIbl.json",
+         "Passes/Forward/Static.vert", "Passes/Forward/Color.frag"},
+        {{ProductShader::StaticForwardRefractivePhysicalShadows, 1, 0, 0, 0, 0, 0, 1},
+         "StaticForwardRefractivePhysicalShadows", "StaticForward", "Passes/Forward/StaticForwardRefractivePhysicalShadows.json",
+         "Passes/Forward/Static.vert", "Passes/Forward/ShadowColor.frag"},
+        {{ProductShader::StaticForwardRefractiveIblShadows, 2, 0, 0, 0, 0, 0, 1},
+         "StaticForwardRefractiveIblShadows", "StaticForward", "Passes/Forward/StaticForwardRefractiveIblShadows.json",
+         "Passes/Forward/Static.vert", "Passes/Forward/ShadowColor.frag"},
     }};
 
     // 名称查找和按枚举索引须落在同一项, 重名或错位在构建目录时就会报错.
@@ -415,7 +427,8 @@ namespace Physara::Shader
             std::pair{IorSpecularField, &VariantKey::iorSpecular},
             std::pair{ClearcoatField, &VariantKey::clearcoat},
             std::pair{SheenField, &VariantKey::sheen}, std::pair{AnisotropyField, &VariantKey::anisotropy},
-            std::pair{IridescenceField, &VariantKey::iridescence}};
+            std::pair{IridescenceField, &VariantKey::iridescence},
+            std::pair{TransmissionField, &VariantKey::transmission}};
         for (const auto &field : fields)
         {
             const auto found = std::ranges::find_if(members, [&](const auto &entry) { return entry.first == field.name; });

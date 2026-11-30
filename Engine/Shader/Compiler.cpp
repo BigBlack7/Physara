@@ -279,6 +279,8 @@ namespace Physara::Shader
                     std::to_string(approved.anisotropy));
             require("requested PHYSARA_IRIDESCENCE", std::to_string(requested.iridescence),
                     std::to_string(approved.iridescence));
+            require("requested PHYSARA_TRANSMISSION", std::to_string(requested.transmission),
+                    std::to_string(approved.transmission));
         }
     }
 

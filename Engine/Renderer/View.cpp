@@ -29,6 +29,7 @@ namespace Physara::Renderer
         case MaterialLayer::Anisotropy: return profile == MaterialColorProfile::Anisotropy;
         case MaterialLayer::Iridescence: return UsesIridescence(profile);
         case MaterialLayer::IorSpecular: return iorSpecularBase;
+        case MaterialLayer::Transmission: return profile == MaterialColorProfile::Refractive;
         }
         return false;
     }
@@ -70,6 +71,7 @@ namespace Physara::Renderer
         case MaterialColorProfile::Anisotropy: return anisotropy;
         case MaterialColorProfile::Iridescence: return iridescence;
         case MaterialColorProfile::IridescenceClearcoat: return iridescenceClearcoat;
+        case MaterialColorProfile::Refractive: return refraction;
         // Deferred 用屏幕光照程序交付核心表面, 同场的 Unlit 通过几何颜色程序交付基色.
         default: return !draw.unlit && deferred.front() ? deferred : forward;
         }
@@ -821,7 +823,7 @@ namespace Physara::Renderer
                            production.sheenClearcoatColor, production.anisotropyColor,
                            production.iridescenceColor, production.iridescenceClearcoatColor,
                            production.forwardExtensionColor, production.forwardColor, production.deferredColor,
-                           production.blendColor}}};
+                           production.blendColor, production.refractionColor}}};
         m_Reason = ViewSettingReason::SubmissionPending;
         return outputs;
     }

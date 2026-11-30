@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <bitset>
 #include <map>
 #include <tuple>
@@ -34,6 +35,12 @@ namespace Physara::Renderer::Detail
     inline constexpr auto BufferBoundary = RHI::ResourceStates::Common;
     // 新建纹理首次录制的真实初态为 Common. 之后也交还 Common, 使失败前缀与正常重用入口一致.
     inline constexpr auto TextureBoundary = RHI::ResourceStates::Common;
+
+    /// @brief 有效渲染矩形的下采样链, 包含基底和末端 1x1. 同时用于资源和取样常量.
+    [[nodiscard]] constexpr std::uint32_t RefractionMipCount(ViewExtent extent) noexcept
+    {
+        return static_cast<std::uint32_t>(std::bit_width(std::max(extent.width, extent.height)));
+    }
 
     using AssetVersionKey = std::array<std::uint64_t, 3>; ///< 领域槽、分配代、该资产内容版本.
     /// @brief 资源键只由发布身份组成, 不使用路径、进程内地址或绘制顺序.
@@ -233,6 +240,7 @@ namespace Physara::Renderer::Detail
         std::uint8_t sheenAttributes{}; ///< sheen 两个槽额外读取的 UV, 与切线框架无关.
         std::uint8_t anisotropyAttributes{}; ///< 颜色专用的基础切线和方向图 UV.
         std::uint8_t iridescenceAttributes{}; ///< 薄膜颜色两张数据图所需的 UV.
+        std::uint8_t transmissionAttributes{}; ///< 折射颜色的透射纹理所需 UV.
         std::int8_t coatNormalUv = -1; ///< 负值表示本次颜色准备无需清漆法线框架.
         MaterialColorProfile color{};
         bool iorSpecularBase{};
@@ -242,8 +250,8 @@ namespace Physara::Renderer::Detail
     using SamplingKey = std::array<std::uintptr_t, 2 * Scene::MaterialSlotCount>;
     using MaterialBinding = std::shared_ptr<const RHI::BindingSetHandle>;
 
-    /// @brief 可进入不透明绘制的材质 profile. MASK 的覆盖规则独立于路由.
-    enum class OpaqueSurfaceRoute : std::uint8_t { CoreDeferred, Unlit, OpaqueForwardExtension };
+    /// @brief 冻结有效材质的表面路由. MASK 的覆盖规则独立于路由.
+    enum class OpaqueSurfaceRoute : std::uint8_t { CoreDeferred, Unlit, OpaqueForwardExtension, Refractive };
 
     /// @brief GPU 材质行与预解析集合. UV 行描述有效材质, sampledSlots 记录当前角色所需的采样位.
     /// 未采样的槽复用已准备的句柄. 独立 OPAQUE 辅助行的基色槽也使用占位绑定.
@@ -258,7 +266,6 @@ namespace Physara::Renderer::Detail
         MaterialBinding binding;
         OpaqueSurfaceRoute route = OpaqueSurfaceRoute::CoreDeferred;
         std::uint32_t sampledSlots{}; ///< 原生角色所需的采样槽位集合, 含该角色的占位.
-        std::array<std::byte, 8> abiAlignmentPadding{}; ///< 13 槽的 CPU 句柄之后, 将生成材质行对齐到 16 B.
         StaticAbi::ForwardMaterial values{};
     };
 
@@ -351,6 +358,20 @@ namespace Physara::Renderer::Detail
         Froxel, FroxelPhysical, FroxelIbl, FroxelShadows, FroxelPhysicalShadows, FroxelIblShadows
     };
 
+    /// @brief 将全灯 Physical 或 IBL 及各自的阴影配方映射到折射程序和 PerPass 布局的共同下标.
+    /// @return 其它输入返回 RefractionProgramCount. Froxel 调用方须先取得对应全灯配方.
+    [[nodiscard]] constexpr std::size_t RefractionLayoutIndex(LightingProgram program) noexcept
+    {
+        switch (program)
+        {
+        case LightingProgram::Physical: return 0;
+        case LightingProgram::Ibl: return 1;
+        case LightingProgram::PhysicalShadows: return 2;
+        case LightingProgram::IblShadows: return 3;
+        default: return Shader::RefractionProgramCount;
+        }
+    }
+
     [[nodiscard]] constexpr bool IsShadowPreview(LightingProgram program) noexcept
     {
         return program >= LightingProgram::CascadePreview && program <= LightingProgram::PointPreview;
@@ -412,6 +433,7 @@ namespace Physara::Renderer::Detail
     inline constexpr std::uint32_t DfgSlot = 1; ///< StaticForward 的 PerPass t1.
     inline constexpr std::uint32_t ReflectionSlot = 2; ///< StaticForward 的 PerPass t2.
     inline constexpr std::uint32_t SheenReflectionSlot = StaticAbi::SheenReflectionSlot;
+    inline constexpr std::uint32_t RefractionBackgroundSlot = StaticAbi::RefractionBackgroundSlot;
     inline constexpr std::uint32_t ShadowConstantsSlot = 1; ///< StaticForward 的 PerPass b1.
     inline constexpr std::uint32_t ShadowImageSlot = 3; ///< 本 View 的连续深度层, PerPass t3.
     inline constexpr std::uint32_t ShadowLayersSlot = 4; ///< 组首行和层投影表, PerPass t4.
@@ -434,6 +456,7 @@ namespace Physara::Renderer::Detail
                   std::size_t(Asset::MaterialSlot::IridescenceThickness));
     inline constexpr std::uint32_t IridescenceTextureSlots =
         (1u << StaticAbi::IridescenceTextureIndex) | (1u << StaticAbi::IridescenceThicknessTextureIndex);
+    static_assert(StaticAbi::TransmissionTextureIndex == std::size_t(Asset::MaterialSlot::Transmission));
     static_assert(Scene::MaterialSlotCount < 32);
     inline constexpr std::size_t CoverageTextureCount = 1; ///< 覆盖配方只读取材质首槽的基色.
     inline constexpr std::size_t AuxSurfaceTextureCount = std::size_t(Asset::MaterialSlot::Normal) + 1;
@@ -462,6 +485,8 @@ namespace Physara::Renderer::Detail
             return MaterialTexturePrefix(IorSpecularTextureCount) | IridescenceTextureSlots;
         case MaterialColorProfile::IridescenceClearcoat:
             return MaterialTexturePrefix(ClearcoatTextureCount) | IridescenceTextureSlots;
+        case MaterialColorProfile::Refractive:
+            return MaterialTexturePrefix(IorSpecularTextureCount) | (1u << StaticAbi::TransmissionTextureIndex);
         default: return MaterialTexturePrefix(CoreMaterialTextureCount);
         }
     }
@@ -539,7 +564,7 @@ namespace Physara::Renderer::Detail
         std::optional<RenderedEnvironment> applied;
     };
 
-    /// @brief 主表面, 排序透明或单个阴影层的静态批次及绑定. 上传批由整个槽共享.
+    /// @brief 不透明表面, 薄壁折射, 排序混合或单个阴影层各自持有的静态批次及绑定. 整个槽共用上传批.
     /// 当前 Draw 引用在安全复用时解除. 同形的常量和参数存储可在下次准备时比较或重写.
     struct StaticDrawWork
     {
@@ -602,7 +627,7 @@ namespace Physara::Renderer::Detail
     struct ForwardFrameData : StaticDrawWork
     {
         ForwardFrameData(UploadBatch &batch, ForwardEncodingCounts &counts) noexcept :
-            StaticDrawWork(batch, counts), blend(batch, counts) {}
+            StaticDrawWork(batch, counts), blend(batch, counts), refraction(batch, counts) {}
 
         /// @brief 在已准备的可见材质中查找需要辅助深度和前向颜色的表面.
         [[nodiscard]] bool HasAuxiliarySurface() const noexcept
@@ -616,6 +641,7 @@ namespace Physara::Renderer::Detail
         ForwardWorkingSource source;
         ViewResourceNeeds needs;
         StaticDrawWork blend; ///< 当前 View 独立排序的透明颜色, 借用同一份观察常量和灯光.
+        StaticDrawWork refraction; ///< 同一冻结 View 的薄壁颜色, 写入独立的后段遮挡深度.
         // 附件不兼容的候选也保留在这里, 供选择阶段向对应请求报告具体失败.
         std::optional<OpaqueCandidate> alternate;
         std::vector<RHI::DrawIndexedIndirectArguments> indirectArguments; ///< 有效策略的待物化参数, 与实例块同序.
@@ -626,6 +652,7 @@ namespace Physara::Renderer::Detail
         std::shared_ptr<LightTable> activeLights;
         RHI::BindingLayoutHandle lightLayout;
         RHI::BindingLayoutHandle sheenLightLayout;
+        RHI::BindingLayoutHandle refractionLightLayout;
         RHI::BindingLayoutHandle froxelViewLayout; ///< 选定颜色角色的完整 PerView 布局, 深度仍使用普通布局.
         std::optional<ShaderPipelineRequest> deferredColor; ///< 实际有核心受光时才登记的颜色角色.
         std::optional<StaticAbi::DeferredView> deferredViewValues; ///< 本轮核心角色所需的重建值, 无法编码时为空.
@@ -814,6 +841,7 @@ namespace Physara::Renderer::Detail
         std::optional<ShaderPreparationPhase> lastShaderFailure; ///< 记录本次推进失败的诊断归属.
         PostProcess::DisplayDevice display;
         std::array<RHI::BindingLayoutHandle, 2 * ForwardPerPassLayouts> lightLayouts; ///< 基础和 sheen 的固定配方.
+        std::array<RHI::BindingLayoutHandle, Shader::RefractionProgramCount> refractionLightLayouts;
         RHI::BindingLayoutHandle froxelViewLayout; ///< 首次需要 Froxel Pipeline 时准备, 同设备各代共用.
         RHI::BindingLayoutHandle deferredSurfaceLayout; ///< 屏幕常量和最终表面采样, 同设备各代共用.
         std::shared_ptr<ResidencyCapacity> capacity = std::make_shared<ResidencyCapacity>();

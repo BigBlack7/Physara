@@ -57,10 +57,9 @@ namespace Physara::Renderer
             return ForwardFailure{ViewSettingReason::SceneOutputUnavailable,
                                   Core::BoundedText("Current path has no Deferred GBuffer")};
         }
-        // 这里检查单个 View 的附件上限. 预览在图池占用多少槽, 由含实际 UI 读者的编译计划决定.
+        // 单路限额计入已选普通颜色、实际折射附件及此预览色. 图池仍按含实际 UI 读者的计划准入.
         const auto display = ResolveDisplaySettings(prepared.source.mode, view.requestedAa);
-        if (const auto failure = CheckAttachments(view.layouts.render.outputExtent, view.layouts.display.outputExtent,
-            display, view.layouts.render != view.layouts.display, prepared.needs, 1, true))
+        if (const auto failure = CheckPreparedAttachmentBytes(prepared, view.layouts, prepared.needs, display, true))
         {
             return ForwardFailure{failure->reason, Core::BoundedText("Surface preview exceeds the View attachment budget")};
         }
