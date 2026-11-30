@@ -32,32 +32,20 @@ vec2 ProjectVolumeExit(LightingSurface surface, VolumePath volume, vec2 extent)
 }
 #endif
 
-// 同点薄壁和估计出口体积使用同一背景 mip 与环境预滤波. 环境只替换缺少的屏幕辐亮度.
-vec3 EvaluateIndirectTransmission(PixelParams pixel, vec3 viewDirection, LightingDfgTerms terms
+// 取一个出口的屏幕及环境份额. budget 在体积角色已含透过率尾数, 指数分别与两种辐亮度合并.
+// 单 IOR 保留返回的全色, RGB 调用者从每个出口只取其所属通道.
+vec3 SampleTransmission(vec2 position, vec2 extent, vec3 ray, float roughness, vec3 budget
 #ifdef PHYSARA_VOLUME
-                                  , LightingSurface surface, VolumePath volume
+                        , ivec3 attenuationExponent
 #endif
-                                  )
+                        )
 {
-    if (pixel.transmission == 0.0)
-    {
-        return vec3(0.0);
-    }
-
-    // CPU 从创建背景的同一矩形派生 mip 范围, 这里沿 GraphicsBaselineV1 只做显式 LOD 取样.
-    vec2 position = gl_FragCoord.xy - vec2(perView.refractionRect.xy);
-    vec2 extent = vec2(perView.refractionRect.zw);
-#ifdef PHYSARA_VOLUME
-    if (volume.hasPath)
-    {
-        position = ProjectVolumeExit(surface, volume, extent);
-    }
-#endif
     float screenWeight = 0.0;
     vec3 screenRadiance = vec3(0.0);
     if (all(greaterThanEqual(position, vec2(0.0))) && all(lessThan(position, extent)))
     {
-        float lod = pixel.transmissionRoughness * float(perView.refractionMaxMip);
+        // mip 范围来自创建背景的同一矩形, 这里沿 GraphicsBaselineV1 显式查询 LOD.
+        float lod = roughness * float(perView.refractionMaxMip);
         // 三线性过滤可能读相邻两级. 取较粗一级的实际整数尺寸, 将半个 texel 换回源矩形的像素单位.
         uvec2 coarse = max(uvec2(1), perView.refractionRect.zw >> uint(ceil(lod)));
         vec2 halfTexel = 0.5 * extent / vec2(coarse);
@@ -65,10 +53,8 @@ vec3 EvaluateIndirectTransmission(PixelParams pixel, vec3 viewDirection, Lightin
         screenWeight = clamp(min(edge.x, edge.y), 0.0, 1.0);
         screenRadiance = textureLod(sampler2D(refractionBackground, refractionSampler), position / extent, lod).rgb;
     }
-    vec3 budget = pixel.baseColor * terms.indirectDiffuseBudget * (pixel.transmission * (1.0 - pixel.metallic));
 #ifdef PHYSARA_VOLUME
-    budget *= volume.attenuationMantissa;
-    vec3 transmitted = ScaleWorkingLight(screenRadiance * (budget * screenWeight), volume.attenuationExponent);
+    vec3 transmitted = ScaleWorkingLight(screenRadiance * (budget * screenWeight), attenuationExponent);
 #else
     vec3 transmitted = screenRadiance * (budget * screenWeight);
 #endif
@@ -76,21 +62,52 @@ vec3 EvaluateIndirectTransmission(PixelParams pixel, vec3 viewDirection, Lightin
 #if PHYSARA_PHYSICAL_LIGHTING == 2
     if (screenWeight < 1.0)
     {
-        vec3 direction = environment.environmentFromWorld *
-#ifdef PHYSARA_VOLUME
-            volume.direction;
-#else
-            (-viewDirection);
-#endif
+        vec3 direction = environment.environmentFromWorld * ray;
         vec3 radiance = textureLod(samplerCube(reflectionImage, environmentSampler), direction,
-                                   EnvironmentLod(pixel.transmissionRoughness)).rgb;
+                                   EnvironmentLod(roughness)).rgb;
         ivec3 exponent = ivec3(environment.radianceExponent);
 #ifdef PHYSARA_VOLUME
-        exponent += volume.attenuationExponent;
+        exponent += attenuationExponent;
 #endif
         transmitted += ScaleEnvironmentLight(radiance, budget * (1.0 - screenWeight),
             environment.radianceMantissa, exponent);
     }
 #endif
     return transmitted;
+}
+
+// 同点薄壁和体积的每个波段使用同一背景 mip 链及基底预算.
+vec3 EvaluateIndirectTransmission(PixelParams pixel, vec3 viewDirection, LightingDfgTerms terms
+#ifdef PHYSARA_VOLUME
+                                  , LightingSurface surface, VolumePaths volume
+#endif
+                                  )
+{
+    if (pixel.transmission == 0.0)
+    {
+        return vec3(0.0);
+    }
+    vec2 position = gl_FragCoord.xy - vec2(perView.refractionRect.xy);
+    vec2 extent = vec2(perView.refractionRect.zw);
+    vec3 budget = pixel.baseColor * terms.indirectDiffuseBudget * (pixel.transmission * (1.0 - pixel.metallic));
+#ifdef PHYSARA_VOLUME
+    budget *= volume.attenuationMantissa;
+    if (volume.hasPath)
+    {
+        position = ProjectVolumeExit(surface, volume.center, extent);
+    }
+    vec3 center = SampleTransmission(position, extent, volume.center.direction, volume.roughness.y, budget,
+                                     volume.attenuationExponent);
+    if (!volume.dispersive)
+    {
+        return center;
+    }
+    float red = SampleTransmission(ProjectVolumeExit(surface, volume.red, extent), extent, volume.red.direction,
+                                   volume.roughness.x, budget, volume.attenuationExponent).r;
+    float blue = SampleTransmission(ProjectVolumeExit(surface, volume.blue, extent), extent, volume.blue.direction,
+                                    volume.roughness.z, budget, volume.attenuationExponent).b;
+    return vec3(red, center.g, blue);
+#else
+    return SampleTransmission(position, extent, -viewDirection, pixel.transmissionRoughness, budget);
+#endif
 }

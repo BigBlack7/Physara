@@ -7,12 +7,199 @@
 #include <cstdio>
 #include <set>
 #include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 
 #include <spirv-tools/libspirv.hpp>
 #include <spirv_cross.hpp>
 
+#include "ProductVariants.hpp"
+#include "SpirvUsage.hpp"
+
 namespace Physara::Shader
 {
+    /// @brief 沿片元入口的控制流收集 UBO 字段和 SSBO 记录字段的直接 Load.
+    class ReflectionCompiler final : public spirv_cross::Compiler
+    {
+    public:
+        using Compiler::Compiler;
+
+        /// @brief 从活动绑定的变量跟踪字段 Load, 再沿片元结果筛出实际消费的读取.
+        [[nodiscard]] std::vector<BufferMemberRead> ReadBufferMembers(const std::vector<std::uint32_t> &words,
+                                                                      const spirv_cross::ShaderResources &active)
+        {
+            MemberReader reader(*this);
+            reader.AddRoots(active.uniform_buffers, 0);
+            reader.AddRoots(active.storage_buffers, 2);
+            const auto &entry = get<spirv_cross::SPIRFunction>(get_entry_point().self);
+            reader.Scan(entry.entry_block);
+            std::vector<std::uint32_t> outputs;
+            for (const auto &output : active.stage_outputs)
+            {
+                outputs.push_back(output.id);
+            }
+            return FindLiveBufferReads(words, reader.successors, entry.self, outputs, reader.reads);
+        }
+
+    private:
+        /// @brief 已经过 profile 与布局核对的指针路径. SSBO 先选外层成员及动态记录下标.
+        struct BufferPointer
+        {
+            ResourceAddress resource;
+            std::uint32_t indicesBeforeField;
+            std::optional<std::uint32_t> field;
+        };
+
+        /// @brief 保存派生指针的绑定与字段身份. 对同一字段的分量读取合并成一条记录.
+        class MemberReader final : public OpcodeHandler
+        {
+        public:
+            explicit MemberReader(ReflectionCompiler &owner) : OpcodeHandler(owner), m_Owner(owner) {}
+
+            /// @brief 常量块直接按成员寻址. 结构化缓冲先经过外层 records 成员和记录索引.
+            void AddRoots(std::span<const spirv_cross::Resource> buffers, std::uint32_t indicesBeforeField)
+            {
+                for (const auto &resource : buffers)
+                {
+                    const ResourceAddress address{m_Owner.get_decoration(resource.id, spv::DecorationDescriptorSet),
+                                                  m_Owner.get_decoration(resource.id, spv::DecorationBinding)};
+                    m_Pointers.emplace(resource.id, BufferPointer{address, indicesBeforeField, std::nullopt});
+                }
+            }
+
+            /// @brief 从入口块出发. 块扫描期间登记函数入口, 扫描结束后登记跳转后继.
+            /// 块 ID 在模块内唯一, 因而同一已访问集合可合并循环回边和重复调用.
+            void Scan(spirv_cross::BlockID entry)
+            {
+                Visit(entry);
+                while (!m_Pending.empty())
+                {
+                    const auto id = m_Pending.back();
+                    m_Pending.pop_back();
+                    const auto &block = m_Owner.get<spirv_cross::SPIRBlock>(id);
+                    m_Owner.traverse_all_reachable_opcodes(block, *this);
+                    VisitSuccessors(block);
+                }
+            }
+
+            SpirvSuccessors successors;
+            std::unordered_map<std::uint32_t, BufferMemberRead> reads; ///< Load 的结果 ID 保留供输出切片追踪.
+
+        private:
+            void Visit(spirv_cross::BlockID id)
+            {
+                if (m_Visited.insert(id).second)
+                {
+                    m_Pending.push_back(id);
+                    successors.try_emplace(id);
+                }
+            }
+
+            /// @brief 保留未知分支的后继, 按已验证的标量常量收窄条件跳转或 switch 的目标.
+            void VisitSuccessors(const spirv_cross::SPIRBlock &block)
+            {
+                using spirv_cross::SPIRBlock;
+                using spirv_cross::SPIRConstant;
+                auto &edges = successors.at(block.self);
+                const auto follow = [&](spirv_cross::BlockID target)
+                {
+                    if (std::ranges::find(edges, std::uint32_t{target}) == edges.end())
+                    {
+                        edges.push_back(target);
+                    }
+                    Visit(target);
+                };
+                switch (block.terminator)
+                {
+                case SPIRBlock::Direct:
+                    follow(block.next_block);
+                    break;
+                case SPIRBlock::Select:
+                    if (const auto *condition = m_Owner.maybe_get<SPIRConstant>(block.condition);
+                        condition && !condition->specialization)
+                    {
+                        follow(condition->scalar() ? block.true_block : block.false_block);
+                    }
+                    else
+                    {
+                        follow(block.true_block);
+                        follow(block.false_block);
+                    }
+                    break;
+                case SPIRBlock::MultiSelect:
+                {
+                    const auto &cases = m_Owner.get_case_list(block);
+                    if (const auto *selector = m_Owner.maybe_get<SPIRConstant>(block.condition);
+                        selector && !selector->specialization)
+                    {
+                        // 基线 profile 的整数为 32 位. Case 和常量均以字面位模式比较.
+                        const auto selected = std::ranges::find(cases, selector->scalar(), &SPIRBlock::Case::value);
+                        follow(selected != cases.end() ? selected->block : block.default_block);
+                    }
+                    else
+                    {
+                        for (const auto &entry : cases)
+                        {
+                            follow(entry.block);
+                        }
+                        follow(block.default_block);
+                    }
+                    break;
+                }
+                default:
+                    break; // return, discard 等终止当前路径.
+                }
+            }
+
+            /// @brief 实现 SPIRV-Cross 固定的 handle 回调, 指令操作数已通过 Vulkan 校验.
+            /// 访问链保存派生指针, Load 登记值的来源. 输出切片随后确定哪些源值被消费.
+            bool handle(spv::Op op, const std::uint32_t *args, std::uint32_t length) override
+            {
+                switch (op)
+                {
+                case spv::OpAccessChain:
+                case spv::OpInBoundsAccessChain:
+                    if (const auto base = m_Pointers.find(args[2]); base != m_Pointers.end())
+                    {
+                        auto pointer = base->second;
+                        const auto indices = length - 3;
+                        if (!pointer.field && indices > pointer.indicesBeforeField)
+                        {
+                            const auto id = args[3 + pointer.indicesBeforeField];
+                            pointer.field = m_Owner.get<spirv_cross::SPIRConstant>(id).scalar();
+                        }
+                        pointer.indicesBeforeField -= std::min(pointer.indicesBeforeField, indices);
+                        m_Pointers.emplace(args[1], pointer);
+                    }
+                    break;
+                case spv::OpLoad:
+                    if (const auto source = m_Pointers.find(args[2]); source != m_Pointers.end() && source->second.field)
+                    {
+                        const BufferMemberRead read{source->second.resource, *source->second.field};
+                        reads.emplace(args[1], read);
+                    }
+                    break;
+                default:
+                    break;
+                }
+                return true;
+            }
+
+            /// @brief 实现 OpcodeHandler 固定的 follow_function_call 回调, 将被调用函数入口纳入控制流.
+            bool follow_function_call(const spirv_cross::SPIRFunction &function) override
+            {
+                Visit(function.entry_block);
+                // 由本工作表沿函数自己的后继扫描, 跳过上游对整份函数的递归枚举.
+                return false;
+            }
+
+            ReflectionCompiler &m_Owner;
+            std::unordered_map<std::uint32_t, BufferPointer> m_Pointers;
+            std::unordered_set<std::uint32_t> m_Visited;
+            std::vector<spirv_cross::BlockID> m_Pending;
+        };
+    };
+
     void ValidateSpirv(std::span<const std::uint32_t> words)
     {
         if (words.size() < 5 || words.size() > MaxPackageBytes / 4 || words[0] != 0x07230203 ||
@@ -406,11 +593,11 @@ namespace Physara::Shader
         return result;
     }
 
-    void ReflectModule(ShaderModule &module, const InterfaceSchema &schema)
+    void ReflectModule(ShaderModule &module, const InterfaceSchema &schema, std::string_view product)
     try
     {
         ValidateSpirv(module.words);
-        spirv_cross::Compiler compiler(module.words);
+        ReflectionCompiler compiler(module.words);
         const auto entries = compiler.get_entry_points_and_stages();
         constexpr spv::ExecutionModel Models[]{spv::ExecutionModelVertex, spv::ExecutionModelFragment,
                                                spv::ExecutionModelGLCompute};
@@ -493,6 +680,9 @@ namespace Physara::Shader
         // 完整核对成功后才替换请求结果, 失败不能留下部分反射作为成功包消费.
         auto inputs = ReflectIo(compiler, active.stage_inputs, schema, module.stage, true);
         auto outputs = ReflectIo(compiler, active.stage_outputs, schema, module.stage, false);
+        const auto *program = FindProductProgram(product);
+        auto bufferMemberReads = module.stage == Stage::Fragment && program && IsVolumeProgram(program->key.role) ?
+            compiler.ReadBufferMembers(module.words, active) : std::vector<BufferMemberRead>{};
         // 合并分析会生成临时变量, 因此在采集原始 IO 和资源后执行. 配对由实际入口的 IR 决定.
         std::vector<SampledPair> sampledPairs;
         if (!active.separate_images.empty())
@@ -521,6 +711,7 @@ namespace Physara::Shader
         module.outputs = std::move(outputs);
         module.localSize = localSize;
         module.sampledPairs = std::move(sampledPairs);
+        module.bufferMemberReads = std::move(bufferMemberReads);
     }
     catch (const BuildError &error)
     {

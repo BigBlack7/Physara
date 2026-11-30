@@ -70,6 +70,9 @@ namespace Physara::Renderer
         Fxaa
     };
 
+    /// @brief 体积透射质量请求. RGB 在合格的体积 Draw 内使用有限的三波段近似.
+    enum class DispersionQuality : std::uint8_t { SingleIor, Rgb };
+
     /// @brief 不透明照明策略. 三路共用场景工作集和后续输出合同.
     enum class OpaquePath : std::uint8_t { Forward, ForwardPlus, Deferred };
 
@@ -88,6 +91,7 @@ namespace Physara::Renderer
         PhysicalCameraRequest physicalCamera;
         AntiAliasing antiAliasing = AntiAliasing::None;
         OpaquePath opaquePath = OpaquePath::Forward;
+        DispersionQuality dispersionQuality = DispersionQuality::Rgb;
 
         bool operator==(const ViewDocumentRequests &) const = default;
     };
@@ -373,6 +377,7 @@ namespace Physara::Renderer
         bool unlit;
         bool sortedAlphaBlend = false; ///< 本次 Draw 按覆盖率做排序混合.
         VolumeFallback volumeFallback{}; ///< 本次薄壁 Draw 对所请求体积的局部回退.
+        std::optional<DispersionQuality> dispersionQuality; ///< 本次参绘合格体积的实际色散档位.
 
         /// @brief 判断本次 Draw 的程序家族或基底是否包含指定层. 清漆家族可保留零强度声明.
         [[nodiscard]] bool Uses(MaterialLayer layer) const noexcept;
@@ -396,6 +401,7 @@ namespace Physara::Renderer
     {
         std::vector<RenderedLayerDraw> draws;
         std::vector<SkippedMaterialDraw> skipped;
+        std::optional<DispersionQuality> dispersionQuality; ///< 为空时此计划没有合格色散 Draw.
     };
     using RenderedLayerDraws = std::shared_ptr<const MaterialDrawPlan>;
 
@@ -466,6 +472,7 @@ namespace Physara::Renderer
         std::uint64_t shaderGeneration{};
         bool sortedAlphaBlend = false;
         VolumeFallback volumeFallback{}; ///< 当前票据中, 请求体积却以薄壁交付的实例原因.
+        std::optional<DispersionQuality> dispersionQuality; ///< 本票据中目标 Draw 的配方, 空值表示它没有色散质量回执.
     };
 
     /// @brief 某 View 使用的完整深度数组. 物理层按实际消费的各组顺序紧排.
@@ -559,6 +566,7 @@ namespace Physara::Renderer
             std::optional<ShadowSettings> shadows;
             std::optional<RenderedEnvironment> environment;
             OpaqueProduction production;
+            std::optional<DispersionQuality> dispersionQuality; ///< 参与本轮生产的档位才影响历史.
             bool operator==(const OpaquePlan &) const = default;
         };
 
@@ -693,6 +701,10 @@ namespace Physara::Renderer
         /// 与保留场景历史的 LastRenderedScene 分开, 防止测试图继续显示先前场景的降级摘要.
         /// @note 借用止于下一次成功 Publish 或 View 销毁.
         [[nodiscard]] const RenderedScene *AcceptedScenePreview() const noexcept;
+        /// @brief 取得输出就绪且仍匹配场景内容、文档请求与相机的已接受画面.
+        /// 实体相机还须核对 Scene 相机代. 替代路径成功提交后可返回其画面, 路径原因由 OpaqueSettings 提供.
+        /// @note 借用止于下一次成功 Publish 或 View 销毁.
+        [[nodiscard]] const RenderedScene *CurrentScenePreview(const Scene::Scene &scene) const noexcept;
         /// @brief 最近确认并可供 UI 采样的颜色是否为视口测试图.
         [[nodiscard]] bool HasAcceptedTestPattern() const noexcept { return m_Accepted && !m_Accepted->scene; }
 
@@ -700,7 +712,7 @@ namespace Physara::Renderer
         /// @return 身份或比例无效, 或请求代耗尽时返回原因, 保留已有状态.
         [[nodiscard]] std::optional<Core::BoundedText> RequestRenderScale(ViewId view, float scale) noexcept;
 
-        /// @brief 本轮没有提交候选颜色时记录真实等待原因, 已确认的当前请求保持有效.
+        /// @brief 没有可提交的帧时记录视口等待原因, 供面板读取历史颜色及本轮状态.
         void Defer(ViewSettingReason reason) noexcept;
 
         /// @brief 在场景提取前核对请求、渲染栅格和显式离屏显示范围.

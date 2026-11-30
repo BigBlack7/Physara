@@ -32,6 +32,7 @@
 - stb 仅提供头文件路径。首次实现图像解码时，在实际承担该职责的一个 cpp 中定义 STB_IMAGE_IMPLEMENTATION；需要图像写出时同样只定义一次 STB_IMAGE_WRITE_IMPLEMENTATION。实现宏不放公开头，不传播到所有消费者。
 - TinyGLTF 3 使用 C API。模型解析与编辑器场景 JSON 是两条独立的数据入口，不通过 TinyGLTF 保存编辑器场景。
 - D06-T02 的固定 C11 适配增加 opt-in 元数据读取，保留原始 JSON 字段，推迟 URI buffer 载荷，检查 GLB 块顺序、对齐和 BIN 填充。该模式将 JSON 或 arena 分配失败返回给 Asset，并在验证前拒绝非对象条目。Asset 负责所选 scene 的依赖和范围验证。适配涉及 `tiny_gltf_v3.c`、`tiny_gltf_v3.h` 与 `tinygltf_json_c.h` 的可选分配结果输出，默认调用继续使用上游载荷解析，沿用 MIT 许可。
+- D13-T05 在同一 `tinygltf_json_c.h` 的数值节点中保留非零尾数下溢为 `double` 零的标记。原解析值和语法沿用上游，色散字段借此报告准确位置。来源与 MIT 许可沿用上表。
 - ImGuizmo 的头文件要求先包含 imgui.h；其公开依赖由 CMake 的 PUBLIC 链接关系传递。
 - NVRHI 只供后续 RHI 开发参考，没有 target、include 路径或链接关系。移植时在第一方 RHI 中记录来源与差异。
 - `PhysaraAsset` 私有链接 `mikktspace` C11 静态目标，使用固定的 `mikktspace.c` 与 `mikktspace.h`。源算法和许可均沿用对应快照。适配器以所选法线纹理 UV 集提交局部几何并接收逐角点切线。

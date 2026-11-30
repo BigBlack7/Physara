@@ -65,8 +65,8 @@ vec3 EvaluateOpaqueLighting(PixelParams pixel, SurfaceGeometry geometry, vec3 vi
     vec3 result = EvaluateFroxelLighting(pixel, geometry, viewDirection, surface, preExposedEmission, compensation, cell);
 #else
 #ifdef PHYSARA_VOLUME
-    // 每个覆盖片元只求一次出口与吸收系数. 灯表和背景取样共用这份结果.
-    VolumePath volume = PrepareVolumePath(pixel, geometry, viewDirection);
+    // 每个覆盖片元只准备一组出口与吸收系数. 灯表和背景取样共用这份结果.
+    VolumePaths volume = PrepareVolumePaths(pixel, geometry, viewDirection);
 #endif
     vec3 result = EvaluateLighting(pixel, geometry, viewDirection, surface, preExposedEmission, compensation
 #ifdef PHYSARA_VOLUME

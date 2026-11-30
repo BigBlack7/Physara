@@ -155,11 +155,13 @@ A 建议本阶段采用 M 档（GPT-6.2 Astra `high`）。T02 的预曝光背景
 <a id="d13-t05"></a>
 ### D13-T05 · 实现 dispersion 的有限质量 profile
 
+2026-11-30 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-11-30-add-dispersion-profile/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-11-30-add-dispersion-profile/tasks.md#archive-closeout)
+
 **职责位置：** Asset、Materials、Shaders/Material/Lighting、View。**前置：** [D13-T04](#d13-t04)。**架构依据：** [8.5](../Architecture.md#materials)、[8.8](../Architecture.md#transparency)、[7.7](../Architecture.md#capabilities)。
 
-- [ ] 导入 dispersion 参数和规范依赖，建立多波段 IOR/折射采样的有限质量等级。
-- [ ] 结合 transmission/volume 完成色散、越界/缺背景退路和预曝光处理，明确多采样成本。
-- [ ] 验证标准参考、强色散边缘、不同质量误差及三路径；UI 仅显示已完成 profile 和真实 effective 设置。
+- [x] 导入 dispersion 参数和规范依赖，建立多波段 IOR/折射采样的有限质量等级。
+- [x] 结合 transmission/volume 完成色散、越界/缺背景退路和预曝光处理，明确多采样成本。
+- [x] 验证标准参考、强色散边缘、不同质量误差及三路径；UI 仅显示已完成 profile 和真实 effective 设置。
 
 **完成条件：** 目标 glTF 透射扩展支持闭环，质量与成本可说明，未完成高档配置不宣称支持。
 

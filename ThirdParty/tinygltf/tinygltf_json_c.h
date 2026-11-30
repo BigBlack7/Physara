@@ -59,6 +59,7 @@ typedef struct tg3json_object {
 
 struct tg3json_value {
     tg3json_type type;
+    int real_underflow;  /* Physara: a nonzero significand rounded to zero in double. */
     union {
         int boolean;
         int64_t integer;
@@ -1178,6 +1179,7 @@ oom:
 static int tg3json__parse_number(tg3json__parser *parser, tg3json_value *out_value) {
     const char *start = parser->cur;
     const char *p = parser->cur;
+    const char *significand_end;
     int is_real = 0;
 
     if (*p == '-') ++p;
@@ -1195,6 +1197,7 @@ static int tg3json__parse_number(tg3json__parser *parser, tg3json_value *out_val
         if (p >= parser->end || *p < '0' || *p > '9') goto fail;
         do { ++p; } while (p < parser->end && *p >= '0' && *p <= '9');
     }
+    significand_end = p;
     if (p < parser->end && (*p == 'e' || *p == 'E')) {
         is_real = 1;
         ++p;
@@ -1216,6 +1219,16 @@ static int tg3json__parse_number(tg3json__parser *parser, tg3json_value *out_val
 
     {
         if (!tg3json__parse_f64_c(start, p, &out_value->u.real)) goto fail;
+        /* Physara: keep the distinction for field validation without changing the parsed number. */
+        if (out_value->u.real == 0.0) {
+            const char *digit;
+            for (digit = start; digit < significand_end; ++digit) {
+                if (*digit >= '1' && *digit <= '9') {
+                    out_value->real_underflow = 1;
+                    break;
+                }
+            }
+        }
         if (parser->parse_float32) out_value->u.real = (double)(float)out_value->u.real;
         out_value->type = TG3JSON_REAL;
         parser->cur = p;
@@ -1446,6 +1459,7 @@ int tg3json_value_copy(tg3json_value *dst, const tg3json_value *src) {
             return 1;
         case TG3JSON_REAL:
             tg3json_value_init_real(dst, src->u.real);
+            dst->real_underflow = src->real_underflow;
             return 1;
         case TG3JSON_STRING:
             return tg3json_value_init_string_n(dst, src->u.string.ptr, src->u.string.len);

@@ -117,6 +117,7 @@ namespace Physara::Editor::Detail
         Set(node, "iridescenceThicknessMaximum", value.iridescenceThicknessMaximum);
         Set(node, "transmissionFactor", value.transmissionFactor);
         Set(node, "thicknessFactor", value.thicknessFactor);
+        Set(node, "dispersion", value.dispersion);
         Set(node, "attenuationColor", value.attenuationColor);
         if (value.attenuationDistance)
         {
@@ -289,7 +290,7 @@ namespace Physara::Editor::Detail
         Json mainView{{"cameraPose", WritePose(view.cameraPose)},
                       {"cameraEntityId", view.cameraEntityId ? Json(*view.cameraEntityId) : Json(nullptr)},
                       {"requested", {{"renderScale", view.renderScale}, {"physicalCamera", std::move(physicalCamera)}}}};
-        // v1 用缺省字段表示 None 和 Forward. FXAA, Forward+ 和 Deferred 均写入编辑已接受的请求值, 与取快照时的有效路径无关.
+        // v1 省略默认的 None, Forward 和 RGB. 其余值取自保存时的文档请求, 因而可早于对应的首帧输出.
         if (view.antiAliasing == Renderer::AntiAliasing::Fxaa)
         {
             mainView["requested"]["antiAliasing"] = "fxaa";
@@ -301,6 +302,10 @@ namespace Physara::Editor::Detail
         else if (view.opaquePath == Renderer::OpaquePath::Deferred)
         {
             mainView["requested"]["opaquePath"] = "deferred";
+        }
+        if (view.dispersionQuality == Renderer::DispersionQuality::SingleIor)
+        {
+            mainView["requested"]["dispersionQuality"] = "single-ior";
         }
         CountValues(mainView, remaining);
         append("\n],\"mainView\":");

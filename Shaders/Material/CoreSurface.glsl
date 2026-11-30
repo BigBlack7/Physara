@@ -56,6 +56,15 @@ struct PixelParams
 
 const float MinPerceptualRoughness = 0.045; // 固定 Filament 的桌面感知粗糙度下限.
 
+#ifdef PHYSARA_TRANSMISSION
+// IOR=0 的兼容模式采用扩散上限. IOR=1 的间接透射使用基础级.
+float TransmissionRoughness(float roughness, float ior)
+{
+    float spread = ior == 0.0 ? 1.0 : 2.0 * clamp(ior - 1.0, 0.0, 0.5);
+    return roughness * spread;
+}
+#endif
+
 // roughness 是有效材质的原感知粗糙度, kernel 为 ComputeGeometricRoughnessKernel 的结果.
 // 在 pRaw^4 域加入 kernel, 取两次平方根恢复 p, 限制到 [0.045, 1] 后再求 alpha=p^2.
 float FilterCoreRoughness(float roughness, float kernel)
@@ -149,9 +158,7 @@ PixelParams BuildPixelParams(MaterialInputs inputs, float kernel)
 #endif
 #ifdef PHYSARA_TRANSMISSION
     pixel.transmission = inputs.metallic < 1.0 ? inputs.transmission : 0.0;
-    // IOR=0 沿兼容 Fresnel, 扩散取调制上限. IOR=1 的背景采样保持基础级.
-    float spread = inputs.ior == 0.0 ? 1.0 : 2.0 * clamp(inputs.ior - 1.0, 0.0, 0.5);
-    pixel.transmissionRoughness = roughness * spread;
+    pixel.transmissionRoughness = TransmissionRoughness(roughness, inputs.ior);
 #endif
 #ifdef PHYSARA_VOLUME
     pixel.volumeThicknessG = inputs.volumeThicknessG;

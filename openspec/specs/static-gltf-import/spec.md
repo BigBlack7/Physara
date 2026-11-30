@@ -100,7 +100,7 @@
 
 ### Requirement: Report extension support and valid core fallback
 
-模型 SHALL 公布足以定位的支持报告。在全文件声明中，任何当前未支持的 `extensionsRequired` 成员 SHALL 拒绝。当前 CPU 支持 `KHR_lights_punctual`、`KHR_materials_unlit`、`KHR_materials_emissive_strength`、`KHR_texture_transform`、`KHR_materials_ior`、`KHR_materials_specular`、`KHR_materials_clearcoat`、`KHR_materials_sheen` 、`KHR_materials_anisotropy`、`KHR_materials_iridescence`、`KHR_materials_transmission` 和 `KHR_materials_volume` 在本规格中的标准描述。其它 optional 扩展有完整可用的核心回退时 SHALL 沿该回退导入并报告降级，缺少选定场景必需的可用核心数据时 SHALL 报告不支持。对于所选静态场景，anisotropy、iridescence、transmission 和 volume 的 CPU 支持 SHALL 按实际通过校验的材质与组合报告。
+模型 SHALL 公布足以定位的支持报告。在全文件声明中，任何当前未支持的 `extensionsRequired` 成员 SHALL 拒绝。当前 CPU 支持 `KHR_lights_punctual`、`KHR_materials_unlit`、`KHR_materials_emissive_strength`、`KHR_texture_transform`、`KHR_materials_ior`、`KHR_materials_specular`、`KHR_materials_clearcoat`、`KHR_materials_sheen` 、`KHR_materials_anisotropy`、`KHR_materials_iridescence`、`KHR_materials_transmission`、`KHR_materials_volume` 和 `KHR_materials_dispersion` 在本规格中的标准描述。其它 optional 扩展有完整可用的核心回退时 SHALL 沿该回退导入并报告降级，缺少选定场景必需的可用核心数据时 SHALL 报告不支持。对于所选静态场景，anisotropy、iridescence、transmission、volume 和 dispersion 的 CPU 支持 SHALL 按实际通过校验的材质与组合报告。
 
 对所选静态场景的可达 Primitive，支持报告 SHALL 区分文件声明、该固定源材质已通过的 CPU 组合、已保留但无活动响应的输入、以及实际省略的扩展和原因。只在未选场景使用的已知声明 SHALL 仅报告声明信息。同一模型的材质分别给出结果，部分材质中的扩展可用时，其他材质的同名省略 SHALL 仍有可定位的结论。当前请求失败时，先前固定版本的报告 SHALL 与该版本的数据一同保留。
 
@@ -348,3 +348,19 @@ specularTexture SHALL 使用线性 A 通道数据，specularColorTexture SHALL �
 
 - **WHEN** 可达材质在 volume 的 required 和 optional 对照中失去可用透射依赖，另有默认因子的 Volume 与 Unlit 同材质声明
 - **THEN** required 候选定位失败，optional 有可用回退时只保留合法响应和实际依赖并报告省略。排斥输入即使 optional 仍拒绝，先前固定版本保持可用
+
+### Requirement: Import dispersion with a retained volume dependency
+
+所选静态 glTF/GLB 材质 SHALL 将 `KHR_materials_dispersion` 作为对象读取，保留声明和 `20/Abbe` 数值。缺省为 0，当前 Physara 输入接受有限、非负且可表示为 FP32 的值，允许大于 1。输入 SHALL 在窄化前检查，正值不得因范围不足被静默改成零。对象或字段非法、同材质声明 Unlit 或旧 specular-glossiness 时 SHALL 定位到源材质并拒绝候选，包含零效果的 optional 声明。
+
+色散 SHALL 依赖同一材质已保留的 volume 及其已支持的 transmission，IOR 沿原字段或缺省 1.5。依赖缺少或已省略时 required 色散 SHALL 拒绝候选。optional 色散有合法回退时 SHALL 省略色散响应并报告该材质及原因，继续交付其余受支持配方。零色散、零体积厚度、零透射、可静态确定无介质份额或无可区分 IOR 的合法材质 SHALL 报告源输入已保留且无活动色散。固定源支持 SHALL 与 View 当轮的质量、实例变换及接受状态独立。
+
+#### Scenario: Publish a material with standard dispersion and its default
+
+- **WHEN** 所选内容同时使用有合法 volume 和 transmission 依赖的 required 色散材质，其中一项省略 IOR 并设置大于 1 的色散，另一项省略色散字段或保留零厚度
+- **THEN** 固定 CPU 数据保存有效原始值和默认 IOR，非活动对照保留合法声明并报告无效果。只有声明而未用于所选内容的扩展状态仍为声明信息
+
+#### Scenario: Reject a forbidden or malformed declaration and report a missing dependency
+
+- **WHEN** 同一源配方对照包含 required 与 optional 色散但缺少已保留的同材质 volume，另有色散为非数值或负数、默认色散与 Unlit 或旧 specular-glossiness 联用
+- **THEN** required 缺依赖、非法字段和标准排斥返回材质及扩展定位。optional 缺依赖且有合法回退时只省略色散响应并报告该材质的原因，失败请求保留先前固定版本及其报告

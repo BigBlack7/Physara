@@ -363,9 +363,12 @@ namespace Physara::Renderer
         const bool needsFroxels = UsesFroxelCandidates(path) || (effective && UsesFroxelCandidates(*effective));
         const bool automaticFroxels = !froxelRequest && needsFroxels && IsLitPreview(preview);
         const auto *listsRequest = automaticFroxels ? &defaultFroxels : froxelRequest;
+        const auto &document = view.DocumentRequests();
+        // 质量请求与文档代同轮封存, 即使这次布局或相机尚不能交付颜色.
         PreparedView result{.view = view.Id(), .requestRevision = request ? request->requestRevision : 0,
                             .cameraRevision = view.CameraRevision(), .documentRevision = view.DocumentRevision(),
                             .preview = preview, .opaquePath = path, .reason = view.CheckViewport(request, use),
+                            .requestedDispersion = document.dispersionQuality,
                             .shadowDiagnostic = view.RequestedShadowDiagnostic(),
                             .froxelStatus = listsRequest ? FroxelStatus::ViewUnavailable : FroxelStatus::NotRequested};
         const auto &scene = shared.Source();
@@ -387,7 +390,6 @@ namespace Physara::Renderer
         {
             return unavailable();
         }
-        const auto &document = view.DocumentRequests();
         // 实体相机读取 Scene 已传播的世界刚体和资产投影, 导航相机读取 View 的位姿和镜头.
         const auto camera = document.cameraEntityId ? scene.FindCamera(*document.cameraEntityId) :
             std::optional(Scene::CameraState{{}, document.cameraPose, view.NavigationCameraProjection()});

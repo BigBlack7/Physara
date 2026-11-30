@@ -50,6 +50,13 @@ namespace Physara::Scene
     static constexpr auto IridescenceThickness = static_cast<std::size_t>(Asset::MaterialSlot::IridescenceThickness);
     static constexpr auto Transmission = static_cast<std::size_t>(Asset::MaterialSlot::Transmission);
     static constexpr auto VolumeThickness = static_cast<std::size_t>(Asset::MaterialSlot::VolumeThickness);
+
+    /// @brief 判断是否有独立的体积创作字段, 数值为零时仍保有该项意图.
+    static bool HasVolumeOverride(const PrimitiveOverride &value) noexcept
+    {
+        return value.material.thicknessFactor || value.material.attenuationColor ||
+            value.material.attenuationDistance || value.textures[VolumeThickness];
+    }
     static constexpr auto MetallicRoughness = static_cast<std::size_t>(Asset::MaterialSlot::MetallicRoughness);
 
     /// @brief sheen 是否需要颜色角色只由采样前的有效因子决定.
@@ -205,6 +212,10 @@ namespace Physara::Scene
         {
             return "Volume thickness must be finite and nonnegative";
         }
+        if (v.dispersion && !nonnegative(*v.dispersion))
+        {
+            return Asset::DispersionValueReason;
+        }
         if (v.attenuationColor && !std::ranges::all_of(*v.attenuationColor, unit))
         {
             return "Volume attenuation color must have finite linear RGB components in [0, 1]";
@@ -336,11 +347,15 @@ namespace Physara::Scene
         {
             return Core::BoundedText("Transmission overrides require a compatible lit metallic-roughness material");
         }
-        const bool volumeOverride = value.material.thicknessFactor || value.material.attenuationColor ||
-            value.material.attenuationDistance || value.textures[VolumeThickness];
+        const bool volumeOverride = HasVolumeOverride(value);
         if (volumeOverride && !(base.hasTransmissionExtension || transmissionOverride))
         {
             return Core::BoundedText(Asset::VolumeDependencyReason);
+        }
+        if (value.material.dispersion &&
+            (base.unlit || base.hasSpecularGlossinessExtension || !(base.hasVolumeExtension || volumeOverride)))
+        {
+            return Core::BoundedText(Asset::DispersionDependencyReason);
         }
         for (std::size_t i = 0; i < value.textures.size(); ++i)
         {
@@ -448,6 +463,7 @@ namespace Physara::Scene
         out.thicknessFactor = value.thicknessFactor.value_or(out.thicknessFactor);
         out.attenuationColor = value.attenuationColor.value_or(out.attenuationColor);
         out.attenuationDistance = value.attenuationDistance.value_or(out.attenuationDistance);
+        out.dispersion = value.dispersion.value_or(out.dispersion);
     }
 
     /// @brief 解析源图像和 sampler, 可分别以实例值替换.
@@ -531,6 +547,7 @@ namespace Physara::Scene
         result.transmission = Asset::HasTransmissionEffect(result.values.transmissionFactor, result.values.metallic,
             bool(result.textures[MetallicRoughness]));
         result.volume = result.transmission && result.values.thicknessFactor > 0;
+        result.volumeRecipe = result.values.hasVolumeExtension || (value && HasVolumeOverride(*value));
         return result;
     }
 }

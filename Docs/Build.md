@@ -38,6 +38,8 @@ PhysaraAsset 使用 Core 的受控读取、SHA-256 和 CPU 作业, 通过私有�
 
 薄壁透射在正常 `Physical Lighting` 中支持核心 metallic-roughness 和 IOR/specular 的 OPAQUE/MASK 实例。Inspector 提供 `Transmission factor` 和 `Transmission texture [linear R]` 的实例覆盖与继承，使用原覆盖模式决定像素是否可见。折射面共用不透明场景和天空的预曝光背景，照明环境补充屏幕采样缺失的部分。Inspector 显示固定源处理结果、当前准备原因和已接受的 `Refractive` 角色及票据。[透明合成合同](Architecture.md#transparency)
 
+有受支持体积配方的静态实例可在 Physical Inspector 编辑 `Dispersion (20/Abbe)` 或恢复继承。显式零关闭实例色散。View Settings 的 `Dispersion quality` 在正常单样本 `Physical Lighting` 中生效，`RGB` 为默认三波段近似，`Single IOR` 使用中心折射率。面板显示当前请求及实际接受的档位和票据。两档共享透明前背景、深度及环境退路，RGB 的出口和吸收按波段分别求值。 [材质模型](Architecture.md#materials)
+
 产品从实际 exe 目录解析 Assets, 作业线程在首次有效请求时启动. 从任意工作目录启动时, 资产根和 UI Shader 包位置均以 exe 为基准.
 
 ## 静态场景文档

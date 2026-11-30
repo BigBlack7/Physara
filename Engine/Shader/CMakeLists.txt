@@ -7,7 +7,7 @@ add_library(PhysaraShader STATIC
     Reload.hpp Reload.cpp
     ShaderSchema.hpp ShaderSchema.cpp ReflectionData.cpp
     Interface.cpp CompilerEnvironment.cpp Compiler.cpp
-    SourceGraph.hpp SourceGraph.cpp Spirv.hpp Spirv.cpp Package.cpp
+    SourceGraph.hpp SourceGraph.cpp Spirv.hpp Spirv.cpp SpirvUsage.hpp SpirvUsage.cpp Package.cpp
     RhiProgram.hpp RhiProgram.cpp
 )
 target_include_directories(PhysaraShader PUBLIC "${PROJECT_SOURCE_DIR}/Engine")

@@ -4,6 +4,14 @@
 #include <Source/Material/MaterialInputs.glsl>
 #include <Source/Material/StaticCoverage.glsl>
 
+#ifdef PHYSARA_VOLUME
+// CPU 派生并窄化的红蓝 IOR. 体积准备在 RGB 分支直接从本 Draw 的记录读取.
+vec2 ReadDispersionIorEndpoints()
+{
+    return PHYSARA_FORWARD_MATERIAL.dispersionIorEndpoints;
+}
+#endif
+
 // 以线性纹理 G/B 及材质因子取得未过滤的感知粗糙度和金属度. 缺席纹理的乘数为 1.
 vec2 SampleRoughnessMetallic(MaterialUvGradients gradients)
 {

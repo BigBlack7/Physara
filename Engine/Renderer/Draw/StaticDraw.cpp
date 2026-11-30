@@ -176,7 +176,8 @@ namespace Physara::Renderer::Detail
             a.unlit != b.unlit || a.ior != b.ior || a.specular != b.specular || a.clearcoat != b.clearcoat ||
             a.coatNormalBasis != b.coatNormalBasis || a.sheen != b.sheen || a.anisotropy != b.anisotropy ||
             a.iridescence != b.iridescence || a.transmissionFactor != b.transmissionFactor ||
-            a.thicknessFactor != b.thicknessFactor || a.volumeAbsorption != b.volumeAbsorption)
+            a.thicknessFactor != b.thicknessFactor || a.dispersionIorEndpoints != b.dispersionIorEndpoints ||
+            a.volumeAbsorption != b.volumeAbsorption)
         {
             return false;
         }
@@ -207,6 +208,7 @@ namespace Physara::Renderer::Detail
         out.ior = source.ior;
         out.transmissionFactor = source.transmissionFactor;
         out.thicknessFactor = source.thicknessFactor;
+        out.dispersionIorEndpoints = Asset::DispersionIorEndpoints(source.ior, source.dispersion);
         // 无限距离保留零初始化的 RGB, 三个通道在任意光程下均采用单位透过率.
         if (const auto meters = source.attenuationDistance.meters)
         {
@@ -662,6 +664,11 @@ namespace Physara::Renderer::Detail
             const auto &rect = frame.source.layout.rect;
             value.refractionRect = {rect.x, rect.y, rect.extent.width, rect.extent.height};
             value.refractionMaxMip = RefractionMipCount(rect.extent) - 1;
+            // 材质行可供两路 View 共用. 仅本路参绘的 RGB 体积打开开关, 每个片元再检查自己的端点和厚度.
+            value.dispersionRgb = std::ranges::any_of(frame.refraction.draws, [](const auto &draw)
+            {
+                return draw.dispersionQuality == DispersionQuality::Rgb;
+            }) ? 1u : 0u;
         }
         if (frame.activeLights)
         {
@@ -687,6 +694,7 @@ namespace Physara::Renderer::Detail
             previous->preExposure != value.preExposure || previous->orthographic != value.orthographic ||
             previous->orthographicDirection != value.orthographicDirection ||
             previous->refractionRect != value.refractionRect || previous->refractionMaxMip != value.refractionMaxMip ||
+            previous->dispersionRgb != value.dispersionRgb ||
             previous->directionalCount != value.directionalCount || previous->localCount != value.localCount ||
             !SameRasterTransform(value, *previous))
         {
@@ -968,12 +976,16 @@ namespace Physara::Renderer::Detail
         {
             Reject(ViewSettingReason::ScenePreparationFailed, "Forward sort depth is not finite");
         }
+        // 此处的颜色角色已处理实例变换退路, 端点取自实际绑定的材质行. 两者共同决定可记录的绘制配方.
+        const auto &iors = frame.materialRows[slot->second]->values.dispersionIorEndpoints;
+        const auto dispersion = color == MaterialColorProfile::Volume && iors[0] != iors[1] ?
+            std::optional{view.requestedDispersion} : std::nullopt;
         frame.draws.push_back({std::get<std::shared_ptr<GeometryRef>>(std::move(geometry)), std::move(instance),
             slot->second, {}, {}, {}, static_cast<std::uint32_t>(
                 GeometryRequest(attributes, mirror, doubleSided, drawPhase, LightingProgram::Legacy).variant +
                 std::size_t(color) * GeometryPipelineSlots),
             -z, index, attributes, mirror, doubleSided, color, litColor && requirements.iorSpecularBase,
-            volumeFallback});
+            volumeFallback, dispersion});
     }
 
     /// @brief 核心和阴影按状态排序, 采样集合按首次可见顺序编号.

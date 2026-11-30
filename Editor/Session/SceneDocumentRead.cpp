@@ -5,18 +5,51 @@
 /// 文件层检查字段形状和数值表示, View 校验物理值及派生曝光; 失败不发布部分候选.
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstring>
 #include <initializer_list>
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
 namespace Physara::Editor::Detail
 {
     using Json = nlohmann::json;
+
+    using SceneJsonInput = decltype(nlohmann::detail::input_adapter(
+        std::declval<const char *>(), std::declval<const char *>()));
+    using SceneJsonDom = nlohmann::detail::json_sax_dom_callback_parser<Json, SceneJsonInput>;
+
+    /// @brief 保留既有建树回调, 在锁定的 nlohmann SAX 入口补足色散需要的数字原文信息.
+    /// 键事件设置的标记借用自 DecodeSceneDocument, 有效期覆盖本次同步解析.
+    class SceneJsonSax final : public SceneJsonDom
+    {
+    public:
+        SceneJsonSax(Json &root, Json::parser_callback_t event, const bool &readingDispersion)
+            : SceneJsonDom(root, std::move(event)), m_ReadingDispersion(readingDispersion)
+        {
+        }
+
+        /// @brief nlohmann JSON 按固定名称 number_float 分派浮点事件. 这里仍能同时读取原文和解析值.
+        bool number_float(double value, const Json::string_t &token)
+        {
+            const std::string_view literal(token);
+            if (m_ReadingDispersion && value == 0.0 &&
+                literal.substr(0, literal.find_first_of("eE")).find_first_of("123456789") != std::string_view::npos)
+            {
+                // NaN 只在这棵候选树内表示失去的非零值; 字段解码会拒绝并带上完整路径.
+                value = std::numeric_limits<double>::quiet_NaN();
+            }
+            return SceneJsonDom::number_float(value, token);
+        }
+
+    private:
+        const bool &m_ReadingDispersion;
+    };
 
     // 先限定 Scenes 下的资源路径与文档后缀, 实际文件落点仍由受控 I/O 检查.
     std::variant<Core::ResourcePath, Core::ResourceFailure> ParseScenePath(const std::filesystem::path &path)
@@ -324,7 +357,7 @@ namespace Physara::Editor::Detail
                       "sheenColorFactor", "sheenRoughnessFactor", "anisotropyStrength", "anisotropyRotation",
                       "iridescenceFactor", "iridescenceIor", "iridescenceThicknessMinimum",
                       "iridescenceThicknessMaximum", "transmissionFactor", "thicknessFactor",
-                      "attenuationColor", "attenuationDistance"});
+                      "attenuationColor", "attenuationDistance", "dispersion"});
         Scene::MaterialOverride value;
         if (const auto color = field.Optional("baseColor"))
         {
@@ -392,7 +425,7 @@ namespace Physara::Editor::Detail
         }
         if (const auto thickness = field.Optional("thicknessFactor"))
         {
-            value.thicknessFactor = Asset::NarrowVolumeLength(thickness->Number());
+            value.thicknessFactor = Asset::NarrowNonnegativeFloat(thickness->Number());
             if (!value.thicknessFactor)
             {
                 thickness->Error("Expected a representable nonnegative mesh thickness");
@@ -417,11 +450,19 @@ namespace Physara::Editor::Detail
             if (!distance->IsNull())
             {
                 auto &meters = value.attenuationDistance->meters;
-                meters = Asset::NarrowVolumeLength(distance->Number());
+                meters = Asset::NarrowNonnegativeFloat(distance->Number());
                 if (!meters || *meters == 0)
                 {
                     distance->Error("Expected a representable positive attenuation distance in meters");
                 }
+            }
+        }
+        if (const auto dispersion = field.Optional("dispersion"))
+        {
+            value.dispersion = Asset::NarrowNonnegativeFloat(dispersion->Number());
+            if (!value.dispersion)
+            {
+                dispersion->Error(Asset::DispersionValueReason);
             }
         }
         if (const auto ior = field.Optional("ior"))
@@ -634,7 +675,7 @@ namespace Physara::Editor::Detail
         const auto pose = field.Required("cameraPose");
         pose.Object({"translation", "rotation"});
         const auto requested = field.Required("requested");
-        requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath"});
+        requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath", "dispersionQuality"});
         const auto camera = field.Required("cameraEntityId");
         Renderer::ViewDocumentRequests view{.cameraPose = ReadPose(pose),
                                             .renderScale = requested.Required("renderScale").Number<float>()};
@@ -675,6 +716,18 @@ namespace Physara::Editor::Detail
             else if (value != "forward")
             {
                 path->Error("Expected forward, forward-plus or deferred");
+            }
+        }
+        if (const auto quality = requested.Optional("dispersionQuality"))
+        {
+            const auto value = quality->Text();
+            if (value == "single-ior")
+            {
+                view.dispersionQuality = Renderer::DispersionQuality::SingleIor;
+            }
+            else if (value != "rgb")
+            {
+                quality->Error("Expected rgb or single-ior");
             }
         }
         if (auto error = Renderer::View::ValidateDocumentRequests(view))
@@ -762,6 +815,7 @@ namespace Physara::Editor::Detail
         }
         std::vector<std::unordered_set<std::string>> keys;
         std::size_t nodes = 0;
+        bool readingDispersion = false;
         // 在建树过程中拒绝重复键和超预算输入, 不能等 DOM 覆盖同名字段后再判重.
         auto event = [&](int depth, Json::parse_event_t type, Json &value)
         {
@@ -775,6 +829,8 @@ namespace Physara::Editor::Detail
             {
                 throw Core::BoundedText("Scene document structure budget exceeded");
             }
+            // 只把标记交给此键后的直接值. 对象或数组的开始也会清除它.
+            readingDispersion = false;
             if (type == Json::parse_event_t::object_start)
             {
                 keys.emplace_back();
@@ -783,16 +839,24 @@ namespace Physara::Editor::Detail
             {
                 keys.pop_back();
             }
-            else if (type == Json::parse_event_t::key && !keys.back().insert(value.get<std::string>()).second)
+            else if (type == Json::parse_event_t::key)
             {
-                Core::BoundedText error("Repeated JSON object key: ");
-                error.Append(value.get_ref<const std::string &>());
-                throw error;
+                const auto &key = value.get_ref<const std::string &>();
+                if (!keys.back().insert(key).second)
+                {
+                    Core::BoundedText error("Repeated JSON object key: ");
+                    error.Append(key);
+                    throw error;
+                }
+                readingDispersion = key == "dispersion";
             }
             return true;
         };
         const auto *first = reinterpret_cast<const char *>(bytes.data());
-        const auto json = Json::parse(first, first + bytes.size(), event);
+        Json json;
+        SceneJsonSax sax(json, event, readingDispersion);
+        [[maybe_unused]] const bool parsed = Json::sax_parse(first, first + bytes.size(), &sax);
+        assert(parsed); // SAX 回调不中途停止, 错误由异常交还文件事务.
         // JSON 结构通过后按 v1 类型解码, 再在资产请求之前检查跨实体引用与环.
         const Field root(json, "");
         root.Object({"version", "entities", "mainView", "environment"});

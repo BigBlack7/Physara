@@ -637,7 +637,60 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 编辑当前文档的路径请求. 有效路径与准备原因来自 View 接受的受光计划及当轮候选.
+    /// @brief 选择器读取文档请求, 档位标签和帧号取自同一份已接受的颜色计划.
+    /// 没有合格体积 Draw 的普通帧也有票据, 其计划中的色散档位为空.
+    static void DrawDispersionQuality(const Renderer::View &view, const Scene::Scene *scene, bool allowEdits,
+                                      WorkspaceFrame &frame)
+    {
+        using Renderer::DispersionQuality;
+        constexpr const char *names[]{"Single IOR", "RGB"};
+        int quality = static_cast<int>(view.DocumentRequests().dispersionQuality);
+        ImGui::BeginDisabled(!allowEdits || !scene);
+        const bool changed = ImGui::Combo("Dispersion quality", &quality, names, IM_ARRAYSIZE(names));
+        ImGui::EndDisabled();
+        if (changed && scene)
+        {
+            frame.dispersionQuality = DispersionQualityIntent{scene->Id(), view.Id(),
+                static_cast<DispersionQuality>(quality)};
+        }
+        if (!scene)
+        {
+            return;
+        }
+        const auto *current = view.CurrentScenePreview(*scene);
+        const auto &last = view.LastRenderedScene();
+        const bool currentDiagnostic = current && (current->directionalCascades || current->localShadow);
+        const bool colorMatches = current && current->mode == Renderer::PreviewMode::PhysicalLighting &&
+            !currentDiagnostic;
+        if (last && last->scene == scene->Id() && last->mode == Renderer::PreviewMode::PhysicalLighting &&
+            !last->directionalCascades && !last->localShadow)
+        {
+            const auto &plan = last->layerColors.plan;
+            const auto effective = plan ? plan->dispersionQuality : std::nullopt;
+            ImGui::Text("%s dispersion - %s (frame %llu)", colorMatches ? "Effective" : "Last accepted",
+                effective ? names[std::size_t(*effective)] : "No eligible dispersion draw",
+                static_cast<unsigned long long>(last->submission));
+        }
+        if (view.Preview() != Renderer::PreviewMode::PhysicalLighting || currentDiagnostic)
+        {
+            ImGui::TextUnformatted("Dispersion applies in normal Physical Lighting.");
+            return;
+        }
+        const auto status = view.OpaqueSettings(scene->Id());
+        if (status.HasPreparationIssue())
+        {
+            ImGui::TextWrapped("Dispersion preparation - %s",
+                status.detail ? status.detail->View().data() : ViewStatus(status.reason));
+        }
+        else if (!colorMatches)
+        {
+            const auto reason = view.Settings().reason;
+            ImGui::TextWrapped("Dispersion preparation - %s", reason == Renderer::ViewSettingReason::None ?
+                "Awaiting a matching normal Physical Lighting frame" : ViewStatus(reason));
+        }
+    }
+
+    /// @brief 编辑当前文档的路径请求. 有效路径和准备原因分别来自已接受的受光计划和当轮候选.
     static void DrawOpaquePath(const Renderer::View &view, Scene::SceneId scene, bool allowEdits,
                                WorkspaceFrame &frame)
     {
@@ -1128,6 +1181,7 @@ namespace Physara::Editor::Detail
                         }
                         DrawOpaquePath(*state.view, state.scene ? state.scene->Id() : Scene::SceneId{},
                                        allowEdits, frame);
+                        DrawDispersionQuality(*state.view, state.scene, allowEdits, frame);
                         constexpr const char *aaNames[]{"None", "FXAA"};
                         int antiAliasing = static_cast<int>(settings.requestedAa);
                         ImGui::BeginDisabled(!allowEdits);

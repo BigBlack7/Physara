@@ -180,9 +180,10 @@ CoreBrdfLobes EvaluateCoreBrdf(PixelParams pixel, vec3 normal, vec3 viewDirectio
 }
 
 #ifdef PHYSARA_TRANSMISSION
-// 无体积薄壁以镜像背面入射构造透射半向量. GGX D/Smith V 的测度与反射共用.
-// cosine 是背面光线与负着色法线的正余弦, 用于镜像方向和 Smith 项. 调用方按原方向查询阴影并乘入射余弦.
-vec3 EvaluateThinBtdf(PixelParams pixel, vec3 normal, vec3 viewDirection, vec3 lightDirection, float cosine)
+// 薄壁与体积出口共用镜像背面入射的半向量. GGX 和 Smith 使用当前波段的透射粗糙度, Fresnel 沿用基底中心 IOR.
+// cosine 是该处朝灯方向与负着色法线的正余弦. 调用方按实际位置查询阴影, 并乘一次入射余弦.
+vec3 EvaluateThinBtdf(PixelParams pixel, vec3 normal, vec3 viewDirection, vec3 lightDirection,
+                      float cosine, float transmissionRoughness)
 {
     vec3 mirroredLight = lightDirection + (2.0 * cosine) * normal;
     vec3 halfDirection = UnitOr(viewDirection + mirroredLight, normal);
@@ -191,7 +192,7 @@ vec3 EvaluateThinBtdf(PixelParams pixel, vec3 normal, vec3 viewDirection, vec3 l
     float g = 1.0 - loH;
     float g2 = g * g;
     vec3 fresnel = mix(pixel.dielectricF0, vec3(1.0), g2 * g2 * g) * pixel.specularWeight;
-    float p = max(pixel.transmissionRoughness, MinPerceptualRoughness);
+    float p = max(transmissionRoughness, MinPerceptualRoughness);
     float distribution = IsotropicMicrofacet(normal, halfDirection, p * p, noH,
         CoreNormalViewCosine(normal, viewDirection), cosine);
     float dielectric = (1.0 - pixel.metallic) * (1.0 - MaxReflectance(fresnel));

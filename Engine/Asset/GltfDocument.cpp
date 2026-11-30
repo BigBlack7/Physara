@@ -100,6 +100,11 @@ namespace Physara::Asset::Gltf
         return m_Value->u.real;
     }
 
+    bool Json::NumberUnderflowed() const noexcept
+    {
+        return m_Value && m_Value->type == TG3JSON_REAL && m_Value->real_underflow != 0;
+    }
+
     float Json::Float() const
     {
         const auto value = Number();

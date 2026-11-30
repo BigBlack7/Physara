@@ -76,6 +76,7 @@ namespace Physara::Renderer
         std::optional<Core::BoundedText> failure;
         std::optional<CameraSnapshot> camera;
         AntiAliasing requestedAa = AntiAliasing::None; ///< 随本轮文档代封存, 供后处理选择.
+        DispersionQuality requestedDispersion = DispersionQuality::Rgb; ///< 与文档代同轮冻结, 失败也保留请求.
         ViewLayouts layouts; ///< 同一相机的两次像素适配. 裁剪和抖动使用 render, 场景显示与命中使用 display.
         SceneFrame scene;
         std::span<const std::uint32_t> primitives;

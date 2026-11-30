@@ -53,7 +53,8 @@
         { "name": "originResidual", "type": "float3" },
         { "name": "orthographicDirection", "type": "float3" },
         { "name": "refractionRect", "type": "uint4" },
-        { "name": "refractionMaxMip", "type": "uint32" }
+        { "name": "refractionMaxMip", "type": "uint32" },
+        { "name": "dispersionRgb", "type": "uint32" }
       ]
     },
     {
@@ -204,6 +205,7 @@
         { "name": "iridescence", "type": "float4" },
         { "name": "transmissionFactor", "type": "float32" },
         { "name": "thicknessFactor", "type": "float32" },
+        { "name": "dispersionIorEndpoints", "type": "float2" },
         { "name": "volumeAbsorption", "type": "float4" }
       ]
     },

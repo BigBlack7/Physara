@@ -208,6 +208,39 @@ namespace Physara::Renderer::Detail
         return std::nullopt;
     }
 
+    /// @brief 按已确认的块布局核对两个字段是否经片元输出使用.
+    /// @pre 两个资源已由活动绑定及生成 ABI 核对.
+    static std::optional<Shader::Failure> CheckDispersionInputs(const Shader::ShaderModule &fragment,
+                                                               std::string_view program) noexcept
+    {
+        static constexpr std::array<std::pair<std::string_view, std::string_view>, 2> Inputs{{
+            {"perView", "dispersionRgb"}, {"materialRows", "dispersionIorEndpoints"}}};
+        for (const auto &[binding, member] : Inputs)
+        {
+            const auto &resource = *std::ranges::find(fragment.resources, binding, &Shader::ResourceReflection::name);
+            const auto &fields = resource.buffer.fields;
+            const auto field = std::ranges::find(fields, member, &Shader::FieldLayout::name);
+            if (field != fields.end())
+            {
+                const Shader::BufferMemberRead read{{resource.set, resource.binding},
+                    static_cast<std::uint32_t>(field - fields.begin())};
+                if (std::ranges::find(fragment.bufferMemberReads, read) != fragment.bufferMemberReads.end())
+                {
+                    continue;
+                }
+            }
+            Core::BoundedText issue(program);
+            issue.Append(" - ");
+            issue.Append(fragment.sourcePath);
+            issue.Append(" [fragment]: missing buffer read reaching fragment output: ");
+            issue.Append(binding);
+            issue.Append(".");
+            issue.Append(member);
+            return Shader::Failure{Shader::ErrorCode::InterfaceMismatch, {.description = issue}};
+        }
+        return std::nullopt;
+    }
+
     /// @brief 用各角色的附件位置与绑定配方核对包中已验证的活动反射.
     /// 冷包在创建设备程序前检查. 热重载在建立候选表前检查全部角色, 包括本帧没有绘制的角色.
     static std::optional<Shader::Failure> CheckStaticForwardResources(const Shader::ShaderPackage &package,
@@ -455,6 +488,10 @@ namespace Physara::Renderer::Detail
                 if (volume)
                 {
                     if (const auto failure = CheckMaterialSamplePairs(*fragment, package.productName, VolumeSamples))
+                    {
+                        return failure;
+                    }
+                    if (const auto failure = CheckDispersionInputs(*fragment, package.productName))
                     {
                         return failure;
                     }

@@ -416,7 +416,12 @@ namespace Physara::Renderer
                 const bool unlit = work.materialRows[draw.material]->route == Detail::OpaqueSurfaceRoute::Unlit;
                 plan.draws.push_back({{scene.objects[primitive.object].entity, model.asset, model.revision,
                                         primitive.sourceSlot}, draw.color, draw.iorSpecularBase, unlit, blended,
-                                      draw.volumeFallback});
+                                      draw.volumeFallback, draw.dispersionQuality});
+                if (draw.dispersionQuality)
+                {
+                    // 同一 View 的合格 Draw 共享一个冻结请求. 薄壁和其它 Draw 保留各自回执, 不改变整帧档位.
+                    plan.dispersionQuality = draw.dispersionQuality;
+                }
             }
         };
         collect(view, false);

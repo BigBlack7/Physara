@@ -44,6 +44,7 @@ namespace Physara::Scene
         std::optional<float> thicknessFactor; ///< mesh 空间长度, 显式零使用薄壁.
         std::optional<std::array<float, 3>> attenuationColor; ///< 线性透过率.
         std::optional<Asset::VolumeDistance> attenuationDistance; ///< 未设继承源值, 已设的值可表示无限.
+        std::optional<float> dispersion; ///< 原始 20/Abbe, 显式零关闭色散.
 
         bool operator==(const MaterialOverride &) const = default;
     };
@@ -111,6 +112,7 @@ namespace Physara::Scene
         bool iridescence{}; ///< 当前有效因子及厚度来源可产生非零薄膜, 需要薄膜颜色角色.
         bool transmission{}; ///< 当前有效材质可能透射, 需要折射后段.
         bool volume{}; ///< 采样前有透射份额且厚度因子为正. Draw 再按世界变换决定实际角色.
+        bool volumeRecipe{}; ///< 源保留体积或有合法体积覆盖, 可编辑色散, 含暂时无效果的配方.
     };
 
     /// @brief 从固定模型解析已验证的稀疏覆盖. value 为空时解析标准源材质.

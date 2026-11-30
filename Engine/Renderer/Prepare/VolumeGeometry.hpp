@@ -53,7 +53,7 @@ namespace Physara::Renderer::Detail
         for (glm::length_t axis = 0; axis < 3; ++axis)
         {
             const auto length = glm::length(worldLinear[axis]);
-            const auto scale = Asset::NarrowVolumeLength(length);
+            const auto scale = Asset::NarrowNonnegativeFloat(length);
             if (!scale || *scale < std::numeric_limits<float>::min())
             {
                 result.fallback = VolumeFallback::PathRange;
@@ -80,6 +80,7 @@ namespace Physara::Renderer::Detail
         std::array<double, 3> maximum;
 
         /// @brief 用线性 G 与单位折射向量分量的上界扩展入口包围盒. 端点向外舍入.
+        /// 三个波段各自的方向分量都在 [-1, 1] 内, 一份盒即可筛选能到达任一出口的局部灯.
         [[nodiscard]] static VolumeExitBounds FromEntrance(const Scene::Bounds &entrance,
             const VolumeTransform &volume, float thickness) noexcept
         {

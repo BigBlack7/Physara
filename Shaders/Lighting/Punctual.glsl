@@ -89,15 +89,10 @@ LightIncident ResolveIncident(ForwardLight light, bool directional, LightingSurf
 
 #ifdef PHYSARA_VOLUME
 // 非零路径独立从出口检查灯范围、角衰减及可见性. 入口只留给基底反射和漫反射.
-vec3 EvaluateVolumeDirect(ForwardLight light, uint lightIndex, bool directional, PixelParams pixel,
-                          SurfaceGeometry geometry, vec3 viewDirection, LightingSurface exitSurface,
-                          VolumePath volume, float exposureMantissa, int exposureExponent)
+vec3 EvaluateVolumeDirectAt(ForwardLight light, uint lightIndex, bool directional, PixelParams pixel,
+                            SurfaceGeometry geometry, vec3 viewDirection, LightingSurface exitSurface,
+                            float roughness, VolumePaths volume, float exposureMantissa, int exposureExponent)
 {
-    if (dot(geometry.facingGeometricNormal, viewDirection) <= 0.0 ||
-        dot(geometry.shadingNormal, viewDirection) <= 0.0)
-    {
-        return vec3(0.0);
-    }
     LightIncident incident = ResolveIncident(light, directional, exitSurface);
     vec3 L = incident.direction;
     float cosine = clamp(-dot(geometry.shadingNormal, L), 0.0, 1.0);
@@ -113,10 +108,33 @@ vec3 EvaluateVolumeDirect(ForwardLight light, uint lightIndex, bool directional,
     float intensityMantissa = frexp(light.intensity, intensityExponent);
     float weight = (cosine * incident.attenuation) * (intensityMantissa * exposureMantissa) /
         (incident.distanceMantissa * incident.distanceMantissa);
-    vec3 btdf = EvaluateThinBtdf(pixel, geometry.shadingNormal, viewDirection, L, cosine);
+    vec3 btdf = EvaluateThinBtdf(pixel, geometry.shadingNormal, viewDirection, L, cosine, roughness);
     // Beer-Lambert 的指数与灯强、距离和曝光同次交付. 单独生成透过率会丢失强光仍可补偿的值.
     return ScaleWorkingLight(btdf * light.color * weight * volume.attenuationMantissa,
         volume.attenuationExponent + (intensityExponent + exposureExponent - 2 * incident.distanceExponent));
+}
+
+// 保留全灯表的一次遍历. 色散只改变该灯的透射出口和粗糙度, 入口反射由外层继续处理.
+vec3 EvaluateVolumeDirect(ForwardLight light, uint lightIndex, bool directional, PixelParams pixel,
+                          SurfaceGeometry geometry, vec3 viewDirection, LightingSurface surface,
+                          VolumePaths volume, float exposureMantissa, int exposureExponent)
+{
+    if (dot(geometry.facingGeometricNormal, viewDirection) <= 0.0 ||
+        dot(geometry.shadingNormal, viewDirection) <= 0.0)
+    {
+        return vec3(0.0);
+    }
+    vec3 center = EvaluateVolumeDirectAt(light, lightIndex, directional, pixel, geometry, viewDirection,
+        VolumeExit(surface, volume.center), volume.roughness.y, volume, exposureMantissa, exposureExponent);
+    if (!volume.dispersive)
+    {
+        return center;
+    }
+    float red = EvaluateVolumeDirectAt(light, lightIndex, directional, pixel, geometry, viewDirection,
+        VolumeExit(surface, volume.red), volume.roughness.x, volume, exposureMantissa, exposureExponent).r;
+    float blue = EvaluateVolumeDirectAt(light, lightIndex, directional, pixel, geometry, viewDirection,
+        VolumeExit(surface, volume.blue), volume.roughness.z, volume, exposureMantissa, exposureExponent).b;
+    return vec3(red, center.g, blue);
 }
 #endif
 
@@ -125,7 +143,7 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
                     SurfaceGeometry geometry, vec3 viewDirection, LightingSurface surface,
                     float exposureMantissa, int exposureExponent, SpecularCompensation specularCompensation
 #ifdef PHYSARA_VOLUME
-                    , VolumePath volume
+                    , VolumePaths volume
 #endif
                     )
 {
@@ -138,7 +156,7 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
     if (volume.hasPath)
     {
         exitRadiance = EvaluateVolumeDirect(light, lightIndex, directional, pixel, geometry, viewDirection,
-            VolumeExit(surface, volume), volume, exposureMantissa, exposureExponent);
+            surface, volume, exposureMantissa, exposureExponent);
     }
 #endif
     LightIncident incident = ResolveIncident(light, directional, surface);
@@ -210,7 +228,8 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
 #ifdef PHYSARA_TRANSMISSION
     if (transmitted)
     {
-        vec3 btdf = EvaluateThinBtdf(pixel, geometry.shadingNormal, viewDirection, L, backCosine);
+        vec3 btdf = EvaluateThinBtdf(pixel, geometry.shadingNormal, viewDirection, L, backCosine,
+                                     pixel.transmissionRoughness);
         return ScaleWorkingLight(btdf * light.color * weight,
                                  intensityExponent + exposureExponent - 2 * distanceExponent);
     }
@@ -262,7 +281,7 @@ vec3 EvaluateLightingPrefix(PixelParams pixel, SurfaceGeometry geometry, vec3 vi
                             LightingSurface surface, vec3 preExposedEmission, SpecularCompensation specularCompensation,
                             uint count, out float exposure, out int exponent
 #ifdef PHYSARA_VOLUME
-                            , VolumePath volume
+                            , VolumePaths volume
 #endif
                             )
 {
@@ -285,7 +304,7 @@ vec3 EvaluateLightingPrefix(PixelParams pixel, SurfaceGeometry geometry, vec3 vi
 vec3 EvaluateLighting(PixelParams pixel, SurfaceGeometry geometry, vec3 viewDirection, LightingSurface surface,
                       vec3 preExposedEmission, SpecularCompensation specularCompensation
 #ifdef PHYSARA_VOLUME
-                      , VolumePath volume
+                      , VolumePaths volume
 #endif
                       )
 {

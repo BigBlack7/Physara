@@ -183,6 +183,14 @@ namespace Physara::Shader
         std::optional<ResourceAddress> sampler;
     };
 
+    /// @brief 直接读取且参与体积片元输出的 ABI 字段. field 为缓冲块或记录内的声明下标.
+    struct BufferMemberRead
+    {
+        ResourceAddress resource;
+        std::uint32_t field;
+        bool operator==(const BufferMemberRead &) const noexcept = default;
+    };
+
     /// @brief 一阶段的最终 SPIR-V 与活动反射, entry/stage 必须和 IR 入口一致.
     /// @note words 满足 uint32_t 对齐, 字节借用仅在拥有者存活且容器未失效期间有效.
     struct ShaderModule
@@ -196,6 +204,7 @@ namespace Physara::Shader
         std::vector<IoReflection> outputs;
         std::array<std::uint32_t, 3> localSize{};
         std::vector<SampledPair> sampledPairs; ///< 从最终 IR 推导, 不读取文件中的配对声明.
+        std::vector<BufferMemberRead> bufferMemberReads; ///< 从最终片元的输出依赖推导, 供体积角色准入.
     };
 
     /// @brief 与编译环境寿命独立的 CPU 包, ABI 标识完整声明及布局, contentHash 标识完整构建输入.

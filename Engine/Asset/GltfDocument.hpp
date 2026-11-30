@@ -48,6 +48,8 @@ namespace Physara::Asset::Gltf
         /// @brief 严格读取所需类型; Text 借用原树, 数值必须有限且能由目标类型表达.
         [[nodiscard]] std::string_view Text() const;
         [[nodiscard]] double Number() const;
+        /// @brief 非零 JSON 尾数在解析为 double 时已下溢到零. 缺席和字面零均返回 false.
+        [[nodiscard]] bool NumberUnderflowed() const noexcept;
         [[nodiscard]] float Float() const;
         [[nodiscard]] bool Boolean() const;
         [[nodiscard]] std::uint32_t Index() const;

@@ -163,6 +163,7 @@ namespace Physara::Asset::Gltf
         const auto iridescence = extensions.Field("KHR_materials_iridescence");
         const auto transmission = extensions.Field("KHR_materials_transmission");
         const auto volume = extensions.Field("KHR_materials_volume");
+        const auto dispersion = extensions.Field("KHR_materials_dispersion");
         const auto coatNormal = clearcoat.Field("clearcoatNormalTexture");
         unlit.Object();
         ior.Object();
@@ -374,7 +375,7 @@ namespace Physara::Asset::Gltf
             float thickness = 0;
             if (const auto thicknessField = volume.Field("thicknessFactor"))
             {
-                const auto length = NarrowVolumeLength(thicknessField.Number());
+                const auto length = NarrowNonnegativeFloat(thicknessField.Number());
                 if (!length)
                 {
                     thicknessField.Error("Volume thickness must be a representable nonnegative mesh length");
@@ -384,7 +385,7 @@ namespace Physara::Asset::Gltf
             VolumeDistance distance;
             if (const auto distanceField = volume.Field("attenuationDistance"))
             {
-                distance.meters = NarrowVolumeLength(distanceField.Number());
+                distance.meters = NarrowNonnegativeFloat(distanceField.Number());
                 if (!distance.meters || *distance.meters == 0)
                 {
                     distanceField.Error("Volume attenuation distance must be a representable positive length in meters");
@@ -418,6 +419,47 @@ namespace Physara::Asset::Gltf
                 material.thicknessFactor = thickness;
                 material.attenuationColor = color;
                 material.attenuationDistance = distance;
+            }
+        }
+
+        if (dispersion)
+        {
+            // 零色散也保留声明身份. 先检查排斥和字段值, 再按上一步实际保留的体积决定依赖是否成立.
+            dispersion.Object();
+            if (unlit || specularGlossiness)
+            {
+                dispersion.Error(
+                    "Dispersion cannot be combined with KHR_materials_unlit or KHR_materials_pbrSpecularGlossiness");
+            }
+            const auto input = dispersion.Field("dispersion");
+            const auto strength = input ? NarrowNonnegativeFloat(input.Number()) : std::optional{0.f};
+            if (!strength || input.NumberUnderflowed())
+            {
+                input.Error(DispersionValueReason);
+            }
+            if (material.hasVolumeExtension)
+            {
+                material.hasDispersionExtension = true;
+                material.dispersion = *strength;
+            }
+            else
+            {
+                if (m_Record.declaredExtensions[std::size_t(ModelExtension::Dispersion)] ==
+                    ModelExtensionDeclaration::Required)
+                {
+                    dispersion.Error(DispersionDependencyReason, AssetError::UnsupportedModel);
+                }
+                if (unsupportedBlendFallback())
+                {
+                    dispersion.Error("Dispersion has no supported fallback for this BLEND material",
+                                     AssetError::UnsupportedModel);
+                }
+                material.dispersionSourceOmitted = true;
+                m_Record.supportReport.Append(m_Record.supportReport.View().empty() ? "" : "\n");
+                m_Record.supportReport.Append(dispersion.Location());
+                m_Record.supportReport.Append(": ");
+                m_Record.supportReport.Append(DispersionDependencyReason);
+                m_Record.supportReport.Append("; optional dispersion omitted");
             }
         }
 

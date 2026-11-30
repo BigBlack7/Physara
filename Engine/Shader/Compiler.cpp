@@ -451,7 +451,7 @@ namespace Physara::Shader
                     }
                     try
                     {
-                        ReflectModule(module, interfaceInput.schema);
+                        ReflectModule(module, interfaceInput.schema, package.productName);
                     }
                     catch (const BuildError &error)
                     {

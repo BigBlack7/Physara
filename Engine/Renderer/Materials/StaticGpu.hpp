@@ -544,6 +544,7 @@ namespace Physara::Renderer::Detail
         MaterialColorProfile color{}; ///< 当前 Draw 使用的色角色, 与表面路由独立.
         bool iorSpecularBase{}; ///< 组合颜色使用的基底, 随 Draw 冻结供已接受事实读取.
         VolumeFallback volumeFallback{};
+        std::optional<DispersionQuality> dispersionQuality; ///< 仅可用体积且波段可区分时记录冻结档位.
     };
 
     /// @brief 相邻兼容状态的一次 indexed indirect 调用, 使用本 View 的实例块及参数区段.

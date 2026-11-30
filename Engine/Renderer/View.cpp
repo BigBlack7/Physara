@@ -112,7 +112,7 @@ namespace Physara::Renderer
         return RenderedMaterialColor{program, m_LitLayerFrame->submission,
             draw->profile == MaterialColorProfile::IridescenceClearcoat, draw->profile,
             draw->iorSpecularBase, draw->unlit, m_LitLayerFrame->path, m_LitLayerFrame->shaderGeneration,
-            draw->sortedAlphaBlend, draw->volumeFallback};
+            draw->sortedAlphaBlend, draw->volumeFallback, draw->dispersionQuality};
     }
 
     static constexpr std::size_t PixelBytes = 4;
@@ -139,6 +139,10 @@ namespace Physara::Renderer
         if (!ValidOpaquePath(requests.opaquePath))
         {
             return Core::BoundedText("Invalid mainView.requested.opaquePath");
+        }
+        if (requests.dispersionQuality > DispersionQuality::Rgb)
+        {
+            return Core::BoundedText("Invalid mainView.requested.dispersionQuality");
         }
         if (!Scene::IsValidPose(requests.cameraPose))
         {
@@ -626,9 +630,10 @@ namespace Physara::Renderer
             {
                 ++m_CameraRevision;
             }
-            // AA 改动不推进像素比例代或几何相机代. 文档代使同尺寸的旧场景候选不能通过 Publish.
+            // 画质改动使用文档代, 使同尺寸的旧场景候选不能通过 Publish.
             if (m_Document.physicalCamera != update.m_Value.physicalCamera ||
-                m_Document.antiAliasing != update.m_Value.antiAliasing)
+                m_Document.antiAliasing != update.m_Value.antiAliasing ||
+                m_Document.dispersionQuality != update.m_Value.dispersionQuality)
             {
                 m_Reason = ViewSettingReason::SubmissionPending;
             }
@@ -677,13 +682,34 @@ namespace Physara::Renderer
         return m_Accepted && m_Accepted->scene ? &*m_Accepted->scene : nullptr;
     }
 
-    // 只更新待确认状态的原因, 已接受的请求继续报告有效.
+    const RenderedScene *View::CurrentScenePreview(const Scene::Scene &scene) const noexcept
+    {
+        const auto *accepted = AcceptedScenePreview();
+        const auto revisions = scene.Versions();
+        // 隐藏视口可以保留相同的输入和票据. 只有视口交付就绪时, 这份回执才可作为当前画面展示.
+        if (m_Reason != ViewSettingReason::None || !accepted || accepted->scene != scene.Id() ||
+            accepted->contentRevision != revisions.renderContent ||
+            accepted->documentRevision != m_DocumentRevision ||
+            accepted->shadowRequestRevision != m_ShadowRequestRevision || accepted->mode != m_Preview ||
+            accepted->camera.cutRevision != m_CameraCutRevision)
+        {
+            return nullptr;
+        }
+        if (!m_Document.cameraEntityId)
+        {
+            return accepted->camera.entity ? nullptr : accepted;
+        }
+        // 纯实体相机编辑只推进 Scene 相机代. 同名相机重建时还须匹配实体代.
+        const auto camera = scene.FindCamera(*m_Document.cameraEntityId);
+        return camera && accepted->camera.entity == camera->entity &&
+            accepted->camera.sceneCameraRevision == revisions.camera ? accepted : nullptr;
+    }
+
+    // 无帧槽或没有布局时, 本轮可报告视口等待. 路径候选会在进入准备后再报告自己的状态.
     void View::Defer(ViewSettingReason reason) noexcept
     {
-        if (m_Reason != ViewSettingReason::None)
-        {
-            m_Reason = reason;
-        }
+        m_Reason = reason;
+        m_OpaquePreparationReported = false;
     }
 
     ViewSettingReason View::CheckViewport(const std::optional<ViewportRequest> &request, ViewportUse use) const noexcept
@@ -711,17 +737,19 @@ namespace Physara::Renderer
     std::variant<PreparedViewOutput, Core::BoundedText> View::PrepareDiagnostic(const PreparedView &prepared,
                                                                           std::size_t remainingUploadBytes)
     {
-        PreparedViewOutput outputs;
-        if (prepared.reason == ViewSettingReason::LayoutPending || prepared.view != m_Id ||
-            prepared.requestRevision != m_RequestRevision || prepared.cameraRevision != m_CameraRevision)
+        if (prepared.view != m_Id)
         {
-            Defer(ViewSettingReason::LayoutPending);
-            return outputs;
+            return PreparedViewOutput{};
+        }
+        if (prepared.requestRevision != m_RequestRevision || prepared.cameraRevision != m_CameraRevision)
+        {
+            return Unavailable(ViewSettingReason::LayoutPending);
         }
         if (prepared.reason != ViewSettingReason::None)
         {
             return Unavailable(prepared.reason);
         }
+        PreparedViewOutput outputs;
         outputs.m_RequestRevision = prepared.requestRevision;
         outputs.m_CameraRevision = prepared.cameraRevision;
         outputs.m_Scale = m_Document.renderScale;
@@ -805,7 +833,8 @@ namespace Physara::Renderer
                 prepared.scene.scene, prepared.scene.contentRevision, prepared.opaquePath, prepared.preview,
                 prepared.layouts, camera.entity, camera.cutRevision, camera.renderClipFromView[0],
                 camera.renderClipFromView[5],
-                camera.nearPlane, camera.renderFar, camera.orthographic, shadows, environment, production});
+                camera.nearPlane, camera.renderFar, camera.orthographic, shadows, environment, production,
+                layerDraws ? layerDraws->dispersionQuality : std::nullopt});
             // 兼容性比较包含本路实际写入表面, HDR 和阴影的程序摘要. 未被选用的角色换代不影响比较.
             // 此处只借用上一笔接受票据. Publish 接受本轮显示色后才替换生产记录.
             if (m_AcceptedOpaquePlan && m_AcceptedOpaquePlan->key == *outputs.m_OpaquePlan)

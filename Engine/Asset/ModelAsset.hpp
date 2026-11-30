@@ -4,6 +4,7 @@
 /// @brief glTF 静态模型的拥有型 CPU 数据. 索引只在所属模型版本内有效.
 /// sourceIndex/sourceSlot 保留源文件身份, 其它索引指向本记录的紧凑表; 不引用解析器或 GPU 对象.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -142,14 +143,14 @@ namespace Physara::Asset
     enum class ModelExtension : std::uint8_t
     {
         PunctualLights, Unlit, EmissiveStrength, TextureTransform, Ior, Specular, Clearcoat, Sheen,
-        Anisotropy, Iridescence, SpecularGlossiness, Transmission, Volume, Count
+        Anisotropy, Iridescence, SpecularGlossiness, Transmission, Volume, Dispersion, Count
     };
 
     inline constexpr std::array<std::string_view, static_cast<std::size_t>(ModelExtension::Count)> ModelExtensionNames{
         "KHR_lights_punctual", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_texture_transform",
         "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_materials_sheen",
         "KHR_materials_anisotropy", "KHR_materials_iridescence", "KHR_materials_pbrSpecularGlossiness",
-        "KHR_materials_transmission", "KHR_materials_volume"};
+        "KHR_materials_transmission", "KHR_materials_volume", "KHR_materials_dispersion"};
 
     enum class ModelExtensionDeclaration : std::uint8_t { Absent, Optional, Required };
 
@@ -177,6 +178,8 @@ namespace Physara::Asset
     enum class TransmissionConflict : std::uint8_t { None, Blend, Layers };
 
     inline constexpr char VolumeDependencyReason[] = "Volume requires supported transmission on the same material";
+    inline constexpr char DispersionDependencyReason[] = "Dispersion requires supported volume on the same material";
+    inline constexpr char DispersionValueReason[] = "Dispersion must be a representable nonnegative float";
 
     /// @brief 世界空间的衰减距离, 单位为米. 无有限值表示无限距离.
     struct VolumeDistance
@@ -186,15 +189,29 @@ namespace Physara::Asset
         bool operator==(const VolumeDistance &) const = default;
     };
 
-    /// @brief 校验源或文档中的长度, 保留零与非零的物理含义. 距离调用方还须排除零.
-    [[nodiscard]] inline std::optional<float> NarrowVolumeLength(double length) noexcept
+    /// @brief 先校验宽值, 避免缩窄把无效数值当成零或丢失正值的含义.
+    [[nodiscard]] inline std::optional<float> NarrowNonnegativeFloat(double value) noexcept
     {
-        if (!(length >= 0 && length <= std::numeric_limits<float>::max()))
+        if (!(value >= 0 && value <= std::numeric_limits<float>::max()))
         {
             return std::nullopt;
         }
-        const auto narrowed = static_cast<float>(length);
-        return length > 0 && narrowed == 0 ? std::nullopt : std::optional{narrowed};
+        const auto narrowed = static_cast<float>(value);
+        return value > 0 && narrowed == 0 ? std::nullopt : std::optional{narrowed};
+    }
+
+    /// @brief 从已校验的中心 IOR 和 20/Abbe 派生红、蓝端点, 绿端点仍用输入 IOR.
+    /// @note Khronos RGB 近似. 兼容 IOR 保持原值, 红端至少为 1, 蓝端按 FP32 范围交付.
+    [[nodiscard]] inline std::array<float, 2> DispersionIorEndpoints(float ior, float dispersion) noexcept
+    {
+        if (ior <= 1 || dispersion == 0)
+        {
+            return {ior, ior};
+        }
+        const double center = ior;
+        const double spread = (center - 1) * 0.025 * dispersion;
+        return {static_cast<float>(std::max(1.0, center - spread)),
+                static_cast<float>(std::min(double(std::numeric_limits<float>::max()), center + spread))};
     }
 
     /// @brief 无金属度图且金属因子为 1 时没有介质份额. 有图时保留可能透射的颜色需求.
@@ -301,6 +318,9 @@ namespace Physara::Asset
         VolumeDistance attenuationDistance;
         bool hasVolumeExtension = false; ///< 保留的源声明, 包含未产生体积响应的合法值.
         bool volumeSourceOmitted = false; ///< 源透射依赖不可用导致的可选扩展省略.
+        float dispersion{}; ///< 标准无量纲 20/Abbe, 保留原始输入供实例继承.
+        bool hasDispersionExtension = false; ///< 已校验并保留的源声明, 包含无活动效果.
+        bool dispersionSourceOmitted = false; ///< 可选声明缺少可用的同材质体积依赖.
         bool hasEmissiveStrengthExtension = false; ///< 显式使用标准发射强度, 含无活动发射的材质.
     };
 

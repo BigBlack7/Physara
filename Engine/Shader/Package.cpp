@@ -88,16 +88,17 @@ namespace Physara::Shader
         }
     }
 
-    // 从最终 IR 重建活动反射并核对文件字段. 采样对只从这次反射交付, 不参与文件格式.
-    static std::vector<SampledPair> CheckModuleReflection(const ShaderModule &module, const InterfaceSchema &expected)
+    // 从最终 IR 重建活动反射并核对文件字段. 采样对及直接字段读取只从这次反射交付.
+    static ShaderModule CheckModuleReflection(const ShaderModule &module, const InterfaceSchema &expected,
+                                              std::string_view product)
     {
         auto reflected = module;
-        ReflectModule(reflected, expected);
+        ReflectModule(reflected, expected, product);
         RequirePackage(Json(reflected.resources) == Json(module.resources) &&
                            Json(reflected.inputs) == Json(module.inputs) &&
                            Json(reflected.outputs) == Json(module.outputs) && reflected.localSize == module.localSize,
                        "Package metadata does not describe its final IR.");
-        return std::move(reflected.sampledPairs);
+        return reflected;
     }
 
     // 文件整数显式按小端逐字节编码/解码, 不依赖宿主布局或对未对齐字节强转; 范围由上层证明.
@@ -138,7 +139,7 @@ namespace Physara::Shader
         std::size_t payloadBytes = 0;
         for (const auto &module : package.modules)
         {
-            static_cast<void>(CheckModuleReflection(module, expected));
+            static_cast<void>(CheckModuleReflection(module, expected, package.productName));
             modules.push_back({{"stage", StageName(module.stage)},
                                {"entry", module.entry},
                                {"source", module.sourcePath},
@@ -326,7 +327,7 @@ namespace Physara::Shader
         CheckPackageIdentity(package, expected);
         for (auto &module : package.modules)
         {
-            module.sampledPairs = CheckModuleReflection(module, expected);
+            module = CheckModuleReflection(module, expected, package.productName);
         }
         return package;
     }

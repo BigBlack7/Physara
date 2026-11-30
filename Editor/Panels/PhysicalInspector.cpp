@@ -163,6 +163,30 @@ namespace Physara::Editor::Detail
         }
     }
 
+    /// @brief 以宽值检查色散草稿. 显式零和还原继承沿同一字段事务提交.
+    static void DrawDispersion(SurfaceTarget target, const Scene::MaterialOverride &overrides,
+                               float effective, WorkspaceFrame &frame)
+    {
+        constexpr auto label = "Dispersion (20/Abbe)";
+        constexpr auto field = &Scene::MaterialOverride::dispersion;
+        if (const auto draft = ConfirmNumber<double>(label, double(effective), frame))
+        {
+            const auto next = Asset::NarrowNonnegativeFloat(*draft);
+            if (!next)
+            {
+                frame.physicalInputError.emplace(Asset::DispersionValueReason);
+            }
+            else if (*next != effective || !overrides.dispersion)
+            {
+                frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<float>{field, next}}, label});
+            }
+        }
+        if (RestoreInherited(label, overrides.dispersion.has_value()))
+        {
+            frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<float>{field, std::nullopt}}, label});
+        }
+    }
+
     /// @brief 按线性 RGB 确认单通道草稿. 一次编辑提交完整有效颜色, 并可恢复整项继承.
     static void DrawAttenuationColor(SurfaceTarget target, const Scene::MaterialOverride &overrides,
                                      std::array<float, 3> effective, WorkspaceFrame &frame)
@@ -444,6 +468,10 @@ namespace Physara::Editor::Detail
         {
             ImGui::TextWrapped("Source volume omitted. %s.", Asset::VolumeDependencyReason);
         }
+        if (material.dispersionSourceOmitted)
+        {
+            ImGui::TextWrapped("Source dispersion omitted. %s.", Asset::DispersionDependencyReason);
+        }
     }
 
     /// @brief 同时展示已接受的视口输出、当前 View 的准备状态和选中目标的正常颜色回执.
@@ -458,10 +486,7 @@ namespace Physara::Editor::Detail
         const auto *current = view.AcceptedScenePreview();
         const auto last = view.LastLayerColor(target);
         const bool sameScene = current && current->scene == scene.Id();
-        const bool matchesRequest = sameScene &&
-            current->contentRevision == scene.Versions().renderContent &&
-            current->documentRevision == view.DocumentRevision() && current->mode == preview &&
-            current->shadowRequestRevision == view.ShadowRequestRevision();
+        const bool matchesRequest = view.CurrentScenePreview(scene) != nullptr;
         const bool displaysShadow = sameScene && (current->directionalCascades || current->localShadow);
         const bool displaysDiagnostic = sameScene && (displaysShadow || !Renderer::IsLitPreview(current->mode));
         // 回退路径也能为当前文档代提交正常颜色. 查询目标参绘结果时使用回执中的路径和票据.
@@ -498,7 +523,15 @@ namespace Physara::Editor::Detail
         }
         else if (litPreview && !requestsShadow && (!matchesColorPlan || current->opaquePath != status.requested))
         {
-            ImGui::TextUnformatted("Waiting for a matching normal color frame.");
+            const auto reason = view.Settings().reason;
+            if (reason == Renderer::ViewSettingReason::None)
+            {
+                ImGui::TextUnformatted("Waiting for a matching normal color frame.");
+            }
+            else
+            {
+                ImGui::TextWrapped("View color preparation - %s", ViewStatus(reason));
+            }
         }
 
         // 跳过项属于实际接受的颜色计划. 路径请求的失败不改变它的目标、路径或票据归属.
@@ -538,6 +571,12 @@ namespace Physara::Editor::Detail
             if (last->volumeFallback == Renderer::VolumeFallback::PathRange)
             {
                 ImGui::TextUnformatted("Volume fell back to thin transmission because the world path is out of range.");
+            }
+            if (last->dispersionQuality)
+            {
+                const bool currentDispersion = matchesColorPlan && last->submission == current->submission;
+                ImGui::Text("%s dispersion - %s", currentDispersion ? "Effective" : "Last accepted",
+                    *last->dispersionQuality == Renderer::DispersionQuality::Rgb ? "RGB" : "Single IOR");
             }
         }
     }
@@ -628,6 +667,10 @@ namespace Physara::Editor::Detail
                     DrawVolumeThickness(target, sparse, value.thicknessFactor, frame);
                     DrawAttenuationColor(target, sparse, value.attenuationColor, frame);
                     DrawAttenuationDistance(target, sparse, value.attenuationDistance, frame);
+                    if (effective->volumeRecipe)
+                    {
+                        DrawDispersion(target, sparse, value.dispersion, frame);
+                    }
                     ImGui::TextWrapped("Volume approximates the world path through a closed mesh. "
                                        "Nonuniform scale uses an approximation.");
                     if (!effective->volume)

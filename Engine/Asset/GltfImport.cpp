@@ -51,6 +51,10 @@ namespace Physara::Asset
         set(Extension::Transmission, material.hasTransmissionExtension, transmissionActive,
             material.transmissionSourceFallback != TransmissionConflict::None);
         set(Extension::Volume, material.hasVolumeExtension, volumeActive, material.volumeSourceOmitted);
+        // 与 GPU 材质行使用同一组 FP32 端点. 源几何能否在某个 View 以体积参绘, 由 Draw 单独判断.
+        const auto dispersionIors = DispersionIorEndpoints(material.ior, material.dispersion);
+        set(Extension::Dispersion, material.hasDispersionExtension, volumeActive && dispersionIors[0] != dispersionIors[1],
+            material.dispersionSourceOmitted);
         if (material.hasSpecularGlossinessExtension)
         {
             result[std::size_t(Extension::SpecularGlossiness)] = Support::Omitted;
