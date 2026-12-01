@@ -5,9 +5,13 @@
 <a id="dev-d14"></a>
 ## D14 · 接入屏幕空间遮蔽、接触阴影与 SSR
 
-**性质：** 基线。**入口：** [D13](D12-D13-Materials.md#dev-d13) 的阶段出口通过。
+**性质：** 基线。**入口：** [D13 阶段出口](D12-D13-Materials.md#d13-exit) 已通过，首个工作包为 [D14-T01](#d14-t01)。 [入口证据](../../openspec/changes/archive/2026-12-01-integrate-static-transparency/tasks.md#final-verification)
 
 **阶段目标：** 在完整表面上接入三路径共享屏幕效果，并随 SSR 首次建立独立 ReflectionHdr 与成对历史深度。
+
+<a id="d14-development-tier"></a>
+
+**A 开发档位建议 M（GPT-6.2 Astra，`high`）。** T01 的完整表面和深度层级共同支撑 SAO、接触阴影与 SSR。T04 首次建立 `ReflectionHdr` 及配对历史深度、相机和曝光，需要在三条路径上验证生产身份、资源生命周期与失效退路。实际调度由维护者确定。 [开发档位依据](AgentModels.md#development-tier)
 
 <a id="d14-t01"></a>
 ### D14-T01 · 建立深度层级和共同屏幕输入

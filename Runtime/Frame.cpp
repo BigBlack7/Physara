@@ -218,7 +218,7 @@ namespace Physara::Runtime
         bool viewportPublished = false; ///< 仅完整正常图采样并实际发布时确认输入映射.
         ViewId rejectedView; ///< 私有 Pass 失败或单路图容量拒绝所对应的 View.
         bool surfacePreviewPublished = false; ///< 仅在匹配普通主 View 的完整正常回执上成立.
-        bool graphCapacityRejected = false; ///< 仅在 Open 前拒绝了编译或池容量.
+        bool sceneCapacityRejected = false; ///< 仅在 Open 前拒绝了场景图、资源池或上传容量.
     };
 
     // 在离开图/准备作用域前复制阶段和原始 RHI 首错, 不让诊断借用图字符串或 arena.
@@ -682,12 +682,15 @@ namespace Physara::Runtime
         const auto publishView = [&](View &owner, PreparedViewOutput &candidate, TextureId color,
                                      const ForwardOutput *produced)
         {
-            // 场景出口须能追溯到本槽的程序表. View 还要用导出纹理和票据确认自己的请求版本.
-            // 主视口与离屏可共用提交票据. 各自的图出口与路径一致后才把纹理交给所属 View.
+            // 两路可共用提交票据. 先按本图的显示版本找导出, 再用生产源的渲染栅格核对场景候选.
+            // Publish 另查 View 的请求代和导出的显示尺寸. 任一边界拒绝时, 已接受的颜色仍属原票据.
             const auto *output = FindTextureExport(*execution, color);
             const auto *planned = candidate.Color();
             if (planned && planned->scene &&
-                (!produced || produced->source.view != owner.Id() || produced->source.scene != planned->scene->scene ||
+                (!produced || produced->displayColor != color ||
+                 produced->source.view != owner.Id() || produced->source.scene != planned->scene->scene ||
+                 produced->source.contentRevision != planned->scene->contentRevision ||
+                 produced->source.layout != planned->scene->renderLayout ||
                  produced->source.opaquePath != planned->scene->opaquePath ||
                  planned->scene->shaderGeneration != slot.forward.ShaderGeneration()))
             {
@@ -819,7 +822,7 @@ namespace Physara::Runtime
             status = AttemptStatus::RebuildWithMainView;
         }
         auto result = Failed(host, status, pool ? "Frame.GraphPool" : "Frame.Compile", error.description);
-        result.graphCapacityRejected = capacity;
+        result.sceneCapacityRejected = capacity;
         if (pool || capacity)
         {
             result.viewportReason = ViewSettingReason::SceneOutputUnavailable;
@@ -837,11 +840,10 @@ namespace Physara::Runtime
 
     /// @brief 容量可随对端计划或票据完成而恢复. 报告本轮路径原因, 保留下轮尝试该路径的资格.
     static void ReportSceneCapacityRejection(View &owner, const PreparedViewOutput &output,
-                                             const Core::BoundedText *detail) noexcept
+                                             ViewSettingReason reason, const Core::BoundedText *detail) noexcept
     {
         assert(output.Color() && output.Color()->scene && !output.IsRetained());
         const auto &scene = *output.Color()->scene;
-        constexpr auto reason = ViewSettingReason::SceneOutputUnavailable;
         if (scene.opaquePath == owner.RequestedOpaquePath() && IsLitPreview(scene.mode) &&
             !scene.directionalCascades && !scene.localShadow)
         {
@@ -995,14 +997,25 @@ namespace Physara::Runtime
             if ((admission == Platform::UploadAdmission::Pending || admission == Platform::UploadAdmission::ExceedsLimit) &&
                 (liveSceneUpload || IsLivePass(plan, declared.diagnosticUpload)))
             {
-                // 只在尚未开放列表时移除视口生产者, 重新为实际存活的 UI 写入准入.
-                if (admission == Platform::UploadAdmission::Pending)
+                // 合图失败后保留两路准备值. 单路图用写入的真实存活顺序重新计算共享资源和 UI 的额度.
+                const bool waiting = admission == Platform::UploadAdmission::Pending;
+                const auto reason = waiting ? ViewSettingReason::UploadPending :
+                    declared.scene ? ViewSettingReason::SceneUploadLimit : ViewSettingReason::DiagnosticBudget;
+                AttemptResult result{
+                    .status = sceneCount == ForwardViewCount ? AttemptStatus::RebuildWithMainView :
+                                                               AttemptStatus::RebuildWithoutViewport,
+                    .viewportReason = reason,
+                    .sceneCapacityRejected = liveSceneUpload};
+                if (!waiting)
                 {
-                    return {AttemptStatus::RebuildWithoutViewport, {}, {}, ViewSettingReason::UploadPending};
+                    result.error.emplace("Viewport and UI uploads exceed the Graphics list limit");
                 }
-                return {AttemptStatus::RebuildWithoutViewport,
-                        Core::BoundedText("Viewport and UI uploads exceed the Graphics list limit"), {},
-                        declared.scene ? ViewSettingReason::SceneUploadLimit : ViewSettingReason::DiagnosticBudget};
+                if (liveSceneUpload && sceneCount == 1)
+                {
+                    result.rejectedView = declared.scene->views[selected[MainViewIndex] ? MainViewIndex :
+                                                                  OffscreenViewIndex]->source.view;
+                }
+                return result;
             }
             if (admission == Platform::UploadAdmission::Pending)
             {
@@ -1624,7 +1637,7 @@ namespace Physara::Runtime
         // 本次取得已证明同槽上次工作完成. 后续失败分支只检查本轮是否真的提交过前缀.
         slot.lastSubmission = 0;
         slot.diagnosticUploadBytes = 0;
-        bool retryingMainView = false;
+        auto combinedAdmissionReason = ViewSettingReason::None;
         // 此错误属于当前选中的 View 组合. 有值时该组合只尝试无预览图, 换组前先保存原因再清空.
         std::optional<Core::BoundedText> previewAdmissionError;
         for (;;)
@@ -1647,25 +1660,26 @@ namespace Physara::Runtime
             }
             if (attempt.status == AttemptStatus::RebuildWithMainView)
             {
-                assert(selectedOffscreen && attempt.error && slot.lastSubmission == 0);
+                assert(selectedOffscreen && attempt.viewportReason != ViewSettingReason::None && slot.lastSubmission == 0);
                 // 保留合图拒绝顺序和离屏准备. 去掉离屏后, 主路以自己的图重新核对可选预览.
                 remember(previewAdmissionError);
                 previewAdmissionError.reset();
                 offscreen.error = attempt.error;
                 remember(offscreen.error);
                 selectedOffscreen = nullptr;
-                retryingMainView = true;
+                combinedAdmissionReason = attempt.viewportReason;
                 slot.forward.AbandonGraphDeclaration();
                 continue;
             }
-            if (retryingMainView)
+            if (const auto peerReason = std::exchange(combinedAdmissionReason, ViewSettingReason::None);
+                peerReason != ViewSettingReason::None)
             {
-                retryingMainView = false;
-                if (attempt.status == AttemptStatus::GraphRejected && attempt.graphCapacityRejected)
+                if (attempt.sceneCapacityRejected)
                 {
-                    // 主路单独也放不下时, 保留它的旧色. 离屏仍持有冻结的载荷和共享生产者, 可独立准入一次.
-                    assert(slot.lastSubmission == 0 && attempt.error);
-                    ReportSceneCapacityRejection(view, outputs, &*attempt.error);
+                    // 主路单独仍无法准入时, 保留它的旧色和原因. 离屏以冻结输入和实际共享生产者再尝试一次.
+                    assert(slot.lastSubmission == 0 && attempt.viewportReason != ViewSettingReason::None);
+                    ReportSceneCapacityRejection(view, outputs, attempt.viewportReason,
+                                                 attempt.error ? &*attempt.error : nullptr);
                     remember(previewAdmissionError);
                     previewAdmissionError.reset();
                     remember(attempt.error);
@@ -1674,8 +1688,9 @@ namespace Physara::Runtime
                     slot.forward.AbandonGraphDeclaration();
                     continue;
                 }
-                ReportSceneCapacityRejection(offscreen.request->view, offscreen.outputs, &*offscreen.error);
-                RejectOffscreenOutput(*offscreen.request, ViewSettingReason::SceneOutputUnavailable);
+                ReportSceneCapacityRejection(offscreen.request->view, offscreen.outputs, peerReason,
+                                             offscreen.error ? &*offscreen.error : nullptr);
+                RejectOffscreenOutput(*offscreen.request, peerReason);
             }
             if (attempt.surfacePreviewPublished)
             {
@@ -1705,9 +1720,9 @@ namespace Physara::Runtime
                         const auto reason = attempt.viewportReason != ViewSettingReason::None ?
                             attempt.viewportReason : ViewSettingReason::ScenePreparationFailed;
                         const auto *detail = attempt.error ? &*attempt.error : nullptr;
-                        if (attempt.graphCapacityRejected)
+                        if (attempt.sceneCapacityRejected)
                         {
-                            ReportSceneCapacityRejection(owner, output, detail);
+                            ReportSceneCapacityRejection(owner, output, reason, detail);
                         }
                         else
                         {

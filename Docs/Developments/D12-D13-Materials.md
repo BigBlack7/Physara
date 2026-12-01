@@ -170,10 +170,14 @@ A 建议本阶段采用 M 档（GPT-6.2 Astra `high`）。T02 的预曝光背景
 
 **职责位置：** Renderer/Passes、View、Editor。**前置：** [D13-T01](#d13-t01)、[D13-T02](#d13-t02)、[D13-T03](#d13-t03)、[D13-T04](#d13-t04)、[D13-T05](#d13-t05)。**架构依据：** [8.8](../Architecture.md#transparency)、[9.1](../Architecture.md#temporal-contract)、[8.2](../Architecture.md#geometry)、[12.1](../Architecture.md#tests)。
 
-- [ ] 形成统一 CompositeOutput，固定折射与 Alpha Blend 的组装顺序及代表性深度合同；具体 temporal reactive/invalidity 资源在 TAA 首次消费时按需接入。
-- [ ] 复核折射背景、覆盖、排序与图访问，检查没有非法颜色 feedback；后续拾取与 TAA 在各自消费者接入时选择保守策略。
-- [ ] 覆盖静态透明/透射实例、相机移动与曝光切换、背景变化、排序交叉和资源重载，对三路径比较同一场景。
+2026-12-01 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-01-integrate-static-transparency/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-01-integrate-static-transparency/tasks.md#archive-closeout)
+
+- [x] 形成统一 CompositeOutput，固定折射与 Alpha Blend 的组装顺序及代表性深度合同；具体 temporal reactive/invalidity 资源在 TAA 首次消费时按需接入。
+- [x] 复核折射背景、覆盖、排序与图访问，检查没有非法颜色 feedback；后续拾取与 TAA 在各自消费者接入时选择保守策略。
+- [x] 覆盖静态透明/透射实例、相机移动与曝光切换、背景变化、排序交叉和资源重载，对三路径比较同一场景。
 
 **完成条件：** 三路径共享同一透明组装，背景与覆盖合同清楚，当前渲染结果具有可验证的有限近似边界。
 
-**D13 阶段出口：** 核心透明和标准透射扩展可编辑可渲染；三路径使用同一透明链，折射背景、预曝光、覆盖与组合顺序明确。
+<a id="d13-exit"></a>
+
+**D13 阶段出口已通过。** 核心透明和标准透射扩展可编辑、可渲染。Forward、Forward+ 和 Deferred 共用透明链，折射背景、预曝光、覆盖及组合顺序均通过回归。 [阶段验收](../../openspec/changes/archive/2026-12-01-integrate-static-transparency/tasks.md#final-verification)

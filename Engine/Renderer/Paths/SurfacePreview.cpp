@@ -1,7 +1,7 @@
 #include "Forward.hpp"
 
 /// @file
-/// @brief 从当前主 View 已选的表面版本生成普通 UI 颜色. 原生角色随帧前 Shader 代准备.
+/// @brief 将当前主 View 的透明前表面编码为 UI 颜色. 原生角色随帧前 Shader 代准备.
 
 #include <algorithm>
 #include <bit>
@@ -143,11 +143,12 @@ namespace Physara::Renderer
         PreviewRaster inputs{.rect = source.source.layout.rect, .pipeline = m_Pipeline.Get()};
         if (m_Mode == SurfacePreviewMode::Depth)
         {
-            inputs.depth = source.depth;
+            // 折射覆盖可使同一像素的合成深度前移. 表面面板显示上游几何, 保留主 D32 的读依赖.
+            inputs.depth = source.opaqueDepth;
         }
         else
         {
-            assert(source.coreGBuffer && source.coreGBuffer->depth == source.depth);
+            assert(source.coreGBuffer && source.coreGBuffer->depth == source.opaqueDepth);
             inputs.colors = source.coreGBuffer->colors;
             const auto buffer = graph.CreateBuffer({.byteSize = m_Controls.size(), .debugName = "Surface preview controls",
                 .isConstantBuffer = true});

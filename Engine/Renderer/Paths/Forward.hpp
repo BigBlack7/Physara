@@ -146,24 +146,33 @@ namespace Physara::Renderer
         std::uint32_t mipCount; ///< 包含基础级及末端的 1x1.
     };
 
-    /// @brief 本图的工作颜色, 深度及显示颜色. 读回和显示处理消费同一工作色生产者.
-    /// 显示色已执行视口映射. 受光或诊断可另带实际消费的常规深度数组, 所有 TextureId 仅在本图有效.
-    /// 仅表面请求交付 coreGBuffer 及其同一 depth. workingColor 和 displayColor ID 为空.
+    /// @brief 同一 View 的显示前工作色与代表性 Reverse-Z 深度, 两者按 source 的渲染栅格配对.
+    /// 声明完成后, 消费者只在本图读取这两个版本. 折射表面通过测试的像素记录其入口深度,
+    /// 其余像素保留透明前 D32. 整路没有折射 Draw 时直接复用最终不透明 D32.
+    /// 普通 BLEND 只改 RGB, 配对深度和工作色中的几何覆盖仍由通过测试的表面决定.
+    struct CompositeOutput
+    {
+        TextureId hdrColor;
+        TextureId depth;
+    };
+
+    /// @brief 一个 View 在本图的表面, 合成及显示出口. 所有 TextureId 仅在本图有效.
+    /// 显示处理和合成读回共用 composite 的工作色. opaqueDepth 供透明前表面读取.
+    /// 仅表面请求交付 coreGBuffer 及其配对 opaqueDepth, 此时无 composite 和显示色.
     struct ForwardOutput
     {
         std::optional<CoreGBufferOutput> coreGBuffer;
-        TextureId workingColor; ///< 显示映射与预显示读回消费的最终场景色.
-        TextureId depth; ///< 透明前的主 Reverse-Z 深度, 与核心及辅助表面配对.
+        TextureId opaqueDepth; ///< 透明前的主 Reverse-Z 深度. 独立请求的 GBuffer 有自己的配对 depth.
+        std::optional<CompositeOutput> composite;
         TextureId displayColor;
         ForwardWorkingSource source;
-        /// 显式背景请求或可绘的薄壁批次会声明此版本. 它与 source 共用本轮相机, 曝光和渲染矩形.
+        /// 显式背景请求或可绘的折射批次会声明此版本. 它与 source 共用本轮相机, 曝光和渲染矩形.
         std::optional<RefractionBackgroundOutput> refractionBackground;
-        TextureId refractionDepth; ///< 有薄壁后段时供普通 BLEND 测试, 原不透明 D32 可独立读取.
         PassId depthPass; ///< 普通 Forward 的独立深度预通道. 使用最终表面 D32 时此 ID 为空.
         PassId colorPass; ///< 普通路径为 ShadeOpaque, 接续核心工作色时为辅助重画. 无辅助批次时后者为空.
         PassId lastOpaquePass; ///< 天空之后且透明之前, 保持不透明统计的阶段边界.
         PassId blendPass; ///< 本路有普通 BLEND 批次时记录其只读深度的合成阶段.
-        PassId refractionPass; ///< 实际合成薄壁 HDR 及其覆盖深度.
+        PassId refractionPass; ///< 实际合成薄壁及体积 HDR 与覆盖深度.
         PassId lastWorkingPass; ///< 实际合成色的最后阶段, 早于显示及诊断消费.
         TextureId shadowDepth; ///< 本图用于受光或诊断的分层常规深度.
         std::uint64_t shadowBytes{}; ///< 这路消费的紧凑数组字节, 用于图准入.
@@ -315,6 +324,8 @@ namespace Physara::Renderer
         /// @brief 声明共享上传及被选中的各路 Forward 输出. 先声明 UI 纹理, 最后声明 UI 缓冲.
         /// @pre selected 只包含有完整准备值的路, 本槽继续保有图借用直至执行结束.
         /// 只声明选中路的私有及共享生产者, 保留原始准备载荷供容量拒绝后以其它选择重新组图.
+        /// 显示前读回从所选路的 composite 取色和深度, 按 source.layout 的渲染像素寻址.
+        /// 跨提交读取须在本图导出所需版本, 并按该次提交的完成票据使用保留资源.
         /// @note 调用方用 UI 采样或显式导出建立颜色消费者. 本路新生产的 shadowDepth 若要跨帧复用,
         /// 调用方为其声明完整层范围的 ShaderRead 出口, 在本路颜色获接受后确认. 只读导入沿用原回执.
         /// 调用方也可按实际范围为 shadowDepth 独立声明读回.

@@ -16,7 +16,7 @@
 /// 受光分支按准入组紧排深度层, 诊断只取选中组. 深度逐层写入或整体只读导入, 颜色 Pass 绑定连续数组视图.
 /// 显式表面请求先写核心 MRT, 再按辅助覆盖更新 G1, G3 和 D32. Deferred 从这些最终版本着色,
 /// 与 Forward+ 共用本 View 的 Froxel 上传. 薄壁与体积读取天空后的独立背景, 体积另读透明前 D32.
-/// 两类折射 Draw 按入口几何写入同一后段深度, 供随后排序混合测试.
+/// 两类折射 Draw 按入口几何写入同一后段深度. 排序混合用它测试遮挡, 显示消费混合后的 HDR.
 
 namespace Physara::Renderer
 {
@@ -115,7 +115,9 @@ namespace Physara::Renderer
             return std::uint64_t(desc.width) * desc.height * format.bytesPerBlock;
         };
         constexpr std::size_t gbufferCount = CoreGBufferOutput::Formats.size();
-        std::array<TextureId, gbufferCount + 2> ids{output.depth, output.workingColor};
+        // 合成色各版本沿用不透明工作色的存储. 深度统计仍按透明前 D32 结算.
+        const auto hdrColor = output.composite ? output.composite->hdrColor : TextureId{};
+        std::array<TextureId, gbufferCount + 2> ids{output.opaqueDepth, hdrColor};
         if (output.coreGBuffer)
         {
             std::ranges::copy(output.coreGBuffer->colors, ids.begin() + 2);
@@ -2475,17 +2477,17 @@ namespace Physara::Renderer
         return depth;
     }
 
-    /// @brief 按同一稳定次序合成薄壁与体积. 体积采样原 D32, 两者共同写独立的后段深度.
+    /// @brief 从透明前合成对接续薄壁与体积. 原 D32 供体积采样, 新 D32 表示折射后的遮挡.
     static PassId AddRefraction(RenderGraph &graph, SceneGraphResources &versions,
-        const Detail::ForwardFrameData &frame, ForwardOutput &output)
+        const Detail::ForwardFrameData &frame, const RefractionBackgroundOutput &background, TextureId shadowDepth,
+        CompositeOutput &composite)
     {
-        assert(!frame.refraction.batches.empty() && output.refractionBackground);
-        output.refractionDepth = CopyRefractionDepth(graph, output.depth, frame.source.layout.outputExtent);
+        const auto opaqueDepth = composite.depth;
+        composite.depth = CopyRefractionDepth(graph, opaqueDepth, frame.source.layout.outputExtent);
         RasterReads reads;
-        const auto volumeDepth = frame.volumeLightLayout ? output.depth : TextureId{};
+        const auto volumeDepth = frame.volumeLightLayout ? opaqueDepth : TextureId{};
         auto raster = RasterInputs(graph, versions, frame.refraction, frame.source.layout.rect, reads, &frame,
-                                   output.shadowDepth, nullptr, RasterSurfaces::All, &*output.refractionBackground,
-                                   volumeDepth);
+                                   shadowDepth, nullptr, RasterSurfaces::All, &background, volumeDepth);
         return TakeGraph(graph.AddPass<SceneRaster>(frame.volumeLightLayout ? "Refraction with volume" : "Thin refraction",
             [&](PassBuilder &builder, SceneRaster &data)
             {
@@ -2494,11 +2496,11 @@ namespace Physara::Renderer
                 {
                     return false;
                 }
-                output.workingColor = builder.Write(output.workingColor, GraphUsage::ColorAttachment,
+                composite.hdrColor = builder.Write(composite.hdrColor, GraphUsage::ColorAttachment,
                                                    {.load = LoadOp::Load});
-                output.refractionDepth = builder.Write(output.refractionDepth, GraphUsage::DepthStencilAttachment,
-                                                      {.load = LoadOp::Load}, OpaqueDepthRange);
-                return output.workingColor.IsValid() && output.refractionDepth.IsValid();
+                composite.depth = builder.Write(composite.depth, GraphUsage::DepthStencilAttachment,
+                                                {.load = LoadOp::Load}, OpaqueDepthRange);
+                return composite.hdrColor.IsValid() && composite.depth.IsValid();
             }, DrawScene, PrepareRasterBindings));
     }
 
@@ -2526,6 +2528,30 @@ namespace Physara::Renderer
             }, DrawScene, PrepareRasterBindings));
     }
 
+    /// @brief 从不透明和天空的末版构造共享透明后段, 返回同一渲染画布的只读颜色与遮挡深度.
+    /// 显式背景读者可以独立保留复制或 mip 生成. 只有折射绘制会替换合成对的深度.
+    static CompositeOutput AddRefractionAndSortedTransparency(RenderGraph &graph, SceneGraphResources &versions,
+        const Detail::ForwardFrameData &frame, TextureId workingColor, ForwardOutput &output)
+    {
+        CompositeOutput composite{workingColor, output.opaqueDepth};
+        if (frame.needs.refractionBackground)
+        {
+            // 用透明前工作色的版本建立独立背景. 图依赖将复制排在后续颜色覆盖之前.
+            output.refractionBackground = AddRefractionBackground(graph, workingColor, frame.source.layout.rect);
+        }
+        if (!frame.refraction.batches.empty())
+        {
+            assert(output.refractionBackground);
+            output.refractionPass = AddRefraction(graph, versions, frame, *output.refractionBackground,
+                                                  output.shadowDepth, composite);
+        }
+        output.blendPass = AddSortedAlphaBlend(graph, versions, frame, composite.depth, composite.hdrColor,
+                                              output.shadowDepth);
+        output.lastWorkingPass = output.blendPass.IsValid() ? output.blendPass :
+            output.refractionPass.IsValid() ? output.refractionPass : output.lastOpaquePass;
+        return {composite.hdrColor.AsReadOnly(), composite.depth.AsReadOnly()};
+    }
+
     /// @brief 前向深度与附加表面独立成版. 只有真实的早期深度消费者需要前置通道.
     static void PrepareForwardSurface(RenderGraph &graph, SceneGraphResources &resources,
                                       const Detail::ForwardFrameData &frame, ForwardOutput &output)
@@ -2535,11 +2561,11 @@ namespace Physara::Renderer
             output.coreGBuffer = PrepareDeferredSurface(graph, resources, frame);
         }
         const auto extent = frame.source.layout.outputExtent;
-        output.depth = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
+        output.opaqueDepth = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
             .format = DepthFormat, .debugName = "Forward reverse depth", .isRenderTarget = true}));
         if (frame.needs.NeedsEarlyDepth())
         {
-            output.depthPass = AddGeometryPass(graph, resources, frame, output.depth, nullptr, false);
+            output.depthPass = AddGeometryPass(graph, resources, frame, output.opaqueDepth, nullptr, false);
         }
     }
 
@@ -2548,24 +2574,26 @@ namespace Physara::Renderer
                                              const Detail::ForwardFrameData &frame, ForwardOutput &output)
     {
         output.coreGBuffer = PrepareDeferredSurface(graph, resources, frame);
-        output.depth = output.coreGBuffer->depth;
+        output.opaqueDepth = output.coreGBuffer->depth;
     }
 
     /// @brief 全灯和 Froxel 颜色共用几何入口, 按选定角色取得相应绑定.
     static void ShadeForwardOpaque(RenderGraph &graph, SceneGraphResources &resources,
-        const Detail::ForwardFrameData &frame, ForwardOutput &output, const Detail::FroxelGraphInputs *froxels)
+        const Detail::ForwardFrameData &frame, ForwardOutput &output, TextureId &workingColor,
+        const Detail::FroxelGraphInputs *froxels)
     {
-        output.colorPass = AddGeometryPass(graph, resources, frame, output.depth, &output.workingColor,
+        output.colorPass = AddGeometryPass(graph, resources, frame, output.opaqueDepth, &workingColor,
                                           frame.needs.NeedsEarlyDepth(), output.shadowDepth, froxels);
     }
 
     /// @brief 核心屏幕颜色后接续只读等深辅助绘制. 最终 D32 继续属于表面生产者.
     static void ShadeDeferredView(RenderGraph &graph, SceneGraphResources &resources,
-        const Detail::ForwardFrameData &frame, ForwardOutput &output, const Detail::FroxelGraphInputs *froxels)
+        const Detail::ForwardFrameData &frame, ForwardOutput &output, TextureId &workingColor,
+        const Detail::FroxelGraphInputs *froxels)
     {
         const auto &surface = *output.coreGBuffer;
-        ShadeDeferredOpaque(graph, resources, frame, surface, output.workingColor, output.shadowDepth, froxels);
-        output.colorPass = AddOpaqueForwardExtensions(graph, resources, frame, surface, output.workingColor,
+        ShadeDeferredOpaque(graph, resources, frame, surface, workingColor, output.shadowDepth, froxels);
+        output.colorPass = AddOpaqueForwardExtensions(graph, resources, frame, surface, workingColor,
                                                       output.shadowDepth, froxels);
     }
 
@@ -2602,34 +2630,20 @@ namespace Physara::Renderer
         }
         const auto &strategy = OpaqueStrategies[std::size_t(frame.source.opaquePath)];
         strategy.prepareSurface(graph, versions, frame, output);
-        output.workingColor = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
+        auto workingColor = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
             .format = WorkingFormat, .debugName = "Opaque linear working color", .isRenderTarget = true}));
         if (frame.shadow)
         {
             output.shadowDepth = DeclareShadowDepth(graph, versions, *frame.shadow);
             output.shadowBytes = frame.shadow->depth.LogicalBytes();
         }
-        strategy.shadeOpaque(graph, versions, frame, output, froxels);
-        AddSky(graph, versions, frame, output.workingColor);
+        strategy.shadeOpaque(graph, versions, frame, output, workingColor, froxels);
+        AddSky(graph, versions, frame, workingColor);
         output.lastOpaquePass = graph.Passes().back().id;
-        if (frame.needs.refractionBackground)
-        {
-            // 将背景固定在透明前工作色. 图按该版本的读依赖安排复制, 随后的折射和普通混合写新版本.
-            output.refractionBackground =
-                AddRefractionBackground(graph, output.workingColor, frame.source.layout.rect);
-        }
-        if (!frame.refraction.batches.empty())
-        {
-            output.refractionPass = AddRefraction(graph, versions, frame, output);
-        }
-        const auto blendDepth = output.refractionDepth.IsValid() ? output.refractionDepth : output.depth;
-        output.blendPass = AddSortedAlphaBlend(graph, versions, frame, blendDepth, output.workingColor,
-                                              output.shadowDepth);
-        // 显示及 HDR 读回消费后段实际工作色. 原不透明表面的 D32 仍供其独立消费者.
-        output.lastWorkingPass = output.blendPass.IsValid() ? output.blendPass :
-            output.refractionPass.IsValid() ? output.refractionPass : output.lastOpaquePass;
+        output.composite = AddRefractionAndSortedTransparency(graph, versions, frame, workingColor, output);
+        // source.layout 仍是合成对的渲染栅格. 从这里开始的显示阶段才按请求映射到输出画布.
         const auto first = uploads.size();
-        output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.workingColor,
+        output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.composite->hdrColor,
                                                               frame.display.UsesLut() ? lut : TextureId{}));
         for (auto &entry : std::span(uploads).subspan(first))
         {
