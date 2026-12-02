@@ -777,12 +777,22 @@ namespace Physara::Editor::Detail
                     image.PopClipRect();
                     if (surface.level)
                     {
-                        // mip 文字和图像共用同一个候选几何段. 撤掉图像时也撤掉这份当帧尺寸.
+                        // 预览的尺寸与 View 帧号随图像进入同一 UI 候选. 未交付图像时不绘制此标签.
                         const auto &level = *surface.level;
                         char text[64];
-                        std::snprintf(text, sizeof(text), "Mip %u (%u x %u)",
-                                      level.mip, level.extent.width, level.extent.height);
-                        surfaceImage.DrawLabel(image, clip, text, false);
+                        if (level.ambientOcclusion)
+                        {
+                            assert(bindings.output && !outputs.IsRetained());
+                            std::snprintf(text, sizeof(text), "Screen AO (%u x %u) / View frame %llu",
+                                level.extent.width, level.extent.height,
+                                static_cast<unsigned long long>(bindings.output->generation));
+                        }
+                        else
+                        {
+                            std::snprintf(text, sizeof(text), "Mip %u (%u x %u)",
+                                          level.mip, level.extent.width, level.extent.height);
+                        }
+                        surfaceImage.DrawLabel(image, clip, text, level.ambientOcclusion);
                     }
                 }
                 if (surface.issue == SurfacePreviewIssue::None || surface.issue == SurfacePreviewIssue::Unavailable)

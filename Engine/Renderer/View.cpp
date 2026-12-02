@@ -125,7 +125,7 @@ namespace Physara::Renderer
         return path <= OpaquePath::Deferred;
     }
 
-    /// @brief 校验文档的路径, AA, 比例, 位姿和引用形状. 组合方核对 Scene 的具体相机引用.
+    /// @brief 校验主 View 的持久请求, 包括米制 bias 与半径的联合范围. 组合方核对 Scene 的具体相机引用.
     static std::optional<Core::BoundedText> ValidateDocumentFields(const ViewDocumentRequests &requests) noexcept
     {
         if (!(requests.renderScale >= MinRenderScale && requests.renderScale <= MaxRenderScale))
@@ -143,6 +143,23 @@ namespace Physara::Renderer
         if (requests.dispersionQuality > DispersionQuality::Rgb)
         {
             return Core::BoundedText("Invalid mainView.requested.dispersionQuality");
+        }
+        const auto &ao = requests.ambientOcclusion;
+        if (ao.quality > AmbientOcclusionQuality::High)
+        {
+            return Core::BoundedText("Invalid mainView.requested.ambientOcclusion.quality");
+        }
+        if (!(ao.radiusMeters >= 0.01 && ao.radiusMeters <= 5.0))
+        {
+            return Core::BoundedText("mainView.requested.ambientOcclusion.radiusMeters requires [0.01, 5]");
+        }
+        if (!(ao.biasMeters >= 0.0 && ao.biasMeters <= 0.5 * ao.radiusMeters))
+        {
+            return Core::BoundedText("mainView.requested.ambientOcclusion.biasMeters requires [0, radiusMeters / 2]");
+        }
+        if (!(ao.intensity >= 0.0 && ao.intensity <= 2.0))
+        {
+            return Core::BoundedText("mainView.requested.ambientOcclusion.intensity requires [0, 2]");
         }
         if (!Scene::IsValidPose(requests.cameraPose))
         {
@@ -355,6 +372,16 @@ namespace Physara::Renderer
         return {RequestedOpaquePath(), m_AcceptedOpaquePlan ? std::optional{m_AcceptedOpaquePlan->key.path}
                                                           : std::nullopt,
                 m_OpaqueReason, m_OpaquePreparationReported, m_OpaqueDetail ? &*m_OpaqueDetail : nullptr};
+    }
+
+    std::optional<RenderedAmbientOcclusion> View::LastRenderedAmbientOcclusion(Scene::SceneId scene) const noexcept
+    {
+        if (scene != m_PlanScene || !m_AcceptedOpaquePlan)
+        {
+            return std::nullopt;
+        }
+        const auto &accepted = *m_AcceptedOpaquePlan;
+        return RenderedAmbientOcclusion{accepted.ambientOcclusion, accepted.submission};
     }
 
     void View::ReportOpaquePreparation(Scene::SceneId scene, std::uint64_t revision,
@@ -633,7 +660,8 @@ namespace Physara::Renderer
             // 画质改动使用文档代, 使同尺寸的旧场景候选不能通过 Publish.
             if (m_Document.physicalCamera != update.m_Value.physicalCamera ||
                 m_Document.antiAliasing != update.m_Value.antiAliasing ||
-                m_Document.dispersionQuality != update.m_Value.dispersionQuality)
+                m_Document.dispersionQuality != update.m_Value.dispersionQuality ||
+                m_Document.ambientOcclusion != update.m_Value.ambientOcclusion)
             {
                 m_Reason = ViewSettingReason::SubmissionPending;
             }
@@ -786,6 +814,16 @@ namespace Physara::Renderer
         return outputs;
     }
 
+    /// @brief 绘制快照及此次图实际选用的颜色家族共同解释 Inspector 的程序摘要.
+    static RenderedLayerColors MakeRenderedLayerColors(RenderedLayerDraws draws,
+                                                        const OpaqueProduction &programs) noexcept
+    {
+        return {std::move(draws), programs.clearcoatColor, programs.sheenColor, programs.sheenClearcoatColor,
+            programs.anisotropyColor, programs.iridescenceColor, programs.iridescenceClearcoatColor,
+            programs.forwardExtensionColor, programs.forwardColor, programs.deferredColor,
+            programs.blendColor, programs.refractionColor, programs.volumeColor};
+    }
+
     std::variant<PreparedViewOutput, Core::BoundedText> View::PreparePreview(
         const PreparedView &prepared, std::optional<Core::BoundedText> degradation,
         std::optional<RenderedEnvironment> environment, std::uint64_t shaderGeneration,
@@ -850,13 +888,50 @@ namespace Physara::Renderer
                           prepared.layouts.display.outputExtent, shaderGeneration, cascades,
                           prepared.shadowStatistics.requestRevision, local ? std::optional{*local} : std::nullopt,
                           0, shadowWork, prepared.opaquePath, compatiblePredecessor,
-                          {std::move(layerDraws), production.clearcoatColor, production.sheenColor,
-                           production.sheenClearcoatColor, production.anisotropyColor,
-                           production.iridescenceColor, production.iridescenceClearcoatColor,
-                           production.forwardExtensionColor, production.forwardColor, production.deferredColor,
-                           production.blendColor, production.refractionColor, production.volumeColor}}};
+                          MakeRenderedLayerColors(std::move(layerDraws), production)}};
         m_Reason = ViewSettingReason::SubmissionPending;
         return outputs;
+    }
+
+    const char *DescribeAmbientOcclusionReason(AmbientOcclusionReason reason) noexcept
+    {
+        using enum AmbientOcclusionReason;
+        switch (reason)
+        {
+        case Disabled: return "Screen AO is disabled or has zero intensity";
+        case NoConsumer: return "No opaque Physical Lighting environment consumer for screen AO";
+        case FormatUnavailable: return "Screen AO requires renderable and readable R16F";
+        case ProjectionRange: return "Screen AO projection exceeds the native parameter range";
+        case AttachmentCapacity: return "Screen AO attachments exceed the View budget or device limits";
+        case ShaderPending: return "Waiting for screen AO shader pipelines";
+        case ShaderUnavailable: return "A screen AO surface, filter or lighting shader was rejected";
+        case GraphStorage: return "Cannot reserve graph storage with screen AO";
+        case GraphTransientCapacity: return "The graph's transient limit was reached with screen AO";
+        case PoolCapacity: return "The graph pool's capacity was reached with screen AO";
+        case PoolInFlight: return "Screen AO allocation is waiting for the graph pool's in-flight resources";
+        case PoolRetained: return "Screen AO allocation is blocked by retained graph pool resources";
+        case PoolRecording: return "Screen AO allocation is blocked by a graph pool reservation";
+        case UploadPending: return "Screen AO upload capacity is still in flight";
+        case UploadCapacity: return "Screen AO uploads exceed available capacity";
+        case None: return "No matching screen AO result";
+        }
+        return "No matching screen AO result";
+    }
+
+    void View::SetPreparedAmbientOcclusion(PreparedViewOutput &candidate, AmbientOcclusionReceipt receipt,
+                                            const OpaqueProduction *production) const noexcept
+    {
+        assert(candidate.m_Output && candidate.m_Output->scene && !candidate.m_Retained);
+        auto &scene = *candidate.m_Output->scene;
+        scene.ambientOcclusion = std::move(receipt);
+        if (production && candidate.m_OpaquePlan)
+        {
+            auto &plan = *candidate.m_OpaquePlan;
+            plan.production = *production;
+            scene.layerColors = MakeRenderedLayerColors(std::move(scene.layerColors.plan), *production);
+            scene.compatiblePredecessor = m_AcceptedOpaquePlan && m_AcceptedOpaquePlan->key == plan ?
+                m_AcceptedOpaquePlan->submission : 0;
+        }
     }
 
     PreparedViewOutput View::Unavailable(ViewSettingReason reason) noexcept
@@ -964,7 +1039,8 @@ namespace Physara::Renderer
             if (outputs.m_OpaquePlan)
             {
                 ObserveScene(scene->scene);
-                m_AcceptedOpaquePlan = AcceptedOpaquePlan{std::move(*outputs.m_OpaquePlan), ticket};
+                m_AcceptedOpaquePlan = AcceptedOpaquePlan{std::move(*outputs.m_OpaquePlan), ticket,
+                                                          scene->ambientOcclusion};
                 // 正常受光接受时一起替换参绘和跳过记录. 同场诊断保留原集及其票据, 供 Inspector 回看.
                 m_LitLayerFrame = LitLayerFrame{scene->scene, scene->layerColors, ticket,
                     scene->opaquePath, scene->shaderGeneration};

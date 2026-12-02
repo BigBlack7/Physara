@@ -138,9 +138,28 @@ foreach(program IN LISTS surfacePreviewPrograms)
 endforeach()
 physara_add_shader_interface(ScreenSpace Shader/Interface/ScreenSpace.json)
 # 基础级, 降采样和预览只通过指定 mip 的全屏片元配方读写.
-set(screenImagePrograms ScreenDepthBase ScreenDepthBaseGBuffer ScreenDepthReduce ScreenDepthMipPreview ScreenSurfacePreview)
+set(screenImagePrograms ScreenDepthBase ScreenDepthBaseGBuffer ScreenDepthReduce ScreenDepthMipPreview ScreenSurfacePreview
+    ScreenAmbientOcclusion ScreenAmbientOcclusionFilter ScreenAmbientOcclusionPreview)
 foreach(program IN LISTS screenImagePrograms)
     physara_add_shader_program(${program} ScreenSpace ../Shaders/Passes/ScreenSpace/${program}.json ../Shaders PRODUCT)
+endforeach()
+
+# 仅从可受光的不透明 IBL 配方派生 AO 包. 源码换代也用同一角色清单和源请求.
+set(aoProgramsSource "${CMAKE_CURRENT_SOURCE_DIR}/Shader/AmbientOcclusionPrograms.inc")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${aoProgramsSource}")
+file(STRINGS "${aoProgramsSource}" aoProgramRows REGEX "^PHYSARA_AO_COLOR")
+set(aoColorPrograms)
+foreach(row IN LISTS aoProgramRows)
+    string(REGEX MATCH "^PHYSARA_AO_COLOR[(]([A-Za-z]+), (Forward|Deferred)[)]$" entry "${row}")
+    if(NOT entry)
+        message(FATAL_ERROR "Invalid ambient occlusion product entry: ${row}")
+    endif()
+    set(baseProgram "${CMAKE_MATCH_1}")
+    set(basePass "${CMAKE_MATCH_2}")
+    set(program "${baseProgram}Ao")
+    physara_add_shader_program(${program} StaticForward
+        ../Shaders/Passes/${basePass}/${baseProgram}.json ../Shaders PRODUCT)
+    list(APPEND aoColorPrograms ${program})
 endforeach()
 
 # Renderer 管理只读 Scene/View 工作集、生效颜色代及静态 Forward 准备与图声明.
@@ -190,14 +209,15 @@ set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SHEEN_PROGRAMS "${sheenProg
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_ANISOTROPY_PROGRAMS "${anisotropyPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_IRIDESCENCE_PROGRAMS "${iridescencePrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_REFRACTION_PROGRAMS "${refractionPrograms}")
-set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SCREEN_PROGRAMS "${screenSurfacePrograms};${screenImagePrograms}")
+set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SCREEN_PROGRAMS
+    "${screenSurfacePrograms};${screenImagePrograms};${aoColorPrograms}")
 foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth ForwardDisplay StaticForwardPhysical StaticForwardIbl ForwardSky
         DisplayColorGrading DisplayFxaa DisplayScale StaticShadowDepth StaticCascadePreview
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
         StaticForwardIblShadows StaticForwardPlus StaticForwardPlusPhysical StaticForwardPlusIbl
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
         ${surfacePreviewPrograms} ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
-         ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms})
+         ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms} ${aoColorPrograms})
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_PACKAGE" "${${program}Package}")
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_TARGET" "${${program}PackageTarget}")
 endforeach()

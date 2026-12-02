@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "ScreenAmbientOcclusionFilter",
+  "interface": "ScreenSpace",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    {
+      "stage": "vertex",
+      "source": "Passes/Forward/Display.vert",
+      "entry": "main"
+    },
+    {
+      "stage": "fragment",
+      "source": "Passes/ScreenSpace/AmbientOcclusionFilter.frag",
+      "entry": "main"
+    }
+  ],
+  "defines": []
+}

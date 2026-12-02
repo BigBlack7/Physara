@@ -21,6 +21,10 @@ namespace Physara::Editor::Detail
     inline constexpr int DocumentDepthLimit = 32;
     inline constexpr std::size_t DocumentNodeLimit = 2'000'000;
 
+    /// @brief v1 序列化值按当前 AmbientOcclusionQuality 的连续枚举索引.
+    inline constexpr std::array<std::string_view, 3> DocumentAoQualities{"low", "medium", "high"};
+    static_assert(DocumentAoQualities.size() == std::size_t(Renderer::AmbientOcclusionQuality::High) + 1);
+
     /// @brief v1 的 textures 对象按材质槽寻址. 下标与 Scene 的稀疏覆盖数组一致.
     inline constexpr std::array<std::string_view, Scene::MaterialSlotCount> DocumentTextureSlots{
         "baseColor", "metallicRoughness", "normal", "occlusion", "emissive", "specular", "specularColor",

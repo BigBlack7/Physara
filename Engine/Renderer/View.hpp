@@ -73,6 +73,22 @@ namespace Physara::Renderer
     /// @brief 体积透射质量请求. RGB 在合格的体积 Draw 内使用有限的三波段近似.
     enum class DispersionQuality : std::uint8_t { SingleIor, Rgb };
 
+    /// @brief 同时选择 SAO 的工作分辨率和采样上限. 枚举顺序也用于 v1 质量名称表.
+    enum class AmbientOcclusionQuality : std::uint8_t { Low, Medium, High };
+
+    /// @brief 每 View 的 SAO 请求. 保留文档数值的精度, 在建立 GPU 控制时转换.
+    struct AmbientOcclusionSettings
+    {
+        bool enabled = false;
+        AmbientOcclusionQuality quality = AmbientOcclusionQuality::Medium;
+        double radiusMeters = 0.30;
+        double biasMeters = 0.01;
+        double intensity = 1.0;
+
+        [[nodiscard]] bool Requested() const noexcept { return enabled && intensity > 0.0; }
+        bool operator==(const AmbientOcclusionSettings &) const = default;
+    };
+
     /// @brief 不透明照明策略. 三路共用场景工作集和后续输出合同.
     enum class OpaquePath : std::uint8_t { Forward, ForwardPlus, Deferred };
 
@@ -92,6 +108,7 @@ namespace Physara::Renderer
         AntiAliasing antiAliasing = AntiAliasing::None;
         OpaquePath opaquePath = OpaquePath::Forward;
         DispersionQuality dispersionQuality = DispersionQuality::Rgb;
+        AmbientOcclusionSettings ambientOcclusion;
 
         bool operator==(const ViewDocumentRequests &) const = default;
     };
@@ -290,6 +307,8 @@ namespace Physara::Renderer
         std::array<char, 64> surfaceAuxEligibility{}, surfaceAuxAnisotropy{};
         /// 普通 View 请求紧凑前置时, 每种参绘配方独立留存包摘要. 仅由面板追加的配方不计入这三个字段.
         std::array<char, 64> forwardSurface{}, forwardSurfaceEligibility{}, forwardSurfaceAnisotropy{};
+        std::array<char, 64> aoEstimate{}, aoFilter{}, aoHierarchyBase{}, aoHierarchyReduce{};
+        std::optional<AmbientOcclusionSettings> ambientOcclusion; ///< 仅实际改变普通颜色的 AO 配方进入兼容判断.
         RHI::Format color = RHI::Format::UNKNOWN;
         RHI::Format depth = RHI::Format::UNKNOWN;
         std::uint32_t samples = 1;
@@ -302,7 +321,7 @@ namespace Physara::Renderer
     /// @brief 主 View 表面诊断的单一通道. 共同表面通道及层级可由三条不透明路径交付.
     enum class SurfacePreviewMode : std::uint8_t
     {
-        Depth, BaseColor, Occlusion, Normal, Roughness, Metallic, Emission, Route, DepthHierarchy
+        Depth, BaseColor, Occlusion, Normal, Roughness, Metallic, Emission, Route, DepthHierarchy, ScreenAo
     };
 
     /// @brief 表面诊断是会话请求. mip 只在 DepthHierarchy 通道使用, 在实际渲染矩形上检查.
@@ -440,6 +459,32 @@ namespace Physara::Renderer
                                                            MaterialLayer layer) const noexcept;
     };
 
+    /// @brief 正常颜色使用单位屏幕可见性的原因. 保持短值以便候选及历史按值传递.
+    enum class AmbientOcclusionReason : std::uint8_t
+    {
+        None, Disabled, NoConsumer, FormatUnavailable, ProjectionRange, AttachmentCapacity,
+        ShaderPending, ShaderUnavailable, GraphStorage, GraphTransientCapacity, PoolCapacity,
+        PoolInFlight, PoolRetained, PoolRecording, UploadPending, UploadCapacity
+    };
+
+    /// @brief 为界面和验证提供 AO 本身的失败原因. 原生错误仍由对应的准入点记录.
+    [[nodiscard]] const char *DescribeAmbientOcclusionReason(AmbientOcclusionReason reason) noexcept;
+
+    /// @brief 普通候选实际使用的 AO. 未使用时保留当前原因, 不保存图纹理或原生绑定.
+    struct AmbientOcclusionReceipt
+    {
+        std::optional<AmbientOcclusionSettings> settings;
+        ViewExtent workExtent;
+        AmbientOcclusionReason reason = AmbientOcclusionReason::None;
+    };
+
+    /// @brief 此 View 最近一次普通受光提交确认的 AO 及其票据.
+    struct RenderedAmbientOcclusion
+    {
+        AmbientOcclusionReceipt receipt;
+        std::uint64_t submission;
+    };
+
     /// @brief 一代场景预览的身份, 相机与模式. 候选携带准备值, View 接受后才成为已渲染记录.
     struct RenderedScene
     {
@@ -462,6 +507,7 @@ namespace Physara::Renderer
         OpaquePath opaquePath = OpaquePath::Forward; ///< 本颜色代采用的策略, 与请求及准备状态分别保存.
         std::uint64_t compatiblePredecessor{}; ///< 同一 View 此次可接续的受光提交, 零表示需重新开始.
         RenderedLayerColors layerColors;
+        AmbientOcclusionReceipt ambientOcclusion;
     };
 
     /// @brief 最近一次成功诊断的身份. 普通画面替换颜色后仍可显示这次诊断的记录.
@@ -635,6 +681,10 @@ namespace Physara::Renderer
         /// @brief 借用最近一次已接受的真实场景记录, 测试图和安全 UI 不推进此值; 后续 Publish 可替换它.
         /// @note 记录可能属于上一文档. 使用前须核对 Scene 身份及相关版本; 当前显示说明用 AcceptedScenePreview.
         [[nodiscard]] const std::optional<RenderedScene> &LastRenderedScene() const noexcept { return m_RenderedScene; }
+        /// @brief 查询指定 Scene 在此 View 最近确认的普通 AO. 同场景的诊断及保留旧图不会更新回执.
+        /// @return 空值表示该 Scene 尚无匹配普通回执. 有回执而 settings 为空表示此票据确认了单位可见性.
+        [[nodiscard]] std::optional<RenderedAmbientOcclusion> LastRenderedAmbientOcclusion(
+            Scene::SceneId scene) const noexcept;
         /// @brief 查询此 View 最近一次正常受光提交中的固定实例和源槽. 诊断帧保留这份快照.
         /// @return 命中返回实际家族、颜色程序和提交票据. 指定层时要求该层参与实际 Draw.
         [[nodiscard]] std::optional<RenderedMaterialColor> LastLayerColor(const RenderedMaterialTarget &target,
@@ -750,6 +800,9 @@ namespace Physara::Renderer
                            std::optional<RenderedEnvironment> environment = std::nullopt,
                            std::uint64_t shaderGeneration = 0, const ShadowDepthSet *shadow = nullptr,
                            OpaqueProduction production = {}, RenderedLayerDraws layerDraws = {});
+        /// @brief 组图后绑定实际采用的 AO 和程序摘要, 重试可为同一个尚未发布的候选选择中性输入.
+        void SetPreparedAmbientOcclusion(PreparedViewOutput &candidate, AmbientOcclusionReceipt receipt,
+                                         const OpaqueProduction *production = nullptr) const noexcept;
         /// @brief 为本轮缺失的可绘输出记录同一原因, 供设置快照与 UI 占位读取.
         /// @note 已接受的显示色和有效设置仍归 View 持有.
         [[nodiscard]] PreparedViewOutput Unavailable(ViewSettingReason reason) noexcept;
@@ -806,6 +859,7 @@ namespace Physara::Renderer
         {
             PreparedViewOutput::OpaquePlan key;
             std::uint64_t submission;
+            AmbientOcclusionReceipt ambientOcclusion;
         };
         std::optional<AcceptedOpaquePlan> m_AcceptedOpaquePlan;
         PreviewMode m_Preview = PreviewMode::BaseColor;

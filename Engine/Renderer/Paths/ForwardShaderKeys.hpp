@@ -46,8 +46,10 @@ namespace Physara::Renderer::Detail
     inline constexpr std::size_t SurfacePreviewPipelineBase = DeferredPipelineBase + DeferredLightingCount;
     inline constexpr std::size_t SurfacePreviewRoleCount = 2;
     inline constexpr std::size_t ScreenImagePipelineBase = SurfacePreviewPipelineBase + SurfacePreviewRoleCount;
-    inline constexpr std::size_t ScreenImageRoleCount = 5;
-    inline constexpr std::size_t ScenePipelineCount = ScreenImagePipelineBase + ScreenImageRoleCount;
+    inline constexpr std::size_t ScreenImageRoleCount = 8;
+    inline constexpr std::size_t AmbientOcclusionColorPipelineBase = ScreenImagePipelineBase + ScreenImageRoleCount;
+    inline constexpr std::size_t ScenePipelineCount =
+        AmbientOcclusionColorPipelineBase + Shader::AmbientOcclusionColorCount * GeometryPhaseSlots;
     inline constexpr std::size_t ForwardPipelineLimit = ScenePipelineCount + 1 + 8;
     // SurfacePreview 的 set 0 中, 深度使用 t0, GBuffer 使用连续的 t1 至 t4 及通道参数 b0.
     inline constexpr std::uint32_t PreviewControlsSlot = 0;
@@ -62,12 +64,13 @@ namespace Physara::Renderer::Detail
 
     [[nodiscard]] constexpr bool IsDeferredLighting(Shader::ProductShader role) noexcept
     {
+        role = Shader::BaseAmbientOcclusionColor(role);
         return role >= Shader::ProductShader::DeferredLighting && role <= Shader::ProductShader::DeferredLightingIblShadows;
     }
 
     [[nodiscard]] constexpr std::size_t DeferredLightingIndex(Shader::ProductShader role) noexcept
     {
-        return std::size_t(role) - std::size_t(Shader::ProductShader::DeferredLighting);
+        return std::size_t(Shader::BaseAmbientOcclusionColor(role)) - std::size_t(Shader::ProductShader::DeferredLighting);
     }
     static_assert(DeferredLightingIndex(Shader::ProductShader::DeferredLightingIblShadows) + 1 == DeferredLightingCount);
 
@@ -107,14 +110,15 @@ namespace Physara::Renderer::Detail
 
     [[nodiscard]] constexpr bool IsScreenImage(Shader::ProductShader role) noexcept
     {
-        return role >= Shader::ProductShader::ScreenDepthBase && role <= Shader::ProductShader::ScreenSurfacePreview;
+        return role >= Shader::ProductShader::ScreenDepthBase &&
+            role <= Shader::ProductShader::ScreenAmbientOcclusionPreview;
     }
 
     [[nodiscard]] constexpr std::size_t ScreenImageIndex(Shader::ProductShader role) noexcept
     {
         return std::size_t(role) - std::size_t(Shader::ProductShader::ScreenDepthBase);
     }
-    static_assert(ScreenImageIndex(Shader::ProductShader::ScreenSurfacePreview) + 1 == ScreenImageRoleCount);
+    static_assert(ScreenImageIndex(Shader::ProductShader::ScreenAmbientOcclusionPreview) + 1 == ScreenImageRoleCount);
 
     [[nodiscard]] constexpr Shader::ProductShader HierarchyBaseRole(bool gbuffer) noexcept
     {
@@ -128,6 +132,8 @@ namespace Physara::Renderer::Detail
         bool depth{};
         bool surface{};
         bool flags{};
+        bool aoControls{};
+        bool visibility{};
     };
 
     [[nodiscard]] constexpr ScreenImageBindings ScreenImageInputs(Shader::ProductShader role) noexcept
@@ -140,6 +146,10 @@ namespace Physara::Renderer::Detail
         case ProductShader::ScreenDepthReduce: return {.controls = true, .depth = true};
         case ProductShader::ScreenDepthMipPreview: return {.controls = true, .depth = true};
         case ProductShader::ScreenSurfacePreview: return {.controls = true, .surface = true};
+        case ProductShader::ScreenAmbientOcclusion: return {.depth = true, .surface = true, .aoControls = true};
+        case ProductShader::ScreenAmbientOcclusionFilter:
+            return {.depth = true, .surface = true, .aoControls = true, .visibility = true};
+        case ProductShader::ScreenAmbientOcclusionPreview: return {.controls = true, .visibility = true};
         default: return {};
         }
     }

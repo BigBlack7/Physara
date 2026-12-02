@@ -282,6 +282,8 @@ namespace Physara::Shader
             require("requested PHYSARA_TRANSMISSION", std::to_string(requested.transmission),
                     std::to_string(approved.transmission));
             require("requested PHYSARA_VOLUME", std::to_string(requested.volume), std::to_string(approved.volume));
+            require("requested PHYSARA_SCREEN_AO", std::to_string(requested.ambientOcclusion),
+                    std::to_string(approved.ambientOcclusion));
         }
     }
 
@@ -295,9 +297,17 @@ namespace Physara::Shader
                 const auto requestText = ReadText(programPath, MaxDeclarationBytes);
                 const auto relative = request.programPath.lexically_relative(request.sourceRoot);
                 const auto origin = PathText(!relative.empty() && *relative.begin() != ".." ? relative : programPath);
-                const auto program = ParseProgram(ParseJson(requestText, origin), origin);
+                auto program = ParseProgram(ParseJson(requestText, origin), origin);
                 if (request.variant)
                 {
+                    if (IsAmbientOcclusionColor(request.variant->role))
+                    {
+                        // 正式构建和源码换代从同一批准输入派生, 外部 JSON 仍按原角色完整校验.
+                        const auto *base = FindProductProgram(BaseAmbientOcclusionColor(request.variant->role));
+                        CheckProductProgram(program, base->key, origin);
+                        program.name = FindProductProgram(request.variant->role)->name;
+                        program.defines.emplace(std::string(AmbientOcclusionField), 1u);
+                    }
                     CheckProductProgram(program, *request.variant, origin);
                 }
                 const auto interfaceInput = ReadInterface(interfaceRoot, program);

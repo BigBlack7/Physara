@@ -24,6 +24,16 @@ struct ScreenLighting
 
 const ScreenLighting NoScreenLighting = ScreenLighting(1.0, 0.0, vec3(0.0));
 
+// AO 的局部栅格从有效矩形起点计. 普通颜色的裁剪保证片元在此范围内.
+ScreenLighting ReadScreenLighting(vec2 fragmentPixel)
+{
+    ScreenLighting screen = NoScreenLighting;
+#ifdef PHYSARA_SCREEN_AO
+    screen.ao = texelFetch(screenAo, ivec2(fragmentPixel) - ivec2(perView.renderRect.xy), 0).r;
+#endif
+    return screen;
+}
+
 #ifdef PHYSARA_SHEEN
 // Direct, Physical 和 IBL 共用 DFG 蓝通道. 以 sheen 自身的粗糙度查一次, 供整段灯表和环境项复用.
 // 背向几何或着色法线时保留 PixelParams 的零初值, 基底透过率为 1.

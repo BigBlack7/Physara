@@ -7,7 +7,9 @@
 <a id="current-stage"></a>
 ## 当前阶段
 
-当前阶段为 [D14 · 接入屏幕空间遮蔽、接触阴影与 SSR](D14-D15-ImagePipeline.md#dev-d14)。当前工作包为 [D14-T02 · 实现 Filament 式 SAO 与过滤](D14-D15-ImagePipeline.md#d14-t02)，前置已满足，待提案。 [D14 开发档位建议](D14-D15-ImagePipeline.md#d14-development-tier)
+当前阶段为 [D14 · 接入屏幕空间遮蔽、接触阴影与 SSR](D14-D15-ImagePipeline.md#dev-d14)。当前工作包为 [D14-T03 · 实现屏幕接触阴影](D14-D15-ImagePipeline.md#d14-t03)，待规划。 [D14 开发档位建议](D14-D15-ImagePipeline.md#d14-development-tier)
+
+[D14-T02 · 实现 Filament 式 SAO 与过滤](D14-D15-ImagePipeline.md#d14-t02) 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-02-add-screen-space-ambient-occlusion/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-02-add-screen-space-ambient-occlusion/tasks.md#archive-closeout)
 
 [D14-T01 · 建立深度层级和共同屏幕输入](D14-D15-ImagePipeline.md#d14-t01) 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-02-prepare-screen-space-inputs/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-02-prepare-screen-space-inputs/tasks.md#archive-closeout)
 

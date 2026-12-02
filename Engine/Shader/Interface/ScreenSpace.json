@@ -9,13 +9,27 @@
         { "name": "rectMode", "type": "uint4" },
         { "name": "extent", "type": "uint4" }
       ]
+    },
+    {
+      "name": "AmbientOcclusionControls",
+      "layout": "std140",
+      "fields": [
+        { "name": "viewFromRenderClip", "type": "float4x4" },
+        { "name": "viewBasis", "type": "float3x3" },
+        { "name": "renderRect", "type": "uint4" },
+        { "name": "profile", "type": "uint4" },
+        { "name": "kernel", "type": "float4" },
+        { "name": "projectedRadius", "type": "float2" }
+      ]
     }
   ],
   "resources": [
     { "name": "screenControls", "kind": "constant-buffer", "set": 0, "slot": 0, "stages": ["fragment"], "block": "ScreenControls" },
     { "name": "screenDepth", "kind": "texture2d", "set": 0, "slot": 0, "stages": ["fragment"] },
     { "name": "screenSurface", "kind": "texture2d", "set": 0, "slot": 1, "stages": ["fragment"] },
-    { "name": "screenFlags", "kind": "texture2d-uint", "set": 0, "slot": 2, "stages": ["fragment"] }
+    { "name": "screenFlags", "kind": "texture2d-uint", "set": 0, "slot": 2, "stages": ["fragment"] },
+    { "name": "aoControls", "kind": "constant-buffer", "set": 0, "slot": 1, "stages": ["fragment"], "block": "AmbientOcclusionControls" },
+    { "name": "screenVisibility", "kind": "texture2d", "set": 0, "slot": 3, "stages": ["fragment"] }
   ],
   "io": [
     { "stage": "fragment", "direction": "out", "name": "outColor", "location": 0, "type": "float4" }

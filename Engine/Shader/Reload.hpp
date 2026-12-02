@@ -18,8 +18,8 @@ namespace Physara::Shader
     struct ReloadLimits
     {
         std::size_t entries = 2 * ProductShaderCount;
-        /// @brief 按完整包编码字节计费. 体积角色接入后, 活动代与共享接口重编候选实测共驻约 35.8 MiB.
-        std::size_t bytes = 38 * 1024 * 1024;
+        /// @brief 按完整包编码字节计费. 默认额度容纳两套当前产品包, 包含 AO 角色的单套约 24 MiB.
+        std::size_t bytes = 64 * 1024 * 1024;
     };
 
     /// @brief worker 最近一次交付的占用, 以及累计包命中, 构建尝试和实际编译.

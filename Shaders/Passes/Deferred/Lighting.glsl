@@ -110,6 +110,6 @@ void main()
     float positionError = ReconstructionError(ndc, homogeneous, viewPosition);
     uint cell = positionError >= 0.0 ? QuerySurfaceFroxelCell(surface, positionError) : FroxelInvalidCell;
     vec3 color = EvaluateOpaqueLighting(material.pixel, geometry, viewDirection, surface, material.preExposedEmission,
-                                        material.occlusion, NoScreenLighting, cell);
+                                        material.occlusion, ReadScreenLighting(gl_FragCoord.xy), cell);
     outColor = vec4(color, 1.0);
 }

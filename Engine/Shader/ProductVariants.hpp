@@ -4,6 +4,8 @@
 /// @brief 产品程序目录涵盖几何, 表面 MRT 及预览, 屏幕照明, 阴影和显示. 构建驱动及热重载共用角色和源入口.
 
 #include <span>
+#include <algorithm>
+#include <array>
 
 #include "Types.hpp"
 
@@ -146,11 +148,52 @@ namespace Physara::Shader
         ScreenDepthReduce,
         ScreenDepthMipPreview,
         ScreenSurfacePreview,
+        ScreenAmbientOcclusion,
+        ScreenAmbientOcclusionFilter,
+        ScreenAmbientOcclusionPreview,
+#define PHYSARA_AO_COLOR(Name, Pass) Name##Ao,
+#include "AmbientOcclusionPrograms.inc"
+#undef PHYSARA_AO_COLOR
         Count
     };
 
+    /// @brief 容许读取 AO 的颜色角色按产品目录顺序映射到不读 AO 的原配方.
+    inline constexpr std::array AmbientOcclusionBasePrograms{
+#define PHYSARA_AO_COLOR(Name, Pass) ProductShader::Name,
+#include "AmbientOcclusionPrograms.inc"
+#undef PHYSARA_AO_COLOR
+    };
+    inline constexpr std::size_t AmbientOcclusionColorCount = AmbientOcclusionBasePrograms.size();
+    inline constexpr auto FirstAmbientOcclusionColor = ProductShader::StaticForwardIblAo;
+    static_assert(std::size_t(ProductShader::Count) - std::size_t(FirstAmbientOcclusionColor) ==
+                  AmbientOcclusionColorCount);
+
+    [[nodiscard]] constexpr bool IsAmbientOcclusionColor(ProductShader role) noexcept
+    {
+        return role >= FirstAmbientOcclusionColor && role < ProductShader::Count;
+    }
+
+    [[nodiscard]] constexpr std::size_t AmbientOcclusionColorIndex(ProductShader role) noexcept
+    {
+        return std::size_t(role) - std::size_t(FirstAmbientOcclusionColor);
+    }
+
+    [[nodiscard]] constexpr ProductShader BaseAmbientOcclusionColor(ProductShader role) noexcept
+    {
+        return IsAmbientOcclusionColor(role) ? AmbientOcclusionBasePrograms[AmbientOcclusionColorIndex(role)] : role;
+    }
+
+    /// @brief 返回已登记的 AO 配方. 无配方的角色返回 Count.
+    [[nodiscard]] constexpr ProductShader AmbientOcclusionColor(ProductShader base) noexcept
+    {
+        const auto found = std::ranges::find(AmbientOcclusionBasePrograms, base);
+        return static_cast<ProductShader>(std::size_t(FirstAmbientOcclusionColor) +
+            static_cast<std::size_t>(found - AmbientOcclusionBasePrograms.begin()));
+    }
+
     inline constexpr std::size_t ProductShaderCount = static_cast<std::size_t>(ProductShader::Count);
     inline constexpr std::string_view PhysicalLightingField = "PHYSARA_PHYSICAL_LIGHTING";
+    inline constexpr std::string_view AmbientOcclusionField = "PHYSARA_SCREEN_AO";
     inline constexpr std::string_view IorSpecularField = "PHYSARA_IOR_SPECULAR";
     inline constexpr std::string_view ClearcoatField = "PHYSARA_CLEARCOAT";
     inline constexpr std::string_view SheenField = "PHYSARA_SHEEN";
@@ -287,6 +330,7 @@ namespace Physara::Shader
         std::uint32_t iridescence = 0;
         std::uint32_t transmission = 0;
         std::uint32_t volume = 0;
+        std::uint32_t ambientOcclusion = 0;
         bool operator==(const VariantKey &) const noexcept = default;
     };
 

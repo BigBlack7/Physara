@@ -31,9 +31,11 @@
 
 **职责位置：** Shaders/ScreenSpace、Renderer/Passes、Editor/Panels。**前置：** [D14-T01](#d14-t01)。**架构依据：** [8.4](../Architecture.md#surface-effects)、[8.6](../Architecture.md#lighting)。
 
-- [ ] 实现按世界半径投影的 SAO 采样、bias、分辨率/质量 profile 和 depth/normal-aware 过滤，透视按深度缩放，正交使用固定像素/世界比例。
-- [ ] 将结果接入间接光 AO/可选已有合同输入，区分材质 occlusion、屏幕 AO 与直接光阴影。
-- [ ] 验证接触/薄物体/背景、camera scale、扩展遮挡、关闭等于中性输入和三路径结果。
+2026-12-02 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-02-add-screen-space-ambient-occlusion/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-02-add-screen-space-ambient-occlusion/tasks.md#archive-closeout)
+
+- [x] 实现按世界半径投影的 SAO 采样、bias、分辨率/质量 profile 和 depth/normal-aware 过滤，透视按深度缩放，正交使用固定像素/世界比例。
+- [x] 将结果接入间接光 AO/可选已有合同输入，区分材质 occlusion、屏幕 AO 与直接光阴影。
+- [x] 验证接触/薄物体/背景、camera scale、扩展遮挡、关闭等于中性输入和三路径结果。
 
 **完成条件：** AO 的作用域与近似明确，未遮挡像素不因重复乘 AO 莫名变暗。
 

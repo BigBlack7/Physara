@@ -307,6 +307,14 @@ namespace Physara::Editor::Detail
         {
             mainView["requested"]["dispersionQuality"] = "single-ior";
         }
+        // 关闭时仍可预设下一次启用的参数. 只有整组请求都等于 v1 缺省值时才能省略.
+        const auto &ao = view.ambientOcclusion;
+        if (ao != Renderer::AmbientOcclusionSettings{})
+        {
+            mainView["requested"]["ambientOcclusion"] = Json{
+                {"enabled", ao.enabled}, {"quality", DocumentAoQualities[std::size_t(ao.quality)]},
+                {"radiusMeters", ao.radiusMeters}, {"biasMeters", ao.biasMeters}, {"intensity", ao.intensity}};
+        }
         CountValues(mainView, remaining);
         append("\n],\"mainView\":");
         append(mainView.dump());

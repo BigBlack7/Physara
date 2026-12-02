@@ -16,6 +16,7 @@
 #include <StaticForward/Data.hpp>
 
 #include "../Paths/Forward.hpp"
+#include "../Paths/ScreenInputs.hpp"
 #include "../Lighting/EnvironmentCache.hpp"
 #include "../Lighting/FroxelGpu.hpp"
 #include "../PostProcess/Display.hpp"
@@ -438,6 +439,7 @@ namespace Physara::Renderer::Detail
 
     inline constexpr std::uint32_t DfgSlot = 1; ///< StaticForward 的 PerPass t1.
     inline constexpr std::uint32_t ReflectionSlot = 2; ///< StaticForward 的 PerPass t2.
+    inline constexpr std::uint32_t ScreenAoSlot = StaticAbi::ScreenAoSlot; ///< 仅启用 AO 的不透明 IBL 角色读取.
     inline constexpr std::uint32_t SheenReflectionSlot = StaticAbi::SheenReflectionSlot;
     inline constexpr std::uint32_t RefractionBackgroundSlot = StaticAbi::RefractionBackgroundSlot;
     inline constexpr std::uint32_t VolumeOpaqueDepthSlot = StaticAbi::VolumeOpaqueDepthSlot;
@@ -653,6 +655,11 @@ namespace Physara::Renderer::Detail
 
         ForwardWorkingSource source;
         ViewResourceNeeds needs;
+        // aoPlan 保存本槽可声明的投影与档位. aoReceipt 供 Runtime 在图准入后填写颜色候选.
+        std::optional<AmbientOcclusionPlan> aoPlan;
+        AmbientOcclusionReceipt aoReceipt;
+        RHI::BindingLayoutHandle aoLightLayout;
+        RHI::BindingLayoutHandle aoSheenLayout;
         StaticDrawWork blend; ///< 当前 View 独立排序的透明颜色, 借用同一份观察常量和灯光.
         StaticDrawWork refraction; ///< 同一冻结 View 的薄壁颜色, 写入独立的后段遮挡深度.
         // 附件不兼容的候选也保留在这里, 供选择阶段向对应请求报告具体失败.
@@ -731,6 +738,7 @@ namespace Physara::Renderer::Detail
         Shader::RhiProgram surfaceAux;
         std::array<Shader::RhiProgram, ScreenGeometryRoleCount> screenGeometry;
         std::array<Shader::RhiProgram, ScreenImageRoleCount> screenImages;
+        std::array<Shader::RhiProgram, Shader::AmbientOcclusionColorCount> aoColors;
         std::array<RHI::BindingLayoutHandle, 3> layouts;
         std::string skyContent;
         RHI::BindingLayoutHandle skyLayout;
@@ -741,6 +749,7 @@ namespace Physara::Renderer::Detail
     private:
         /// @brief 颜色和表面角色共用几何集合, 受光角色按配方附加灯光集合.
         [[nodiscard]] RHI::BindingLayoutVector GeometryBindings(ForwardDevice &owner, Shader::ProductShader role) const;
+        [[nodiscard]] RHI::BindingLayoutVector DeferredBindings(ForwardDevice &owner, Shader::ProductShader role) const;
         /// @brief 按颜色角色取得通过包级准入的阶段对象. 三种阴影诊断共用基色覆盖和数组查询配方.
         void PrepareLighting(ForwardDevice &owner, Shader::ProductShader role, const Shader::ProductPackages &packages);
         /// @brief 在当前固定角色槽准备全屏颜色程序及其三个集合, 交由冻结帧持有.
@@ -872,6 +881,7 @@ namespace Physara::Renderer::Detail
         std::optional<ShaderPreparationPhase> lastShaderFailure; ///< 记录本次推进失败的诊断归属.
         PostProcess::DisplayDevice display;
         std::array<RHI::BindingLayoutHandle, 2 * ForwardPerPassLayouts> lightLayouts; ///< 基础和 sheen 的固定配方.
+        std::array<RHI::BindingLayoutHandle, 2 * ForwardPerPassLayouts> aoLightLayouts;
         std::array<RHI::BindingLayoutHandle, Shader::RefractionProgramCount> refractionLightLayouts;
         RHI::BindingLayoutHandle froxelViewLayout; ///< 首次需要 Froxel Pipeline 时准备, 同设备各代共用.
         RHI::BindingLayoutHandle deferredSurfaceLayout; ///< 屏幕常量和最终表面采样, 同设备各代共用.
@@ -969,6 +979,9 @@ namespace Physara::Renderer::Detail
     /// @brief 获取同一普通 View 实际使用的几何颜色键.
     [[nodiscard]] ShaderPipelineRequest OpaqueColorShader(const ForwardFrameData &frame, const DrawRecord &draw)
         noexcept;
+    /// @brief 从同一批首及选定照明配方取得只读等深的 AO 颜色角色.
+    [[nodiscard]] ShaderPipelineRequest AmbientOcclusionColorShader(const ForwardFrameData &frame,
+                                                                     const DrawRecord &draw) noexcept;
     /// @brief 从有效策略的间接参数、覆盖输入、屏幕常量和 CPU Froxel 推导分配及写入需求.
     [[nodiscard]] OpaqueResourceDemand OpaqueRequirements(const ForwardDevice &device, const ForwardFrameData &frame,
         const PreparedView &view, bool coreLighting, LightingProgram program) noexcept;

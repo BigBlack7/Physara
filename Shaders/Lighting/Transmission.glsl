@@ -25,7 +25,7 @@ vec2 ProjectVolumeExit(LightingSurface surface, VolumePath volume, vec2 extent)
     {
         return vec2(-1.0);
     }
-    float opaqueDepth = texelFetch(volumeOpaqueDepth, ivec2(perView.refractionRect.xy) + ivec2(position), 0).r;
+    float opaqueDepth = texelFetch(volumeOpaqueDepth, ivec2(perView.renderRect.xy) + ivec2(position), 0).r;
     // 此处比较已经投影的两个 Reverse-Z 深度. 这一步的相对容差独立于上面的齐次裁剪误差.
     float tolerance = rounding * max(opaqueDepth, ndc.z);
     return opaqueDepth - ndc.z > tolerance ? vec2(-1.0) : position;
@@ -47,7 +47,7 @@ vec3 SampleTransmission(vec2 position, vec2 extent, vec3 ray, float roughness, v
         // mip 范围来自创建背景的同一矩形, 这里沿 GraphicsBaselineV1 显式查询 LOD.
         float lod = roughness * float(perView.refractionMaxMip);
         // 三线性过滤可能读相邻两级. 取较粗一级的实际整数尺寸, 将半个 texel 换回源矩形的像素单位.
-        uvec2 coarse = max(uvec2(1), perView.refractionRect.zw >> uint(ceil(lod)));
+        uvec2 coarse = max(uvec2(1), perView.renderRect.zw >> uint(ceil(lod)));
         vec2 halfTexel = 0.5 * extent / vec2(coarse);
         vec2 edge = min(position, extent - position) / halfTexel;
         screenWeight = clamp(min(edge.x, edge.y), 0.0, 1.0);
@@ -87,8 +87,8 @@ vec3 EvaluateIndirectTransmission(PixelParams pixel, vec3 viewDirection, Lightin
     {
         return vec3(0.0);
     }
-    vec2 position = gl_FragCoord.xy - vec2(perView.refractionRect.xy);
-    vec2 extent = vec2(perView.refractionRect.zw);
+    vec2 position = gl_FragCoord.xy - vec2(perView.renderRect.xy);
+    vec2 extent = vec2(perView.renderRect.zw);
     vec3 budget = pixel.baseColor * terms.indirectDiffuseBudget * (pixel.transmission * (1.0 - pixel.metallic));
 #ifdef PHYSARA_VOLUME
     budget *= volume.attenuationMantissa;

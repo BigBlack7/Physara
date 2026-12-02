@@ -2,7 +2,7 @@
 #include "ScreenInputs.hpp"
 
 /// @file
-/// @brief 将当前主 View 的透明前表面编码为 UI 颜色. 原生角色随帧前 Shader 代准备.
+/// @brief 将主 View 的透明前表面或过滤后可见性编码为 UI 颜色. 屏幕 AO 通道读取普通光照的同图输出.
 
 #include <algorithm>
 #include <bit>
@@ -41,6 +41,7 @@ namespace Physara::Renderer
         {
         case Depth: return {ProductShader::SurfaceDepthPreview, 0};
         case DepthHierarchy: return {ProductShader::ScreenDepthMipPreview, 0};
+        case ScreenAo: return {ProductShader::ScreenAmbientOcclusionPreview, 0};
         default: return {compact ? ProductShader::ScreenSurfacePreview : ProductShader::SurfaceGBufferPreview, 0};
         }
     }
@@ -57,6 +58,14 @@ namespace Physara::Renderer
             return;
         }
         const auto add = [&](Detail::ShaderPipelineRequest key) { m_Resources->shaderDemand.Add(key, false); };
+        if (request.mode == SurfacePreviewMode::ScreenAo)
+        {
+            if (prepared.aoPlan)
+            {
+                add(PreviewKey(request.mode));
+            }
+            return;
+        }
         const auto pathNeeds = [&](OpaquePath path, const ViewResourceNeeds &needs)
         {
             const bool deferred = path == OpaquePath::Deferred;
@@ -73,8 +82,9 @@ namespace Physara::Renderer
                     add({ProductShader::ScreenDepthReduce, 0});
                 }
             }
-            if (common && !deferred && !needs.NeedsForwardSurface())
+            if (common && !deferred && !needs.NeedsForwardSurface() && !prepared.aoPlan)
             {
+                // 没有普通表面计划时, 此预览需要自己的等深重画键.
                 for (const auto &draw : prepared.draws)
                 {
                     add(Detail::CompactSurfaceShader(draw, false, true));
@@ -89,29 +99,38 @@ namespace Physara::Renderer
     }
 
     std::variant<PreparedSurfacePreview, ForwardFailure> ForwardRenderer::PrepareSurfacePreview(
-        const ForwardFrame &frame, const PreparedView &view, SurfacePreviewRequest request) const noexcept
+        const ForwardFrame &frame, const PreparedView &view, SurfacePreviewRequest request,
+        AmbientOcclusionReason aoFallback) noexcept
     {
         assert(frame.m_Data && frame.m_Data->shaders && m_Resources);
         // 选路已结束. 请求尚未切换时, 只有本轮实际准备的主 View 能决定可读的表面.
         const auto &prepared = frame.m_Data->views.front();
         const auto mode = request.mode;
-        if (mode > SurfacePreviewMode::DepthHierarchy || !IsLitPreview(prepared.source.mode) ||
+        if (mode > SurfacePreviewMode::ScreenAo || !IsLitPreview(prepared.source.mode) ||
             prepared.source.directionalCascades != 0 || prepared.source.localShadow)
         {
             return ForwardFailure{ViewSettingReason::SceneOutputUnavailable,
                                   Core::BoundedText("Surface preview requires the current lit View")};
         }
         const bool hierarchy = mode == SurfacePreviewMode::DepthHierarchy;
+        const bool ao = mode == SurfacePreviewMode::ScreenAo;
+        const bool useAo = prepared.aoPlan && aoFallback == AmbientOcclusionReason::None;
+        if (ao && !useAo)
+        {
+            const auto reason = aoFallback == AmbientOcclusionReason::None ? prepared.aoReceipt.reason : aoFallback;
+            return ForwardFailure{ViewSettingReason::SceneOutputUnavailable,
+                Core::BoundedText(DescribeAmbientOcclusionReason(reason))};
+        }
         const bool common = IsCommonSurfaceChannel(mode) || hierarchy;
         const bool deferred = prepared.needs.deferredLighting;
-        if (mode != SurfacePreviewMode::Depth && !common && !deferred)
+        if (mode != SurfacePreviewMode::Depth && !ao && !common && !deferred)
         {
             return ForwardFailure{ViewSettingReason::SceneOutputUnavailable,
                                   Core::BoundedText("Current path has no Deferred GBuffer")};
         }
         const auto sourceExtent = prepared.source.layout.rect.extent;
         const auto mipCount = Detail::ScreenMipCount(sourceExtent);
-        ViewExtent mipExtent;
+        ViewExtent mipExtent = ao ? sourceExtent : ViewExtent{};
         if (hierarchy)
         {
             if (request.mip >= mipCount)
@@ -140,7 +159,7 @@ namespace Physara::Renderer
                 return *failure;
             }
         }
-        if (const auto failure = CheckPreparedAttachmentBytes(prepared, view.layouts, needs, display, true))
+        if (const auto failure = CheckPreparedAttachmentBytes(prepared, view.layouts, needs, display, true, useAo))
         {
             return ForwardFailure{failure->reason, Core::BoundedText("Surface preview exceeds the View attachment budget")};
         }
@@ -166,7 +185,7 @@ namespace Physara::Renderer
         {
             return *failure;
         }
-        if (compact && !prepared.needs.NeedsForwardSurface() && !prepared.batches.empty())
+        if (compact && !useAo && !prepared.needs.NeedsForwardSurface() && !prepared.batches.empty())
         {
             // 等深重画还需要同一覆盖及等深胜出次序. ABI 就绪只能证明绑定兼容, 几何配对另行核对正式内容.
             const auto mismatch = [&](ProductShader role) -> std::optional<ForwardFailure>
@@ -187,13 +206,10 @@ namespace Physara::Renderer
                 }
             }
             std::bitset<Shader::ProductShaderCount> verifiedColors;
+            bool requestRedraw = false;
             for (const auto &batch : prepared.batches)
             {
                 const auto &draw = prepared.draws[batch.firstDraw];
-                if (auto failure = unavailable(Detail::CompactSurfaceShader(draw, false, true)))
-                {
-                    return *failure;
-                }
                 const auto color = Detail::OpaqueColorShader(prepared, draw).role;
                 const auto index = std::size_t(color);
                 if (!verifiedColors[index])
@@ -203,6 +219,27 @@ namespace Physara::Renderer
                         return *failure;
                     }
                     verifiedColors.set(index);
+                }
+            }
+            // AO 在收尾或准入时退让后才登记新产生的重画需求, 仍在 Open 前使用当帧原生额度.
+            for (const auto &batch : prepared.batches)
+            {
+                const auto redraw = Detail::CompactSurfaceShader(prepared.draws[batch.firstDraw], false, true);
+                if (!programs.FindPipeline(redraw) && !m_Resources->shaderDemand.Contains(redraw))
+                {
+                    m_Resources->shaderDemand.Add(redraw, false);
+                    requestRedraw = true;
+                }
+            }
+            if (requestRedraw)
+            {
+                ContinueShaderPreparation();
+            }
+            for (const auto &batch : prepared.batches)
+            {
+                if (auto failure = unavailable(Detail::CompactSurfaceShader(prepared.draws[batch.firstDraw], false, true)))
+                {
+                    return *failure;
                 }
             }
             if (auto failure = mismatch(ProductShader::StaticForwardSurface))
@@ -308,6 +345,14 @@ namespace Physara::Renderer
             return *error;
         }
         const TextureWriteOps clear{.load = LoadOp::Clear, .clearValue = RHI::Color(0.018f, 0.018f, 0.018f, 1.f)};
+        if (ReadsAmbientOcclusion())
+        {
+            assert(source.ambientOcclusion);
+            const auto &ao = *source.ambientOcclusion;
+            return Detail::AddScreenImagePass(graph, uploads, "Screen AO preview",
+                {.viewport = inputs.rect, .source = ao.sourceRect, .pipeline = m_Pipeline.Get(),
+                 .visibility = ao.visibility}, std::get<TextureId>(target), {}, clear, GraphUploadSource::Other);
+        }
         if (NeedsSurface())
         {
             assert(source.surface);

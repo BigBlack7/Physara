@@ -62,7 +62,7 @@ void main()
 #endif
         vec3 result = EvaluateOpaqueLighting(pixel, geometry, viewDirection, surface,
                                              PreExposeEmission(emission, perView.preExposure), inputs.occlusion,
-                                             NoScreenLighting
+                                             ReadScreenLighting(gl_FragCoord.xy)
 #ifdef PHYSARA_FORWARD_FROXELS
                                              , QuerySurfaceFroxelCell(surface)
 #endif

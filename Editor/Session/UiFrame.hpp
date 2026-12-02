@@ -79,11 +79,12 @@ namespace Physara::Editor
     /// @brief 准备时可预生成标签, 由当前图选择与实际绑定相符的一种.
     enum class SurfacePreviewIssue : std::uint8_t { None, Unavailable, PoolCapacity, UploadCapacity, Omitted };
 
-    /// @brief 当前预览图像所选 mip 的实际像素范围.
+    /// @brief 当前预览所选深度级或最终 AO 的像素范围.
     struct SurfacePreviewLevel
     {
         std::uint32_t mip;
         Renderer::ViewExtent extent;
+        bool ambientOcclusion = false;
     };
 
     /// @brief 当前候选的栅格, 图像元数据及占位原因. reason 只借用到本次 Prepare 返回.
@@ -112,7 +113,8 @@ namespace Physara::Editor
         Renderer::OpaquePath path = Renderer::OpaquePath::Forward;
         std::uint64_t submission{};
         std::uint32_t mip{};
-        Renderer::ViewExtent mipExtent; ///< 此提交的有效渲染矩形在所选级的尺寸. 其它通道为零.
+        Renderer::ViewExtent mipExtent; ///< 所选层级或最终 AO 的像素尺寸, 其它通道为零.
+        std::uint64_t viewGeneration{}; ///< 同一正常颜色代, 对应图像标签所用的 View 帧号.
     };
 
     /// @brief 当前槽使用期的解析表. Reset 只可在结束候选图或同槽真实完成后调用.

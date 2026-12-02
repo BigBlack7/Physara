@@ -1,9 +1,11 @@
 #pragma once
 
 /// @file
-/// @brief 同一图内的深度层级与类型化屏幕显示, 每个 Pass 只采样已声明的子资源.
+/// @brief 声明同图的深度层级, SAO 和类型化预览. 局部纹理通过源矩形与画布上的片元配对.
 
 #include "Forward.hpp"
+
+#include <ScreenSpace/Data.hpp>
 
 namespace Physara::Renderer::Detail
 {
@@ -22,6 +24,8 @@ namespace Physara::Renderer::Detail
         ViewImageRect source; ///< 有效源矩形或被采 mip 的范围.
         std::uint32_t control{}; ///< 预览模式或实际 mip.
         RHI::GraphicsPipeline *pipeline{}; ///< 借用本帧冻结的配方, 覆盖声明和录制阶段.
+        TextureId visibility; ///< 过滤或预览实际读取的可见性图版本.
+        BufferId aoControls; ///< 求值与过滤共用的 AO 上传. 为空时使用普通屏幕常量.
     };
 
     /// @brief 声明全屏读取及拥有其常量的图上传. 所有输入与 Pipeline 在本次图存活期内有效.
@@ -34,4 +38,22 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] GraphResult<DepthHierarchyOutput> AddDepthHierarchy(RenderGraph &graph,
         std::vector<GraphUpload> &uploads, const SurfaceOutput &surface, ViewImageRect rect,
         std::uint32_t highestMip, std::optional<std::uint32_t> viewMip, const ForwardPrograms &programs);
+
+    /// @brief 冻结一组可通过 Shader ABI 表达的实际采样和过滤参数.
+    struct AmbientOcclusionPlan
+    {
+        Shader::Generated::ScreenSpace::AmbientOcclusionControls controls;
+        ViewExtent workExtent;
+        std::uint32_t highestMip;
+    };
+
+    /// @brief 由实际投影限制最高读级, 窄化不可表示的逆投影或半径时返回空.
+    /// @pre settings 来自已校验的 View 请求, source 提供同次栅格化的相机和非空有效矩形.
+    [[nodiscard]] std::optional<AmbientOcclusionPlan> PlanAmbientOcclusion(
+        const AmbientOcclusionSettings &settings, const ForwardWorkingSource &source) noexcept;
+
+    /// @brief 由配对的完整表面及其层级求值和过滤, 交付有效矩形内的 R16F 结果.
+    [[nodiscard]] GraphResult<AmbientOcclusionOutput> AddAmbientOcclusion(RenderGraph &graph,
+        std::vector<GraphUpload> &uploads, const SurfaceOutput &surface, const DepthHierarchyOutput &hierarchy,
+        const AmbientOcclusionPlan &plan, const ForwardPrograms &programs);
 }

@@ -12,7 +12,7 @@ namespace Physara::Shader
 {
     // 角色值也是包数组下标. Direct, DFG 和 IBL 按候选来源及是否读取阴影数组选择片元入口.
     // 三种诊断共用数组查询, 以入口决定配色. Hard/PCF 和级联数量均随本帧数据传入.
-    static constexpr std::array<ProductProgram, ProductShaderCount> Programs{{
+    static constexpr std::array<ProductProgram, std::size_t(FirstAmbientOcclusionColor)> BasePrograms{{
         {{ProductShader::StaticForward}, "StaticForward", "StaticForward",
          "Passes/Forward/StaticForward.json", "Passes/Forward/Static.vert", "Passes/Forward/Color.frag"},
         {{ProductShader::StaticDepth}, "StaticDepth", "StaticForward",
@@ -405,7 +405,31 @@ namespace Physara::Shader
          "Passes/ScreenSpace/ScreenDepthMipPreview.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/DepthMipPreview.frag"},
         {{ProductShader::ScreenSurfacePreview}, "ScreenSurfacePreview", "ScreenSpace",
          "Passes/ScreenSpace/ScreenSurfacePreview.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/SurfacePreview.frag"},
+        {{ProductShader::ScreenAmbientOcclusion}, "ScreenAmbientOcclusion", "ScreenSpace",
+         "Passes/ScreenSpace/ScreenAmbientOcclusion.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/AmbientOcclusion.frag"},
+        {{ProductShader::ScreenAmbientOcclusionFilter}, "ScreenAmbientOcclusionFilter", "ScreenSpace",
+         "Passes/ScreenSpace/ScreenAmbientOcclusionFilter.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/AmbientOcclusionFilter.frag"},
+        {{ProductShader::ScreenAmbientOcclusionPreview}, "ScreenAmbientOcclusionPreview", "ScreenSpace",
+         "Passes/ScreenSpace/ScreenAmbientOcclusionPreview.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/AmbientOcclusionPreview.frag"},
     }};
+
+    static constexpr auto Programs = []
+    {
+        std::array<ProductProgram, ProductShaderCount> programs{};
+        std::ranges::copy(BasePrograms, programs.begin());
+        // AO 只改变屏幕输入与间接光采样. 原配方继续拥有源入口和材质结构值.
+#define PHYSARA_AO_COLOR(Name, Pass)                                                           \
+        {                                                                                     \
+            auto program = BasePrograms[std::size_t(ProductShader::Name)];                      \
+            program.key.role = ProductShader::Name##Ao;                                       \
+            program.key.ambientOcclusion = 1;                                                  \
+            program.name = #Name "Ao";                                                         \
+            programs[std::size_t(program.key.role)] = program;                                 \
+        }
+#include "AmbientOcclusionPrograms.inc"
+#undef PHYSARA_AO_COLOR
+        return programs;
+    }();
 
     // 名称查找和按枚举索引须落在同一项, 重名或错位在构建目录时就会报错.
     static_assert([]
@@ -456,6 +480,7 @@ namespace Physara::Shader
         VariantKey key{program->key.role};
         constexpr std::array members{
             std::pair{PhysicalLightingField, &VariantKey::physicalLighting},
+            std::pair{AmbientOcclusionField, &VariantKey::ambientOcclusion},
             std::pair{IorSpecularField, &VariantKey::iorSpecular},
             std::pair{ClearcoatField, &VariantKey::clearcoat},
             std::pair{SheenField, &VariantKey::sheen}, std::pair{AnisotropyField, &VariantKey::anisotropy},

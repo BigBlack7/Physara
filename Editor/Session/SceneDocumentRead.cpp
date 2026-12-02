@@ -668,6 +668,24 @@ namespace Physara::Editor::Detail
                 .focusDistanceMeters = field.Required("focusDistanceMeters").Number<double>()};
     }
 
+    /// @brief 先读取完整 AO 对象的原数值, 后续交给 View 校验半径和 bias 的联合值域.
+    static Renderer::AmbientOcclusionSettings ReadAmbientOcclusion(const Field &field)
+    {
+        field.Object({"enabled", "quality", "radiusMeters", "biasMeters", "intensity"});
+        const auto quality = field.Required("quality");
+        const auto name = quality.Text();
+        const auto value = std::ranges::find(DocumentAoQualities, name);
+        if (value == DocumentAoQualities.end())
+        {
+            quality.Error("Expected low, medium or high");
+        }
+        return {.enabled = field.Required("enabled").Flag(),
+                .quality = static_cast<Renderer::AmbientOcclusionQuality>(value - DocumentAoQualities.begin()),
+                .radiusMeters = field.Required("radiusMeters").Number(),
+                .biasMeters = field.Required("biasMeters").Number(),
+                .intensity = field.Required("intensity").Number()};
+    }
+
     /// @brief 恢复主 View 的持久请求并复用值域校验, 实体相机的存在性稍后统一检查.
     static Renderer::ViewDocumentRequests ReadView(const Field &field)
     {
@@ -675,7 +693,8 @@ namespace Physara::Editor::Detail
         const auto pose = field.Required("cameraPose");
         pose.Object({"translation", "rotation"});
         const auto requested = field.Required("requested");
-        requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath", "dispersionQuality"});
+        requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath", "dispersionQuality",
+                          "ambientOcclusion"});
         const auto camera = field.Required("cameraEntityId");
         Renderer::ViewDocumentRequests view{.cameraPose = ReadPose(pose),
                                             .renderScale = requested.Required("renderScale").Number<float>()};
@@ -729,6 +748,10 @@ namespace Physara::Editor::Detail
             {
                 quality->Error("Expected rgb or single-ior");
             }
+        }
+        if (const auto ao = requested.Optional("ambientOcclusion"))
+        {
+            view.ambientOcclusion = ReadAmbientOcclusion(*ao);
         }
         if (auto error = Renderer::View::ValidateDocumentRequests(view))
         {

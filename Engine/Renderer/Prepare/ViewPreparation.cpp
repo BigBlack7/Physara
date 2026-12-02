@@ -369,6 +369,7 @@ namespace Physara::Renderer
                             .cameraRevision = view.CameraRevision(), .documentRevision = view.DocumentRevision(),
                             .preview = preview, .opaquePath = path, .reason = view.CheckViewport(request, use),
                             .requestedDispersion = document.dispersionQuality,
+                            .requestedAo = document.ambientOcclusion,
                             .shadowDiagnostic = view.RequestedShadowDiagnostic(),
                             .froxelStatus = listsRequest ? FroxelStatus::ViewUnavailable : FroxelStatus::NotRequested};
         const auto &scene = shared.Source();

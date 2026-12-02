@@ -39,7 +39,8 @@
     "VolumeThicknessTextureIndex": 16,
     "VolumeThicknessTextureSlot": 17,
     "RefractionBackgroundSlot": 7,
-    "VolumeOpaqueDepthSlot": 8
+    "VolumeOpaqueDepthSlot": 8,
+    "ScreenAoSlot": 9
   },
   "blocks": [
     {
@@ -56,7 +57,7 @@
         { "name": "originLow", "type": "float3" },
         { "name": "originResidual", "type": "float3" },
         { "name": "orthographicDirection", "type": "float3" },
-        { "name": "refractionRect", "type": "uint4" },
+        { "name": "renderRect", "type": "uint4" },
         { "name": "refractionMaxMip", "type": "uint32" },
         { "name": "dispersionRgb", "type": "uint32" }
       ]
@@ -283,7 +284,8 @@
     { "name": "sheenReflectionImage", "kind": "texturecube", "set": 3, "slot": 6, "stages": ["fragment"] },
     { "name": "refractionBackground", "kind": "texture2d", "set": 3, "slot": 7, "stages": ["fragment"] },
     { "name": "refractionSampler", "kind": "sampler", "set": 3, "slot": 7, "stages": ["fragment"] },
-    { "name": "volumeOpaqueDepth", "kind": "texture2d", "set": 3, "slot": 8, "stages": ["fragment"] }
+    { "name": "volumeOpaqueDepth", "kind": "texture2d", "set": 3, "slot": 8, "stages": ["fragment"] },
+    { "name": "screenAo", "kind": "texture2d", "set": 3, "slot": 9, "stages": ["fragment"] }
   ],
   "io": [
     { "stage": "vertex", "direction": "in", "name": "aPosition", "location": 0, "type": "float3" },

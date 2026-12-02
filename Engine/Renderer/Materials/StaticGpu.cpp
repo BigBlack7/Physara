@@ -625,18 +625,23 @@ namespace Physara::Renderer::Detail
 
     /// @brief 按实际 PerPass 灯、环境与阴影组合取得同设备可共享的布局.
     static RHI::BindingLayout *PrepareLightLayout(ForwardDevice &owner, LightingProgram kind, bool sheen = false,
-                                                  bool refraction = false, bool volume = false)
+                                                  bool refraction = false, bool volume = false, bool ao = false)
     {
         const auto fullList = FullListProgram(kind);
+        auto &layouts = ao ? owner.aoLightLayouts : owner.lightLayouts;
         auto &layout = refraction ? owner.refractionLightLayouts[RefractionLayoutIndex(fullList, volume)] :
-                                   owner.lightLayouts[LightLayoutIndex(fullList, sheen)];
+                                   layouts[LightLayoutIndex(fullList, sheen)];
         if (!layout)
         {
             // 同一 schema 给出 set 3 的所有槽. 每个角色保留自己预期的活动绑定和布局.
             auto layoutsForProgram = StaticAbi::MakeBindingLayouts();
             auto &desc = layoutsForProgram.back();
-            std::erase_if(desc.bindings, [fullList, sheen, refraction, volume](const auto &item)
+            std::erase_if(desc.bindings, [fullList, sheen, refraction, volume, ao](const auto &item)
             {
+                if (item.type == RHI::ResourceType::Texture_SRV && item.slot == ScreenAoSlot)
+                {
+                    return !ao;
+                }
                 return !UsesLightingBinding(fullList, sheen, refraction, volume, item);
             });
             layout = owner.device.CreateBindingLayout(desc);
@@ -664,6 +669,8 @@ namespace Physara::Renderer::Detail
 
     RHI::BindingLayoutVector ForwardPrograms::GeometryBindings(ForwardDevice &owner, ProductShader role) const
     {
+        const bool ao = Shader::IsAmbientOcclusionColor(role);
+        role = Shader::BaseAmbientOcclusionColor(role);
         RHI::BindingLayoutVector bindings;
         const bool color = !IsDepthRole(role) && SurfaceAttachments(role).empty() && !IsScreenGeometry(role);
         const auto lighting = color ? LightingKind(role) : LightingProgram::Legacy;
@@ -675,7 +682,7 @@ namespace Physara::Renderer::Detail
         if (color)
         {
             bindings.push_back(PrepareLightLayout(owner, lighting, Shader::IsSheenProgram(role),
-                                                  Shader::IsRefractionProgram(role), Shader::IsVolumeProgram(role)));
+                                                  Shader::IsRefractionProgram(role), Shader::IsVolumeProgram(role), ao));
         }
         return bindings;
     }
@@ -683,7 +690,7 @@ namespace Physara::Renderer::Detail
     void ForwardPrograms::CheckLightingBindings(ForwardDevice &owner, ProductShader role,
                                                 const Shader::RhiProgram &program) const
     {
-        const auto bindings = GeometryBindings(owner, role);
+        const auto bindings = IsDeferredLighting(role) ? DeferredBindings(owner, role) : GeometryBindings(owner, role);
         if (const auto failure = RHI::CheckGraphicsShaderBindings(owner.device, *program.vertex, *program.fragment,
                                                                   bindings))
         {
@@ -728,14 +735,22 @@ namespace Physara::Renderer::Detail
         return *path;
     }
 
+    // 目录登记的屏幕和 AO 颜色包与主 D32 的产品包同处一个配置目录.
+    static std::filesystem::path ScreenPackage(const ForwardPackagePaths &paths, ProductShader role)
+    {
+        return paths.depth.parent_path() / (std::string(Shader::FindProductProgram(role)->name) + ".pshader");
+    }
+
     void ForwardPrograms::PrepareLighting(ForwardDevice &owner, ProductShader role,
                                           const Shader::ProductPackages &packages)
     {
-        auto &shaders = colors[LightingIndex(role)];
+        const bool ao = Shader::IsAmbientOcclusionColor(role);
+        auto &shaders = ao ? aoColors[Shader::AmbientOcclusionColorIndex(role)] : colors[LightingIndex(role)];
         if (!shaders.vertex)
         {
-            shaders = LoadProgram(owner.device, role, LightingPackage(owner.packagePaths, role), packages,
-                                  StaticAbi::AbiHash);
+            const auto &paths = owner.packagePaths;
+            const auto path = ao ? ScreenPackage(paths, role) : LightingPackage(paths, role);
+            shaders = LoadProgram(owner.device, role, path, packages, StaticAbi::AbiHash);
         }
     }
 
@@ -839,6 +854,13 @@ namespace Physara::Renderer::Detail
     // 深度共用首张表, 颜色按角色和阶段寻址. 屏幕光照每角色一个固定状态.
     static std::size_t PipelineSlot(ShaderPipelineRequest key) noexcept
     {
+        if (Shader::IsAmbientOcclusionColor(key.role))
+        {
+            assert(IsDeferredLighting(key.role) ? key.variant == 0 :
+                key.variant >= ReadOnlyCompactVariant && key.variant < ReadOnlyCompactVariant + GeometryPhaseSlots);
+            return AmbientOcclusionColorPipelineBase +
+                Shader::AmbientOcclusionColorIndex(key.role) * GeometryPhaseSlots + key.variant % GeometryPhaseSlots;
+        }
         if (IsDeferredLighting(key.role))
         {
             assert(key.variant == 0);
@@ -873,17 +895,8 @@ namespace Physara::Renderer::Detail
         return (IsDepthRole(key.role) ? 0 : LightingIndex(key.role)) * GeometryPipelineSlots + key.variant;
     }
 
-    void ForwardPrograms::PrepareDeferredLighting(ForwardDevice &owner, ShaderPipelineRequest key,
-                                                   const Shader::ProductPackages &packages)
+    RHI::BindingLayoutVector ForwardPrograms::DeferredBindings(ForwardDevice &owner, ProductShader role) const
     {
-        auto &pipeline = pipelines[PipelineSlot(key)];
-        if (pipeline)
-        {
-            return;
-        }
-        const auto index = DeferredLightingIndex(key.role);
-        auto shaders = LoadProgram(owner.device, key.role, owner.packagePaths.deferredColors[index], packages,
-                                   StaticAbi::AbiHash);
         if (!owner.deferredSurfaceLayout)
         {
             auto layoutsForProgram = StaticAbi::MakeBindingLayouts();
@@ -899,11 +912,26 @@ namespace Physara::Renderer::Detail
                 Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot prepare DeferredLighting surface layout");
             }
         }
+        return {PrepareFroxelViewLayout(owner), owner.deferredSurfaceLayout.Get(),
+                PrepareLightLayout(owner, DeferredLightingKind(role), false, false, false,
+                                   Shader::IsAmbientOcclusionColor(role))};
+    }
+
+    void ForwardPrograms::PrepareDeferredLighting(ForwardDevice &owner, ShaderPipelineRequest key,
+                                                   const Shader::ProductPackages &packages)
+    {
+        auto &pipeline = pipelines[PipelineSlot(key)];
+        if (pipeline)
+        {
+            return;
+        }
+        const auto index = DeferredLightingIndex(key.role);
+        const bool ao = Shader::IsAmbientOcclusionColor(key.role);
+        const auto path = ao ? ScreenPackage(owner.packagePaths, key.role) : owner.packagePaths.deferredColors[index];
+        auto shaders = LoadProgram(owner.device, key.role, path, packages, StaticAbi::AbiHash);
         RHI::GraphicsPipelineDesc desc;
-        desc.SetVertexShader(shaders.vertex.Get()).SetFragmentShader(shaders.fragment.Get())
-            .AddBindingLayout(PrepareFroxelViewLayout(owner))
-            .AddBindingLayout(owner.deferredSurfaceLayout.Get())
-            .AddBindingLayout(PrepareLightLayout(owner, DeferredLightingKind(key.role)));
+        desc.SetVertexShader(shaders.vertex.Get()).SetFragmentShader(shaders.fragment.Get());
+        desc.bindingLayouts = DeferredBindings(owner, key.role);
         desc.renderState.depthStencilState.DisableDepthTest().DisableDepthWrite().DisableStencil();
         desc.renderState.rasterState.SetCullMode(RHI::RasterCullMode::None).EnableScissor();
         auto ready = owner.device.CreateGraphicsPipeline(desc, RHI::FramebufferInfo().AddColorFormat(WorkingFormat));
@@ -911,14 +939,9 @@ namespace Physara::Renderer::Detail
         {
             Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot link DeferredLighting pipeline");
         }
-        deferredColors[index] = std::move(shaders);
+        auto &product = ao ? aoColors[Shader::AmbientOcclusionColorIndex(key.role)] : deferredColors[index];
+        product = std::move(shaders);
         pipeline = std::move(ready);
-    }
-
-    // 产品目录登记的屏幕包与已有 D32 包使用同一个配置输出目录.
-    static std::filesystem::path ScreenPackage(const ForwardPackagePaths &paths, ProductShader role)
-    {
-        return paths.depth.parent_path() / (std::string(Shader::FindProductProgram(role)->name) + ".pshader");
     }
 
     bool ForwardDevice::MatchesInstalledPreviewGeometry(ProductShader role, std::string_view content) noexcept
@@ -985,13 +1008,14 @@ namespace Physara::Renderer::Detail
         {
             if (item.type == RHI::ResourceType::ConstantBuffer)
             {
-                return !inputs.controls;
+                return item.slot == 0 ? !inputs.controls : !inputs.aoControls;
             }
             switch (item.slot)
             {
             case 0: return !inputs.depth;
             case 1: return !inputs.surface;
-            default: return !inputs.flags;
+            case 2: return !inputs.flags;
+            default: return !inputs.visibility;
             }
         });
         const auto layout = owner.device.CreateBindingLayout(bindings);
@@ -1005,9 +1029,11 @@ namespace Physara::Renderer::Detail
         desc.renderState.depthStencilState.DisableDepthTest().DisableDepthWrite().DisableStencil();
         desc.renderState.rasterState.SetCullMode(RHI::RasterCullMode::None).EnableScissor();
         const bool preview = key.role == ProductShader::ScreenDepthMipPreview ||
-            key.role == ProductShader::ScreenSurfacePreview;
+            key.role == ProductShader::ScreenSurfacePreview || key.role == ProductShader::ScreenAmbientOcclusionPreview;
+        const bool ao = key.role == ProductShader::ScreenAmbientOcclusion ||
+            key.role == ProductShader::ScreenAmbientOcclusionFilter;
         RHI::FramebufferInfo target;
-        target.AddColorFormat(preview ? RHI::Format::SRGBA8_UNORM : RHI::Format::R32_FLOAT);
+        target.AddColorFormat(preview ? RHI::Format::SRGBA8_UNORM : ao ? RHI::Format::R16_FLOAT : RHI::Format::R32_FLOAT);
         auto ready = owner.device.CreateGraphicsPipeline(desc, target);
         if (!ready)
         {
@@ -1024,6 +1050,10 @@ namespace Physara::Renderer::Detail
 
     std::string_view ForwardPrograms::ProgramContent(ProductShader role) const noexcept
     {
+        if (Shader::IsAmbientOcclusionColor(role))
+        {
+            return aoColors[Shader::AmbientOcclusionColorIndex(role)].contentHash;
+        }
         if (IsDeferredLighting(role))
         {
             return deferredColors[DeferredLightingIndex(role)].contentHash;
@@ -1066,7 +1096,12 @@ namespace Physara::Renderer::Detail
             skyPipeline = std::move(existing);
             return true;
         }
-        if (IsDeferredLighting(key.role))
+        if (Shader::IsAmbientOcclusionColor(key.role))
+        {
+            const auto index = Shader::AmbientOcclusionColorIndex(key.role);
+            aoColors[index] = source.aoColors[index];
+        }
+        else if (IsDeferredLighting(key.role))
         {
             const auto mode = DeferredLightingIndex(key.role);
             auto shaders = source.deferredColors[mode];
@@ -1130,6 +1165,13 @@ namespace Physara::Renderer::Detail
         {
             skyPipeline = nullptr;
             skyContent.clear();
+        }
+        else if (Shader::IsAmbientOcclusionColor(role))
+        {
+            const auto index = Shader::AmbientOcclusionColorIndex(role);
+            aoColors[index] = {};
+            std::fill_n(pipelines.begin() + AmbientOcclusionColorPipelineBase + index * GeometryPhaseSlots,
+                        GeometryPhaseSlots, RHI::GraphicsPipelineHandle{});
         }
         else if (IsDeferredLighting(role))
         {
@@ -1225,8 +1267,10 @@ namespace Physara::Renderer::Detail
         const bool screen = IsScreenGeometry(key.role);
         const bool surface = !attachments.empty() || screen;
         const bool core = key.role == ProductShader::StaticCoreGBuffer;
-        const auto mode = depthOnly || surface ? 0 : LightingIndex(key.role);
-        auto &shaders = screen ? screenGeometry[ScreenGeometryIndex(key.role)] :
+        const bool ao = Shader::IsAmbientOcclusionColor(key.role);
+        const auto mode = depthOnly || surface || ao ? 0 : LightingIndex(key.role);
+        auto &shaders = ao ? aoColors[Shader::AmbientOcclusionColorIndex(key.role)] :
+            screen ? screenGeometry[ScreenGeometryIndex(key.role)] :
             surface ? (core ? coreGBuffer : surfaceAux) : (depthOnly ? (shadow ? shadowDepth : depth) : colors[mode]);
         if (surface)
         {

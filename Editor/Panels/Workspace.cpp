@@ -690,6 +690,76 @@ namespace Physara::Editor::Detail
         }
     }
 
+    /// @brief 编辑完整的 AO 请求并以正常颜色提交为实际生效依据.
+    static void DrawAmbientOcclusion(const Renderer::View &view, const Scene::Scene *scene, bool allowEdits,
+                                     WorkspaceFrame &frame)
+    {
+        using namespace Renderer;
+        const char *qualities[]{"Low", "Medium", "High"};
+        auto request = view.DocumentRequests().ambientOcclusion;
+        int quality = static_cast<int>(request.quality);
+        ImGui::SeparatorText("Screen Ambient Occlusion");
+        ImGui::BeginDisabled(!allowEdits || !scene);
+        bool changed = ImGui::Checkbox("Enable screen AO", &request.enabled);
+        changed |= ImGui::Combo("AO quality", &quality, qualities, IM_ARRAYSIZE(qualities));
+        const double minRadius = std::max(0.01, 2.0 * request.biasMeters);
+        constexpr double maxRadius = 5.0, zero = 0.0, maxIntensity = 2.0;
+        changed |= ImGui::SliderScalar("AO radius [m]", ImGuiDataType_Double, &request.radiusMeters,
+            &minRadius, &maxRadius, "%.3f", ImGuiSliderFlags_NoInput);
+        const double maxBias = 0.5 * request.radiusMeters;
+        changed |= ImGui::SliderScalar("AO bias [m]", ImGuiDataType_Double, &request.biasMeters,
+            &zero, &maxBias, "%.3f", ImGuiSliderFlags_NoInput);
+        changed |= ImGui::SliderScalar("AO intensity", ImGuiDataType_Double, &request.intensity,
+            &zero, &maxIntensity, "%.2f", ImGuiSliderFlags_NoInput);
+        ImGui::EndDisabled();
+        if (changed && scene)
+        {
+            request.quality = static_cast<AmbientOcclusionQuality>(quality);
+            frame.ambientOcclusion = AmbientOcclusionIntent{scene->Id(), view.Id(), request};
+        }
+        if (!scene)
+        {
+            return;
+        }
+        const auto last = view.LastRenderedAmbientOcclusion(scene->Id());
+        const auto *current = view.CurrentScenePreview(*scene);
+        const bool matches = current && last && current->submission == last->submission;
+        if (last)
+        {
+            const auto &ao = last->receipt;
+            ImGui::Text("%s AO - %s (frame %llu)", matches ? "Effective" : "Last accepted",
+                ao.settings ? qualities[std::size_t(ao.settings->quality)] : "Off",
+                static_cast<unsigned long long>(last->submission));
+            if (ao.settings)
+            {
+                ImGui::Text("SAO samples at %u x %u", ao.workExtent.width, ao.workExtent.height);
+            }
+            else if (ao.reason != Renderer::AmbientOcclusionReason::None)
+            {
+                ImGui::TextWrapped("%s", Renderer::DescribeAmbientOcclusionReason(ao.reason));
+            }
+        }
+        else
+        {
+            ImGui::TextUnformatted("AO state - Unconfirmed");
+        }
+        const auto *displayed = view.AcceptedScenePreview();
+        const bool normalRequested = IsLitPreview(view.Preview());
+        const bool diagnostic = !normalRequested || view.HasAcceptedTestPattern() ||
+            (displayed && displayed->scene == scene->Id() &&
+             (!IsLitPreview(displayed->mode) || displayed->directionalCascades || displayed->localShadow));
+        if (diagnostic)
+        {
+            ImGui::TextUnformatted("Diagnostic preview. Normal lighting confirms screen AO.");
+        }
+        const auto reason = view.Settings().reason;
+        if (normalRequested && !matches && (!diagnostic || reason != ViewSettingReason::None))
+        {
+            ImGui::TextWrapped("AO preparation - %s", reason == ViewSettingReason::None ?
+                "Awaiting a matching normal AO frame" : ViewStatus(reason));
+        }
+    }
+
     /// @brief 编辑当前文档的路径请求. 有效路径和准备原因分别来自已接受的受光计划和当轮候选.
     static void DrawOpaquePath(const Renderer::View &view, Scene::SceneId scene, bool allowEdits,
                                WorkspaceFrame &frame)
@@ -1017,9 +1087,9 @@ namespace Physara::Editor::Detail
                          ImGuiWindowFlags_NoFocusOnAppearing) && m_SurfaceVisible)
         {
             using enum Renderer::SurfacePreviewMode;
-            static constexpr const char *Channels[]{"Reverse-Z depth", "Base color", "Ambient occlusion",
+            static constexpr const char *Channels[]{"Reverse-Z depth", "Base color", "Material AO (G0)",
                 "World normal", "Perceptual roughness", "Metallic", "Pre-exposed emission", "Surface route",
-                "Reverse-Z hierarchy"};
+                "Reverse-Z hierarchy", "Screen AO"};
             ImGui::BeginDisabled(!state.allowActions);
             ImGui::Combo("Channel", &m_SurfaceChannel, Channels, IM_ARRAYSIZE(Channels));
             const auto mode = static_cast<Renderer::SurfacePreviewMode>(m_SurfaceChannel);
@@ -1046,11 +1116,17 @@ namespace Physara::Editor::Detail
             {
                 ImGui::TextUnformatted("Near = 1, empty = gray");
             }
+            else if (mode == ScreenAo)
+            {
+                ImGui::TextUnformatted("Indirect visibility, 1 = unoccluded");
+            }
             if (m_SurfaceStatus && m_SurfaceStatus->mode == mode &&
                 (mode != DepthHierarchy || m_SurfaceStatus->mip == mip))
             {
-                ImGui::Text("Last accepted preview: %s / ticket %llu", OpaquePathNames[std::size_t(m_SurfaceStatus->path)],
-                            static_cast<unsigned long long>(m_SurfaceStatus->submission));
+                ImGui::TextWrapped("Previous accepted preview: %s / View frame %llu / ticket %llu",
+                    OpaquePathNames[std::size_t(m_SurfaceStatus->path)],
+                    static_cast<unsigned long long>(m_SurfaceStatus->viewGeneration),
+                    static_cast<unsigned long long>(m_SurfaceStatus->submission));
             }
 
             const auto size = ImGui::GetContentRegionAvail();
@@ -1194,6 +1270,7 @@ namespace Physara::Editor::Detail
                         DrawOpaquePath(*state.view, state.scene ? state.scene->Id() : Scene::SceneId{},
                                        allowEdits, frame);
                         DrawDispersionQuality(*state.view, state.scene, allowEdits, frame);
+                        DrawAmbientOcclusion(*state.view, state.scene, allowEdits, frame);
                         constexpr const char *aaNames[]{"None", "FXAA"};
                         int antiAliasing = static_cast<int>(settings.requestedAa);
                         ImGui::BeginDisabled(!allowEdits);
