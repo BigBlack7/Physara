@@ -170,11 +170,21 @@ PixelParams BuildPixelParams(MaterialInputs inputs, float kernel)
 }
 
 #ifdef PHYSARA_ANISOTROPY
+float AnisotropicAlpha(float alpha, float strength)
+{
+    return mix(alpha, 1.0, strength * strength);
+}
+
+bool HasAnisotropicLobe(float alpha, float alphaT, vec3 axis)
+{
+    return alphaT > alpha && dot(axis, axis) > 0.0;
+}
+
 // KHR_materials_anisotropy 增加沿纹理方向的 alpha. alpha 已由同一几何过滤和粗糙度下限产生.
 void PrepareAnisotropy(inout PixelParams pixel, float strength, vec3 normal, vec3 axis)
 {
-    float alphaT = mix(pixel.alpha, 1.0, strength * strength);
-    if (alphaT > pixel.alpha && dot(axis, axis) > 0.0)
+    float alphaT = AnisotropicAlpha(pixel.alpha, strength);
+    if (HasAnisotropicLobe(pixel.alpha, alphaT, axis))
     {
         pixel.anisotropyTangent = axis;
         pixel.anisotropyBitangent = cross(normal, axis);

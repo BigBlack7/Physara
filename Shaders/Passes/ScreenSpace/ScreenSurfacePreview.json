@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "ScreenSurfacePreview",
+  "interface": "ScreenSpace",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    {
+      "stage": "vertex",
+      "source": "Passes/Forward/Display.vert",
+      "entry": "main"
+    },
+    {
+      "stage": "fragment",
+      "source": "Passes/ScreenSpace/SurfacePreview.frag",
+      "entry": "main"
+    }
+  ],
+  "defines": []
+}

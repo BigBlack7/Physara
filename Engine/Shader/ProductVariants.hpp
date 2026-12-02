@@ -136,6 +136,16 @@ namespace Physara::Shader
         StaticForwardVolumeIbl,
         StaticForwardVolumePhysicalShadows,
         StaticForwardVolumeIblShadows,
+        StaticForwardSurface,
+        StaticForwardSurfaceEligibility,
+        StaticForwardSurfaceAnisotropy,
+        StaticSurfaceAuxEligibility,
+        StaticSurfaceAuxAnisotropy,
+        ScreenDepthBase,
+        ScreenDepthBaseGBuffer,
+        ScreenDepthReduce,
+        ScreenDepthMipPreview,
+        ScreenSurfacePreview,
         Count
     };
 

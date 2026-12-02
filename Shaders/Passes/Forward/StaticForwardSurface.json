@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "StaticForwardSurface",
+  "interface": "StaticForward",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    {
+      "stage": "vertex",
+      "source": "Passes/Forward/Static.vert",
+      "entry": "main"
+    },
+    {
+      "stage": "fragment",
+      "source": "Passes/Forward/Surface.frag",
+      "entry": "main"
+    }
+  ],
+  "defines": []
+}

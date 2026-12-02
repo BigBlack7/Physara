@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "StaticSurfaceAuxEligibility",
+  "interface": "StaticForward",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    {
+      "stage": "vertex",
+      "source": "Passes/Forward/Static.vert",
+      "entry": "main"
+    },
+    {
+      "stage": "fragment",
+      "source": "Passes/GBuffer/SurfaceAuxEligibility.frag",
+      "entry": "main"
+    }
+  ],
+  "defines": []
+}

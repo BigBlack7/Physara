@@ -59,6 +59,16 @@ namespace Physara::Renderer
         std::array<std::filesystem::path, Shader::RefractionProgramCount> refractionColors{};
     };
 
+    /// @brief 同一 View 的屏幕读者请求. highestMip 包含零级, 且同时需要真实覆盖.
+    struct ScreenSurfaceNeeds
+    {
+        bool surface{};
+        bool ssrEligibility{};
+        std::optional<std::uint32_t> highestMip;
+
+        [[nodiscard]] bool NeedsSurface() const noexcept { return surface || ssrEligibility || highestMip.has_value(); }
+    };
+
     /// @brief 按实际消费者准备表面. 普通主视口由 ShadeOpaque 同时写颜色和深度.
     struct ViewResourceNeeds
     {
@@ -72,9 +82,18 @@ namespace Physara::Renderer
         bool surfaceOnly = false;
         /// @brief 正常 Physical Lighting 的后继需要采样透明前背景. 物理存储由存活的图读取驱动.
         bool refractionBackground = false;
+        ScreenSurfaceNeeds screen;
 
         [[nodiscard]] bool NeedsCoreSurface() const noexcept { return coreGBuffer || deferredLighting || surfaceOnly; }
-        [[nodiscard]] bool NeedsEarlyDepth() const noexcept { return earlyDepth && !deferredLighting && !surfaceOnly; }
+        [[nodiscard]] bool NeedsForwardSurface() const noexcept
+        {
+            return screen.NeedsSurface() && !deferredLighting && !surfaceOnly;
+        }
+        [[nodiscard]] bool NeedsEarlyDepth() const noexcept
+        {
+            return earlyDepth && !deferredLighting && !surfaceOnly && !NeedsForwardSurface();
+        }
+        [[nodiscard]] bool UsesPreparedDepth() const noexcept { return NeedsEarlyDepth() || NeedsForwardSurface(); }
     };
 
     /// @brief 未交付候选时的 View 状态及具体说明. Pending 可重试, 硬限制须改变输入后再准备.
@@ -135,6 +154,25 @@ namespace Physara::Renderer
         PassId producer; ///< 最近一次定义 D32、G1、G3 的 Pass, 可能在核心生产之后.
     };
 
+    /// @brief 同一 View 的匹配透明前表面. flags 有值时使用最终 G1/G3, 否则读紧凑附件的 A.
+    /// 栅格及采样相机取所属 ForwardOutput::source. 背景覆盖独立于 raw D32.
+    struct SurfaceOutput
+    {
+        TextureId depth;
+        TextureId normalMaterial; ///< 两种表示均以 XY 存有符号八面体世界法线, Z 存过滤后的感知粗糙度.
+        TextureId flags; ///< Deferred 的 R16_UINT G3. 前向用 normalMaterial.a 的整数位表示覆盖和可选资格.
+        PassId producer;
+        bool ssrEligibility{}; ///< 此表面是否交付基底资格. 为假时消费者只能查询覆盖.
+    };
+
+    /// @brief 有效矩形起点映射到层级的 (0, 0), mipCount 包含实际生产的基础级.
+    struct DepthHierarchyOutput
+    {
+        TextureId depth;
+        ViewImageRect sourceRect;
+        std::uint32_t mipCount{};
+    };
+
     /// @brief 同一 View 在天空合成后用于折射取样的预曝光 RGBA16F 图版本. 仅供本图读取.
     /// mip 0 保留源矩形内的 RGBA. 后续级的 RGB 表示过滤后的辐亮度, 几何覆盖与深度仍从原表面读取.
     /// 源画布整数像素 p 的中心对应背景 UV (p + 0.5 - origin) / sourceRect.extent, origin 为矩形左上角 (x, y).
@@ -163,6 +201,8 @@ namespace Physara::Renderer
     {
         std::optional<CoreGBufferOutput> coreGBuffer;
         TextureId opaqueDepth; ///< 透明前的主 Reverse-Z 深度. 独立请求的 GBuffer 有自己的配对 depth.
+        std::optional<SurfaceOutput> surface;
+        std::optional<DepthHierarchyOutput> depthHierarchy;
         std::optional<CompositeOutput> composite;
         TextureId displayColor;
         ForwardWorkingSource source;
@@ -191,20 +231,31 @@ namespace Physara::Renderer
     {
     public:
         /// @brief 从同一已选 View 产生仅供本图 UI 采样的颜色版本, 并登记所需参数上传.
-        /// @pre source 来自本次准备的主 View. 从声明到执行或放弃期间, 准备值须存活且地址稳定.
+        /// @pre source 来自以本准备值调用 ForwardFrame::Declare 得到的主 View.
+        /// 从声明到执行或放弃期间, 准备值须存活且地址稳定.
         /// @note 返回图错误时调用方须放弃候选图, 已追加的图节点和上传不单独回滚.
         [[nodiscard]] GraphResult<TextureId> Declare(RenderGraph &graph, const ForwardOutput &source,
             std::vector<GraphUpload> &uploads) const;
-        /// @brief 本配方的单次参数写入字节数. 深度配方无需参数写入.
-        [[nodiscard]] std::size_t UploadBytes() const noexcept;
+        /// @brief 预留预览显示 Pass 及其参数的图回调空间. 共享深度层级由 ForwardFrame 另计.
+        [[nodiscard]] std::size_t GraphStorageBytes() const noexcept;
+        /// @brief 当前预览读取 SurfaceOutput 时为真. 已有配对表面可直接复用.
+        /// 普通前向计划仅为预览补画表面时, 重画使用该计划最终的只读主 D32.
+        [[nodiscard]] bool NeedsSurface() const noexcept;
+        /// @brief 层级通道读取的最高级, 包含基础级 0. 其它通道返回空值.
+        [[nodiscard]] std::optional<std::uint32_t> HierarchyMip() const noexcept;
+        /// @brief 层级通道接受的实际 mip 尺寸, 其它通道为空尺寸.
+        [[nodiscard]] ViewExtent MipExtent() const noexcept { return m_MipExtent; }
 
     private:
         friend class ForwardRenderer;
-        PreparedSurfacePreview(SurfacePreviewMode mode, RHI::GraphicsPipelineHandle pipeline) noexcept;
+        PreparedSurfacePreview(SurfacePreviewRequest request, RHI::GraphicsPipelineHandle pipeline,
+                               bool compact, ViewExtent mipExtent) noexcept;
 
-        SurfacePreviewMode m_Mode;
+        SurfacePreviewRequest m_Request;
         RHI::GraphicsPipelineHandle m_Pipeline;
         std::array<std::byte, 16> m_Controls{};
+        bool m_Compact;
+        ViewExtent m_MipExtent;
     };
 
     namespace Detail
@@ -298,8 +349,9 @@ namespace Physara::Renderer
         [[nodiscard]] const std::optional<Core::BoundedText> &Degradation(std::size_t index = 0) const noexcept;
         /// @brief 本候选实际使用的环境角色, 与当前 PreparedView 一起交给 View.
         [[nodiscard]] const std::optional<RenderedEnvironment> &Environment(std::size_t index = 0) const noexcept;
-        /// @brief 预留共享上传和本次选中 View 的图回调存储. selected 与 Declare 使用同一组路.
-        [[nodiscard]] std::size_t GraphStorageBytes(const std::array<bool, ForwardViewCount> &selected) const noexcept;
+        /// @brief 预留共享上传和选中 View 的图回调存储. selected 和 preview 与 Declare 使用相同选择.
+        [[nodiscard]] std::size_t GraphStorageBytes(const std::array<bool, ForwardViewCount> &selected,
+            const PreparedSurfacePreview *preview = nullptr) const noexcept;
         /// @brief 返回本槽已准备的几何绘制项和活动灯表行数. 同一项供深度及颜色 Pass 消费时仍只计一次.
         [[nodiscard]] ForwardWorkCounts WorkCounts(std::size_t index = 0) const noexcept;
         /// @brief 表面和灯按该 View 计一次, 批次和参数记录分别计入存活的深度与颜色 Pass.
@@ -329,9 +381,11 @@ namespace Physara::Renderer
         /// @note 调用方用 UI 采样或显式导出建立颜色消费者. 本路新生产的 shadowDepth 若要跨帧复用,
         /// 调用方为其声明完整层范围的 ShaderRead 出口, 在本路颜色获接受后确认. 只读导入沿用原回执.
         /// 调用方也可按实际范围为 shadowDepth 独立声明读回.
+        /// @param preview 仅在主 View 及其预览都有读者时传入. 同一深度层级覆盖普通与预览读者的最大范围.
         [[nodiscard]] GraphResult<ForwardGraph> Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
-            const std::array<bool, ForwardViewCount> &selected = {true, false});
-        /// @brief 丢弃候选图专用的合并载荷, 保留已冻结的准备值以重新选择场景路.
+            const std::array<bool, ForwardViewCount> &selected = {true, false},
+            const PreparedSurfacePreview *preview = nullptr);
+        /// @brief 放弃一次候选并清理可能存在的合并载荷, 保留已冻结的准备值以重新组图.
         /// @pre 旧图及其所有 CPU 借用均已销毁, 该候选尚未开放原生命令列表.
         void AbandonGraphDeclaration() noexcept;
         /// @brief 完整正常图获接受后, 分别确认全部所需写入均存活的存储代.
@@ -394,11 +448,13 @@ namespace Physara::Renderer
             DisplaySettings display, bool resample, ViewResourceNeeds needs = {}, std::uint32_t samples = 1,
             bool surfacePreview = false) const noexcept;
 
-        /// @brief 在普通 View 需求之后登记一个可选原生预览键. 等待此键时普通颜色计划仍然可用.
-        void RequestSurfacePreview(SurfacePreviewMode mode) noexcept;
+        /// @brief 主 View 成功 PlanView 后, 按有效及待选路径登记此通道实际可用的可选键.
+        /// @pre 本轮尚未推进 Shader 准备. frame 的主 View 及 request 须与收尾时相同.
+        void RequestSurfacePreview(const ForwardFrame &frame, SurfacePreviewRequest request) noexcept;
         /// @brief 在普通主 View 收尾后检查选中表面、附件额度与同代配方. 失败只供预览占位使用.
+        /// @pre 传入本轮已收尾的主 View 和登记时的 request.
         [[nodiscard]] std::variant<PreparedSurfacePreview, ForwardFailure> PrepareSurfacePreview(
-            const ForwardFrame &frame, const PreparedView &view, SurfacePreviewMode mode) const noexcept;
+            const ForwardFrame &frame, const PreparedView &view, SurfacePreviewRequest request) const noexcept;
 
         /// @brief 在同一已选代中连续规划并完成一路 View. 空可见集允许背景输出.
         /// 产品多 View 帧分别调用 PlanView 和 FinishView, 在两者之间推进一次原生预算.

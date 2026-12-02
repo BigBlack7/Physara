@@ -18,9 +18,11 @@
 
 **职责位置：** Renderer/Passes、Shaders/ScreenSpace、RenderGraph。**前置：** 本阶段入口满足。**架构依据：** [8.4](../Architecture.md#surface-effects)、[8.2](../Architecture.md#geometry)、[6.1](../Architecture.md#paths)。
 
-- [ ] 根据消费者需要请求完整 SurfaceOutput，核对 Forward 前置表面与 Deferred+SurfaceAux 的真实最近覆盖；SSR 启用时提供基底 eligibility，Unlit/各向异性及独立透明表面不冒充合法反射输入。
-- [ ] 构建深度金字塔/位置重建及 normal/roughness 输入，reduction 读取主深度 convention。
-- [ ] 提供深度/法线/层级 typed preview，验证 mip/尺寸/奇数分辨率、Reverse-Z 和遮挡边界。
+2026-12-02 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-02-prepare-screen-space-inputs/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-02-prepare-screen-space-inputs/tasks.md#archive-closeout)
+
+- [x] 根据消费者需要请求完整 SurfaceOutput，核对 Forward 前置表面与 Deferred+SurfaceAux 的真实最近覆盖；SSR 启用时提供基底 eligibility，Unlit/各向异性及独立透明表面不冒充合法反射输入。
+- [x] 构建深度金字塔/位置重建及 normal/roughness 输入，reduction 读取主深度 convention。
+- [x] 提供深度/法线/层级 typed preview，验证 mip/尺寸/奇数分辨率、Reverse-Z 和遮挡边界。
 
 **完成条件：** 屏幕效果不会在尚缺扩展表面的核心 GBuffer 上先执行。
 

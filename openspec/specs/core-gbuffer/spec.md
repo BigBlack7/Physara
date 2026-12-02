@@ -8,7 +8,7 @@
 
 ### Requirement: Produce a typed single-sample core surface
 
-生产者 SHALL 为同一 View、同一栅格产生按 G0 至 G3 排列的四个同尺寸单样本附件和独立的 Reverse-Z D32，各附件作为匹配的图资源版本交付。G0 为 RGBA8_SRGB，RGB 存储 sRGB 编码基色，A 存储线性 AO。G1 为 RGBA16_FLOAT，依次存储世界空间单位着色法线的有符号八面体 XY、过滤后的感知粗糙度、金属度。G2 为 R11G11B10_FLOAT，存储预曝光自发光。G3 为 R16_UINT，位 0 表示 DeferredEligible。核心片元写 `0x0001`，Unlit 和不透明前向扩展片元分别写 `0x0002` 和 `0x0004`，背景为零。其余位保留为零。消费者 SHALL 在同一像素读取各附件，以 G3 分类判断有效表面，以位 0 判定核心照明资格，并从配套 D32 读取几何深度。辅助像素仅交付 D32、G1 的法线及粗糙度和 G3 分类作为表面数据。完整核心参数的解码 SHALL 仅用于核心资格有效的像素。
+生产者 SHALL 为同一 View、同一栅格产生按 G0 至 G3 排列的四个同尺寸单样本附件和独立的 Reverse-Z D32，各附件作为匹配的图资源版本交付。G0 为 RGBA8_SRGB，RGB 存储 sRGB 编码基色，A 存储线性 AO。G1 为 RGBA16_FLOAT，依次存储世界空间单位着色法线的有符号八面体 XY、过滤后的感知粗糙度、金属度。G2 为 R11G11B10_FLOAT，存储预曝光自发光。G3 为 R16_UINT。低三位为路由，核心片元写 `0x0001`，Unlit 和不透明前向扩展片元分别写 `0x0002` 和 `0x0004`，背景为零。位 0 表示 DeferredEligible。当交付 SSR 基底资格时，核心路由即有基底资格，辅助前向扩展可用位 3 表示本片元具有各向同性基底资格，其余表面的位 3 为零。未请求时该扩展位为零，其余高位保留为零。消费者 SHALL 在同一像素取得各附件，以低三位路由判断覆盖和类型，以位 0 判定核心照明资格，并从配套 D32 读取几何深度。辅助像素仅交付 D32、G1 的法线及粗糙度和 G3 分类与所请求的资格作为表面数据。完整核心参数的解码 SHALL 仅用于核心资格有效的像素。
 
 #### Scenario: Consume mixed attachments from one graph producer
 
@@ -19,6 +19,11 @@
 
 - **WHEN** 有限正交相机的核心表面在 D32=0 通过深度测试，同帧包含未覆盖的背景和正深度的核心表面
 - **THEN** 远平面与较近表面的 G3 位 0 均置位，二者均可解码用于核心照明。背景的资格为零。后继清除某像素的资格时，该像素跳过核心照明，即使其深度为正。
+
+#### Scenario: Read the route and core lighting eligibility independently of the extension bit
+
+- **WHEN** 同一 View 的辅助扩展片元分别有和没有 SSR 基底资格，且同图读取核心光照资格、路由诊断和基底资格
+- **THEN** 前两种扩展片元的路由都为前向扩展，均无核心光照资格。位 3 可区分它们的追踪资格。核心片元的现有 G3 数值和光照资格均保持原义。
 
 ### Requirement: Preserve visible coverage and effective instance material
 
@@ -52,7 +57,7 @@
 
 显式请求完整表面准备的 View SHALL 从当轮冻结的有效材质和可见 Draw 解析不透明路由。核心金属粗糙度材质进入核心写入。Unlit 和已受支持、超出核心模型的 lit 不透明 profile 进入各自的辅助路由。OPAQUE 和 MASK 在各自路由沿用相同的几何变换、面剔除、材质覆盖及 alpha 合同。BLEND 与活动 Refractive Draw 交给各自后段颜色。核心及辅助表面只记录采用不透明路由的 OPAQUE 和 MASK。独立表面准备与正常颜色中的不透明表面消费同一规则。折射后的 D32 供后段合成，配套 GBuffer 的 D32 继续描述实际写入核心或辅助表面的几何。
 
-核心表面初始化后，辅助路由 SHALL 在通过覆盖和 Reverse-Z 深度测试的位置接续写该 View 的 D32、G1 法线及过滤后的感知粗糙度，以及清除 DeferredEligible 的 G3 分类。后继 SHALL 获得同一渲染矩形和最后的匹配图版本。D32 较近的表面获胜。同一像素的 D32 相等时，辅助表面在核心表面之后取得优先权，辅助路由内部按同一稳定 Draw 次序判定最后覆盖者。无辅助批次时，核心版本即为最终版本。所需的表面准备失败或等待期间 SHALL 交付相应原因并保留该 View 的既有退路。
+核心表面初始化后，辅助路由 SHALL 在通过覆盖和 Reverse-Z 深度测试的位置接续写该 View 的 D32、G1 法线及过滤后的感知粗糙度，并以胜出片元的分类及资格替换 G3，清除 DeferredEligible。后继 SHALL 获得同一渲染矩形和最后的匹配图版本。D32 较近的表面获胜。同一像素的 D32 相等时，辅助表面在核心表面之后取得优先权，辅助路由内部按同一稳定 Draw 次序判定最后覆盖者。无辅助批次时，核心版本即为最终版本。所需的表面准备失败或等待期间 SHALL 交付相应原因并保留该 View 的既有退路。
 
 #### Scenario: Resolve a masked auxiliary surface over a distinct core receiver
 

@@ -132,6 +132,7 @@ namespace Physara::Editor::Detail
                 label = Core::BoundedText("Test viewport - no scene output");
             }
         }
+        status._ResetForNewFrame();
         DrawLabel(status, draw.ClipRect, label.View(), false);
     }
 
@@ -145,7 +146,6 @@ namespace Physara::Editor::Detail
         }
         constexpr float Inset = 4.0f;
         // 标签沿用封存图像的裁剪、字号与 atlas. 布局阶段已为固定的 ASCII 状态文字预备字形.
-        status._ResetForNewFrame();
         status.PushClipRect(min, max);
         status.PushTexture(font->OwnerAtlas->TexRef);
         const auto wrapWidth = wrap ? std::max(fontSize, max.x - min.x - 2 * Inset) : 0.f;
@@ -155,6 +155,8 @@ namespace Physara::Editor::Detail
                              IM_COL32(30, 24, 32, 255));
         status.AddText(font, fontSize, ImVec2(min.x + Inset, min.y + Inset), IM_COL32_WHITE,
                        label.data(), label.data() + label.size(), wrapWidth);
+        status.PopTexture();
+        status.PopClipRect();
     }
 
     Core::BoundedText SurfacePreviewLabel(std::string_view text) noexcept

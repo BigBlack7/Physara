@@ -9,8 +9,8 @@
 void main()
 {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    uint route = texelFetch(previewG3, pixel, 0).r;
     uvec4 controls = previewControls.channelAndRoutes;
+    uint route = texelFetch(previewG3, pixel, 0).r & (controls.y | controls.z | controls.w);
     bool core = route == controls.y;
     bool unlit = route == controls.z;
     bool extension = route == controls.w;

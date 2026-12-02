@@ -714,7 +714,7 @@ namespace Physara::Renderer::Detail
     static void PrepareDraw(ForwardDevice &device, StaticDrawWork &opaque, const PreparedView &view,
         std::uint32_t index, std::map<MaterialRow *, std::size_t> &rows, SurfacePhase phase, bool coverageOnly,
         bool litColor = false, bool surfaceOnly = false, StaticDrawWork *transparent = nullptr,
-        StaticDrawWork *refractive = nullptr)
+        StaticDrawWork *refractive = nullptr, bool surfaceEligibility = false)
     {
         const auto &ref = view.scene.primitives[index];
         const auto &model = *view.scene.models[ref.model];
@@ -815,6 +815,8 @@ namespace Physara::Renderer::Detail
             return;
         }
         const auto requirements = cached ? cached->geometry : MaterialRequirements(*material);
+        const bool auxiliaryAnisotropy = auxiliaryOnly && surfaceEligibility &&
+            route == OpaqueSurfaceRoute::OpaqueForwardExtension && requirements.color == MaterialColorProfile::Anisotropy;
         auto color = litColor ? requirements.color : MaterialColorProfile::Core;
         VolumeFallback volumeFallback{};
         if (color == MaterialColorProfile::Volume)
@@ -834,6 +836,10 @@ namespace Physara::Renderer::Detail
         else if (auxiliaryOnly)
         {
             sampled = MaterialTexturePrefix(AuxSurfaceTextureCount);
+            if (auxiliaryAnisotropy)
+            {
+                sampled |= 1u << StaticAbi::AnisotropyTextureIndex;
+            }
         }
         // 仅复用同一用途的有效绑定. 颜色行真实基色与独立 OPAQUE 辅助行的占位各自就绪.
         bool texturesReady = row && cachedUse == std::get<4>(key) && (row->sampledSlots & sampled) == sampled;
@@ -868,7 +874,7 @@ namespace Physara::Renderer::Detail
 
         // 按实际角色取顶点流. 独立辅助表面无需颜色 UV, 即使本行已由颜色帧补齐.
         const bool coatColor = UsesClearcoat(color);
-        const bool anisotropyColor = color == MaterialColorProfile::Anisotropy;
+        const bool anisotropyColor = color == MaterialColorProfile::Anisotropy || auxiliaryAnisotropy;
         auto attributes = std::uint8_t(requirements.attributes |
             (litColor && requirements.iorSpecularBase ? requirements.specularAttributes : 0) |
             (coatColor ? requirements.coatAttributes : 0) |
@@ -883,7 +889,8 @@ namespace Physara::Renderer::Detail
         }
         else if (auxiliaryOnly)
         {
-            attributes = requirements.surfaceAttributes;
+            attributes = requirements.surfaceAttributes |
+                (auxiliaryAnisotropy ? requirements.anisotropyAttributes : 0);
         }
         const auto &sourceSlots = model.materials[ref.material].slots;
         const auto &sourceNormal = sourceSlots[NormalSlot] ? sourceSlots[NormalSlot] : sourceSlots[CoatNormalSlot];
@@ -1049,13 +1056,15 @@ namespace Physara::Renderer::Detail
         bool surface = false;
         bool coverage = false;
         bool sortedBlend = false;
+        bool surfaceEligibility = false;
         bool operator==(const BatchPasses &) const noexcept = default;
     };
 
     // 同一组颜色 Draw 能否共批还取决于这次计划是否另外写表面或覆盖深度.
     static BatchPasses OpaqueBatchPasses(const ViewResourceNeeds &needs, bool shadowDiagnostic) noexcept
     {
-        return {needs.NeedsCoreSurface(), needs.NeedsEarlyDepth() || shadowDiagnostic};
+        return {.surface = needs.NeedsCoreSurface(), .coverage = needs.NeedsEarlyDepth() || shadowDiagnostic,
+            .surfaceEligibility = needs.NeedsCoreSurface() && needs.screen.ssrEligibility && !needs.NeedsForwardSurface()};
     }
 
     /// @brief 辅助表面的 OPAQUE 基色占位指向它已读取的粗糙度图. 若已经指向该图, 沿用原集合.
@@ -1077,6 +1086,8 @@ namespace Physara::Renderer::Detail
              (!passes.surface || !NeedsAuxiliaryBinding(aMaterial)));
         return a.pipelineKey == b.pipelineKey &&
                (!passes.surface || aMaterial.route == bMaterial.route) &&
+               (!passes.surfaceEligibility ||
+                (aMaterial.values.anisotropy[0] > 0.f) == (bMaterial.values.anisotropy[0] > 0.f)) &&
                a.geometry->vertices.page == b.geometry->vertices.page &&
                a.geometry->indices.page == b.geometry->indices.page &&
                a.object->storage.page == b.object->storage.page &&
@@ -1335,17 +1346,41 @@ namespace Physara::Renderer::Detail
     }
 
     /// @brief 按批首材质选择表面写入角色. 取余保留布局, 绕序及剔面, 去掉颜色阶段的等深只读状态.
-    static ShaderPipelineRequest SurfaceShader(OpaqueSurfaceRoute route, const DrawRecord &draw) noexcept
+    ShaderPipelineRequest SurfaceShader(const MaterialRow &material, const DrawRecord &draw, bool eligibility) noexcept
     {
-        const auto role = route == OpaqueSurfaceRoute::CoreDeferred ? Shader::ProductShader::StaticCoreGBuffer
-                                                                  : Shader::ProductShader::StaticSurfaceAux;
+        using Shader::ProductShader;
+        auto role = ProductShader::StaticSurfaceAux;
+        if (material.route == OpaqueSurfaceRoute::CoreDeferred)
+        {
+            role = ProductShader::StaticCoreGBuffer;
+        }
+        else if (eligibility && material.route == OpaqueSurfaceRoute::OpaqueForwardExtension)
+        {
+            role = material.values.anisotropy[0] > 0.f ?
+                ProductShader::StaticSurfaceAuxAnisotropy : ProductShader::StaticSurfaceAuxEligibility;
+        }
         return {role, draw.pipelineKey % GeometryPhaseSlots};
+    }
+
+    ShaderPipelineRequest CompactSurfaceShader(const DrawRecord &draw, bool eligibility, bool readOnlyDepth) noexcept
+    {
+        assert(!readOnlyDepth || !eligibility);
+        using Shader::ProductShader;
+        const auto role = !eligibility ? ProductShader::StaticForwardSurface :
+            draw.color == MaterialColorProfile::Anisotropy ? ProductShader::StaticForwardSurfaceAnisotropy :
+            ProductShader::StaticForwardSurfaceEligibility;
+        return {role, draw.pipelineKey % GeometryPhaseSlots + (readOnlyDepth ? ReadOnlyCompactVariant : 0)};
     }
 
     /// @brief 前置深度和最终 Deferred 表面均先于几何颜色消费.
     static SurfacePhase ColorPhase(const ViewResourceNeeds &needs) noexcept
     {
-        return needs.NeedsEarlyDepth() || needs.deferredLighting ? SurfacePhase::ReadOnlyDepth : SurfacePhase::Combined;
+        return needs.UsesPreparedDepth() || needs.deferredLighting ? SurfacePhase::ReadOnlyDepth : SurfacePhase::Combined;
+    }
+
+    ShaderPipelineRequest OpaqueColorShader(const ForwardFrameData &frame, const DrawRecord &draw) noexcept
+    {
+        return DrawShader(frame, draw, ColorPhase(frame.needs));
     }
 
     /// @brief 普通颜色使用所有批次. Deferred 的前向颜色只消费辅助几何. 独立表面没有颜色批次.
@@ -1378,12 +1413,12 @@ namespace Physara::Renderer::Detail
     static void VisitOpaqueDrawShaders(const ForwardFrameData &frame, const DrawRecord &draw,
         const ViewResourceNeeds &needs, LightingProgram program, const auto &visit)
     {
-        const auto route = frame.materialRows[draw.material]->route;
+        const auto &material = *frame.materialRows[draw.material];
         if (needs.NeedsCoreSurface())
         {
-            visit(SurfaceShader(route, draw));
+            visit(SurfaceShader(material, draw, needs.screen.ssrEligibility && !needs.NeedsForwardSurface()));
         }
-        if (UsesForwardColor(needs, route))
+        if (UsesForwardColor(needs, material.route))
         {
             visit(GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, ColorPhase(needs), program,
                                   draw.color));
@@ -1391,6 +1426,23 @@ namespace Physara::Renderer::Detail
         if (needs.NeedsEarlyDepth())
         {
             visit(DrawShader(frame, draw, SurfacePhase::Depth));
+        }
+        if (needs.NeedsForwardSurface())
+        {
+            visit(CompactSurfaceShader(draw, needs.screen.ssrEligibility));
+        }
+    }
+
+    // 基础级按覆盖来源选择角色. 仅请求 mip 0 时无需准备逐级降采样程序.
+    static void VisitHierarchyShaders(const ViewResourceNeeds &needs, const auto &visit)
+    {
+        if (needs.screen.highestMip)
+        {
+            visit(ShaderPipelineRequest{HierarchyBaseRole(needs.deferredLighting || needs.surfaceOnly), 0});
+            if (*needs.screen.highestMip != 0)
+            {
+                visit(ShaderPipelineRequest{Shader::ProductShader::ScreenDepthReduce, 0});
+            }
         }
     }
 
@@ -1705,7 +1757,7 @@ namespace Physara::Renderer::Detail
             for (const auto index : view.primitives)
             {
                 PrepareDraw(device, frame, view, index, rows, phase, shadowLight != nullptr && !needsSurface, litColor,
-                            surfaceOnly, blend, refraction);
+                            surfaceOnly, blend, refraction, frame.needs.screen.ssrEligibility);
             }
         }
         const bool hasBlend = !frame.blend.draws.empty();
@@ -1847,6 +1899,7 @@ namespace Physara::Renderer::Detail
             VisitOpaqueDrawShaders(frame, frame.draws[batch.firstDraw], frame.needs, frame.environment.program,
                 [&](ShaderPipelineRequest key) { device.shaderDemand.Add(key); });
         }
+        VisitHierarchyShaders(frame.needs, [&](ShaderPipelineRequest key) { device.shaderDemand.Add(key); });
         if (frame.alternate && !frame.alternate->failure)
         {
             const auto &candidate = *frame.alternate;
@@ -1862,6 +1915,7 @@ namespace Physara::Renderer::Detail
                 VisitOpaqueDrawShaders(frame, draw, candidate.needs, program,
                     [&](ShaderPipelineRequest key) { device.shaderDemand.Add(key, false); });
             }
+            VisitHierarchyShaders(candidate.needs, [&](ShaderPipelineRequest key) { device.shaderDemand.Add(key, false); });
         }
     }
 
@@ -1886,6 +1940,7 @@ namespace Physara::Renderer::Detail
         {
             visit(*core);
         }
+        VisitHierarchyShaders(needs, visit);
         for (const auto &draw : frame.draws)
         {
             VisitOpaqueDrawShaders(frame, draw, needs, program, visit);
@@ -2210,21 +2265,29 @@ namespace Physara::Renderer::Detail
             frame.deferredSurfaceLayout = device.deferredSurfaceLayout;
             shaderReady &= bool(frame.deferredPipeline);
         }
-        const auto phase = ColorPhase(frame.needs);
+        VisitHierarchyShaders(frame.needs, [&](ShaderPipelineRequest key)
+        {
+            shaderReady &= bool(device.RequestShader(key));
+        });
         // 本帧只从已选代取得各批次使用的句柄. 实例及间接参数已按固定状态分组.
         for (const auto &batch : frame.batches)
         {
             auto &draw = frame.draws[batch.firstDraw];
-            const auto route = frame.materialRows[draw.material]->route;
-            if (UsesForwardColor(frame.needs, route))
+            const auto &material = *frame.materialRows[draw.material];
+            if (UsesForwardColor(frame.needs, material.route))
             {
-                draw.pipeline = device.RequestShader(DrawShader(frame, draw, phase));
+                draw.pipeline = device.RequestShader(OpaqueColorShader(frame, draw));
                 shaderReady &= bool(draw.pipeline);
             }
             if (frame.needs.NeedsCoreSurface())
             {
-                draw.surfacePipeline = device.RequestShader(SurfaceShader(route, draw));
+                draw.surfacePipeline = device.RequestShader(SurfaceShader(material, draw,
+                    frame.needs.screen.ssrEligibility && !frame.needs.NeedsForwardSurface()));
                 shaderReady &= bool(draw.surfacePipeline);
+            }
+            if (frame.needs.NeedsForwardSurface())
+            {
+                shaderReady &= bool(device.RequestShader(CompactSurfaceShader(draw, frame.needs.screen.ssrEligibility)));
             }
             if (frame.needs.NeedsEarlyDepth())
             {

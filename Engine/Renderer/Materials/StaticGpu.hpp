@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <bitset>
+#include <chrono>
 #include <map>
 #include <tuple>
 #include <utility>
@@ -728,6 +729,8 @@ namespace Physara::Renderer::Detail
         Shader::RhiProgram shadowDepth;
         Shader::RhiProgram coreGBuffer;
         Shader::RhiProgram surfaceAux;
+        std::array<Shader::RhiProgram, ScreenGeometryRoleCount> screenGeometry;
+        std::array<Shader::RhiProgram, ScreenImageRoleCount> screenImages;
         std::array<RHI::BindingLayoutHandle, 3> layouts;
         std::string skyContent;
         RHI::BindingLayoutHandle skyLayout;
@@ -746,6 +749,9 @@ namespace Physara::Renderer::Detail
         /// @brief 按独立预览接口建立固定单样本颜色 Pipeline. 结果沿普通 Shader 代保活.
         void PrepareSurfacePreview(ForwardDevice &owner, ShaderPipelineRequest key,
                                    const Shader::ProductPackages &packages);
+        /// @brief 按精确采样类型准备深度层级或其诊断角色, 不读取任何当前帧的纹理句柄.
+        void PrepareScreenImage(ForwardDevice &owner, ShaderPipelineRequest key,
+                                const Shader::ProductPackages &packages);
         /// @brief 准备只写工作色 RGB 的天空 Pipeline, 成功后保存其包摘要供下次换代比较.
         void PrepareSky(RHI::Device &device, const ForwardPackagePaths &paths, const Shader::ProductPackages &packages);
     };
@@ -782,6 +788,13 @@ namespace Physara::Renderer::Detail
             std::optional<std::size_t> nextBinding; ///< 空表示尚未通过 CPU 准入. 完成时等于目录大小.
         };
 
+        /// @brief 单个覆盖角色在设备会话内的配套包校验状态. 摘要缺失时按重试时间读取.
+        struct PreviewGeometryReference
+        {
+            std::optional<std::array<char, 64>> digest;
+            std::chrono::steady_clock::time_point retryAt = std::chrono::steady_clock::time_point::min();
+        };
+
         ForwardDevice(RHI::Device &source, const ForwardPackagePaths &paths, std::uint32_t textureLimit,
                       std::uint32_t uniformAlignment, Core::BoundedText nativeIdentity,
                       ShaderPreparationLimits shaderLimits);
@@ -789,6 +802,10 @@ namespace Physara::Renderer::Detail
         [[nodiscard]] RHI::GraphicsPipelineHandle RequestShader(ShaderPipelineRequest key);
         /// @brief 查询待切入颜色键, 带回当前角色的源及原生首因, 不改写活动表和使用统计.
         [[nodiscard]] std::optional<ForwardFailure> CheckSwitchShader(ShaderPipelineRequest key) const noexcept;
+        /// @brief 核对冻结帧参绘的覆盖程序是否仍与本会话安装的配套包一致.
+        /// 仅诊断重画调用. 读取失败时撤回预览, 后续准备会限频重试, 校验成功的摘要保留到会话结束.
+        [[nodiscard]] bool MatchesInstalledPreviewGeometry(Shader::ProductShader role,
+                                                            std::string_view content) noexcept;
         /// @brief 登记本 View 的整条显示链. 返回 true 时, 该链可从 Active 取得全部阶段.
         [[nodiscard]] bool RequestDisplay(const ViewLayouts &layouts, DisplaySettings settings);
         /// @brief 仅在帧前 owner 阶段尝试接纳当前包并推进一次有界的原生工作.
@@ -845,6 +862,7 @@ namespace Physara::Renderer::Detail
         std::vector<std::weak_ptr<const ForwardShaderGeneration>> retiredShaders;
         std::vector<RHI::GraphicsPipeline *> countedPipelines; ///< 预留全部表的计数空间, 只在 owner 内借用.
         Shader::ProductPackages activePackages;
+        std::array<PreviewGeometryReference, Shader::ProductShaderCount> installedPreviewGeometry{};
         std::optional<ShaderCandidateInput> candidateInput;
         bool sourcePending{};
         bool shaderCacheDirty{};
@@ -942,6 +960,15 @@ namespace Physara::Renderer::Detail
     /// @brief 核对当前可见表面对所选表面及颜色路径所需的原生键.
     [[nodiscard]] std::optional<ForwardFailure> CheckOpaqueShaders(const ForwardDevice &device,
         const ForwardFrameData &frame, const ViewResourceNeeds &needs, LightingProgram program) noexcept;
+    /// @brief 由批首确定核心或辅助 MRT 的实际角色, 供绑定与生产回执使用.
+    [[nodiscard]] ShaderPipelineRequest SurfaceShader(const MaterialRow &material, const DrawRecord &draw,
+                                                       bool eligibility) noexcept;
+    /// @brief 从冻结批首取得紧凑配方. readOnlyDepth 只供无资格字段的诊断重画.
+    [[nodiscard]] ShaderPipelineRequest CompactSurfaceShader(const DrawRecord &draw, bool eligibility,
+                                                             bool readOnlyDepth = false) noexcept;
+    /// @brief 获取同一普通 View 实际使用的几何颜色键.
+    [[nodiscard]] ShaderPipelineRequest OpaqueColorShader(const ForwardFrameData &frame, const DrawRecord &draw)
+        noexcept;
     /// @brief 从有效策略的间接参数、覆盖输入、屏幕常量和 CPU Froxel 推导分配及写入需求.
     [[nodiscard]] OpaqueResourceDemand OpaqueRequirements(const ForwardDevice &device, const ForwardFrameData &frame,
         const PreparedView &view, bool coreLighting, LightingProgram program) noexcept;

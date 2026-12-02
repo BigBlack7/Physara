@@ -97,7 +97,7 @@ namespace Physara::Editor::Detail
     struct WorkspaceFrame
     {
         ViewportLayout viewport;
-        std::optional<Renderer::SurfacePreviewMode> surfacePreview;
+        std::optional<Renderer::SurfacePreviewRequest> surfacePreview;
         ViewportImage surfacePreviewImage; ///< 封存诊断画布, 当前颜色和状态由 UI 准备解析.
         FieldGestures gestures;
         std::optional<Scene::EntityHandle> selection;
@@ -175,6 +175,7 @@ namespace Physara::Editor::Detail
         bool m_TitleEditing = false;
         bool m_SurfaceVisible = false;
         int m_SurfaceChannel = 0; ///< ImGui combo 的序号与固定预览通道顺序一致.
+        int m_SurfaceMip = 0; ///< 当前用户选择. 由实际渲染矩形校验, 尺寸变化时保留请求.
         std::optional<SurfacePreviewStatus> m_SurfaceStatus;
     };
 }

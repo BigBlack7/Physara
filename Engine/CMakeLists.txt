@@ -41,6 +41,15 @@ physara_add_shader_program(StaticForward StaticForward ../Shaders/Passes/Forward
 physara_add_shader_program(StaticCoreGBuffer StaticForward ../Shaders/Passes/GBuffer/StaticCoreGBuffer.json ../Shaders PRODUCT)
 # 辅助表面共用静态顶点接口, 仅向 G1 和 G3 写颜色附件.
 physara_add_shader_program(StaticSurfaceAux StaticForward ../Shaders/Passes/GBuffer/StaticSurfaceAux.json ../Shaders PRODUCT)
+set(screenSurfacePrograms StaticForwardSurface StaticForwardSurfaceEligibility StaticForwardSurfaceAnisotropy
+    StaticSurfaceAuxEligibility StaticSurfaceAuxAnisotropy)
+# 前向紧凑表面和辅助资格按实际波瓣选择片元配方, 共用静态 Draw 顶点接口.
+foreach(program IN ITEMS StaticForwardSurface StaticForwardSurfaceEligibility StaticForwardSurfaceAnisotropy)
+    physara_add_shader_program(${program} StaticForward ../Shaders/Passes/Forward/${program}.json ../Shaders PRODUCT)
+endforeach()
+foreach(program IN ITEMS StaticSurfaceAuxEligibility StaticSurfaceAuxAnisotropy)
+    physara_add_shader_program(${program} StaticForward ../Shaders/Passes/GBuffer/${program}.json ../Shaders PRODUCT)
+endforeach()
 physara_add_shader_program(StaticDepth StaticForward ../Shaders/Passes/Forward/StaticDepth.json ../Shaders PRODUCT)
 # 阴影深度使用专用投影顶点和共享 MASK 片元. 各诊断包复用数组查询, 以各自的入口呈现级联或灯面.
 physara_add_shader_program(StaticShadowDepth StaticForward ../Shaders/Passes/Shadow/StaticShadowDepth.json ../Shaders PRODUCT)
@@ -127,6 +136,12 @@ set(surfacePreviewPrograms SurfaceDepthPreview SurfaceGBufferPreview)
 foreach(program IN LISTS surfacePreviewPrograms)
     physara_add_shader_program(${program} SurfacePreview ../Shaders/Passes/SurfacePreview/${program}.json ../Shaders PRODUCT)
 endforeach()
+physara_add_shader_interface(ScreenSpace Shader/Interface/ScreenSpace.json)
+# 基础级, 降采样和预览只通过指定 mip 的全屏片元配方读写.
+set(screenImagePrograms ScreenDepthBase ScreenDepthBaseGBuffer ScreenDepthReduce ScreenDepthMipPreview ScreenSurfacePreview)
+foreach(program IN LISTS screenImagePrograms)
+    physara_add_shader_program(${program} ScreenSpace ../Shaders/Passes/ScreenSpace/${program}.json ../Shaders PRODUCT)
+endforeach()
 
 # Renderer 管理只读 Scene/View 工作集、生效颜色代及静态 Forward 准备与图声明.
 # 公开头使用 Scene 的位姿/身份和图值, 因此传播 Scene 与 RenderGraph 依赖.
@@ -156,12 +171,14 @@ add_library(PhysaraRenderer STATIC
     Renderer/Paths/Forward.hpp Renderer/Paths/Forward.cpp
     Renderer/Paths/ForwardShaderKeys.hpp Renderer/Paths/ForwardShaderPreparation.cpp
     Renderer/Paths/SurfacePreview.cpp
+    Renderer/Paths/ScreenInputs.hpp Renderer/Paths/ScreenInputs.cpp
 )
 target_link_libraries(PhysaraRenderer PUBLIC PhysaraCore PhysaraScene PhysaraRHI PhysaraRenderGraph
     PRIVATE PhysaraShader glm filament_display)
 target_include_directories(PhysaraRenderer PRIVATE "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>")
 add_dependencies(PhysaraRenderer PhysaraShaderInterfaceStaticForward PhysaraShaderInterfaceForwardDisplay
-    PhysaraShaderInterfaceForwardSky PhysaraShaderInterfaceDisplayPost PhysaraShaderInterfaceSurfacePreview)
+    PhysaraShaderInterfaceForwardSky PhysaraShaderInterfaceDisplayPost PhysaraShaderInterfaceSurfacePreview
+    PhysaraShaderInterfaceScreenSpace)
 target_compile_features(PhysaraRenderer PUBLIC cxx_std_20)
 set_target_properties(PhysaraRenderer PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(PhysaraRenderer PRIVATE /W4 /WX /utf-8 /permissive-)
@@ -173,13 +190,14 @@ set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SHEEN_PROGRAMS "${sheenProg
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_ANISOTROPY_PROGRAMS "${anisotropyPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_IRIDESCENCE_PROGRAMS "${iridescencePrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_REFRACTION_PROGRAMS "${refractionPrograms}")
+set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SCREEN_PROGRAMS "${screenSurfacePrograms};${screenImagePrograms}")
 foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth ForwardDisplay StaticForwardPhysical StaticForwardIbl ForwardSky
         DisplayColorGrading DisplayFxaa DisplayScale StaticShadowDepth StaticCascadePreview
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
         StaticForwardIblShadows StaticForwardPlus StaticForwardPlusPhysical StaticForwardPlusIbl
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
         ${surfacePreviewPrograms} ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
-        ${iridescencePrograms} ${refractionPrograms})
+         ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms})
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_PACKAGE" "${${program}Package}")
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_TARGET" "${${program}PackageTarget}")
 endforeach()

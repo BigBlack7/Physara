@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <new>
@@ -763,24 +764,37 @@ namespace Physara::Editor::Detail
                 const auto label = [&](SurfacePreviewIssue issue, std::string_view text)
                 {
                     auto &list = previews[std::size_t(issue)].emplace(ImGui::GetDrawListSharedData());
+                    list._ResetForNewFrame();
                     surfaceImage.DrawLabel(list, fitted->clip, text);
                 };
-                if (surface.imageReady)
+                if (surface.issue == SurfacePreviewIssue::None)
                 {
                     auto &image = previews[std::size_t(SurfacePreviewIssue::None)].emplace(ImGui::GetDrawListSharedData());
                     image._ResetForNewFrame();
                     const auto clip = fitted->clip;
                     image.PushClipRect({clip.x, clip.y}, {clip.z, clip.w});
                     image.AddImage(ImTextureRef(surfaceImage.token), surfaceImage.origin, fitted->end);
-                    label(SurfacePreviewIssue::PoolCapacity, SurfacePreviewCapacityMessage(SurfacePreviewIssue::PoolCapacity));
-                    label(SurfacePreviewIssue::UploadCapacity, SurfacePreviewCapacityMessage(SurfacePreviewIssue::UploadCapacity));
+                    image.PopClipRect();
+                    if (surface.level)
+                    {
+                        // mip 文字和图像共用同一个候选几何段. 撤掉图像时也撤掉这份当帧尺寸.
+                        const auto &level = *surface.level;
+                        char text[64];
+                        std::snprintf(text, sizeof(text), "Mip %u (%u x %u)",
+                                      level.mip, level.extent.width, level.extent.height);
+                        surfaceImage.DrawLabel(image, clip, text, false);
+                    }
                 }
-                else
+                if (surface.issue == SurfacePreviewIssue::None || surface.issue == SurfacePreviewIssue::Unavailable)
                 {
                     // 批次保留会话选定的原文, 即使下方因几何超额丢弃标签, 构图仍可取回同一原因.
                     const auto &reason = batch.unavailablePreviewReason.emplace(surface.reason);
                     const auto printable = SurfacePreviewLabel(reason.View());
                     label(SurfacePreviewIssue::Unavailable, printable.View());
+                }
+                else if (const auto message = SurfacePreviewCapacityMessage(surface.issue); !message.empty())
+                {
+                    label(surface.issue, message);
                 }
             }
             const auto ordinary = *size;

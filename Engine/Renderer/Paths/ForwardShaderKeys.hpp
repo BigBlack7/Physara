@@ -35,11 +35,19 @@ namespace Physara::Renderer::Detail
         Shader::RefractionProgramCount;
     inline constexpr std::size_t CorePipelineBase = GeometryPipelineSlots * ForwardColorPrograms;
     inline constexpr std::size_t SurfaceAuxPipelineBase = CorePipelineBase + GeometryPhaseSlots;
-    inline constexpr std::size_t DeferredPipelineBase = SurfaceAuxPipelineBase + GeometryPhaseSlots;
+    inline constexpr std::size_t ScreenGeometryRoleCount = 5;
+    inline constexpr std::size_t ScreenGeometryPipelineBase = SurfaceAuxPipelineBase + GeometryPhaseSlots;
+    // 只有无资格字段的诊断重画另有只读等深槽. 必需的紧凑表面沿用写深度的原槽.
+    inline constexpr std::size_t ReadOnlyCompactPipelineBase =
+        ScreenGeometryPipelineBase + ScreenGeometryRoleCount * GeometryPhaseSlots;
+    inline constexpr std::size_t ReadOnlyCompactVariant = std::size_t(SurfacePhase::ReadOnlyDepth) * GeometryPhaseSlots;
+    inline constexpr std::size_t DeferredPipelineBase = ReadOnlyCompactPipelineBase + GeometryPhaseSlots;
     inline constexpr std::size_t DeferredLightingCount = 6;
     inline constexpr std::size_t SurfacePreviewPipelineBase = DeferredPipelineBase + DeferredLightingCount;
     inline constexpr std::size_t SurfacePreviewRoleCount = 2;
-    inline constexpr std::size_t ScenePipelineCount = SurfacePreviewPipelineBase + SurfacePreviewRoleCount;
+    inline constexpr std::size_t ScreenImagePipelineBase = SurfacePreviewPipelineBase + SurfacePreviewRoleCount;
+    inline constexpr std::size_t ScreenImageRoleCount = 5;
+    inline constexpr std::size_t ScenePipelineCount = ScreenImagePipelineBase + ScreenImageRoleCount;
     inline constexpr std::size_t ForwardPipelineLimit = ScenePipelineCount + 1 + 8;
     // SurfacePreview 的 set 0 中, 深度使用 t0, GBuffer 使用连续的 t1 至 t4 及通道参数 b0.
     inline constexpr std::uint32_t PreviewControlsSlot = 0;
@@ -73,6 +81,69 @@ namespace Physara::Renderer::Detail
         return std::size_t(role) - std::size_t(Shader::ProductShader::SurfaceDepthPreview);
     }
 
+    [[nodiscard]] constexpr bool IsScreenGeometry(Shader::ProductShader role) noexcept
+    {
+        return role >= Shader::ProductShader::StaticForwardSurface &&
+            role <= Shader::ProductShader::StaticSurfaceAuxAnisotropy;
+    }
+
+    [[nodiscard]] constexpr std::size_t ScreenGeometryIndex(Shader::ProductShader role) noexcept
+    {
+        return std::size_t(role) - std::size_t(Shader::ProductShader::StaticForwardSurface);
+    }
+    static_assert(ScreenGeometryIndex(Shader::ProductShader::StaticSurfaceAuxAnisotropy) + 1 == ScreenGeometryRoleCount);
+
+    [[nodiscard]] constexpr bool IsCompactSurface(Shader::ProductShader role) noexcept
+    {
+        return role >= Shader::ProductShader::StaticForwardSurface &&
+            role <= Shader::ProductShader::StaticForwardSurfaceAnisotropy;
+    }
+
+    [[nodiscard]] constexpr bool UsesSurfaceAnisotropy(Shader::ProductShader role) noexcept
+    {
+        return role == Shader::ProductShader::StaticForwardSurfaceAnisotropy ||
+            role == Shader::ProductShader::StaticSurfaceAuxAnisotropy;
+    }
+
+    [[nodiscard]] constexpr bool IsScreenImage(Shader::ProductShader role) noexcept
+    {
+        return role >= Shader::ProductShader::ScreenDepthBase && role <= Shader::ProductShader::ScreenSurfacePreview;
+    }
+
+    [[nodiscard]] constexpr std::size_t ScreenImageIndex(Shader::ProductShader role) noexcept
+    {
+        return std::size_t(role) - std::size_t(Shader::ProductShader::ScreenDepthBase);
+    }
+    static_assert(ScreenImageIndex(Shader::ProductShader::ScreenSurfacePreview) + 1 == ScreenImageRoleCount);
+
+    [[nodiscard]] constexpr Shader::ProductShader HierarchyBaseRole(bool gbuffer) noexcept
+    {
+        return gbuffer ? Shader::ProductShader::ScreenDepthBaseGBuffer : Shader::ProductShader::ScreenDepthBase;
+    }
+
+    /// @brief 全屏角色实际使用的采样与常量槽. 包级准入和原生布局采用同一配方.
+    struct ScreenImageBindings
+    {
+        bool controls{};
+        bool depth{};
+        bool surface{};
+        bool flags{};
+    };
+
+    [[nodiscard]] constexpr ScreenImageBindings ScreenImageInputs(Shader::ProductShader role) noexcept
+    {
+        using Shader::ProductShader;
+        switch (role)
+        {
+        case ProductShader::ScreenDepthBase: return {.controls = true, .depth = true, .surface = true};
+        case ProductShader::ScreenDepthBaseGBuffer: return {.controls = true, .depth = true, .flags = true};
+        case ProductShader::ScreenDepthReduce: return {.controls = true, .depth = true};
+        case ProductShader::ScreenDepthMipPreview: return {.controls = true, .depth = true};
+        case ProductShader::ScreenSurfacePreview: return {.controls = true, .surface = true};
+        default: return {};
+        }
+    }
+
     /// @brief 各表面角色按物理颜色位置列出逻辑 GBuffer 下标. 图写入及目标配方沿用同一顺序.
     inline constexpr std::array<std::size_t, 4> CoreSurfaceAttachments{0, 3, 2, 1};
     inline constexpr std::array<std::size_t, 2> AuxSurfaceAttachments{1, 3};
@@ -83,7 +154,9 @@ namespace Physara::Renderer::Detail
         switch (role)
         {
         case Shader::ProductShader::StaticCoreGBuffer: return CoreSurfaceAttachments;
-        case Shader::ProductShader::StaticSurfaceAux: return AuxSurfaceAttachments;
+        case Shader::ProductShader::StaticSurfaceAux:
+        case Shader::ProductShader::StaticSurfaceAuxEligibility:
+        case Shader::ProductShader::StaticSurfaceAuxAnisotropy: return AuxSurfaceAttachments;
         default: return {};
         }
     }

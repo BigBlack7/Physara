@@ -16,6 +16,7 @@ get_target_property(sheenPrograms PhysaraRenderer PHYSARA_SHEEN_PROGRAMS)
 get_target_property(anisotropyPrograms PhysaraRenderer PHYSARA_ANISOTROPY_PROGRAMS)
 get_target_property(iridescencePrograms PhysaraRenderer PHYSARA_IRIDESCENCE_PROGRAMS)
 get_target_property(refractionPrograms PhysaraRenderer PHYSARA_REFRACTION_PROGRAMS)
+get_target_property(screenPrograms PhysaraRenderer PHYSARA_SCREEN_PROGRAMS)
 foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth ForwardDisplay StaticForwardPhysical StaticForwardIbl ForwardSky
         DisplayColorGrading DisplayFxaa DisplayScale StaticShadowDepth StaticCascadePreview
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
@@ -24,7 +25,7 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         DeferredLighting DeferredLightingPhysical DeferredLightingIbl DeferredLightingShadows
         DeferredLightingPhysicalShadows DeferredLightingIblShadows SurfaceDepthPreview SurfaceGBufferPreview
         ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms} ${iridescencePrograms}
-        ${refractionPrograms})
+        ${refractionPrograms} ${screenPrograms})
     get_target_property(${program}Package PhysaraRenderer "PHYSARA_${program}_PACKAGE")
     get_target_property(packageTarget PhysaraRenderer "PHYSARA_${program}_TARGET")
     add_dependencies(Physara ${packageTarget})

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "name": "ScreenSpace",
+  "blocks": [
+    {
+      "name": "ScreenControls",
+      "layout": "std140",
+      "fields": [
+        { "name": "rectMode", "type": "uint4" },
+        { "name": "extent", "type": "uint4" }
+      ]
+    }
+  ],
+  "resources": [
+    { "name": "screenControls", "kind": "constant-buffer", "set": 0, "slot": 0, "stages": ["fragment"], "block": "ScreenControls" },
+    { "name": "screenDepth", "kind": "texture2d", "set": 0, "slot": 0, "stages": ["fragment"] },
+    { "name": "screenSurface", "kind": "texture2d", "set": 0, "slot": 1, "stages": ["fragment"] },
+    { "name": "screenFlags", "kind": "texture2d-uint", "set": 0, "slot": 2, "stages": ["fragment"] }
+  ],
+  "io": [
+    { "stage": "fragment", "direction": "out", "name": "outColor", "location": 0, "type": "float4" }
+  ]
+}

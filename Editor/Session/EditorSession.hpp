@@ -31,7 +31,7 @@ namespace Physara::Editor
         std::optional<Platform::SetWindowVSync> vsyncRequest;
         /// @brief 无可测量布局时为空. 有布局但像素换算失败时, 零范围供 View 报告拒绝.
         std::optional<Renderer::ViewportRequest> viewport; ///< 本轮主 View 与可见布局匹配时发布, 单位为离屏像素.
-        std::optional<Renderer::SurfacePreviewMode> surfacePreview; ///< 只用于当前封存 UI 的会话选择.
+        std::optional<Renderer::SurfacePreviewRequest> surfacePreview; ///< 只用于当前封存 UI 的会话选择.
     };
 
     /// @brief 拥有单窗口 UI context, 工作区, 文档与编辑历史, 输入适配和可选的 RHI renderer.

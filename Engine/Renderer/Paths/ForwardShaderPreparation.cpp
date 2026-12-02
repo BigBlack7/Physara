@@ -12,6 +12,7 @@
 #include <DisplayPost/Data.hpp>
 #include <ForwardDisplay/Data.hpp>
 #include <ForwardSky/Data.hpp>
+#include <ScreenSpace/Data.hpp>
 #include <Shader/Package.hpp>
 #include <SurfacePreview/Data.hpp>
 
@@ -261,7 +262,7 @@ namespace Physara::Renderer::Detail
         const bool refraction = Shader::IsRefractionProgram(role);
         const bool volume = Shader::IsVolumeProgram(role);
         const bool extendedColor = iorSpecular || clearcoat || sheen || anisotropy || iridescence || refraction;
-        const bool aux = role == ProductShader::StaticSurfaceAux;
+        const bool aux = role == ProductShader::StaticSurfaceAux || IsScreenGeometry(role);
         const auto attachments = SurfaceAttachments(role);
         for (const auto &module : package.modules)
         {
@@ -554,6 +555,60 @@ namespace Physara::Renderer::Detail
         return std::nullopt;
     }
 
+    /// @brief 层级及其预览采用单目标全屏配方. 发布代前核对实际访问的浮点或整数图像类型.
+    static std::optional<Shader::Failure> CheckScreenImageResources(const Shader::ShaderPackage &package,
+                                                                    ProductShader role) noexcept
+    {
+        using Stage = Shader::Stage;
+        using Kind = Shader::ResourceKind;
+        const auto inputs = ScreenImageInputs(role);
+        std::array<std::string_view, 4> names{};
+        std::size_t size = 0;
+        if (inputs.controls)
+        {
+            names[size++] = "screenControls";
+        }
+        if (inputs.depth)
+        {
+            names[size++] = "screenDepth";
+        }
+        if (inputs.surface)
+        {
+            names[size++] = "screenSurface";
+        }
+        if (inputs.flags)
+        {
+            names[size++] = "screenFlags";
+        }
+        const std::array expected{Shader::ExpectedActiveResources{Stage::Vertex, 0, {}},
+            Shader::ExpectedActiveResources{Stage::Fragment, 0, std::span(names).first(size)}};
+        if (const auto failure = Shader::CheckActiveResources(package, expected))
+        {
+            return failure;
+        }
+        for (const auto &module : package.modules)
+        {
+            const bool fragment = module.stage == Stage::Fragment;
+            if (!module.inputs.empty() || (fragment ? (module.outputs.size() != 1 ||
+                module.outputs.front().location != 0 || module.outputs.front().type != "float4") : !module.outputs.empty()))
+            {
+                return Shader::Failure{Shader::ErrorCode::InterfaceMismatch,
+                    {.description = Core::BoundedText("Screen input role requires fullscreen IO and one float4 output")}};
+            }
+            for (const auto &resource : module.resources)
+            {
+                const auto kind = resource.name == "screenFlags" ? Kind::Texture2DUInt :
+                    resource.name == "screenControls" ? Kind::ConstantBuffer : Kind::Texture2D;
+                if (resource.set != 0 || resource.kind != kind)
+                {
+                    return Shader::Failure{Shader::ErrorCode::InterfaceMismatch,
+                        {.description = Core::BoundedText("Screen input role has an incompatible binding")}};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
     /// @brief 同 ABI, 源和活动绑定可对应不同结构值. 产品名来自编译前已核对的目录项.
     static std::optional<Shader::Failure> CheckProductRole(const Shader::ShaderPackage &package,
                                                           const Shader::ProductProgram &program) noexcept
@@ -594,6 +649,13 @@ namespace Physara::Renderer::Detail
             if (IsSurfacePreview(role) && package.abiHash == abi)
             {
                 if (const auto failure = CheckSurfacePreviewResources(package, role))
+                {
+                    return ProductProgramFailure{*failure, true};
+                }
+            }
+            if (IsScreenImage(role) && package.abiHash == abi)
+            {
+                if (const auto failure = CheckScreenImageResources(package, role))
                 {
                     return ProductProgramFailure{*failure, true};
                 }
@@ -741,6 +803,10 @@ namespace Physara::Renderer::Detail
     static std::string_view ConsumerAbi(ProductShader role) noexcept
     {
         namespace Generated = Shader::Generated;
+        if (IsScreenImage(role))
+        {
+            return Generated::ScreenSpace::AbiHash;
+        }
         switch (role)
         {
         case ProductShader::ForwardSky: return Generated::ForwardSky::AbiHash;
@@ -910,6 +976,14 @@ namespace Physara::Renderer::Detail
                     Reject(ViewSettingReason::ScenePipelineUnavailable, failure->context.description.View());
                 }
             }
+            if (IsScreenImage(role))
+            {
+                if (const auto failure = CheckScreenImageResources(*package, role))
+                {
+                    checking = ShaderPipelineRequest{role, 0};
+                    Reject(ViewSettingReason::ScenePipelineUnavailable, failure->context.description.View());
+                }
+            }
         }
         // 原生表只可在同一设备及驱动身份接续. 角色对应的包内容、ABI 与固定描述确定表中各槽.
         if (active.device != &device.device || active.driver.View() != device.shaderDevice.View())
@@ -962,7 +1036,7 @@ namespace Physara::Renderer::Detail
         }
 
         const auto programs = Shader::ProductPrograms();
-        for (auto &index = *input.nextBinding; index < programs.size(); ++index)
+        for (auto &index = *input.nextBinding; index < std::size_t(ProductShader::ScreenDepthBase); ++index)
         {
             const auto &program = programs[index];
             const auto &package = input.packages[index];

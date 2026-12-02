@@ -1018,11 +1018,18 @@ namespace Physara::Editor::Detail
         {
             using enum Renderer::SurfacePreviewMode;
             static constexpr const char *Channels[]{"Reverse-Z depth", "Base color", "Ambient occlusion",
-                "World normal", "Perceptual roughness", "Metallic", "Pre-exposed emission", "Surface route"};
+                "World normal", "Perceptual roughness", "Metallic", "Pre-exposed emission", "Surface route",
+                "Reverse-Z hierarchy"};
             ImGui::BeginDisabled(!state.allowActions);
             ImGui::Combo("Channel", &m_SurfaceChannel, Channels, IM_ARRAYSIZE(Channels));
-            ImGui::EndDisabled();
             const auto mode = static_cast<Renderer::SurfacePreviewMode>(m_SurfaceChannel);
+            if (mode == DepthHierarchy)
+            {
+                ImGui::InputInt("Mip", &m_SurfaceMip);
+                m_SurfaceMip = std::max(0, m_SurfaceMip);
+            }
+            ImGui::EndDisabled();
+            const auto mip = static_cast<std::uint32_t>(m_SurfaceMip);
             if (mode == Depth)
             {
                 ImGui::TextUnformatted("Device depth, near = 1");
@@ -1035,7 +1042,12 @@ namespace Physara::Editor::Detail
             {
                 ImGui::TextUnformatted("Each channel uses x / (1 + x)");
             }
-            if (m_SurfaceStatus && m_SurfaceStatus->mode == mode)
+            else if (mode == DepthHierarchy)
+            {
+                ImGui::TextUnformatted("Near = 1, empty = gray");
+            }
+            if (m_SurfaceStatus && m_SurfaceStatus->mode == mode &&
+                (mode != DepthHierarchy || m_SurfaceStatus->mip == mip))
             {
                 ImGui::Text("Last accepted preview: %s / ticket %llu", OpaquePathNames[std::size_t(m_SurfaceStatus->path)],
                             static_cast<unsigned long long>(m_SurfaceStatus->submission));
@@ -1045,7 +1057,7 @@ namespace Physara::Editor::Detail
             if (size.x > 0.f && size.y > 0.f)
             {
                 frame.surfacePreviewImage = ViewportImage::Reserve(EncodeUiTexture(state.surfacePreviewToken), size);
-                frame.surfacePreview = mode;
+                frame.surfacePreview = Renderer::SurfacePreviewRequest{mode, mip};
             }
         }
         ImGui::End();

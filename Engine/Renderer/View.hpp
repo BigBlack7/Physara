@@ -287,6 +287,9 @@ namespace Physara::Renderer
         std::array<char, 64> forwardColor{}, forwardExtensionColor{}, clearcoatColor{}, sky{}, earlyDepth{}, shadowDepth{},
             coreSurface{}, surfaceAux{}, deferredColor{}, sheenColor{}, sheenClearcoatColor{}, anisotropyColor{},
             iridescenceColor{}, iridescenceClearcoatColor{}, blendColor{}, refractionColor{}, volumeColor{};
+        std::array<char, 64> surfaceAuxEligibility{}, surfaceAuxAnisotropy{};
+        /// 普通 View 请求紧凑前置时, 每种参绘配方独立留存包摘要. 仅由面板追加的配方不计入这三个字段.
+        std::array<char, 64> forwardSurface{}, forwardSurfaceEligibility{}, forwardSurfaceAnisotropy{};
         RHI::Format color = RHI::Format::UNKNOWN;
         RHI::Format depth = RHI::Format::UNKNOWN;
         std::uint32_t samples = 1;
@@ -296,8 +299,18 @@ namespace Physara::Renderer
     /// @brief Runtime 对诊断纹理像素记账的总字节上限, 同时约束单张诊断图的尺寸.
     inline constexpr std::size_t DiagnosticUploadBudget = 32 * 1024 * 1024;
 
-    /// @brief 主 View 表面诊断的单一显示通道. 深度适用于配对的 D32, 其余通道读取最终 GBuffer.
-    enum class SurfacePreviewMode : std::uint8_t { Depth, BaseColor, Occlusion, Normal, Roughness, Metallic, Emission, Route };
+    /// @brief 主 View 表面诊断的单一通道. 共同表面通道及层级可由三条不透明路径交付.
+    enum class SurfacePreviewMode : std::uint8_t
+    {
+        Depth, BaseColor, Occlusion, Normal, Roughness, Metallic, Emission, Route, DepthHierarchy
+    };
+
+    /// @brief 表面诊断是会话请求. mip 只在 DepthHierarchy 通道使用, 在实际渲染矩形上检查.
+    struct SurfacePreviewRequest
+    {
+        SurfacePreviewMode mode{};
+        std::uint32_t mip{};
+    };
 
     /// @brief 视口 token 持有的颜色角色. 测试图和场景色共享普通角色, 表面诊断有独立的帧内来源.
     enum class ViewOutputRole : std::uint8_t

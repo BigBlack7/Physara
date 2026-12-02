@@ -1,4 +1,5 @@
 #include "Forward.hpp"
+#include "ScreenInputs.hpp"
 
 /// @file
 /// @brief 将当前主 View 的透明前表面编码为 UI 颜色. 原生角色随帧前 Shader 代准备.
@@ -6,6 +7,7 @@
 #include <algorithm>
 #include <bit>
 #include <cassert>
+#include <charconv>
 #include <utility>
 
 #include <SurfacePreview/Bindings.hpp>
@@ -25,41 +27,120 @@ namespace Physara::Renderer
                   std::uint32_t(SurfacePreviewMode::Emission) == PreviewAbi::PreviewEmission &&
                   std::uint32_t(SurfacePreviewMode::Route) == PreviewAbi::PreviewRoute);
 
-    // 深度直接读取 D32. 其余七个通道共用混合类型的片元程序, 通道号通过常量传入.
-    static Detail::ShaderPipelineRequest PreviewKey(SurfacePreviewMode mode) noexcept
+    // 两个通道都读同一套基底字段. Deferred 沿 G1/G3 路由, 前向预览则使用紧凑附件.
+    static bool IsCommonSurfaceChannel(SurfacePreviewMode mode) noexcept
     {
-        return {mode == SurfacePreviewMode::Depth ? ProductShader::SurfaceDepthPreview :
-                                                    ProductShader::SurfaceGBufferPreview, 0};
+        return mode == SurfacePreviewMode::Normal || mode == SurfacePreviewMode::Roughness;
     }
 
-    void ForwardRenderer::RequestSurfacePreview(SurfacePreviewMode mode) noexcept
+    // 深度直接读取 D32. 已有 GBuffer 通道沿用原混合类型配方.
+    static Detail::ShaderPipelineRequest PreviewKey(SurfacePreviewMode mode, bool compact = false) noexcept
     {
-        if (m_Resources && mode <= SurfacePreviewMode::Route)
+        using enum SurfacePreviewMode;
+        switch (mode)
         {
-            m_Resources->shaderDemand.Add(PreviewKey(mode), false);
+        case Depth: return {ProductShader::SurfaceDepthPreview, 0};
+        case DepthHierarchy: return {ProductShader::ScreenDepthMipPreview, 0};
+        default: return {compact ? ProductShader::ScreenSurfacePreview : ProductShader::SurfaceGBufferPreview, 0};
+        }
+    }
+
+    void ForwardRenderer::RequestSurfacePreview(const ForwardFrame &frame, SurfacePreviewRequest request) noexcept
+    {
+        assert(m_Resources && frame.m_Data && frame.m_Data->planned[0]);
+        const auto &prepared = frame.m_Data->views.front();
+        const auto extent = prepared.source.layout.rect.extent;
+        const bool hierarchy = request.mode == SurfacePreviewMode::DepthHierarchy;
+        const bool common = IsCommonSurfaceChannel(request.mode) || hierarchy;
+        if (hierarchy && request.mip >= Detail::ScreenMipCount(extent))
+        {
+            return;
+        }
+        const auto add = [&](Detail::ShaderPipelineRequest key) { m_Resources->shaderDemand.Add(key, false); };
+        const auto pathNeeds = [&](OpaquePath path, const ViewResourceNeeds &needs)
+        {
+            const bool deferred = path == OpaquePath::Deferred;
+            if (!common && !deferred && request.mode != SurfacePreviewMode::Depth)
+            {
+                return;
+            }
+            add(PreviewKey(request.mode, common && !deferred && !hierarchy));
+            if (hierarchy)
+            {
+                add({Detail::HierarchyBaseRole(deferred), 0});
+                if (request.mip != 0)
+                {
+                    add({ProductShader::ScreenDepthReduce, 0});
+                }
+            }
+            if (common && !deferred && !needs.NeedsForwardSurface())
+            {
+                for (const auto &draw : prepared.draws)
+                {
+                    add(Detail::CompactSurfaceShader(draw, false, true));
+                }
+            }
+        };
+        pathNeeds(prepared.source.opaquePath, prepared.needs);
+        if (prepared.alternate && !prepared.alternate->failure)
+        {
+            pathNeeds(prepared.alternate->path, prepared.alternate->needs);
         }
     }
 
     std::variant<PreparedSurfacePreview, ForwardFailure> ForwardRenderer::PrepareSurfacePreview(
-        const ForwardFrame &frame, const PreparedView &view, SurfacePreviewMode mode) const noexcept
+        const ForwardFrame &frame, const PreparedView &view, SurfacePreviewRequest request) const noexcept
     {
         assert(frame.m_Data && frame.m_Data->shaders && m_Resources);
         // 选路已结束. 请求尚未切换时, 只有本轮实际准备的主 View 能决定可读的表面.
         const auto &prepared = frame.m_Data->views.front();
-        if (mode > SurfacePreviewMode::Route || !IsLitPreview(prepared.source.mode) ||
+        const auto mode = request.mode;
+        if (mode > SurfacePreviewMode::DepthHierarchy || !IsLitPreview(prepared.source.mode) ||
             prepared.source.directionalCascades != 0 || prepared.source.localShadow)
         {
             return ForwardFailure{ViewSettingReason::SceneOutputUnavailable,
                                   Core::BoundedText("Surface preview requires the current lit View")};
         }
-        if (mode != SurfacePreviewMode::Depth && !prepared.needs.deferredLighting)
+        const bool hierarchy = mode == SurfacePreviewMode::DepthHierarchy;
+        const bool common = IsCommonSurfaceChannel(mode) || hierarchy;
+        const bool deferred = prepared.needs.deferredLighting;
+        if (mode != SurfacePreviewMode::Depth && !common && !deferred)
         {
             return ForwardFailure{ViewSettingReason::SceneOutputUnavailable,
                                   Core::BoundedText("Current path has no Deferred GBuffer")};
         }
+        const auto sourceExtent = prepared.source.layout.rect.extent;
+        const auto mipCount = Detail::ScreenMipCount(sourceExtent);
+        ViewExtent mipExtent;
+        if (hierarchy)
+        {
+            if (request.mip >= mipCount)
+            {
+                Core::BoundedText reason("Screen depth mip out of range. Available levels: 0 to ");
+                char digits[12];
+                const auto number = std::to_chars(digits, digits + sizeof(digits), mipCount - 1);
+                reason.Append(std::string_view(digits, static_cast<std::size_t>(number.ptr - digits)));
+                return ForwardFailure{ViewSettingReason::InvalidViewRequest, reason};
+            }
+            mipExtent = Detail::ScreenMipExtent(sourceExtent, request.mip);
+        }
+        auto needs = prepared.needs;
+        needs.screen.surface |= common;
+        if (hierarchy)
+        {
+            needs.screen.highestMip = std::max(needs.screen.highestMip.value_or(0), request.mip);
+        }
         // 单路限额计入已选普通颜色、实际折射附件及此预览色. 图池仍按含实际 UI 读者的计划准入.
         const auto display = ResolveDisplaySettings(prepared.source.mode, view.requestedAa);
-        if (const auto failure = CheckPreparedAttachmentBytes(prepared, view.layouts, prepared.needs, display, true))
+        if (common)
+        {
+            if (const auto failure = CheckAttachments(view.layouts.render.outputExtent, view.layouts.display.outputExtent,
+                display, view.layouts.render != view.layouts.display, needs, 1, true))
+            {
+                return *failure;
+            }
+        }
+        if (const auto failure = CheckPreparedAttachmentBytes(prepared, view.layouts, needs, display, true))
         {
             return ForwardFailure{failure->reason, Core::BoundedText("Surface preview exceeds the View attachment budget")};
         }
@@ -69,28 +150,106 @@ namespace Physara::Renderer
             return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
                                   Core::BoundedText("Device cannot sample the main D32 surface")};
         }
-        const auto key = PreviewKey(mode);
-        auto pipeline = frame.m_Data->shaders->programs.FindPipeline(key);
-        if (!pipeline)
+        const auto &programs = frame.m_Data->shaders->programs;
+        const auto unavailable = [&](Detail::ShaderPipelineRequest key) -> std::optional<ForwardFailure>
         {
+            if (programs.FindPipeline(key))
+            {
+                return std::nullopt;
+            }
             return m_Resources->CheckSwitchShader(key).value_or(ForwardFailure{
                 ViewSettingReason::ShaderPending, Core::BoundedText("Waiting for the frame's surface preview program")});
+        };
+        const bool compact = common && !deferred;
+        const auto key = PreviewKey(mode, compact && !hierarchy);
+        if (auto failure = unavailable(key))
+        {
+            return *failure;
         }
-        return PreparedSurfacePreview(mode, std::move(pipeline));
+        if (compact && !prepared.needs.NeedsForwardSurface() && !prepared.batches.empty())
+        {
+            // 等深重画还需要同一覆盖及等深胜出次序. ABI 就绪只能证明绑定兼容, 几何配对另行核对正式内容.
+            const auto mismatch = [&](ProductShader role) -> std::optional<ForwardFailure>
+            {
+                if (m_Resources->MatchesInstalledPreviewGeometry(role, programs.ProgramContent(role)))
+                {
+                    return std::nullopt;
+                }
+                Core::BoundedText detail("Surface preview coverage cannot be matched for ");
+                detail.Append(Shader::FindProductProgram(role)->name);
+                return ForwardFailure{ViewSettingReason::SceneOutputUnavailable, detail};
+            };
+            if (prepared.needs.NeedsEarlyDepth())
+            {
+                if (auto failure = mismatch(ProductShader::StaticDepth))
+                {
+                    return *failure;
+                }
+            }
+            std::bitset<Shader::ProductShaderCount> verifiedColors;
+            for (const auto &batch : prepared.batches)
+            {
+                const auto &draw = prepared.draws[batch.firstDraw];
+                if (auto failure = unavailable(Detail::CompactSurfaceShader(draw, false, true)))
+                {
+                    return *failure;
+                }
+                const auto color = Detail::OpaqueColorShader(prepared, draw).role;
+                const auto index = std::size_t(color);
+                if (!verifiedColors[index])
+                {
+                    if (auto failure = mismatch(color))
+                    {
+                        return *failure;
+                    }
+                    verifiedColors.set(index);
+                }
+            }
+            if (auto failure = mismatch(ProductShader::StaticForwardSurface))
+            {
+                return *failure;
+            }
+        }
+        if (hierarchy)
+        {
+            if (auto failure = unavailable({Detail::HierarchyBaseRole(deferred), 0}))
+            {
+                return *failure;
+            }
+            if (request.mip != 0)
+            {
+                if (auto failure = unavailable({ProductShader::ScreenDepthReduce, 0}))
+                {
+                    return *failure;
+                }
+            }
+        }
+        return PreparedSurfacePreview(request, programs.FindPipeline(key), compact, mipExtent);
     }
 
-    PreparedSurfacePreview::PreparedSurfacePreview(SurfacePreviewMode mode, RHI::GraphicsPipelineHandle pipeline) noexcept
-        : m_Mode(mode), m_Pipeline(std::move(pipeline))
+    PreparedSurfacePreview::PreparedSurfacePreview(SurfacePreviewRequest request, RHI::GraphicsPipelineHandle pipeline,
+        bool compact, ViewExtent mipExtent) noexcept
+        : m_Request(request), m_Pipeline(std::move(pipeline)), m_Compact(compact), m_MipExtent(mipExtent)
     {
         // 路由值来自生产者的 ABI, 避免两个生成接口各自声明相同的位型.
-        const PreviewAbi::PreviewControls controls{{std::uint32_t(mode), Detail::StaticAbi::CoreDeferredEligible,
+        const PreviewAbi::PreviewControls controls{{std::uint32_t(request.mode), Detail::StaticAbi::CoreDeferredEligible,
             Detail::StaticAbi::SurfaceUnlit, Detail::StaticAbi::SurfaceForwardExtension}};
         m_Controls = std::bit_cast<decltype(m_Controls)>(controls);
     }
 
-    std::size_t PreparedSurfacePreview::UploadBytes() const noexcept
+    std::size_t PreparedSurfacePreview::GraphStorageBytes() const noexcept
     {
-        return m_Mode == SurfacePreviewMode::Depth ? 0 : m_Controls.size();
+        return m_Request.mode == SurfacePreviewMode::Depth ? 2048 : 2048 + 768;
+    }
+
+    std::optional<std::uint32_t> PreparedSurfacePreview::HierarchyMip() const noexcept
+    {
+        return m_Request.mode == SurfacePreviewMode::DepthHierarchy ? std::optional{m_Request.mip} : std::nullopt;
+    }
+
+    bool PreparedSurfacePreview::NeedsSurface() const noexcept
+    {
+        return m_Compact || m_Request.mode == SurfacePreviewMode::DepthHierarchy;
     }
 
     /// @brief Pass 只借用同一提交的已准备 Pipeline, 读取的每个图版本由声明授权.
@@ -141,7 +300,36 @@ namespace Physara::Renderer
         std::vector<GraphUpload> &uploads) const
     {
         PreviewRaster inputs{.rect = source.source.layout.rect, .pipeline = m_Pipeline.Get()};
-        if (m_Mode == SurfacePreviewMode::Depth)
+        const auto extent = source.source.layout.outputExtent;
+        const auto target = graph.CreateTexture({.width = extent.width, .height = extent.height,
+            .format = Detail::DisplayFormat, .debugName = "Surface preview color", .isRenderTarget = true});
+        if (const auto *error = std::get_if<GraphError>(&target))
+        {
+            return *error;
+        }
+        const TextureWriteOps clear{.load = LoadOp::Clear, .clearValue = RHI::Color(0.018f, 0.018f, 0.018f, 1.f)};
+        if (NeedsSurface())
+        {
+            assert(source.surface);
+            Detail::ScreenImagePass screen{.viewport = inputs.rect, .source = inputs.rect, .pipeline = m_Pipeline.Get()};
+            if (m_Request.mode == SurfacePreviewMode::DepthHierarchy)
+            {
+                // 组图先为全部读者声明一条前缀. 预览只读取同一纹理的所选级.
+                assert(source.depthHierarchy && m_Request.mip < source.depthHierarchy->mipCount);
+                screen.depth = source.depthHierarchy->depth;
+                screen.depthRange.firstMip = m_Request.mip;
+                screen.source.extent = m_MipExtent;
+                screen.control = m_Request.mip;
+            }
+            else
+            {
+                screen.surface = source.surface->normalMaterial;
+                screen.control = m_Request.mode == SurfacePreviewMode::Roughness ? 1u : 0u;
+            }
+            return Detail::AddScreenImagePass(graph, uploads, "Screen surface preview", screen,
+                                              std::get<TextureId>(target), {}, clear, GraphUploadSource::Other);
+        }
+        if (m_Request.mode == SurfacePreviewMode::Depth)
         {
             // 折射覆盖可使同一像素的合成深度前移. 表面面板显示上游几何, 保留主 D32 的读依赖.
             inputs.depth = source.opaqueDepth;
@@ -165,13 +353,6 @@ namespace Physara::Renderer
         }
 
         // 目标和源共用渲染画布. 整张清背景后只绘制有效矩形, 片元按同一像素坐标取源 texel.
-        const auto extent = source.source.layout.outputExtent;
-        const auto target = graph.CreateTexture({.width = extent.width, .height = extent.height,
-            .format = Detail::DisplayFormat, .debugName = "Surface preview color", .isRenderTarget = true});
-        if (const auto *error = std::get_if<GraphError>(&target))
-        {
-            return *error;
-        }
         TextureId result;
         const auto pass = graph.AddPass<PreviewRaster>("Surface preview", [&](PassBuilder &builder, auto &data)
         {
@@ -188,8 +369,7 @@ namespace Physara::Renderer
             {
                 return false;
             }
-            result = builder.Write(std::get<TextureId>(target), GraphUsage::ColorAttachment,
-                {.load = LoadOp::Clear, .clearValue = RHI::Color(0.018f, 0.018f, 0.018f, 1.f)});
+            result = builder.Write(std::get<TextureId>(target), GraphUsage::ColorAttachment, clear);
             return result.IsValid();
         }, +[](PassResources &resources, const PreviewRaster &data, RHI::CommandList &commands) noexcept -> GraphFailure
         {

@@ -2,13 +2,7 @@
 #include <Interface/Fragment.glsl>
 #include <Source/Material/CoreGBuffer.glsl>
 #include <Source/Lighting/OpaqueLighting.glsl>
-
-// 当前有效矩形以左上为原点. Reverse-Z 纹理值直接对应 [0,1] 的 clip 深度.
-vec4 SurfaceNdc(ivec2 pixel, float depth)
-{
-    vec2 uv = (vec2(pixel) + 0.5 - vec2(deferredView.renderRect.xy)) / vec2(deferredView.renderRect.zw);
-    return vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), depth, 1.0);
-}
+#include <Source/ScreenSpace/Reconstruction.glsl>
 
 // 从光栅已写的 D32 和像素中心估计逆投影误差. 顶点阶段已在相机相对坐标中生成 clip 位置.
 // 分母下界为正时换算为米制误差, 否则返回负哨兵, 调用方改查完整灯表.
@@ -28,9 +22,7 @@ float ReconstructionError(vec4 ndc, vec4 homogeneous, vec3 viewPosition)
 // 相邻样点从最终表面取得. 只让有效矩形内的核心几何为本法线提供差分.
 bool ReceiverDepth(ivec2 pixel, out float depth)
 {
-    ivec2 relative = pixel - ivec2(deferredView.renderRect.xy);
-    if (any(lessThan(relative, ivec2(0))) ||
-        any(greaterThanEqual(relative, ivec2(deferredView.renderRect.zw))) ||
+    if (!ContainsScreenPixel(pixel, deferredView.renderRect) ||
         !IsCoreSurface(texelFetch(gBufferG3, pixel, 0).r))
     {
         return false;
@@ -57,10 +49,12 @@ vec3 ReceiverTangent(ivec2 pixel, ivec2 axis, float centerDepth, vec3 center)
         const float tolerance = 8.0 * 1.1920928955078125e-7;
         if (residual <= tolerance * range && residual < best)
         {
-            vec4 samplePoint = deferredView.viewFromRenderClip * SurfaceNdc(pixel + step, firstDepth);
-            if (samplePoint.w != 0.0)
+            vec4 samplePoint = deferredView.viewFromRenderClip *
+                ScreenSampleClip(pixel + step, firstDepth, deferredView.renderRect);
+            vec3 position;
+            if (TryScreenViewPosition(samplePoint, position))
             {
-                tangent = (samplePoint.xyz / samplePoint.w - center) * float(side);
+                tangent = (position - center) * float(side);
                 best = residual;
             }
         }
@@ -89,9 +83,14 @@ void main()
                                                    texelFetch(gBufferG1, pixel, 0),
                                                    texelFetch(gBufferG2, pixel, 0).rgb);
     float depth = texelFetch(gBufferDepth, pixel, 0).r;
-    vec4 ndc = SurfaceNdc(pixel, depth);
+    vec4 ndc = ScreenSampleClip(pixel, depth, deferredView.renderRect);
     vec4 homogeneous = deferredView.viewFromRenderClip * ndc;
-    vec3 viewPosition = homogeneous.xyz / homogeneous.w;
+    vec3 viewPosition;
+    if (!TryScreenViewPosition(homogeneous, viewPosition))
+    {
+        outColor = vec4(material.preExposedEmission, 1.0);
+        return;
+    }
     vec3 offset = deferredView.worldBasis * viewPosition;
     if (any(isnan(offset)) || any(isinf(offset)))
     {

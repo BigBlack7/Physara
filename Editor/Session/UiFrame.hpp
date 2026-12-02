@@ -76,16 +76,24 @@ namespace Physara::Editor
         Renderer::TextureRange range;
     };
 
-    /// @brief 预览候选的栅格及早期占位原因. reason 只借用到本次 Prepare 返回.
+    /// @brief 准备时可预生成标签, 由当前图选择与实际绑定相符的一种.
+    enum class SurfacePreviewIssue : std::uint8_t { None, Unavailable, PoolCapacity, UploadCapacity, Omitted };
+
+    /// @brief 当前预览图像所选 mip 的实际像素范围.
+    struct SurfacePreviewLevel
+    {
+        std::uint32_t mip;
+        Renderer::ViewExtent extent;
+    };
+
+    /// @brief 当前候选的栅格, 图像元数据及占位原因. reason 只借用到本次 Prepare 返回.
     struct SurfacePreviewInput
     {
         Renderer::ViewExtent raster;
         std::string_view reason = "Waiting for the matching surface";
-        bool imageReady = false;
+        SurfacePreviewIssue issue = SurfacePreviewIssue::Unavailable;
+        std::optional<SurfacePreviewLevel> level;
     };
-
-    /// @brief 准备时可预生成标签, 由当前图选择与实际绑定相符的一种.
-    enum class SurfacePreviewIssue : std::uint8_t { None, Unavailable, PoolCapacity, UploadCapacity, Omitted };
 
     [[nodiscard]] constexpr std::string_view SurfacePreviewCapacityMessage(SurfacePreviewIssue issue) noexcept
     {
@@ -103,6 +111,8 @@ namespace Physara::Editor
         Renderer::SurfacePreviewMode mode;
         Renderer::OpaquePath path = Renderer::OpaquePath::Forward;
         std::uint64_t submission{};
+        std::uint32_t mip{};
+        Renderer::ViewExtent mipExtent; ///< 此提交的有效渲染矩形在所选级的尺寸. 其它通道为零.
     };
 
     /// @brief 当前槽使用期的解析表. Reset 只可在结束候选图或同槽真实完成后调用.

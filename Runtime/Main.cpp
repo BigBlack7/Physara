@@ -159,7 +159,7 @@ namespace Physara::Runtime
     static int RunEditor(Platform::DeviceHost &host, Editor::EditorSession &editor, Renderer::View &view,
                          Renderer::ForwardRenderer &forward, Asset::AssetManager &assets, Core::Diagnostics &diagnostics,
                          Renderer::GraphResourcePool &graphPool, std::optional<std::uint64_t> pollLimit,
-                         Shader::SourceReload *reload, std::optional<Shader::ReloadResult> startupShaderFailure)
+                         Shader::SourceReload *reload, std::optional<Shader::Failure> startupShaderFailure)
     {
         std::optional<bool> previousFrame;
         std::array<FrameSlot, FrameSlotCount> slots;
@@ -394,14 +394,15 @@ namespace Physara::Runtime
         }
         forward.SetShaderPreparationLimits(shaderDevice, {.frames = FrameSlotCount});
         std::unique_ptr<Shader::SourceReload> reload;
-        std::optional<Shader::ReloadResult> startupShaderFailure;
+        // 启动失败只携带诊断. 包集合留在实际推进 Shader 的调用内, 不随渲染循环层层传递.
+        std::optional<Shader::Failure> startupShaderFailure;
         if (!options.shaderSourceRoot.empty())
         {
             auto source = Shader::SourceReload::Create(std::filesystem::path(options.shaderSourceRoot),
                                                         resources.projectRoot);
             if (const auto *failure = std::get_if<Shader::Failure>(&source))
             {
-                startupShaderFailure.emplace(Shader::ReloadResult{.failure = *failure});
+                startupShaderFailure = *failure;
             }
             else
             {

@@ -2,11 +2,15 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstdio>
+#include <new>
 #include <utility>
 
 #include <ForwardSky/Bindings.hpp>
 #include <GraphicsShaderBindings.hpp>
+#include <ScreenSpace/Bindings.hpp>
+#include <Shader/Package.hpp>
 #include <StaticForward/Bindings.hpp>
 
 /// @file
@@ -568,13 +572,17 @@ namespace Physara::Renderer::Detail
         {
             return LightingResources(FullListProgram(DeferredLightingKind(role)));
         }
-        if (role == ProductShader::StaticSurfaceAux)
+        if (role == ProductShader::StaticSurfaceAux || IsScreenGeometry(role))
         {
             static constexpr std::array<std::string_view, 7> names{
                 "materialRows", "baseColorImage", "baseColorSampler", "metallicRoughnessImage",
                 "metallicRoughnessSampler", "normalImage", "normalSampler"};
+            static constexpr std::array<std::string_view, 9> anisotropic{
+                "materialRows", "baseColorImage", "baseColorSampler", "metallicRoughnessImage",
+                "metallicRoughnessSampler", "normalImage", "normalSampler", "anisotropyImage", "anisotropySampler"};
             static constexpr Shader::ExpectedActiveResources resources{Shader::Stage::Fragment, 2, names};
-            return std::span(&resources, 1);
+            static constexpr Shader::ExpectedActiveResources withDirection{Shader::Stage::Fragment, 2, anisotropic};
+            return std::span(UsesSurfaceAnisotropy(role) ? &withDirection : &resources, 1);
         }
         if (role == ProductShader::StaticCoreGBuffer)
         {
@@ -657,7 +665,7 @@ namespace Physara::Renderer::Detail
     RHI::BindingLayoutVector ForwardPrograms::GeometryBindings(ForwardDevice &owner, ProductShader role) const
     {
         RHI::BindingLayoutVector bindings;
-        const bool color = !IsDepthRole(role) && SurfaceAttachments(role).empty();
+        const bool color = !IsDepthRole(role) && SurfaceAttachments(role).empty() && !IsScreenGeometry(role);
         const auto lighting = color ? LightingKind(role) : LightingProgram::Legacy;
         bindings.push_back(UsesFroxels(lighting) ? PrepareFroxelViewLayout(owner) : layouts.front().Get());
         for (const auto &layout : std::span(layouts).subspan(1))
@@ -683,15 +691,10 @@ namespace Physara::Renderer::Detail
         }
     }
 
-    void ForwardPrograms::PrepareLighting(ForwardDevice &owner, ProductShader role,
-                                          const Shader::ProductPackages &packages)
+    // 已安装的几何颜色包也用于诊断重画的覆盖配对.
+    static const std::filesystem::path &LightingPackage(const ForwardPackagePaths &paths, ProductShader role)
+        noexcept
     {
-        const auto index = LightingIndex(role);
-        if (colors[index].vertex)
-        {
-            return;
-        }
-        const auto &paths = owner.packagePaths;
         const auto kind = LightingKind(role);
         const auto lightIndex = std::size_t(kind);
         const std::array<const std::filesystem::path *, ForwardPerPassLayouts> inputs{
@@ -722,7 +725,18 @@ namespace Physara::Renderer::Detail
         {
             path = &paths.refractionColors[Shader::RefractionProgramIndex(role)];
         }
-        colors[index] = LoadProgram(owner.device, role, *path, packages, StaticAbi::AbiHash);
+        return *path;
+    }
+
+    void ForwardPrograms::PrepareLighting(ForwardDevice &owner, ProductShader role,
+                                          const Shader::ProductPackages &packages)
+    {
+        auto &shaders = colors[LightingIndex(role)];
+        if (!shaders.vertex)
+        {
+            shaders = LoadProgram(owner.device, role, LightingPackage(owner.packagePaths, role), packages,
+                                  StaticAbi::AbiHash);
+        }
     }
 
     void ForwardPrograms::PrepareSky(RHI::Device &device, const ForwardPackagePaths &paths,
@@ -835,6 +849,19 @@ namespace Physara::Renderer::Detail
             assert(key.variant == 0);
             return SurfacePreviewPipelineBase + SurfacePreviewIndex(key.role);
         }
+        if (IsScreenImage(key.role))
+        {
+            assert(key.variant == 0);
+            return ScreenImagePipelineBase + ScreenImageIndex(key.role);
+        }
+        if (IsScreenGeometry(key.role))
+        {
+            if (key.role == ProductShader::StaticForwardSurface && key.variant >= ReadOnlyCompactVariant)
+            {
+                return ReadOnlyCompactPipelineBase + (key.variant - ReadOnlyCompactVariant);
+            }
+            return ScreenGeometryPipelineBase + ScreenGeometryIndex(key.role) * GeometryPhaseSlots + key.variant;
+        }
         if (key.role == ProductShader::StaticCoreGBuffer)
         {
             return CorePipelineBase + key.variant;
@@ -888,6 +915,108 @@ namespace Physara::Renderer::Detail
         pipeline = std::move(ready);
     }
 
+    // 产品目录登记的屏幕包与已有 D32 包使用同一个配置输出目录.
+    static std::filesystem::path ScreenPackage(const ForwardPackagePaths &paths, ProductShader role)
+    {
+        return paths.depth.parent_path() / (std::string(Shader::FindProductProgram(role)->name) + ".pshader");
+    }
+
+    bool ForwardDevice::MatchesInstalledPreviewGeometry(ProductShader role, std::string_view content) noexcept
+    try
+    {
+        const auto index = std::size_t(role);
+        assert(content.size() == 64);
+        auto &reference = installedPreviewGeometry[index];
+        if (reference.digest)
+        {
+            return std::ranges::equal(content, *reference.digest);
+        }
+        // 冷态程序已经从正式包加载, 可直接复用已校验的摘要.
+        if (!activePackages[index])
+        {
+            std::ranges::copy(content, reference.digest.emplace().begin());
+            return true;
+        }
+
+        // 源码代先发布时按角色补读参照. 限制重复读包, 让临时失败在后续预览准备中恢复.
+        constexpr auto retryInterval = std::chrono::milliseconds{250};
+        const auto now = std::chrono::steady_clock::now();
+        if (now < reference.retryAt)
+        {
+            return false;
+        }
+        reference.retryAt = now + retryInterval;
+        const auto read = [](const std::filesystem::path &path)
+        {
+            return Shader::ReadPackage(path, StaticAbi::AbiHash);
+        };
+        const auto package = role == ProductShader::StaticForwardSurface ? read(ScreenPackage(packagePaths, role)) :
+            read(role == ProductShader::StaticDepth ? packagePaths.depth : LightingPackage(packagePaths, role));
+        const auto *verified = std::get_if<Shader::ShaderPackage>(&package);
+        if (!verified || verified->productName != Shader::FindProductProgram(role)->name)
+        {
+            return false;
+        }
+        assert(verified->contentHash.size() == 64);
+        std::ranges::copy(verified->contentHash, reference.digest.emplace().begin());
+        return content == verified->contentHash;
+    }
+    catch (const std::bad_alloc &)
+    {
+        return false;
+    }
+
+    void ForwardPrograms::PrepareScreenImage(ForwardDevice &owner, ShaderPipelineRequest key,
+                                             const Shader::ProductPackages &packages)
+    {
+        auto &pipeline = pipelines[PipelineSlot(key)];
+        if (pipeline)
+        {
+            return;
+        }
+        namespace Abi = Shader::Generated::ScreenSpace;
+        auto shaders = LoadProgram(owner.device, key.role, ScreenPackage(owner.packagePaths, key.role), packages,
+                                   Abi::AbiHash);
+        // 生成接口给出全部槽. 基础级只取对应来源的覆盖, 降采样只取深度, 两者沿同一角色表裁剪布局.
+        auto declarations = Abi::MakeBindingLayouts();
+        auto &bindings = declarations.front();
+        const auto inputs = ScreenImageInputs(key.role);
+        std::erase_if(bindings.bindings, [inputs](const auto &item)
+        {
+            if (item.type == RHI::ResourceType::ConstantBuffer)
+            {
+                return !inputs.controls;
+            }
+            switch (item.slot)
+            {
+            case 0: return !inputs.depth;
+            case 1: return !inputs.surface;
+            default: return !inputs.flags;
+            }
+        });
+        const auto layout = owner.device.CreateBindingLayout(bindings);
+        if (!layout)
+        {
+            Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot prepare screen surface input bindings");
+        }
+        RHI::GraphicsPipelineDesc desc;
+        desc.SetVertexShader(shaders.vertex.Get()).SetFragmentShader(shaders.fragment.Get());
+        desc.bindingLayouts.push_back(layout);
+        desc.renderState.depthStencilState.DisableDepthTest().DisableDepthWrite().DisableStencil();
+        desc.renderState.rasterState.SetCullMode(RHI::RasterCullMode::None).EnableScissor();
+        const bool preview = key.role == ProductShader::ScreenDepthMipPreview ||
+            key.role == ProductShader::ScreenSurfacePreview;
+        RHI::FramebufferInfo target;
+        target.AddColorFormat(preview ? RHI::Format::SRGBA8_UNORM : RHI::Format::R32_FLOAT);
+        auto ready = owner.device.CreateGraphicsPipeline(desc, target);
+        if (!ready)
+        {
+            Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot link screen surface input pipeline");
+        }
+        screenImages[ScreenImageIndex(key.role)] = std::move(shaders);
+        pipeline = std::move(ready);
+    }
+
     RHI::GraphicsPipelineHandle ForwardPrograms::FindPipeline(ShaderPipelineRequest key) const noexcept
     {
         return key.role == ProductShader::ForwardSky ? skyPipeline : pipelines[PipelineSlot(key)];
@@ -902,6 +1031,14 @@ namespace Physara::Renderer::Detail
         if (IsSurfacePreview(role))
         {
             return surfacePreviews[SurfacePreviewIndex(role)].contentHash;
+        }
+        if (IsScreenImage(role))
+        {
+            return screenImages[ScreenImageIndex(role)].contentHash;
+        }
+        if (IsScreenGeometry(role))
+        {
+            return screenGeometry[ScreenGeometryIndex(role)].contentHash;
         }
         switch (role)
         {
@@ -939,6 +1076,19 @@ namespace Physara::Renderer::Detail
         {
             const auto index = SurfacePreviewIndex(key.role);
             surfacePreviews[index] = source.surfacePreviews[index];
+        }
+        else if (IsScreenImage(key.role))
+        {
+            const auto index = ScreenImageIndex(key.role);
+            screenImages[index] = source.screenImages[index];
+        }
+        else if (IsScreenGeometry(key.role))
+        {
+            const auto index = ScreenGeometryIndex(key.role);
+            if (!screenGeometry[index].vertex)
+            {
+                screenGeometry[index] = source.screenGeometry[index];
+            }
         }
         else if (!SurfaceAttachments(key.role).empty())
         {
@@ -991,6 +1141,21 @@ namespace Physara::Renderer::Detail
             surfacePreviews[SurfacePreviewIndex(role)] = {};
             pipelines[PipelineSlot({role, 0})] = nullptr;
         }
+        else if (IsScreenImage(role))
+        {
+            screenImages[ScreenImageIndex(role)] = {};
+            pipelines[PipelineSlot({role, 0})] = nullptr;
+        }
+        else if (IsScreenGeometry(role))
+        {
+            screenGeometry[ScreenGeometryIndex(role)] = {};
+            std::fill_n(pipelines.begin() + PipelineSlot({role, 0}), GeometryPhaseSlots, RHI::GraphicsPipelineHandle{});
+            if (role == ProductShader::StaticForwardSurface)
+            {
+                std::fill_n(pipelines.begin() + ReadOnlyCompactPipelineBase, GeometryPhaseSlots,
+                            RHI::GraphicsPipelineHandle{});
+            }
+        }
         else if (!SurfaceAttachments(role).empty())
         {
             auto &program = role == ProductShader::StaticCoreGBuffer ? coreGBuffer : surfaceAux;
@@ -1039,6 +1204,11 @@ namespace Physara::Renderer::Detail
             PrepareSurfacePreview(owner, key, packages);
             return;
         }
+        if (IsScreenImage(key.role))
+        {
+            PrepareScreenImage(owner, key, packages);
+            return;
+        }
         auto &pipeline = pipelines[PipelineSlot(key)];
         if (pipeline)
         {
@@ -1052,16 +1222,18 @@ namespace Physara::Renderer::Detail
         const bool depthOnly = IsDepthRole(key.role);
         const bool shadow = phase == SurfacePhase::ShadowDepth;
         const auto attachments = SurfaceAttachments(key.role);
-        const bool surface = !attachments.empty();
+        const bool screen = IsScreenGeometry(key.role);
+        const bool surface = !attachments.empty() || screen;
         const bool core = key.role == ProductShader::StaticCoreGBuffer;
         const auto mode = depthOnly || surface ? 0 : LightingIndex(key.role);
-        auto &shaders = surface ? (core ? coreGBuffer : surfaceAux) : (depthOnly ? (shadow ? shadowDepth : depth)
-                                                                                : colors[mode]);
+        auto &shaders = screen ? screenGeometry[ScreenGeometryIndex(key.role)] :
+            surface ? (core ? coreGBuffer : surfaceAux) : (depthOnly ? (shadow ? shadowDepth : depth) : colors[mode]);
         if (surface)
         {
             if (!shaders.vertex)
             {
-                shaders = LoadProgram(device, key.role, core ? paths.coreGBuffer : paths.surfaceAux,
+                shaders = LoadProgram(device, key.role, screen ? ScreenPackage(paths, key.role) :
+                                      core ? paths.coreGBuffer : paths.surfaceAux,
                                       packages, StaticAbi::AbiHash);
             }
         }
@@ -1127,7 +1299,11 @@ namespace Physara::Renderer::Detail
         }
         RHI::FramebufferInfo target;
         target.SetDepthFormat(shadow ? ShadowDepthFormat : DepthFormat);
-        if (surface)
+        if (IsCompactSurface(key.role))
+        {
+            target.AddColorFormat(RHI::Format::RGBA16_FLOAT);
+        }
+        else if (surface)
         {
             for (auto index : attachments)
             {

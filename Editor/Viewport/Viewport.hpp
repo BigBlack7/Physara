@@ -73,7 +73,7 @@ namespace Physara::Editor::Detail
         /// retained 表示本命令确实采样旧代, 可以与等待或拒绝的原因同时显示.
         void DrawStatus(ImDrawList &status, const ImDrawCmd &draw, UiFallback reason,
                         const Renderer::ViewOutput *output, bool retained) const;
-        /// @brief 在同帧图像裁剪内合成有界状态文字. 调用方选择匹配当前采样的标签.
+        /// @brief 向已初始化的列表追加同帧状态文字. 文字按图像和调用方的裁剪交集绘制.
         void DrawLabel(ImDrawList &status, ImVec4 clipRect, std::string_view label, bool wrap = true) const;
         /// @brief 从同轮实际图像命令取得非空逻辑画布与裁剪, 不依赖颜色资源是否已经发布.
         [[nodiscard]] std::optional<ViewportRegion> Region(const ImDrawData &data) const noexcept;

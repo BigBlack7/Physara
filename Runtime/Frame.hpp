@@ -30,15 +30,16 @@ namespace Physara::Runtime
         /// @pre 在就绪宿主的 owner 线程构造. sceneViews 为本次候选的场景视图数, 有场景时才追加结构化 UAV 和数组 image 能力.
         /// @param shadowBytes 当前声明的阴影数组字节, 用于准入与设备能力选择.
         /// @param coreGBuffer 任一 View 声明了核心输出时, 追加两种二维格式并为四路颜色写入设置图编译上限.
+        /// @param depthHierarchy 本次候选声明 R32F 层级时, 登记同一二维格式的渲染与采样能力.
         EditorGraphProfile(const Platform::DeviceHost &host, std::size_t sceneViews, bool diagnostic,
-                           std::uint64_t shadowBytes = 0, bool coreGBuffer = false);
+                           std::uint64_t shadowBytes = 0, bool coreGBuffer = false, bool depthHierarchy = false);
         EditorGraphProfile(const EditorGraphProfile &) = delete;
         EditorGraphProfile &operator=(const EditorGraphProfile &) = delete;
 
         [[nodiscard]] const Renderer::GraphCompileOptions &Options() const noexcept { return m_Options; }
 
     private:
-        // 基础 2D 四项及可选核心附件两项, cube 和深度数组各一项, 另有六项 storage 目标.
+        // 核心附件、影图和 R32F 层级按需要登记. R32F 2D 可与 storage 用途共用能力行.
         std::array<Renderer::GraphTextureSupport, 14> m_Textures{};
         std::array<RHI::ResourceStates, 3> m_States{RHI::ResourceStates::Common, RHI::ResourceStates::ShaderResource};
         Renderer::GraphCompileOptions m_Options;
@@ -93,7 +94,7 @@ namespace Physara::Runtime
     /// @param hasFramePlan 本轮已取得呈现槽并收齐可规划 View 的需求时为真. 槽忙或暂停时为假, 只推进预热.
     /// @pre 允许发布时, 各路尚未冻结本帧的程序表. 最后一次原生准备返回后再轮询已到达的文件通知.
     void AdvanceFrameShaders(Platform::DeviceHost &host, Renderer::ForwardRenderer &forward,
-        FrameStatistics &statistics, Shader::SourceReload *reload, std::optional<Shader::ReloadResult> startupFailure,
+        FrameStatistics &statistics, Shader::SourceReload *reload, std::optional<Shader::Failure> startupFailure,
         bool hasFramePlan) noexcept;
 
     /// @brief 从封存 UI 推进一次取得. Open 前容量拒绝时可去掉预览并依次准入单路场景, 最后可独立提交安全 UI.
@@ -114,5 +115,5 @@ namespace Physara::Runtime
         std::size_t remainingDiagnosticBytes, RHI::CommandList &commands, Core::Diagnostics &diagnostics,
         FrameStatistics &statistics, Renderer::GraphResourcePool &graphPool, double editorSeconds,
         std::span<OffscreenViewRequest> offscreenRequests = {}, Shader::SourceReload *reload = nullptr,
-        std::optional<Shader::ReloadResult> startupShaderFailure = {});
+        std::optional<Shader::Failure> startupShaderFailure = {});
 }
