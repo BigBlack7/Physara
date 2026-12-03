@@ -98,7 +98,15 @@ namespace Physara::Editor::Detail
         Renderer::AmbientOcclusionSettings settings;
     };
 
-    /// @brief 接触档位在当前主 View 文档事务中发布.
+    /// @brief 主 View 文档中请求的透视反射档位.
+    struct ReflectionIntent
+    {
+        Scene::SceneId scene;
+        Renderer::ViewId view;
+        Renderer::ReflectionQuality quality;
+    };
+
+    /// @brief 接触档位与当前 View 的持久化请求一起提交.
     struct ContactShadowIntent
     {
         Scene::SceneId scene;
@@ -128,6 +136,7 @@ namespace Physara::Editor::Detail
         std::optional<DispersionQualityIntent> dispersionQuality;
         std::optional<AmbientOcclusionIntent> ambientOcclusion;
         std::optional<ContactShadowIntent> contactShadows;
+        std::optional<ReflectionIntent> reflections;
         std::optional<Renderer::PreviewMode> preview; ///< 会话内显示意图, 不进入持久化文档或撤销历史.
         std::optional<ShadowSettingsIntent> shadowSettings;
         std::optional<ShadowDiagnosticIntent> shadowDiagnostic;

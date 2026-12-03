@@ -1,7 +1,7 @@
 #include "ScreenInputs.hpp"
 
 /// @file
-/// @brief 从完整不透明表面建立局部 R32F 深度层级. SAO 求值和过滤输出 R16F, 接触追踪从基础级输出 R8.
+/// @brief 从完整不透明表面建立局部 R32F 深度层级, 供 SAO, 接触阴影和读取配对历史的反射追踪使用.
 
 #include <algorithm>
 #include <bit>
@@ -12,6 +12,7 @@
 #include <ScreenSpace/Bindings.hpp>
 
 #include "../Materials/StaticGpu.hpp"
+#include "../RenderGraph/GraphRanges.hpp"
 
 namespace Physara::Renderer::Detail
 {
@@ -93,7 +94,7 @@ namespace Physara::Renderer::Detail
     static GraphFailure BindScreenImage(PassPreparation &preparation, const ScreenRaster &data)
     {
         constexpr std::uint32_t DepthSlot = 0, SurfaceSlot = 1, FlagsSlot = 2, VisibilitySlot = 3;
-        std::array<RHI::BindingSetItem, 5> bindings{};
+        std::array<RHI::BindingSetItem, 7> bindings{};
         std::size_t count = 0;
         const auto push = [&](const std::optional<RHI::BindingSetItem> &item)
         {
@@ -109,7 +110,10 @@ namespace Physara::Renderer::Detail
             (input.depth.IsValid() && !push(preparation.SampledTexture(DepthSlot, input.depth, input.depthRange))) ||
             (input.surface.IsValid() && !push(preparation.SampledTexture(SurfaceSlot, input.surface))) ||
             (input.flags.IsValid() && !push(preparation.SampledTexture(FlagsSlot, input.flags))) ||
-            (input.visibility.IsValid() && !push(preparation.SampledTexture(VisibilitySlot, input.visibility))))
+            (input.visibility.IsValid() && !push(preparation.SampledTexture(VisibilitySlot, input.visibility))) ||
+            (input.historyColor.IsValid() && !push(preparation.SampledTexture(4, input.historyColor))) ||
+            (input.historyDepth.IsValid() && !push(preparation.SampledTexture(5, input.historyDepth,
+                TextureRange{.aspect = TextureAspect::Depth}))))
         {
             return {}; // 解析错误由 PassPreparation 锁存, 帧不会执行未绑定的 Pass.
         }
@@ -124,7 +128,7 @@ namespace Physara::Renderer::Detail
     {
         assert(inputs.pipeline);
         const ScreenAbi::ScreenControls value{{inputs.source.x, inputs.source.y, inputs.control, 0},
-            {inputs.source.extent.width, inputs.source.extent.height, 0, 0}};
+            {inputs.source.extent.width, inputs.source.extent.height, inputs.viewport.extent.width, inputs.viewport.extent.height}};
         const auto controls = inputs.uploadedControls.IsValid() ? GraphResult<BufferId>{inputs.uploadedControls} :
             AddScreenControls(graph, value, uploads, uploadSource);
         if (const auto *error = std::get_if<GraphError>(&controls))
@@ -139,7 +143,10 @@ namespace Physara::Renderer::Detail
                 (inputs.depth.IsValid() && !builder.Read(inputs.depth, GraphUsage::Sampled, inputs.depthRange)) ||
                 (inputs.surface.IsValid() && !builder.Read(inputs.surface, GraphUsage::Sampled)) ||
                 (inputs.flags.IsValid() && !builder.Read(inputs.flags, GraphUsage::Sampled)) ||
-                (inputs.visibility.IsValid() && !builder.Read(inputs.visibility, GraphUsage::Sampled)))
+                (inputs.visibility.IsValid() && !builder.Read(inputs.visibility, GraphUsage::Sampled)) ||
+                (inputs.historyColor.IsValid() && !builder.Read(inputs.historyColor, GraphUsage::Sampled)) ||
+                (inputs.historyDepth.IsValid() && !builder.Read(inputs.historyDepth, GraphUsage::Sampled,
+                    TextureRange{.aspect = TextureAspect::Depth})))
             {
                 return false;
             }
@@ -321,6 +328,98 @@ namespace Physara::Renderer::Detail
             return *error;
         }
         return AmbientOcclusionOutput{std::get<TextureId>(filtered), hierarchy.sourceRect};
+    }
+
+    std::uint32_t ReflectionMipCount(ViewExtent extent) noexcept
+    {
+        const auto count = ScreenMipCount(extent);
+        return std::max(std::min(4u, count), count > 4 ? count - 4 : 0u);
+    }
+
+    std::optional<ScreenAbi::ReflectionControls> PlanReflections(const ForwardWorkingSource &source,
+        const CameraSnapshot &history, ReflectionQuality quality) noexcept
+    {
+        const auto &camera = source.camera;
+        ScreenAbi::ReflectionControls value{};
+        // 静态世界的变换只需两相机的相对旋转和眼点之差. 在 double 中作差后再窄化.
+        auto relative = std::array<double, 16>{};
+        relative[15] = 1.0;
+        for (std::size_t column = 0; column < 4; ++column)
+        {
+            for (std::size_t row = 0; row < 3; ++row)
+            {
+                for (std::size_t axis = 0; axis < 3; ++axis)
+                {
+                    const double component = column == 3 ?
+                        camera.worldFromView[12 + axis] - history.worldFromView[12 + axis] :
+                        camera.worldFromView[4 * column + axis];
+                    relative[4 * column + row] += history.viewFromWorld[4 * axis + row] * component;
+                }
+                if (column < 3)
+                {
+                    value.viewBasis[column].value[row] = static_cast<float>(camera.viewFromWorld[4 * column + row]);
+                }
+            }
+        }
+        const auto encode = [](auto &gpu, const std::array<double, 16> &matrix)
+        {
+            for (std::size_t i = 0; i < matrix.size(); ++i)
+            {
+                if (!(std::abs(matrix[i]) <= (std::numeric_limits<float>::max)()))
+                {
+                    return false;
+                }
+                gpu[i / 4].value[i % 4] = static_cast<float>(matrix[i]);
+            }
+            return true;
+        };
+        if (!encode(value.clipFromView, camera.renderClipFromView) || !encode(value.viewFromClip, camera.viewFromRenderClip) ||
+            !encode(value.historyFromView, relative) || !encode(value.historyClip, history.renderClipFromView) ||
+            !encode(value.historyFromClip, history.viewFromRenderClip))
+        {
+            return std::nullopt;
+        }
+        const auto &rect = source.layout.rect;
+        value.rect = {rect.x, rect.y, rect.extent.width, rect.extent.height};
+        const bool high = quality == ReflectionQuality::High;
+        value.trace = {static_cast<float>(camera.nearPlane), high ? 1.f : 2.f, high ? 128.f : 64.f, 3.f};
+        // 两个预曝光值均为正的 FP32 正规数. 在 double 内求比并拆指数, Shader 在乘入置信度后还原.
+        int exponent;
+        const double ratio = double(camera.exposure.preExposure) / double(history.exposure.preExposure);
+        value.exposure = {static_cast<float>(std::frexp(ratio, &exponent)), static_cast<float>(exponent)};
+        return value;
+    }
+
+    GraphResult<TextureId> AddReflectionTrace(RenderGraph &graph, std::vector<GraphUpload> &uploads,
+        const SurfaceOutput &surface, const DepthHierarchyOutput &hierarchy, const ReflectionHistory &history,
+        const ScreenAbi::ReflectionControls &plan, TextureId target, const ForwardPrograms &programs)
+    {
+        constexpr auto source = GraphUploadSource::ForwardView;
+        const auto controls = AddScreenControls(graph, plan, uploads, source);
+        if (const auto *error = std::get_if<GraphError>(&controls))
+        {
+            return *error;
+        }
+        // 两项导入都沿前驱图的只读终态. D32 限定 depth aspect, 以便原生状态和实际采样范围相符.
+        auto color = graph.ImportTexture(history.color, RHI::ResourceStates::ShaderResource);
+        if (const auto *error = std::get_if<GraphError>(&color))
+        {
+            return *error;
+        }
+        auto depth = graph.ImportTexture(history.depth, SampledState(TextureAspect::Depth),
+                                         TextureRange{.aspect = TextureAspect::Depth});
+        if (const auto *error = std::get_if<GraphError>(&depth))
+        {
+            return *error;
+        }
+        const auto role = surface.flags.IsValid() ? Shader::ProductShader::ScreenReflectionTraceGBuffer :
+            Shader::ProductShader::ScreenReflectionTrace;
+        return AddScreenImagePass(graph, uploads, "Screen reflection trace",
+            {.depth = hierarchy.depth, .surface = surface.normalMaterial, .flags = surface.flags, .depthRange = {},
+             .viewport = {.extent = hierarchy.sourceRect.extent}, .pipeline = programs.FindPipeline({role, 0}).Get(),
+             .uploadedControls = std::get<BufferId>(controls), .controlSlot = ScreenReflectionControlSlot,
+             .historyColor = std::get<TextureId>(color), .historyDepth = std::get<TextureId>(depth)},
+            target, {}, {.coverage = WriteCoverage::Full}, source);
     }
 
     std::optional<ScreenAbi::ContactShadowControls> PlanContactShadows(ContactShadowQuality quality,

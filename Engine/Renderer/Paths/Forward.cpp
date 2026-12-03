@@ -18,6 +18,7 @@
 /// 显式表面请求先写核心 MRT, 再按辅助覆盖更新 G1, G3 和 D32. Deferred 从这些最终版本着色,
 /// 与 Forward+ 共用本 View 的 Froxel 上传. 薄壁与体积读取天空后的独立背景, 体积另读透明前 D32.
 /// 两类折射 Draw 按入口几何写入同一后段深度. 排序混合用它测试遮挡, 显示消费混合后的 HDR.
+/// SSR 在天空完成处截取历史. 其追踪和 Gaussian 使用当前图的局部栅格, 受光在透明合成前读取结果.
 
 namespace Physara::Renderer
 {
@@ -238,6 +239,14 @@ namespace Physara::Renderer
         view.aoSheenLayout = nullptr;
         view.contactPlan.reset();
         view.contactReceipt = {};
+        view.reflectionReceipt = {};
+        view.reflectionProfile = {};
+        view.reflectionShadowSource = {};
+        view.reflectionShadows.reset();
+        view.reflectionHistory.reset();
+        view.reflectionControls.reset();
+        view.reflectionLightLayouts = {};
+        view.reflectionSheenLayouts = {};
         view.contactLightLayouts = {};
         view.contactSheenLayouts = {};
         view.alternate.reset();
@@ -312,25 +321,77 @@ namespace Physara::Renderer
         return m_Data->views[index].contactReceipt;
     }
 
+    // 重试可分别撤去 AO 或接触. 与历史比较的配置只采信本次声明包含的普通光照输入.
+    static ReflectionProfile CurrentReflectionProfile(const Detail::ForwardFrameData &frame, bool ao, bool contact)
+    {
+        auto profile = frame.reflectionProfile;
+        profile.path = frame.source.opaquePath;
+        profile.ao = ao ? frame.aoReceipt.settings : std::nullopt;
+        profile.contact = contact ? std::optional{frame.contactReceipt.work->selection} : std::nullopt;
+        return profile;
+    }
+
+    // 旧对保留它实际使用过的程序集合. 热重载跨过多代时, 仅这些角色的最后改动代影响这份内容.
+    static bool CanTraceReflection(const Detail::ForwardFrameData &frame,
+        const Detail::ForwardShaderGeneration &shaders, const ReflectionProfile &profile) noexcept
+    {
+        const auto &old = frame.reflectionHistory;
+        if (!frame.reflectionControls || !old || profile != old->profile)
+        {
+            return false;
+        }
+        if (old->shaderGeneration != shaders.generation)
+        {
+            for (std::size_t i = 0; i < shaders.changedAt.size(); ++i)
+            {
+                if (old->producers[i] && shaders.changedAt[i] > old->shaderGeneration)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    bool ForwardFrame::TracesReflections(std::size_t index, bool ao, bool contact) const noexcept
+    {
+        const auto &frame = m_Data->views[index];
+        return frame.reflectionReceipt.state == ReflectionState::Primed &&
+            CanTraceReflection(frame, *m_Data->shaders, CurrentReflectionProfile(frame, ao, contact));
+    }
+
+    bool ForwardFrame::RequestsReflectionCapture(std::size_t index) const noexcept
+    {
+        return m_Data->views[index].reflectionReceipt.state == ReflectionState::Primed;
+    }
+
     // 只合并当前尝试还需要的屏幕深度读者. 中性重试从原计划重新计算.
     static ViewResourceNeeds NeedsWithScreenEffects(const Detail::ForwardFrameData &view,
-                                                     bool ao, bool contact) noexcept
+                                                     bool ao, bool contact, bool reflection = false) noexcept
     {
-        return Detail::WithScreenEffects(view.needs,
-            ao ? std::optional{view.aoPlan->highestMip} : std::nullopt, contact);
+        auto needs = Detail::WithScreenEffects(view.needs,
+            ao ? std::optional{view.aoPlan->highestMip} : std::nullopt, contact || reflection);
+        needs.screen.ssrEligibility |= reflection;
+        return needs;
     }
 
     // 按本路实际绘制的角色收集包摘要. View 在接受新颜色时用这些摘要判断能否接续上一笔提交.
     static OpaqueProduction CollectProduction(const Detail::ForwardFrameData &view,
-        const Detail::ForwardPrograms &programs, bool useAo = false, bool useContact = false) noexcept
+        const Detail::ForwardPrograms &programs, bool useAo = false, bool useContact = false,
+        bool useReflection = false, ReflectionPrograms *producers = nullptr) noexcept
     {
-        const auto needs = NeedsWithScreenEffects(view, useAo, useContact);
+        const auto needs = NeedsWithScreenEffects(view, useAo, useContact, useReflection);
         const bool composed = needs.deferredLighting;
         const bool surfaceOnly = needs.surfaceOnly;
         const bool useDeferredSurface = composed || surfaceOnly;
         OpaqueProduction production{.color = surfaceOnly ? RHI::Format::UNKNOWN : WorkingFormat, .depth = DepthFormat};
+        bool beforeTransparency = true;
         const auto store = [&](std::array<char, 64> &digest, Shader::ProductShader role)
         {
+            if (producers && beforeTransparency)
+            {
+                producers->set(std::size_t(role));
+            }
             const auto content = programs.ProgramContent(role);
             assert(content.size() == digest.size());
             std::ranges::copy(content, digest.begin());
@@ -338,7 +399,7 @@ namespace Physara::Renderer
         if (view.deferredColor)
         {
             const auto role = view.deferredColor->role;
-            store(production.deferredColor, Detail::ScreenColorRole(role, useAo, useContact));
+            store(production.deferredColor, Detail::ScreenColorRole(role, useAo, useContact, useReflection));
         }
         if (useAo)
         {
@@ -357,6 +418,20 @@ namespace Physara::Renderer
             production.contactShadows = view.contactReceipt.work->selection;
             store(production.contactTrace, Shader::ProductShader::ScreenContactShadow);
             store(production.contactHierarchyBase, Detail::HierarchyBaseRole(composed));
+        }
+        if (useReflection)
+        {
+            production.reflectionQuality = view.reflectionProfile.quality;
+            store(production.reflectionTrace, composed ? Shader::ProductShader::ScreenReflectionTraceGBuffer :
+                                                       Shader::ProductShader::ScreenReflectionTrace);
+            if (Detail::ReflectionMipCount(view.source.layout.rect.extent) > 1)
+            {
+                store(production.reflectionGaussian, Shader::ProductShader::ScreenReflectionGaussian);
+            }
+            if (producers)
+            {
+                producers->set(std::size_t(Detail::HierarchyBaseRole(composed)));
+            }
         }
         if (useDeferredSurface || needs.NeedsForwardSurface())
         {
@@ -415,7 +490,8 @@ namespace Physara::Renderer
                 }();
                 if (digest.front() == '\0')
                 {
-                    const auto key = useAo || useContact ? Detail::ScreenColorShader(view, draw, useAo, useContact) :
+                    const auto key = useAo || useContact || useReflection ?
+                        Detail::ScreenColorShader(view, draw, useAo, useContact, useReflection) :
                                              Detail::OpaqueColorShader(view, draw);
                     store(digest, key.role);
                 }
@@ -429,6 +505,8 @@ namespace Physara::Renderer
         {
             store(production.sky, Shader::ProductShader::ForwardSky);
         }
+        // 普通颜色摘要还包含透明后段. 反射出口在天空后截取, 其角色集合在此跳过折射和 BLEND.
+        beforeTransparency = false;
         if (!view.blend.batches.empty())
         {
             // blendColor 记录共享后段实际用的全灯程序, 即使前面的不透明颜色使用 Froxel 或屏幕光照.
@@ -448,6 +526,7 @@ namespace Physara::Renderer
                 Detail::FullListProgram(view.environment.program), color);
             store(digest, key.role);
         }
+        beforeTransparency = true;
         if (view.shadow && view.shadow->depth.variants.any())
         {
             store(production.shadowDepth, Shader::ProductShader::StaticShadowDepth);
@@ -455,10 +534,11 @@ namespace Physara::Renderer
         return production;
     }
 
-    OpaqueProduction ForwardFrame::Production(std::size_t index, bool useAo, bool useContact) const noexcept
+    OpaqueProduction ForwardFrame::Production(std::size_t index, bool useAo, bool useContact, bool useReflection) const noexcept
     {
         const auto &view = m_Data->views[index];
-        return useAo || useContact ? CollectProduction(view, m_Data->shaders->programs, useAo, useContact) : view.production;
+        return useAo || useContact || useReflection ?
+            CollectProduction(view, m_Data->shaders->programs, useAo, useContact, useReflection) : view.production;
     }
 
     /// @brief 冻结正常颜色计划实际参绘和跳过的源槽, 诊断无此快照.
@@ -544,7 +624,8 @@ namespace Physara::Renderer
 
     std::size_t ForwardFrame::GraphStorageBytes(const std::array<bool, ForwardViewCount> &selected,
         const PreparedSurfacePreview *preview, const std::array<bool, ForwardViewCount> &skipAo,
-        const std::array<bool, ForwardViewCount> &skipContact) const noexcept
+        const std::array<bool, ForwardViewCount> &skipContact,
+        const std::array<bool, ForwardViewCount> &skipReflection) const noexcept
     {
         assert(m_Data);
         // 只给本图的上传回调和 Pass 描述预留. 合并页的写入不会多于所选行数, 载荷字节另由帧槽持有.
@@ -583,7 +664,17 @@ namespace Physara::Renderer
             hasLutWrite |= writesLut;
             const bool useAo = view.aoPlan && !skipAo[index];
             const bool useContact = view.contactPlan && !skipContact[index];
-            const auto needs = NeedsWithScreenEffects(view, useAo, useContact);
+            const bool reflection = !skipReflection[index] && RequestsReflectionCapture(index);
+            const bool trace = reflection && TracesReflections(index, useAo, useContact);
+            const auto needs = NeedsWithScreenEffects(view, useAo, useContact, trace);
+            if (reflection)
+            {
+                bytes += 512;
+            }
+            if (trace)
+            {
+                bytes += 2048 * Detail::ReflectionMipCount(view.source.layout.rect.extent);
+            }
             if (useAo)
             {
                 bytes += 3 * 1024; // 两次屏幕绘制及其共用常量.
@@ -850,7 +941,7 @@ namespace Physara::Renderer
     static std::optional<ForwardFailure> CheckAttachmentBytes(ViewExtent render, ViewExtent output,
         DisplaySettings display, bool resample, ViewResourceNeeds needs, bool surfacePreview,
         std::optional<ViewExtent> refractionSource = std::nullopt, ViewExtent hierarchySource = {},
-        std::optional<ViewExtent> aoWorkExtent = std::nullopt, bool useContact = false) noexcept
+        std::optional<ViewExtent> aoWorkExtent = std::nullopt, bool useContact = false, std::size_t reflectionBytes = 0) noexcept
     {
         // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
         std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
@@ -873,6 +964,12 @@ namespace Physara::Renderer
         }
         const auto renderPixels = std::size_t(render.width) * render.height;
         auto remaining = ForwardAttachmentBudget - renderPixels * renderBytesPerPixel;
+        if (reflectionBytes > remaining)
+        {
+            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                Core::BoundedText("Screen reflections exceed the view attachment byte budget")};
+        }
+        remaining -= reflectionBytes;
         if (aoWorkExtent)
         {
             const auto bytes = 2 * (std::size_t(aoWorkExtent->width) * aoWorkExtent->height +
@@ -1008,21 +1105,36 @@ namespace Physara::Renderer
 
     std::optional<ForwardFailure> ForwardRenderer::CheckPreparedAttachmentBytes(const Detail::ForwardFrameData &data,
         const ViewLayouts &layouts, ViewResourceNeeds needs, DisplaySettings display, bool surfacePreview,
-        bool useAo, bool useContact) noexcept
+        bool useAo, bool useContact, bool capture, bool trace) noexcept
     {
         const auto background = data.refraction.batches.empty() ? std::nullopt :
             std::optional{data.source.layout.rect.extent};
         assert((!useAo || data.aoPlan) && (!useContact || data.contactPlan));
         const auto aoWork = useAo ? std::optional{data.aoPlan->workExtent} : std::nullopt;
         needs = Detail::WithScreenEffects(needs,
-            useAo ? std::optional{data.aoPlan->highestMip} : std::nullopt, useContact);
-        if (!background && !surfacePreview && !needs.screen.highestMip)
+            useAo ? std::optional{data.aoPlan->highestMip} : std::nullopt, useContact || trace);
+        needs.screen.ssrEligibility |= trace;
+        if (!background && !surfacePreview && !needs.screen.highestMip && !capture)
         {
             return std::nullopt;
         }
+        const auto work = data.source.layout.rect.extent;
+        const auto canvas = layouts.render.outputExtent;
+        std::size_t reflectionBytes = capture && (!data.refraction.batches.empty() || !data.blend.batches.empty()) ?
+            std::size_t(canvas.width) * canvas.height * 8 : 0;
+        if (trace)
+        {
+            reflectionBytes += std::size_t(work.width) * work.height * 8;
+            const auto count = Detail::ReflectionMipCount(work);
+            for (std::uint32_t level = 1; level < count; ++level)
+            {
+                const auto next = Detail::ScreenMipExtent(work, level);
+                reflectionBytes += std::size_t(next.width) * (next.height + Detail::ScreenMipExtent(work, level - 1).height) * 8;
+            }
+        }
         return CheckAttachmentBytes(layouts.render.outputExtent, layouts.display.outputExtent, display,
             layouts.render != layouts.display, needs, surfacePreview, background, data.source.layout.rect.extent,
-            aoWork, useContact);
+            aoWork, useContact, reflectionBytes);
     }
 
     /// @brief 同一槽内有任一路为待写的共享 LUT 保留额度.
@@ -1458,6 +1570,19 @@ namespace Physara::Renderer
             Detail::PrepareOpaqueResources(*m_Resources, data, view, data.needs, data.environment.program, buffers);
         }
         Detail::ApplyDrawShaders(*m_Resources, data, view);
+        if (data.reflectionReceipt.state == ReflectionState::Primed)
+        {
+            const bool ao = data.aoPlan.has_value(), contact = data.contactPlan.has_value();
+            // 固定附件额度须容纳同布局的追踪帧, 才值得建立历史. 实际首帧仍只声明捕获.
+            const auto needs = NeedsWithScreenEffects(data, ao, contact, true);
+            if (CheckAttachments(view.layouts.render.outputExtent, view.layouts.display.outputExtent, display,
+                                 view.layouts.render != view.layouts.display, needs) ||
+                CheckPreparedAttachmentBytes(data, view.layouts, data.needs, display, false, ao, contact, true, true))
+            {
+                data.reflectionControls.reset();
+                data.reflectionReceipt = {.state = ReflectionState::Capacity, .capacity = AmbientOcclusionReason::AttachmentCapacity};
+            }
+        }
         if (!data.needs.surfaceOnly)
         {
             m_Resources->display.BindStages(data.display, frame.m_Data->shaders->display, display);
@@ -1778,6 +1903,8 @@ namespace Physara::Renderer
     {
         TextureId ao;
         TextureId contact;
+        TextureId reflection;
+        std::uint32_t reflectionLevels{};
     };
 
     /// @brief 当前 View 的灯表, 环境和阴影访问, 供几何颜色及屏幕光照创建绑定.
@@ -1794,6 +1921,7 @@ namespace Physara::Renderer
         std::optional<TextureAccess> volumeOpaqueDepth;
         std::optional<TextureAccess> ambientOcclusion;
         std::optional<TextureAccess> contactShadows;
+        std::optional<TextureAccess> screenReflection;
         RHI::Sampler *environmentSampler = nullptr;
         std::optional<BufferAccess> shadowConstants;
         std::optional<BufferAccess> shadowRows;
@@ -1858,6 +1986,12 @@ namespace Physara::Renderer
         };
         lighting.ambientOcclusion = readScreenImage(screen.ao);
         lighting.contactShadows = readScreenImage(screen.contact);
+        if (screen.reflection.IsValid())
+        {
+            const TextureAccess image{screen.reflection, {.mipCount = screen.reflectionLevels}, GraphUsage::Sampled};
+            reads.textures.try_emplace(screen.reflection.Identity().index, image);
+            lighting.screenReflection = image;
+        }
         const bool preview = Detail::IsShadowPreview(frame.environment.program);
         const auto buffer = [&](const RHI::BufferHandle &handle, GraphUsage usage)
         {
@@ -2003,9 +2137,12 @@ namespace Physara::Renderer
             }
             const bool ao = screen.ao.IsValid();
             const bool contact = screen.contact.IsValid();
-            auto *baseLayout = contact ? color->contactLightLayouts[std::size_t(ao)].Get() :
+            const auto reflectionIndex = 2 * std::size_t(contact) + std::size_t(ao);
+            auto *baseLayout = screen.reflection.IsValid() ? color->reflectionLightLayouts[reflectionIndex].Get() :
+                contact ? color->contactLightLayouts[std::size_t(ao)].Get() :
                 (ao ? color->aoLightLayout.Get() : color->lightLayout.Get());
-            auto *sheenLayout = contact ? color->contactSheenLayouts[std::size_t(ao)].Get() :
+            auto *sheenLayout = screen.reflection.IsValid() ? color->reflectionSheenLayouts[reflectionIndex].Get() :
+                contact ? color->contactSheenLayouts[std::size_t(ao)].Get() :
                 (ao ? color->aoSheenLayout.Get() : color->sheenLightLayout.Get());
             raster.alternateLightLayout = background ? color->volumeLightLayout.Get() :
                 sheenLighting ? sheenLayout : nullptr;
@@ -2111,10 +2248,15 @@ namespace Physara::Renderer
                 pipeline = screenPrograms->FindPipeline(key).Get();
                 assert(pipeline);
             }
-            if (screen.ao.IsValid() || screen.contact.IsValid())
+            if (surfaces == RasterSurfaces::Auxiliary && screenPrograms && surfaceEligibility)
+            {
+                pipeline = screenPrograms->FindPipeline(Detail::SurfaceShader(material, draw, true)).Get();
+                assert(pipeline);
+            }
+            if (screen.ao.IsValid() || screen.contact.IsValid() || screen.reflection.IsValid())
             {
                 assert(screenPrograms && color);
-                const auto key = Detail::ScreenColorShader(*color, draw, screen.ao.IsValid(), screen.contact.IsValid());
+                const auto key = Detail::ScreenColorShader(*color, draw, screen.ao.IsValid(), screen.contact.IsValid(), screen.reflection.IsValid());
                 pipeline = screenPrograms->FindPipeline(key).Get();
                 assert(pipeline);
             }
@@ -2216,7 +2358,7 @@ namespace Physara::Renderer
         {
             return;
         }
-        std::array<RHI::BindingSetItem, 12> items; ///< 体积 IBL 与阴影同时启用时的完整 PerPass 配方.
+        std::array<RHI::BindingSetItem, 13> items; ///< 体积 IBL 与阴影同时启用时的完整 PerPass 配方.
         std::size_t count = 0;
         for (const auto &slot : layout->GetDesc()->bindings)
         {
@@ -2257,6 +2399,11 @@ namespace Physara::Renderer
             else if (slot.slot == Detail::ScreenAoSlot)
             {
                 const auto &access = *data.ambientOcclusion;
+                binding = preparation.SampledTexture(slot.slot, access.resource, access.range);
+            }
+            else if (slot.slot == Detail::StaticAbi::ScreenReflectionSlot)
+            {
+                const auto &access = *data.screenReflection;
                 binding = preparation.SampledTexture(slot.slot, access.resource, access.range);
             }
             else if (slot.slot == Detail::ScreenContactSlot)
@@ -2304,12 +2451,12 @@ namespace Physara::Renderer
         const Detail::ForwardFrameData &frame, TextureId &depth, TextureId *color, bool readOnlyDepth,
         TextureId shadowDepth = {}, const Detail::FroxelGraphInputs *froxels = nullptr,
         TextureId *compact = nullptr, const Detail::ForwardPrograms *screenPrograms = nullptr,
-        OpaqueScreenTextures screen = {})
+        OpaqueScreenTextures screen = {}, bool reflectionSurface = false)
     {
         RasterReads reads;
         auto raster = RasterInputs(graph, versions, frame, frame.source.layout.rect, reads,
             color ? &frame : nullptr, shadowDepth, froxels, compact ? RasterSurfaces::Compact : RasterSurfaces::All,
-            nullptr, {}, screenPrograms, frame.needs.screen.ssrEligibility, readOnlyDepth, screen);
+            nullptr, {}, screenPrograms, frame.needs.screen.ssrEligibility || reflectionSurface, readOnlyDepth, screen);
         const auto *label = color ? (froxels ? "Forward+ ShadeOpaque" : "Forward ShadeOpaque") :
             compact ? (readOnlyDepth ? "Forward surface preview replay" : "Forward compact opaque surface") :
             "Forward PrepareSurface";
@@ -2559,7 +2706,7 @@ namespace Physara::Renderer
 
     /// @brief 核心阶段初始化整个表面, 辅助批次随后以同一栅格的最近覆盖接续 G1、G3 和 D32.
     static CoreGBufferOutput PrepareDeferredSurface(RenderGraph &graph, SceneGraphResources &versions,
-                                                    const Detail::ForwardFrameData &frame)
+        const Detail::ForwardFrameData &frame, const Detail::ForwardPrograms *reflectionPrograms = nullptr)
     {
         auto surface = DeclareCoreSurface(graph, versions, frame);
         if (!frame.HasAuxiliarySurface())
@@ -2568,8 +2715,8 @@ namespace Physara::Renderer
         }
         RasterReads reads;
         auto raster = RasterInputs(graph, versions, frame, surface.rect, reads, nullptr, {}, nullptr,
-            RasterSurfaces::Auxiliary, nullptr, {}, nullptr,
-            frame.needs.screen.ssrEligibility && !frame.needs.NeedsForwardSurface());
+            RasterSurfaces::Auxiliary, nullptr, {}, reflectionPrograms,
+            reflectionPrograms || (frame.needs.screen.ssrEligibility && !frame.needs.NeedsForwardSurface()));
         surface.producer = TakeGraph(graph.AddPass<SceneRaster>("SurfaceAux",
             [&](PassBuilder &builder, SceneRaster &data)
             {
@@ -2658,8 +2805,8 @@ namespace Physara::Renderer
             pass.surface = surface;
             const bool ao = screen.ao.IsValid();
             const bool contact = screen.contact.IsValid();
-            pass.pipeline = ao || contact ?
-                programs.FindPipeline({Detail::ScreenColorRole(frame.deferredColor->role, ao, contact), 0}).Get() :
+            pass.pipeline = ao || contact || screen.reflection.IsValid() ?
+                programs.FindPipeline({Detail::ScreenColorRole(frame.deferredColor->role, ao, contact, screen.reflection.IsValid()), 0}).Get() :
                 frame.deferredPipeline.Get();
             assert(pass.pipeline);
             pass.froxelLayout = frame.froxelViewLayout.Get();
@@ -2668,7 +2815,8 @@ namespace Physara::Renderer
             pass.view = ReadColorBuffer(graph, versions, reads, frame.view->buffer, GraphUsage::ConstantBuffer);
             pass.reconstruction = ReadColorBuffer(graph, versions, reads, frame.deferredView->buffer,
                                                   GraphUsage::ConstantBuffer);
-            auto *lightLayout = contact ? frame.contactLightLayouts[std::size_t(ao)].Get() :
+            auto *lightLayout = screen.reflection.IsValid() ?
+                frame.reflectionLightLayouts[2 * std::size_t(contact) + std::size_t(ao)].Get() : contact ? frame.contactLightLayouts[std::size_t(ao)].Get() :
                 (ao ? frame.aoLightLayout.Get() : frame.lightLayout.Get());
             pass.lighting = ReadLightingInputs(graph, versions, reads, frame, shadowDepth, lightLayout, nullptr, screen);
         }
@@ -2743,33 +2891,33 @@ namespace Physara::Renderer
             }, DrawScene, PrepareRasterBindings));
     }
 
-    /// @brief 用透明前 D32 初始化整个折射后段的深度画布, 包括留边. 源版本保留给体积和表面消费者.
-    static TextureId CopyRefractionDepth(RenderGraph &graph, TextureId opaqueDepth, ViewExtent extent)
+    /// @brief 同格式复制整个透明前附件, 保留矩形外像素. 历史保活独立 HDR, 折射后段独立写 D32.
+    static TextureId CopyOpaqueAttachment(RenderGraph &graph, TextureId input, ViewExtent extent, TextureRange range,
+        RHI::Format format, const char *label)
     {
-        auto depth = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
-            .format = DepthFormat, .debugName = "Refraction reverse depth", .isRenderTarget = true}));
-        struct DepthCopy
+        auto target = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
+            .format = format, .debugName = label, .isRenderTarget = true}));
+        struct AttachmentCopy
         {
             TextureId source, destination;
+            TextureRange range;
         };
-        static_cast<void>(TakeGraph(graph.AddPass<DepthCopy>("Copy refraction depth",
-            [&](PassBuilder &builder, DepthCopy &data)
+        static_cast<void>(TakeGraph(graph.AddPass<AttachmentCopy>(label, [&](PassBuilder &builder, AttachmentCopy &data)
+        {
+            target = builder.Write(target, GraphUsage::CopyDestination, {.coverage = WriteCoverage::Full}, range);
+            data = {input.AsReadOnly(), target, range};
+            return target.IsValid() && builder.Read(input, GraphUsage::CopySource, range);
+        }, +[](PassResources &resources, const AttachmentCopy &data, RHI::CommandList &commands) noexcept -> GraphFailure
+        {
+            auto *source = resources.Resolve(data.source, GraphUsage::CopySource, data.range);
+            auto *destination = resources.Resolve(data.destination, GraphUsage::CopyDestination, data.range);
+            if (source && destination)
             {
-                depth = builder.Write(depth, GraphUsage::CopyDestination, {.coverage = WriteCoverage::Full},
-                                      OpaqueDepthRange);
-                data = {opaqueDepth.AsReadOnly(), depth};
-                return depth.IsValid() && builder.Read(opaqueDepth, GraphUsage::CopySource, OpaqueDepthRange);
-            }, +[](PassResources &resources, const DepthCopy &data, RHI::CommandList &commands) noexcept -> GraphFailure
-            {
-                auto *source = resources.Resolve(data.source, GraphUsage::CopySource, OpaqueDepthRange);
-                auto *destination = resources.Resolve(data.destination, GraphUsage::CopyDestination, OpaqueDepthRange);
-                if (source && destination)
-                {
-                    commands.CopyTexture(destination, {}, source, {});
-                }
-                return std::nullopt;
-            })));
-        return depth;
+                commands.CopyTexture(destination, {}, source, {});
+            }
+            return std::nullopt;
+        })));
+        return target;
     }
 
     /// @brief 从透明前合成对接续薄壁与体积. 原 D32 供体积采样, 新 D32 表示折射后的遮挡.
@@ -2778,7 +2926,8 @@ namespace Physara::Renderer
         CompositeOutput &composite)
     {
         const auto opaqueDepth = composite.depth;
-        composite.depth = CopyRefractionDepth(graph, opaqueDepth, frame.source.layout.outputExtent);
+        composite.depth = CopyOpaqueAttachment(graph, opaqueDepth, frame.source.layout.outputExtent, OpaqueDepthRange,
+                                              DepthFormat, "Copy refraction depth");
         RasterReads reads;
         const auto volumeDepth = frame.volumeLightLayout ? opaqueDepth : TextureId{};
         auto raster = RasterInputs(graph, versions, frame.refraction, frame.source.layout.rect, reads, &frame,
@@ -2850,21 +2999,21 @@ namespace Physara::Renderer
     /// @brief 普通读者需要紧凑表面时写主 D32. 专属诊断重画只在末版主 D32 上等深测试.
     static SurfaceOutput AddForwardCompactSurface(RenderGraph &graph, SceneGraphResources &resources,
         const Detail::ForwardFrameData &frame, const Detail::ForwardPrograms &programs, TextureId &depth,
-        bool readOnlyDepth)
+        bool readOnlyDepth, bool reflectionSurface = false)
     {
         const auto extent = frame.source.layout.outputExtent;
         auto attachment = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
             .format = RHI::Format::RGBA16_FLOAT, .debugName = "Compact opaque surface", .isRenderTarget = true}));
         const auto producer = AddGeometryPass(graph, resources, frame, depth, nullptr, readOnlyDepth,
-            {}, nullptr, &attachment, &programs);
-        return {depth, attachment, {}, producer, frame.needs.screen.ssrEligibility};
+            {}, nullptr, &attachment, &programs, {}, reflectionSurface);
+        return {depth, attachment, {}, producer, frame.needs.screen.ssrEligibility || reflectionSurface};
     }
 
     /// @brief 只为普通计划声明主 D32 的生产方式. 早期深度由实际屏幕读者或普通路径需求决定.
     /// 显式附加 GBuffer 有独立的深度与胜出顺序, 另行交付给它自己的读者.
     static void PrepareForwardSurface(RenderGraph &graph, SceneGraphResources &resources,
         const Detail::ForwardFrameData &frame, ForwardOutput &output, const Detail::ForwardPrograms &programs,
-        bool, bool screenLighting)
+        bool, bool screenLighting, bool reflectionSurface)
     {
         if (frame.needs.coreGBuffer)
         {
@@ -2875,7 +3024,7 @@ namespace Physara::Renderer
             .format = DepthFormat, .debugName = "Forward reverse depth", .isRenderTarget = true}));
         if (frame.needs.NeedsForwardSurface() || screenLighting)
         {
-            output.surface = AddForwardCompactSurface(graph, resources, frame, programs, output.opaqueDepth, false);
+            output.surface = AddForwardCompactSurface(graph, resources, frame, programs, output.opaqueDepth, false, reflectionSurface);
             output.depthPass = output.surface->producer;
         }
         else if (frame.needs.NeedsEarlyDepth())
@@ -2886,16 +3035,16 @@ namespace Physara::Renderer
 
     /// @brief Deferred 屏幕光照和辅助几何共用同一份末版 D32.
     static void PrepareDeferredOpaqueSurface(RenderGraph &graph, SceneGraphResources &resources,
-        const Detail::ForwardFrameData &frame, ForwardOutput &output, const Detail::ForwardPrograms &,
-        bool previewSurface, bool screenLighting)
+        const Detail::ForwardFrameData &frame, ForwardOutput &output, const Detail::ForwardPrograms &programs,
+        bool previewSurface, bool screenLighting, bool reflectionSurface)
     {
-        output.coreGBuffer = PrepareDeferredSurface(graph, resources, frame);
+        output.coreGBuffer = PrepareDeferredSurface(graph, resources, frame, reflectionSurface ? &programs : nullptr);
         output.opaqueDepth = output.coreGBuffer->depth;
         if (frame.needs.screen.NeedsSurface() || previewSurface || screenLighting)
         {
             const auto &surface = *output.coreGBuffer;
             output.surface = SurfaceOutput{surface.depth, surface.colors[1], surface.colors[3], surface.producer,
-                                          frame.needs.screen.ssrEligibility};
+                                          frame.needs.screen.ssrEligibility || reflectionSurface};
         }
     }
 
@@ -2905,7 +3054,7 @@ namespace Physara::Renderer
         const Detail::FroxelGraphInputs *froxels, const Detail::ForwardPrograms &programs)
     {
         const OpaqueScreenTextures screen{output.ambientOcclusion ? output.ambientOcclusion->visibility : TextureId{},
-                                          output.contactShadows};
+                                          output.contactShadows, output.reflectionMips, output.reflectionLevels};
         output.colorPass = AddGeometryPass(graph, resources, frame, output.opaqueDepth, &workingColor,
             output.depthPass.IsValid(), output.shadowDepth, froxels, nullptr, &programs, screen);
     }
@@ -2917,7 +3066,7 @@ namespace Physara::Renderer
     {
         const auto &surface = *output.coreGBuffer;
         const OpaqueScreenTextures screen{output.ambientOcclusion ? output.ambientOcclusion->visibility : TextureId{},
-                                          output.contactShadows};
+                                          output.contactShadows, output.reflectionMips, output.reflectionLevels};
         ShadeDeferredOpaque(graph, resources, frame, surface, workingColor, output.shadowDepth, froxels, programs, screen);
         output.colorPass = AddOpaqueForwardExtensions(graph, resources, frame, surface, workingColor,
                                                       output.shadowDepth, froxels, programs, screen);
@@ -2937,22 +3086,77 @@ namespace Physara::Renderer
     };
     static_assert(OpaqueStrategies.size() == std::size_t(OpaquePath::Deferred) + 1);
 
+    // 当前图的 RGBA 以局部栅格递减. 横向临时层和纵向落点分别声明, 禁止采样尚未写出的级.
+    static void AddReflectionMips(RenderGraph &graph, std::vector<GraphUpload> &uploads, ForwardOutput &output,
+        const Detail::ForwardFrameData &frame, const Detail::ForwardPrograms &programs)
+    {
+        const auto extent = frame.source.layout.rect.extent;
+        const auto levels = Detail::ReflectionMipCount(extent);
+        auto texture = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height, .mipLevels = levels,
+            .format = WorkingFormat, .debugName = "Filtered screen reflection", .isRenderTarget = true}));
+        texture = TakeGraph(Detail::AddReflectionTrace(graph, uploads, *output.surface, *output.depthHierarchy,
+            *frame.reflectionHistory, *frame.reflectionControls, texture, programs));
+        constexpr TextureWriteOps full{.coverage = WriteCoverage::Full};
+        for (std::uint32_t level = 1; level < levels; ++level)
+        {
+            const auto src = Detail::ScreenMipExtent(extent, level - 1);
+            const auto dst = Detail::ScreenMipExtent(extent, level);
+            const ViewExtent intermediate{dst.width, src.height};
+            auto temp = TakeGraph(graph.CreateTexture({.width = intermediate.width, .height = intermediate.height,
+                .format = WorkingFormat, .debugName = "Horizontal reflection filter", .isRenderTarget = true}));
+            auto *pipeline = programs.FindPipeline({Shader::ProductShader::ScreenReflectionGaussian, 0}).Get();
+            temp = TakeGraph(Detail::AddScreenImagePass(graph, uploads, "Gaussian reflection X",
+                {.depth = texture, .depthRange = {.firstMip = level - 1}, .viewport = {.extent = intermediate},
+                 .source = {.extent = src}, .pipeline = pipeline}, temp, {}, full, GraphUploadSource::ForwardView));
+            texture = TakeGraph(Detail::AddScreenImagePass(graph, uploads, "Gaussian reflection Y",
+                {.depth = temp, .depthRange = {}, .viewport = {.extent = dst}, .source = {.extent = intermediate},
+                 .control = 1, .pipeline = pipeline}, texture, {.firstMip = level}, full, GraphUploadSource::ForwardView));
+        }
+        output.reflectionMips = texture.AsReadOnly();
+        output.reflectionLevels = levels;
+    }
+
     /// @brief 声明一个 View 的表面与显示目标, 私有输出不进入共享驻留映射.
     static ForwardOutput DeclareView(RenderGraph &graph, SceneGraphResources &versions,
                                      std::vector<GraphUpload> &uploads, const Detail::ForwardFrameData &frame,
-        TextureId lut, const Detail::FroxelGraphInputs *froxels, const Detail::ForwardPrograms &programs,
-        const PreparedSurfacePreview *preview, bool useAo, bool useContact)
+        TextureId lut, const Detail::FroxelGraphInputs *froxels, const Detail::ForwardShaderGeneration &shaders,
+        const PreparedSurfacePreview *preview, bool useAo, bool useContact, bool skipReflection)
     {
         const auto extent = frame.source.layout.outputExtent;
         const auto firstPass = graph.Passes().size();
         ForwardOutput output;
         output.source = frame.source;
+        const auto &programs = shaders.programs;
+        output.reflections = frame.reflectionReceipt;
+        if (skipReflection)
+        {
+            output.reflections = {ReflectionState::Capacity};
+        }
+        const bool capture = output.reflections.state == ReflectionState::Primed;
+        bool trace = false;
+        if (capture)
+        {
+            auto &next = output.reflectionCapture.emplace();
+            next.profile = CurrentReflectionProfile(frame, useAo, useContact);
+            next.shadowSource = frame.reflectionShadowSource;
+            next.shadows = frame.reflectionShadows;
+            next.camera = frame.source.camera;
+            next.shaderGeneration = shaders.generation;
+            const auto &old = frame.reflectionHistory;
+            trace = CanTraceReflection(frame, shaders, next.profile);
+            if (trace)
+            {
+                output.reflections.state = ReflectionState::Traced;
+                output.reflections.predecessor = old->submission;
+            }
+            static_cast<void>(CollectProduction(frame, programs, useAo, useContact, trace, &next.producers));
+        }
         const auto &strategy = OpaqueStrategies[std::size_t(frame.needs.surfaceOnly ? OpaquePath::Deferred :
                                                            frame.source.opaquePath)];
         const bool previewSurface = preview && preview->NeedsSurface();
-        strategy.prepareSurface(graph, versions, frame, output, programs, previewSurface, useAo || useContact);
+        strategy.prepareSurface(graph, versions, frame, output, programs, previewSurface, useAo || useContact || trace, trace);
         // 接触只读 mip 0. AO 和预览可延长同一条 R32F 前缀, viewMip 区分普通颜色与预览专用的上传.
-        const auto viewMip = NeedsWithScreenEffects(frame, useAo, useContact).screen.highestMip;
+        const auto viewMip = NeedsWithScreenEffects(frame, useAo, useContact, trace).screen.highestMip;
         const auto highestMip = preview ? std::max(viewMip, preview->HierarchyMip()) : viewMip;
         const auto declareHierarchy = [&]
         {
@@ -2979,6 +3183,10 @@ namespace Physara::Renderer
             output.contactShadows = TakeGraph(Detail::AddContactShadows(graph, uploads, *output.depthHierarchy,
                                                                        *frame.contactPlan, programs));
         }
+        if (trace)
+        {
+            AddReflectionMips(graph, uploads, output, frame, programs);
+        }
         if (frame.needs.surfaceOnly)
         {
             // 表面消费者以同一最终深度及表面写入范围交付, 无需声明颜色或显示阶段.
@@ -2996,6 +3204,12 @@ namespace Physara::Renderer
         strategy.shadeOpaque(graph, versions, frame, output, workingColor, froxels, programs);
         AddSky(graph, versions, frame, workingColor);
         output.lastOpaquePass = graph.Passes().back().id;
+        if (capture)
+        {
+            // 没有后段写入时工作色本身即可保留. 后续折射或混合会覆盖同一画布, 此时先复制所有像素.
+            output.reflectionColor = frame.refraction.batches.empty() && frame.blend.batches.empty() ? workingColor.AsReadOnly() :
+                CopyOpaqueAttachment(graph, workingColor, extent, {}, WorkingFormat, "Capture pre-transparency reflection").AsReadOnly();
+        }
         if (previewSurface && !output.surface)
         {
             // 普通 HDR 与主 D32 已有独立生产者. 诊断重画仅读取末版深度, 再交给预览读者.
@@ -3018,7 +3232,8 @@ namespace Physara::Renderer
 
     GraphResult<ForwardGraph> ForwardFrame::Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
         const std::array<bool, ForwardViewCount> &selected, const PreparedSurfacePreview *preview,
-        const std::array<bool, ForwardViewCount> &skipAo, const std::array<bool, ForwardViewCount> &skipContact)
+        const std::array<bool, ForwardViewCount> &skipAo, const std::array<bool, ForwardViewCount> &skipContact,
+        const std::array<bool, ForwardViewCount> &skipReflection)
     try
     {
         assert(m_Data && !m_Data->uploads.sealed);
@@ -3053,8 +3268,8 @@ namespace Physara::Renderer
                 const auto froxels = view.froxelUpload
                     ? std::optional{TakeGraph(view.froxelUpload->Resolve(m_Data->uploads, versions.buffers))} : std::nullopt;
                 output.views[index] = DeclareView(graph, versions, uploads, view, lut, froxels ? &*froxels : nullptr,
-                    m_Data->shaders->programs, index == 0 ? preview : nullptr, view.aoPlan && !skipAo[index],
-                    view.contactPlan && !skipContact[index]);
+                    *m_Data->shaders, index == 0 ? preview : nullptr, view.aoPlan && !skipAo[index],
+                    view.contactPlan && !skipContact[index], skipReflection[index]);
             }
         }
         return output;

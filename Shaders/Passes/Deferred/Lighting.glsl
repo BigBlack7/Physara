@@ -109,7 +109,9 @@ void main()
 #endif
     float positionError = ReconstructionError(ndc, homogeneous, viewPosition);
     uint cell = positionError >= 0.0 ? QuerySurfaceFroxelCell(surface, positionError) : FroxelInvalidCell;
+    // 屏幕反射的 LOD 与前向颜色使用同一距离单位, 这里从最终 D32 重建正向视深.
     vec3 color = EvaluateOpaqueLighting(material.pixel, geometry, viewDirection, surface, material.preExposedEmission,
-                                        material.occlusion, ReadScreenLighting(gl_FragCoord.xy), cell);
+                                        material.occlusion, ReadScreenLighting(gl_FragCoord.xy,
+                                            material.pixel.perceptualRoughness, -viewPosition.z), cell);
     outColor = vec4(color, 1.0);
 }

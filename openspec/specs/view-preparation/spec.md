@@ -152,7 +152,7 @@ View SHALL 持有独立的会话诊断选择，初始使用普通画面。选择
 
 View 准备 SHALL 依据当前路径、预览、单样本 profile 及实际图资源用途解析可运行配置。Forward、Forward+ 和 Deferred 的 Physical Lighting SHALL 在满足设备及布局条件时提供单样本 None 和 FXAA，经同一显示合同交付。Direct Lighting SHALL 在三路径沿用 LinearClamp/None，保留合法 AA 请求。材质预览、测试图及实际阴影诊断 SHALL 保留各自的输出语义和适用提示，受光策略的请求继续有效。显式组合 Deferred 受光与有效阴影诊断的单个输出请求 SHALL 按现有不兼容合同拒绝。
 
-当前基线 SHALL 只承诺单样本。Deferred+MSAA 的能力 SHALL 为 false，TAA SHALL 保持未启用。AO 和屏幕反射输入 SHALL 沿用关闭时的中性值，材质 AO 和已有环境照明仍按受光合同消费。设备格式、深度读取、附件范围或预算等无法满足候选的实际需求时 SHALL 报告被拒的配置及原因，保留合法请求。路径切换 SHALL 保留兼容的 AA 设置，无法支持的组合 SHALL 有明确失败结果。
+当前基线 SHALL 只承诺单样本。Deferred+MSAA 的能力 SHALL 为 false，TAA SHALL 保持未启用。屏幕 AO 和反射各自关闭时 SHALL 分别提供单位可见性与零反射权重；获准的透视 Physical Lighting 可独立于 None/FXAA 消费其反射输入。材质 AO 和已有环境照明仍按受光合同消费。设备格式、深度读取、附件范围或预算等无法满足候选的实际需求时 SHALL 报告被拒的配置及原因，保留合法请求。路径切换 SHALL 保留兼容的 AA 设置，无法支持的组合 SHALL 有明确失败结果。
 
 #### Scenario: Resolve the actual AA for the selected lighting preview
 
@@ -263,7 +263,7 @@ BLEND 所需准备未就绪时 SHALL 按现有计划状态报告原因。可执�
 
 ### Requirement: Invalidate view history from the accepted plan compatibility
 
-历史资格 SHALL 根据该 View 最近一次有效场景提交及本轮实际生产合同确定。作用域 SHALL 包含 View 和 Scene 身份、静态内容版本、投影及明确的相机 cut、颜色／深度的渲染和输出栅格、路径及相关 ABI、格式／样本与语义输入版本。成功接受不兼容计划时 SHALL 使受其影响的先前历史失去资格。新计划的首帧 SHALL 从没有这些兼容历史输入的状态开始。兼容计划间仅有连续相机位姿或曝光变化时 SHALL 保持相应历史资格。仅未参与实际生产的角色或 Shader 代号改变，且实际生产合同兼容时，也 SHALL 保留该历史资格。颜色、配对深度及生产相机、曝光等元数据在各已启用角色中 SHALL 随同次有效提交确认。当前单样本 None/FXAA 无时域消费者，SHALL 继续沿已接受场景记录表达生产身份。
+历史资格 SHALL 根据该 View 最近一次有效场景提交及本轮实际生产合同确定。作用域 SHALL 包含 View 和 Scene 身份、静态内容版本、投影及明确的相机 cut、颜色／深度的渲染和输出栅格、路径及相关 ABI、格式／样本与语义输入版本。成功接受不兼容计划时 SHALL 使受其影响的先前历史失去资格。新计划的首帧 SHALL 从没有这些兼容历史输入的状态开始。兼容计划间仅有连续相机位姿或曝光变化时 SHALL 保持相应历史资格。仅未参与实际生产的角色或 Shader 代号改变，且实际生产合同兼容时，也 SHALL 保留该历史资格。颜色、配对深度及生产相机、曝光等元数据在各已启用角色中 SHALL 随同次有效提交确认。单样本 None/FXAA 中有实际 SSR 消费者时 SHALL 使用本 View 的成对反射历史，无时域需求的配置继续以已接受的场景记录表达生产身份。
 
 历史失效和元数据推进 SHALL 发生在接受对应 View 的成功提交时。请求变更、准备成功或失败、无消费、部分执行失败或安全 UI 的旧色读取 SHALL 保持相应候选未确认。仍获接受的原有效计划 SHALL 按它本轮真实输入结算历史兼容性。另一 View SHALL 独立依据自己的接受记录。
 
@@ -288,6 +288,11 @@ BLEND 所需准备未就绪时 SHALL 按现有计划状态报告原因。可执�
 
 - **WHEN** 一个 View 在等待切入 Deferred 期间先以原策略接受相机移动及新尺寸的帧，再遇到 Deferred 未接受的图尝试，之后以匹配输入成功切换，另一个 View 的生产合同始终兼容
 - **THEN** 该 View 的兼容位姿帧保持资格，栅格和路径的实际变化分别在对应接受帧结算。未接受的尝试保有原记录，另一个 View 继续从自己的兼容提交取得前驱
+
+#### Scenario: Change only a producer upstream of the reflection export
+
+- **WHEN** 两个连续接受帧保持相同内容与栅格，先仅改变显示映射或只更新透明着色器，再改变实际参与不透明光照的 AO、阴影或 SSR 档位
+- **THEN** 前一变化保留配对反射历史及原生产曝光。后一变化的第一帧只用环境反射并建立新配对，随后兼容帧可引用新票据。单独改变 Scene 的静态内容版本时同样从新配对开始。
 
 ### Requirement: Preserve opaque appearance across matched supported strategies
 
@@ -337,7 +342,7 @@ Forward、Forward+ 与 Deferred SHALL 在匹配的单样本受光配置下，对
 
 #### Scenario: Remove work without a surviving background consumer
 - **WHEN** 正常图只有普通颜色及排序透明，或声明了背景但其唯一采样分支没有可达的输出。另有仅表面或诊断请求
-- **THEN** 无背景复制、生成及物理槽进入实际执行计划，仍可见的表面预览按存活计划和当时的池占用准入，现有各路的匹配消费照常交付。当前工作不生成折射历史或新增时域历史资源
+- **THEN** 无背景复制、生成及物理槽进入实际执行计划，仍可见的表面预览按存活计划和当时的池占用准入，现有各路的匹配消费照常交付。折射背景需求本身不生成时域历史；同一 View 独立获准的 SSR 依其自身消费者取得透明前历史
 
 #### Scenario: Resize and resume without borrowing in-flight contents
 - **WHEN** 某 View 的背景仍由未完成的提交持有时，隐藏该 View 后以新渲染尺寸、有效矩形或曝光恢复，同帧另一 View 也有有效背景消费者
@@ -479,3 +484,26 @@ AO 专属准备或提交前容量无法满足时，SHALL 以可定位原因选�
 
 - **WHEN** 一路 View 接受 Low 颜色后请求 High，经历未接受候选和级联诊断，随后恢复并接受匹配 High 的普通颜色
 - **THEN** 继任普通颜色接受前仍可辨认 Low 的票据与状态。接受切换以实际 High 消费确认接触档位和颜色兼容身份，只结算该 View 的历史。
+
+### Requirement: Admit and publish reflections for the normal color of each view
+
+View SHALL 独立持有 Off、Low 或 High 的合法请求，新 View 缺省 Off。准备 SHALL 按当轮选中的正常单样本透视 Physical Lighting、实际环境照明及有机会消费基底反射的 OPAQUE/MASK 绘制选择计划。正交请求保留原值并报告该投影不支持。Direct、仅天空或仅透明着色、诊断或仅表面读取没有独立的 SSR 需求。Off 或没有消费者时，SSR 专有历史导出、追踪、过滤及上传 SHALL 随需求裁剪；其他读者所需的表面和深度继续按原合同交付。
+
+获准且没有兼容历史的普通颜色 SHALL 使用零屏幕输入，并在本次成功提交后建立可供下一帧使用的颜色/深度对。已有兼容历史时 SHALL 从该路最近的合格提交取样。该 View 的回执 SHALL 分辨本次是否只建立历史、是否执行追踪及所属实际档位、读自哪笔提交和本次提交；单像素命中情况不改变已执行计划的档位。
+
+可恢复的可选资源或程序准备、录制前容量拒绝 SHALL 允许该路沿现有有界重试选用可准入的中性计划并报告原因，另一路按本轮实际选择独立结算。匹配的正常色接受且关闭或退回无历史计划后，旧角色失去后续追踪资格；恢复请求后由新的成功配对启动。没有该 View 的正常接受（含暂停、仅诊断、安全 UI、失败前缀和 Fatal）时 SHALL 保留其原记录与原票据。颜色及两项导出身份不匹配时不得拼装新历史；已执行工作的资源按真实票据退休。
+
+#### Scenario: Prime a cold history and trace without a second cold start
+
+- **WHEN** 合格透视 View 首次启用 Low，连续两次成功提交相容的正常图，之后以 Off 接受正常颜色再恢复 Low
+- **THEN** 首次以 IBL 出图并发布同次颜色和深度，第二次可追踪并标明读取首次票据。Off 帧裁掉专用工作及旧历史资格。恢复后的首个正常提交重新建立配对。
+
+#### Scenario: Accept one view while its peer retains a readable old pair
+
+- **WHEN** 两个 View 拥有可区分的最近成功历史，双路图在录制前被拒，最终只有一路成功提交；另有一次失败尝试已发出带退休票据的命令前缀
+- **THEN** 只给获得匹配输出的 View 确认新状态。失败、暂停或仅被旧颜色展示的一路保持自己的旧记录和原始来源，前缀票据不能发布历史。资源恢复后两路依据各自最近接受的配置和配对决定能否取样。
+
+#### Scenario: Keep ordinary lighting usable during a recoverable reflection rejection
+
+- **WHEN** 请求 High 的一条普通颜色计划因 SSR 角色或可选存储暂时不可用，仍可接受原环境光照，且同一表面被 AO 或接触阴影读取
+- **THEN** 该颜色可接受中性 SSR 和本轮具体原因，独立屏幕读者保持实际准入的输入。限制解除后先建立新的有效配对，后继兼容帧才确认追踪。

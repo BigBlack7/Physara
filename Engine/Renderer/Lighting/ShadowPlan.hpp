@@ -69,6 +69,14 @@ namespace Physara::Renderer
         bool operator==(const ShadowPlanningLimits &) const = default;
     };
 
+    /// @brief 普通阴影规划的质量请求与设备额度. 投影和可见灯集随接收位姿单独提供.
+    struct ShadowPlanningPolicy
+    {
+        ShadowSettings settings;
+        ShadowPlanningLimits limits;
+        bool operator==(const ShadowPlanningPolicy &) const = default;
+    };
+
     /// @brief 计划或单灯的结果. 成功、无请求、局部拒绝及整份计划不可用各有原因.
     enum class ShadowPlanReason : std::uint8_t
     {
@@ -132,6 +140,7 @@ namespace Physara::Renderer
         float farDepth;
         std::array<float, 2> transition;
         std::vector<std::uint32_t> casters;
+        bool operator==(const DirectionalShadowCascade &) const = default;
     };
 
     /// @brief 按近到远交付的主方向光组. cascades 与对应 ShadowLightPlan::Regions 顺序相同.
@@ -139,6 +148,7 @@ namespace Physara::Renderer
     {
         float nearDepth{};
         std::vector<DirectionalShadowCascade> cascades;
+        bool operator==(const DirectionalShadowPlan &) const = default;
     };
 
     /// @brief 有限局部阴影体. Spot 使用发射轴和外锥半角, Point 的各面使用共同的米制近远面.
@@ -168,6 +178,7 @@ namespace Physara::Renderer
         float receiverOffsetRatio{}; ///< 接收偏移长度占面轴深的上限, 使投影位移不超过半个 texel.
         std::array<LocalShadowProjection, MaxShadowSubviews> projections{};
         std::vector<std::uint32_t> casters;
+        bool operator==(const LocalShadowPlan &) const = default;
     };
 
     /// @brief 稳定的 CPU 子视图身份. Point 按轴 X/Y/Z、每轴正面在前的顺序交付.
@@ -259,6 +270,17 @@ namespace Physara::Renderer
         ShadowPlanStatistics statistics;
         const ShadowLightPlan *diagnostic{}; ///< 借用本结果的 plan, 空值由 diagnosticReason 说明.
     };
+
+    /// @brief 在同一位姿核对两套设置的灯组, 投射物及 Shader 实际接收的查询和写深度参数. 试算只读.
+    /// @param lights 此位姿的可见灯下标, 由 scene 解释. planes, sideLimit 和 volumeExits 均对应同一位姿.
+    /// @param baselinePlan 此位姿已经准备的基准计划. 为空时用同一冻结场景重建逻辑选择.
+    /// @param sampled 此位姿的普通颜色是否实际消费阴影. 无法复现该事实时放弃历史.
+    /// @throws std::bad_alloc 临时灯组或投射物列表分配失败. 此前已发布的正式计划仍可使用.
+    [[nodiscard]] bool SameShadowSamplingAt(const SceneFrame &scene, const CameraSnapshot &camera,
+        std::span<const Detail::CullingPlane, 6> planes, std::array<double, 2> sideLimit,
+        std::span<const std::uint32_t> lights, const Detail::VolumeExitBounds *volumeExits,
+        const ShadowPlanningPolicy &baseline, const ShadowPlanningPolicy &alternate,
+        const ShadowPlan *baselinePlan, bool sampled);
 
     /// @brief View owner 线程持有的缓存. 缓存按 Scene/稳定相机/有效配置匹配, 可以跨安全槽轮转.
     /// 读取旧计划的帧保有其不可变值; 缓存从不跨次借用 SceneFrame.

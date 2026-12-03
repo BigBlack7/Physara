@@ -60,9 +60,10 @@ void main()
         // 基底发射先经过与光照相同的出射透过率, 再进入预曝光累加. 下方材质预览仍读取原始发射.
         emission *= 1.0 - pixel.coatWeight;
 #endif
+        // 透视栅格的 clip.w 等于正视深. 反射 LOD 取此轴向距离, 两条前向路径共用它.
         vec3 result = EvaluateOpaqueLighting(pixel, geometry, viewDirection, surface,
                                              PreExposeEmission(emission, perView.preExposure), inputs.occlusion,
-                                             ReadScreenLighting(gl_FragCoord.xy)
+                                             ReadScreenLighting(gl_FragCoord.xy, pixel.perceptualRoughness, 1.0 / gl_FragCoord.w)
 #ifdef PHYSARA_FORWARD_FROXELS
                                              , QuerySurfaceFroxelCell(surface)
 #endif

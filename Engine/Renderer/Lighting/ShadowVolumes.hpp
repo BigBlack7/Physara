@@ -40,6 +40,19 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] std::optional<LocalShadowPlan> MakeLocalShadowPlan(const SceneFrame &scene, LocalShadowVolume volume,
                                                                     std::uint32_t edge);
 
+    /// @brief Shadow 查询使用的 FP32 端点与过渡带. depths[0] 为近平面, 其后依次为每级远端.
+    struct CascadeIntervals
+    {
+        std::array<float, MaxDirectionalCascades + 1> depths{};
+        std::array<std::array<float, 2>, MaxDirectionalCascades> transitions{};
+    };
+
+    /// @brief 在指定接收段上计算查询端实际使用的分段. FP32 舍入使任一段退化时返回空.
+    /// @pre 透视近平面为正, 正交近平面可为零. farPlane 是已按阴影距离截短的有限远端, 大于 nearPlane 且在 FP32 范围内.
+    /// settings 来自已校验的 View. 阴影拟合与历史比较共用这组舍入后的边界.
+    [[nodiscard]] std::optional<CascadeIntervals> MakeCascadeIntervals(double nearPlane, double farPlane,
+        bool orthographic, const ShadowSettings &settings) noexcept;
+
     /// @brief 按准入边长构造完整方向光组. 返回值持有逐级 caster 下标, 使用它们时须沿用 scene.
     /// 名义切分以米计, 拟合范围包含相邻层的过渡带. 构造失败时返回整组的拒绝原因.
     /// @note 投射物列表的分配失败由计划入口处理.

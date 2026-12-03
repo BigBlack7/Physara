@@ -769,6 +769,37 @@ namespace Physara::Renderer::Detail
         return DirectionalShadowProjection{Value(origin), {Value(-x), Value(y), Value(z)}, halfExtent, depthRange};
     }
 
+    std::optional<CascadeIntervals> MakeCascadeIntervals(double nearPlane, double farPlane,
+        bool orthographic, const ShadowSettings &settings) noexcept
+    {
+        const auto count = settings.directionalCascades;
+        CascadeIntervals result;
+        auto &splits = result.depths;
+        splits[0] = static_cast<float>(nearPlane);
+        splits[count] = static_cast<float>(farPlane);
+        for (std::uint32_t i = 1; i < count; ++i)
+        {
+            const double t = double(i) / count;
+            const double linear = std::lerp(nearPlane, farPlane, t);
+            const double split = orthographic ? linear :
+                std::lerp(linear, std::exp(std::lerp(std::log(nearPlane), std::log(farPlane), t)), settings.splitLambda);
+            splits[i] = static_cast<float>(split);
+        }
+        // 先舍入为查询端收到的端点, 再以相邻较短段确定过渡半宽. 末级只需保存远端.
+        for (std::uint32_t i = 0; i < count; ++i)
+        {
+            if (!(splits[i] < splits[i + 1]))
+            {
+                return std::nullopt;
+            }
+            const double center = splits[i + 1];
+            const double halfWidth = i + 1 == count ? 0 : settings.transitionFraction *
+                std::min(center - splits[i], splits[i + 2] - center);
+            result.transitions[i] = {static_cast<float>(center - halfWidth), static_cast<float>(center + halfWidth)};
+        }
+        return result;
+    }
+
     std::variant<DirectionalShadowPlan, ShadowPlanReason> MakeDirectionalShadowPlan(
         const SceneFrame &scene, const ShadowReceiver &receiver, const LightRecord &light,
         const ShadowSettings &settings, std::uint32_t edge)
@@ -783,32 +814,14 @@ namespace Physara::Renderer::Detail
         {
             return ShadowPlanReason::InvalidVolume;
         }
+        const auto intervals = MakeCascadeIntervals(nearPlane, farPlane, receiver.orthographic, settings);
+        if (!intervals)
+        {
+            return ShadowPlanReason::InvalidVolume;
+        }
         const auto count = settings.directionalCascades;
-        std::array<float, MaxDirectionalCascades + 1> splits{};
-        splits[0] = static_cast<float>(nearPlane);
-        splits[count] = static_cast<float>(farPlane);
-        for (std::uint32_t i = 1; i < count; ++i)
-        {
-            const double t = double(i) / count;
-            const double linear = std::lerp(nearPlane, farPlane, t);
-            const double split = receiver.orthographic ? linear :
-                std::lerp(linear, std::exp(std::lerp(std::log(nearPlane), std::log(farPlane), t)), settings.splitLambda);
-            splits[i] = static_cast<float>(split);
-        }
-        // 先舍入为查询端收到的端点, 再以相邻较短段确定过渡半宽. 末级只需保存远端.
-        std::array<std::array<float, 2>, MaxDirectionalCascades> transition{};
-        for (std::uint32_t i = 0; i < count; ++i)
-        {
-            if (!(splits[i] < splits[i + 1]))
-            {
-                return ShadowPlanReason::InvalidVolume;
-            }
-            const double center = splits[i + 1];
-            const double halfWidth = i + 1 == count ? 0 : settings.transitionFraction *
-                std::min(center - splits[i], splits[i + 2] - center);
-            transition[i] = {static_cast<float>(center - halfWidth), static_cast<float>(center + halfWidth)};
-        }
-
+        const auto &splits = intervals->depths;
+        const auto &transition = intervals->transitions;
         DirectionalShadowPlan plan{.nearDepth = splits.front()};
         plan.cascades.reserve(count);
         const auto axes = LightAxes(glm::make_vec3(light.direction.data()));

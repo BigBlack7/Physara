@@ -694,7 +694,7 @@ namespace Physara::Editor::Detail
         pose.Object({"translation", "rotation"});
         const auto requested = field.Required("requested");
         requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath", "dispersionQuality",
-                          "ambientOcclusion", "contactShadows"});
+                          "ambientOcclusion", "contactShadows", "screenSpaceReflections"});
         const auto camera = field.Required("cameraEntityId");
         Renderer::ViewDocumentRequests view{.cameraPose = ReadPose(pose),
                                             .renderScale = requested.Required("renderScale").Number<float>()};
@@ -762,6 +762,16 @@ namespace Physara::Editor::Detail
             }
             view.contactShadows = static_cast<Renderer::ContactShadowQuality>(
                 quality - DocumentContactShadowQualities.begin());
+        }
+        if (const auto reflections = requested.Optional("screenSpaceReflections"))
+        {
+            const auto quality = std::ranges::find(DocumentReflectionQualities, reflections->Text());
+            if (quality == DocumentReflectionQualities.end())
+            {
+                reflections->Error("Expected off, low or high");
+            }
+            view.screenSpaceReflections = static_cast<Renderer::ReflectionQuality>(
+                quality - DocumentReflectionQualities.begin());
         }
         if (auto error = Renderer::View::ValidateDocumentRequests(view))
         {

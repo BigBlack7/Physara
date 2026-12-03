@@ -16,6 +16,7 @@
 #include "../Prepare/CameraSnapshot.hpp"
 #include "../Prepare/SceneFrame.hpp"
 #include "../Prepare/ViewFrustum.hpp"
+#include "ShadowSampling.hpp"
 #include "ShadowVolumes.hpp"
 
 namespace Physara::Renderer
@@ -454,6 +455,60 @@ namespace Physara::Renderer
                 .reason = ShadowPlanReason::Disabled, .filter = settings.filter, .enabled = settings.enabled};
     }
 
+    // 生产规划和质量比较使用同一份稳定接收几何, 包括视锥外的可见体积出口.
+    static ShadowReceiver MakeShadowReceiver(const CameraSnapshot &camera, std::array<double, 2> sideLimit,
+                                             const Detail::VolumeExitBounds *volumeExits) noexcept
+    {
+        return {camera.worldFromView, {camera.stableClipFromView[0], camera.stableClipFromView[5]}, sideLimit,
+                camera.nearPlane, camera.cullingFar, camera.orthographic,
+                volumeExits ? std::optional{*volumeExits} : std::nullopt};
+    }
+
+    bool SameShadowSamplingAt(const SceneFrame &scene, const CameraSnapshot &camera,
+        std::span<const Detail::CullingPlane, 6> planes, std::array<double, 2> sideLimit,
+        std::span<const std::uint32_t> lights, const Detail::VolumeExitBounds *volumeExits,
+        const ShadowPlanningPolicy &baseline, const ShadowPlanningPolicy &alternate,
+        const ShadowPlan *baselinePlan, bool sampled)
+    {
+        const auto receiver = MakeShadowReceiver(camera, sideLimit, volumeExits);
+        const auto select = [&](const ShadowPlanningPolicy &policy)
+        {
+            ShadowPlan plan;
+            if (policy.settings.enabled && policy.limits.maxLayers && policy.limits.maxEdge)
+            {
+                auto stats = InitialStatistics(scene.scene, scene.structureRevision, scene.contentRevision,
+                                               policy.settings, 0, policy.limits);
+                const auto layout = SelectLights(plan, scene, receiver, planes, lights, policy.settings,
+                                                 policy.limits, stats);
+                plan.edge = layout.edge;
+            }
+            return plan;
+        };
+        // 旧位姿的计划可已离开缓存. 只复算组准入与采样, 两边的 caster 下标都解释为当前冻结场景.
+        ShadowPlan rebuilt;
+        if (!baselinePlan)
+        {
+            rebuilt = select(baseline);
+            baselinePlan = &rebuilt;
+        }
+        if (sampled != !baselinePlan->admitted.empty())
+        {
+            return false;
+        }
+        if (baseline == alternate)
+        {
+            return true;
+        }
+        const auto other = select(alternate);
+        // 选组后比较同一位姿真正交付给查询和深度绘制的值. 物理层地址及内容代由正式分配决定.
+        return baselinePlan->edge == other.edge &&
+            (!sampled || baseline.settings.filter == alternate.settings.filter) &&
+            std::ranges::equal(baselinePlan->admitted, other.admitted, [edge = other.edge](const auto &a, const auto &b)
+            {
+                return Detail::SameShadowGroupSampling(a, b, edge);
+            });
+    }
+
     void ShadowPlanCache::Clear(ShadowPlanStatistics &statistics) noexcept
     {
         if (m_State && m_State->statistics.regions > 0)
@@ -571,9 +626,7 @@ namespace Physara::Renderer
         // 深度始终覆盖最大核. 仅切换比较方式时, 计划输入和所需内容保持一致.
         productionSettings.filter = ShadowFilter::Hard;
         const ShadowPlanInputs inputs{scene.scene, scene.structureRevision, scene.contentRevision,
-            {camera.worldFromView, {camera.stableClipFromView[0], camera.stableClipFromView[5]}, sideLimit,
-             camera.nearPlane, camera.cullingFar, camera.orthographic,
-             volumeExits ? std::optional{*volumeExits} : std::nullopt}, productionSettings, limits};
+            MakeShadowReceiver(camera, sideLimit, volumeExits), productionSettings, limits};
         if (m_State && m_State->inputs == inputs)
         {
             auto reused = m_State->statistics;

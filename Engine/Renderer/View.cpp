@@ -20,6 +20,12 @@
 
 namespace Physara::Renderer
 {
+    bool ReflectionShadowSampling::Compatible(const ReflectionShadowSampling &other) const noexcept
+    {
+        return settings.edge == other.settings.edge && settings.filter == other.settings.filter &&
+            layers == other.layers;
+    }
+
     bool RenderedLayerDraw::Uses(MaterialLayer layer) const noexcept
     {
         switch (layer)
@@ -147,6 +153,10 @@ namespace Physara::Renderer
         if (requests.contactShadows > ContactShadowQuality::High)
         {
             return Core::BoundedText("Invalid mainView.requested.contactShadows");
+        }
+        if (requests.screenSpaceReflections > ReflectionQuality::High)
+        {
+            return Core::BoundedText("Invalid mainView.requested.screenSpaceReflections");
         }
         const auto &ao = requests.ambientOcclusion;
         if (ao.quality > AmbientOcclusionQuality::High)
@@ -353,6 +363,7 @@ namespace Physara::Renderer
         {
             m_PlanScene = scene;
             m_AcceptedOpaquePlan.reset();
+            m_ReflectionHistory.reset();
             m_OpaqueReason = ViewSettingReason::LayoutPending;
             m_OpaquePreparationReported = false;
             m_OpaqueDetail.reset();
@@ -395,6 +406,16 @@ namespace Physara::Renderer
             return std::nullopt;
         }
         return m_AcceptedOpaquePlan->contactShadows;
+    }
+
+    const ReflectionReceipt *View::LastReflections(Scene::SceneId scene, std::uint64_t &ticket) const noexcept
+    {
+        if (scene != m_PlanScene || !m_AcceptedOpaquePlan)
+        {
+            return nullptr;
+        }
+        ticket = m_AcceptedOpaquePlan->submission;
+        return &m_AcceptedOpaquePlan->reflections;
     }
 
     void View::ReportOpaquePreparation(Scene::SceneId scene, std::uint64_t revision,
@@ -675,7 +696,8 @@ namespace Physara::Renderer
                 m_Document.antiAliasing != update.m_Value.antiAliasing ||
                 m_Document.dispersionQuality != update.m_Value.dispersionQuality ||
                 m_Document.ambientOcclusion != update.m_Value.ambientOcclusion ||
-                m_Document.contactShadows != update.m_Value.contactShadows)
+                m_Document.contactShadows != update.m_Value.contactShadows ||
+                m_Document.screenSpaceReflections != update.m_Value.screenSpaceReflections)
             {
                 m_Reason = ViewSettingReason::SubmissionPending;
             }
@@ -874,12 +896,7 @@ namespace Physara::Renderer
         if (!diagnostic && IsLitPreview(prepared.preview))
         {
             const auto &camera = *prepared.camera;
-            auto shadows = shadow ? std::optional{m_ShadowSettings} : std::nullopt;
-            if (shadows)
-            {
-                shadows->edge = shadow->edge;
-                shadows->filter = shadow->filter;
-            }
+            const auto shadows = shadow ? std::optional{shadow->SamplingSettings(m_ShadowSettings)} : std::nullopt;
             // 投影对角尺度独立于本帧抖动. 采用渲染远面的语义, 不把随裁剪变化的有限工作范围当作相机 cut.
             outputs.m_OpaquePlan.emplace(PreparedViewOutput::OpaquePlan{
                 prepared.scene.scene, prepared.scene.contentRevision, prepared.opaquePath, prepared.preview,
@@ -932,6 +949,24 @@ namespace Physara::Renderer
         return "No matching screen AO result";
     }
 
+    const char *DescribeReflectionCapacity(AmbientOcclusionReason reason) noexcept
+    {
+        using enum AmbientOcclusionReason;
+        switch (reason)
+        {
+        case AttachmentCapacity: return "Reflection attachments exceed the View budget or device limits";
+        case GraphStorage: return "Cannot reserve reflection graph storage";
+        case GraphTransientCapacity: return "Reflection graph exceeds the transient budget";
+        case PoolCapacity: return "Reflection allocation exceeds the graph pool capacity";
+        case PoolInFlight: return "Reflection allocation is waiting for in-flight resources";
+        case PoolRetained: return "Retained resources limit reflection allocation";
+        case PoolRecording: return "A graph reservation limits reflection allocation";
+        case UploadPending: return "Reflection upload space is still in flight";
+        case UploadCapacity: return "Reflection uploads exceed available capacity";
+        default: return "Reflection capacity unavailable";
+        }
+    }
+
     const char *DescribeContactShadowReason(ContactShadowReason reason) noexcept
     {
         using enum ContactShadowReason;
@@ -959,12 +994,13 @@ namespace Physara::Renderer
     }
 
     void View::SetPreparedScreenEffects(PreparedViewOutput &candidate, AmbientOcclusionReceipt ao,
-        ContactShadowReceipt contact, const OpaqueProduction *production) const noexcept
+        ContactShadowReceipt contact, const OpaqueProduction *production, ReflectionReceipt reflection) const noexcept
     {
         assert(candidate.m_Output && candidate.m_Output->scene && !candidate.m_Retained);
         auto &scene = *candidate.m_Output->scene;
         scene.ambientOcclusion = std::move(ao);
         scene.contactShadows = std::move(contact);
+        scene.reflections = reflection;
         if (production && candidate.m_OpaquePlan)
         {
             // 组图才决定实际屏幕颜色角色. 材质回执与可接续的前驱票据须使用同一组最终摘要.
@@ -1051,7 +1087,7 @@ namespace Physara::Renderer
 
     // 换入已接受的新代并释放旧代的 View 引用. 原有 UI 绑定由已提交的 RHI 包继续持有.
     bool View::Publish(PreparedViewOutput &&outputs, const RHI::TextureHandle &acceptedTexture,
-                       const GraphRetainedResource &retained, std::uint64_t ticket) noexcept
+                       const GraphRetainedResource &retained, std::uint64_t ticket, const ReflectionHistory *reflection) noexcept
     {
         // 拒绝安全图旧快照和已被后继编辑取代的候选, 即使尺寸或比例碰巧相同也不重新确认.
         const auto *color = retained ? retained.Texture() : acceptedTexture.Get();
@@ -1076,13 +1112,42 @@ namespace Physara::Renderer
         {
             return false;
         }
+        // 先核对整对资源再换入任何已接受状态. 两个 View 可以在同一提交中各自产生一对.
+        const bool expectsPair = scene && (scene->reflections.state == ReflectionState::Primed ||
+                                            scene->reflections.state == ReflectionState::Traced);
+        if (expectsPair != bool(reflection))
+        {
+            return false;
+        }
+        if (reflection && (!outputs.m_OpaquePlan || reflection->profile.view != m_Id ||
+            reflection->profile.scene != scene->scene || reflection->profile.contentRevision != scene->contentRevision ||
+            reflection->profile.path != scene->opaquePath || reflection->profile.layouts.render != scene->renderLayout ||
+            reflection->profile.quality != scene->reflections.quality || reflection->shaderGeneration != scene->shaderGeneration ||
+            reflection->camera.renderClipFromView != scene->camera.renderClipFromView ||
+            reflection->camera.worldFromView != scene->camera.worldFromView ||
+            reflection->camera.exposure.preExposure != scene->camera.exposure.preExposure ||
+            (scene->reflections.state == ReflectionState::Traced && (!m_ReflectionHistory ||
+                scene->reflections.predecessor != m_ReflectionHistory->submission)) ||
+            !reflection->color.Accepted(ticket) || !reflection->depth.Accepted(ticket)))
+        {
+            return false;
+        }
         if (outputs.m_Output->scene)
         {
             if (outputs.m_OpaquePlan)
             {
                 ObserveScene(scene->scene);
                 m_AcceptedOpaquePlan = AcceptedOpaquePlan{std::move(*outputs.m_OpaquePlan), ticket,
-                    scene->ambientOcclusion, {scene->contactShadows, ticket, scene->documentRevision}};
+                    scene->ambientOcclusion, {scene->contactShadows, ticket, scene->documentRevision}, scene->reflections};
+                if (reflection)
+                {
+                    m_ReflectionHistory = *reflection;
+                    m_ReflectionHistory->submission = ticket;
+                }
+                else
+                {
+                    m_ReflectionHistory.reset();
+                }
                 // 正常受光接受时一起替换参绘和跳过记录. 同场诊断保留原集及其票据, 供 Inspector 回看.
                 m_LitLayerFrame = LitLayerFrame{scene->scene, scene->layerColors, ticket,
                     scene->opaquePath, scene->shaderGeneration};

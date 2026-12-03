@@ -319,6 +319,11 @@ namespace Physara::Editor::Detail
         {
             mainView["requested"]["contactShadows"] = DocumentContactShadowQualities[std::size_t(view.contactShadows)];
         }
+        if (view.screenSpaceReflections != Renderer::ReflectionQuality::Off)
+        {
+            mainView["requested"]["screenSpaceReflections"] =
+                DocumentReflectionQualities[std::size_t(view.screenSpaceReflections)];
+        }
         CountValues(mainView, remaining);
         append("\n],\"mainView\":");
         append(mainView.dump());

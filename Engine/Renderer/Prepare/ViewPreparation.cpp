@@ -189,7 +189,7 @@ namespace Physara::Renderer
 
     /// @brief 从投影尺度构造未抖动的视锥半空间. 侧面使用 profile 的最大采样范围.
     static std::array<CullingPlane, 6> Frustum(const CameraSnapshot &camera,
-                                              const SamplingOffsets &sampling) noexcept
+                                              const std::array<double, 2> &sideLimit) noexcept
     {
         const auto world = glm::make_mat4(camera.worldFromView.data());
         const glm::dvec3 right(world[0]);
@@ -207,8 +207,8 @@ namespace Physara::Renderer
             const double largest = std::max(scale, limit);
             return {glm::normalize(axis * (scale / largest) + forward * (limit / largest)), 0};
         };
-        return {side(right, sx, sampling.sideLimit.x), side(-right, sx, sampling.sideLimit.x),
-                side(up, sy, sampling.sideLimit.y), side(-up, sy, sampling.sideLimit.y),
+        return {side(right, sx, sideLimit[0]), side(-right, sx, sideLimit[0]),
+                side(up, sy, sideLimit[1]), side(-up, sy, sideLimit[1]),
                 CullingPlane{forward, -camera.nearPlane}, CullingPlane{-forward, camera.cullingFar}};
     }
 
@@ -309,6 +309,78 @@ namespace Physara::Renderer
         return Detail::VolumeExitBounds::FromEntrance(*primitive.bounds, transform, material.thicknessFactor);
     }
 
+    // 普通准备和旧位姿的质量复算采用同一可见判据. 视锥与体积出口同时命中时只保留一条灯记录.
+    static void CollectVisibleLights(const SceneFrame &frame, const CameraSnapshot &camera,
+        std::span<const CullingPlane, 6> planes, const std::optional<Detail::VolumeExitBounds> &exits,
+        std::vector<std::uint32_t> &lights)
+    {
+        const auto origin = glm::make_vec3(camera.worldFromView.data() + 12);
+        for (std::uint32_t index = 0; index < frame.lights.size(); ++index)
+        {
+            const auto &light = frame.lights[index];
+            if (light.visible && (!light.light.range || std::ranges::none_of(planes, [&](const auto &plane)
+            {
+                return Outside(plane, glm::make_vec3(light.position.data()), origin, *light.light.range);
+            }) || (exits && exits->Reaches(light.position, *light.light.range))))
+            {
+                lights.push_back(index);
+            }
+        }
+    }
+
+    bool PreparedView::MatchesReflectionShadows(const ReflectionHistory &old,
+        const std::optional<ReflectionShadowSampling> &sampling) const noexcept
+    try
+    {
+        const auto &previous = old.shadowSource;
+        const bool samePolicy = previous.policy == shadowSource.policy ||
+            (!previous.policy.settings.enabled && !shadowSource.policy.settings.enabled);
+        // 设置相同且两帧都采样或都没有采样时, 允许可见灯随位姿进出. 采样有无发生变化时再核对规划.
+        if (samePolicy && old.shadows.has_value() == sampling.has_value())
+        {
+            return true;
+        }
+        const auto exitsOf = [](const ReflectionShadowSource &source) -> std::optional<Detail::VolumeExitBounds>
+        {
+            if (source.volumeExits)
+            {
+                return Detail::VolumeExitBounds{source.volumeExits->minimum, source.volumeExits->maximum};
+            }
+            return std::nullopt;
+        };
+        const auto exits = exitsOf(shadowSource);
+        const auto oldExits = exitsOf(previous);
+        const bool sameReceiver = camera->worldFromView == old.camera.worldFromView &&
+            camera->cullingFar == old.camera.cullingFar && shadowSource.sideLimit == previous.sideLimit &&
+            exits == oldExits;
+        // 同一接收位姿下先核对已交付的查询行. 行相同仍需检查投影和投射物, 这些数据由完整计划提供.
+        if (sameReceiver && (old.shadows.has_value() != sampling.has_value() ||
+            (sampling && !old.shadows->Compatible(*sampling))))
+        {
+            return false;
+        }
+        // 终点沿用本轮实际计划, 只试算上一套设置. 放宽限制并移回起点时, 变化可能只影响旧颜色.
+        if (!SameShadowSamplingAt(scene, *camera, Frustum(*camera, shadowSource.sideLimit), shadowSource.sideLimit,
+            lights, exits ? &*exits : nullptr, shadowSource.policy, previous.policy, shadows, sampling.has_value()))
+        {
+            return false;
+        }
+        if (sameReceiver)
+        {
+            return true;
+        }
+        const auto oldPlanes = Frustum(old.camera, previous.sideLimit);
+        std::vector<std::uint32_t> oldLights;
+        CollectVisibleLights(scene, old.camera, oldPlanes, oldExits, oldLights);
+        return SameShadowSamplingAt(scene, old.camera, oldPlanes, previous.sideLimit, oldLights,
+            oldExits ? &*oldExits : nullptr, previous.policy, shadowSource.policy, nullptr, old.shadows.has_value());
+    }
+    catch (const std::bad_alloc &)
+    {
+        // 只读试算没有改写 View 的活动分配. 本路仍可用正式计划出图并建立新对.
+        return false;
+    }
+
     ViewWork::ViewWork() = default;
     ViewWork::~ViewWork() = default;
 
@@ -371,8 +443,19 @@ namespace Physara::Renderer
                             .requestedDispersion = document.dispersionQuality,
                             .requestedAo = document.ambientOcclusion,
                             .requestedContactShadows = document.contactShadows,
+                            .requestedReflections = document.screenSpaceReflections,
+                            .shadowSource = {.policy = {view.RequestedShadows(), shadowLimits}},
                             .shadowDiagnostic = view.RequestedShadowDiagnostic(),
                             .froxelStatus = listsRequest ? FroxelStatus::ViewUnavailable : FroxelStatus::NotRequested};
+        if (result.requestedReflections != ReflectionQuality::Off)
+        {
+            result.reflectionHistory = view.LastReflectionHistory();
+            const auto scene = shared.Source().Id();
+            const auto ao = view.LastRenderedAmbientOcclusion(scene);
+            const auto contact = view.LastRenderedContactShadows(scene);
+            result.previousColorUsedAo = ao && ao->receipt.settings;
+            result.previousColorUsedContact = contact && contact->receipt.work;
+        }
         const auto &scene = shared.Source();
         if (listsRequest)
         {
@@ -442,7 +525,8 @@ namespace Physara::Renderer
         // 仅工作集随相机/采样 profile 重建, 静态记录在同一安全槽内复用.
         // 相交或数值上无法证明分离时保留候选, 这些索引不承担屏幕外阴影 caster 的筛选.
         const auto cullingStart = std::chrono::steady_clock::now();
-        const auto planes = Frustum(*snapshot, *offsets);
+        result.shadowSource.sideLimit = {offsets->sideLimit.x, offsets->sideLimit.y};
+        const auto planes = Frustum(*snapshot, result.shadowSource.sideLimit);
         const auto origin = glm::make_vec3(camera->pose.translation.data());
         std::optional<Detail::VolumeExitBounds> volumeExits;
         try
@@ -472,18 +556,7 @@ namespace Physara::Renderer
                     }
                 }
             }
-            for (std::uint32_t index = 0; index < frame.lights.size(); ++index)
-            {
-                const auto &light = frame.lights[index];
-                // 无 range 的灯直接保留. 有限灯的影响球可到达视锥或体积出口盒. 两处命中仍只写一次灯索引.
-                if (light.visible && (!light.light.range || std::ranges::none_of(planes, [&](const auto &plane)
-                {
-                    return Outside(plane, glm::make_vec3(light.position.data()), origin, *light.light.range);
-                }) || (volumeExits && volumeExits->Reaches(light.position, *light.light.range))))
-                {
-                    m_Lights.push_back(index);
-                }
-            }
+            CollectVisibleLights(frame, *snapshot, planes, volumeExits, m_Lights);
         }
         catch (const std::bad_alloc &)
         {
@@ -513,8 +586,12 @@ namespace Physara::Renderer
                 return frame.AlphaMode(frame.primitives[index]) != Asset::ModelAlpha::Blend;
             });
         // Lighting 读取冻结场景全表. 保持主可见集及其计时口径, 即使阴影预算拒绝也交付完整灯集.
-        auto shadows = view.m_ShadowPlan.Prepare(frame, *snapshot, planes, {offsets->sideLimit.x, offsets->sideLimit.y},
-            m_Lights, view.m_ShadowSettings, view.m_ShadowRequestRevision, shadowLimits,
+        if (volumeExits && result.requestedReflections != ReflectionQuality::Off)
+        {
+            result.shadowSource.volumeExits = Scene::Bounds{volumeExits->minimum, volumeExits->maximum};
+        }
+        auto shadows = view.m_ShadowPlan.Prepare(frame, *snapshot, planes, result.shadowSource.sideLimit,
+            m_Lights, result.shadowSource.policy.settings, view.m_ShadowRequestRevision, shadowLimits,
             result.shadowDiagnostic, requireShadowPreview, hasDiagnosticReceivers,
             volumeExits ? &*volumeExits : nullptr);
         // PreparedView 只借裸指针. 本槽保有这份计划, 让后续槽可以独立替换同一 View 的缓存.

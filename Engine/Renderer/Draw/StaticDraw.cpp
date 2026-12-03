@@ -1,5 +1,6 @@
 #include "../Materials/StaticGpu.hpp"
 #include "../Lighting/PunctualLights.hpp"
+#include "../Lighting/ShadowSampling.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -661,6 +662,16 @@ namespace Physara::Renderer::Detail
         value.preExposure = camera.exposure.preExposure;
         const auto &rect = frame.source.layout.rect;
         value.renderRect = {rect.x, rect.y, rect.extent.width, rect.extent.height};
+        // 尚未准备配对历史的控制量时沿用槽内值. Direct 等模式切换反射请求即可复用已上传的整行.
+        const auto &previous = frame.viewValues;
+        value.reflectionLodOffset = previous ? previous->reflectionLodOffset : 0.f;
+        if (frame.reflectionControls)
+        {
+            // 为可能追踪的计划按当前栅格更新 LOD. 1 米视深处的像素间距 2/(H*Pyy) 在宽视场仍为正.
+            constexpr double sigma = 22.0 / 6.0;
+            value.reflectionLodOffset = static_cast<float>(std::log2(double(rect.extent.height)) +
+                std::log2(std::abs(camera.renderClipFromView[5])) - std::log2(2.0 * std::sqrt(2.0) * sigma));
+        }
         if (!frame.refraction.draws.empty())
         {
             value.refractionMaxMip = RefractionMipCount(rect.extent) - 1;
@@ -689,12 +700,11 @@ namespace Physara::Renderer::Detail
             frame.view = CreateConstantRow(device, sizeof(value), 0);
         }
         device.Use(*frame.view);
-        const auto &previous = frame.viewValues;
         if (!frame.view->accepted || !previous || previous->mode != value.mode ||
             previous->preExposure != value.preExposure || previous->orthographic != value.orthographic ||
             previous->orthographicDirection != value.orthographicDirection ||
             previous->renderRect != value.renderRect || previous->refractionMaxMip != value.refractionMaxMip ||
-            previous->dispersionRgb != value.dispersionRgb ||
+            previous->dispersionRgb != value.dispersionRgb || previous->reflectionLodOffset != value.reflectionLodOffset ||
             previous->directionalCount != value.directionalCount || previous->localCount != value.localCount ||
             !SameRasterTransform(value, *previous))
         {
@@ -1061,10 +1071,12 @@ namespace Physara::Renderer::Detail
     };
 
     // 同一组颜色 Draw 能否共批还取决于这次计划是否另外写表面或覆盖深度.
-    static BatchPasses OpaqueBatchPasses(const ViewResourceNeeds &needs, bool shadowDiagnostic) noexcept
+    static BatchPasses OpaqueBatchPasses(const ViewResourceNeeds &needs, bool shadowDiagnostic,
+                                         ReflectionQuality reflection) noexcept
     {
         return {.surface = needs.NeedsCoreSurface(), .coverage = needs.NeedsEarlyDepth() || shadowDiagnostic,
-            .surfaceEligibility = needs.NeedsCoreSurface() && needs.screen.ssrEligibility && !needs.NeedsForwardSurface()};
+            .surfaceEligibility = needs.NeedsCoreSurface() && !needs.NeedsForwardSurface() &&
+                (needs.screen.ssrEligibility || (needs.deferredLighting && reflection != ReflectionQuality::Off))};
     }
 
     /// @brief 辅助表面的 OPAQUE 基色占位指向它已读取的粗糙度图. 若已经指向该图, 沿用原集合.
@@ -1385,19 +1397,19 @@ namespace Physara::Renderer::Detail
 
     // 完整表面已经写入主 D32. 保持批首剔面与材质配方, 等深颜色只读该深度.
     static ShaderPipelineRequest ScreenColorShader(const DrawRecord &draw, LightingProgram program,
-                                                    bool ao, bool contact) noexcept
+                                                    bool ao, bool contact, bool reflection = false) noexcept
     {
         auto key = GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, SurfacePhase::ReadOnlyDepth,
                                    program, draw.color);
-        key.role = ScreenColorRole(key.role, ao, contact);
+        key.role = ScreenColorRole(key.role, ao, contact, reflection);
         assert(key.role != Shader::ProductShader::Count);
         return key;
     }
 
     ShaderPipelineRequest ScreenColorShader(const ForwardFrameData &frame, const DrawRecord &draw,
-                                            bool ao, bool contact) noexcept
+                                            bool ao, bool contact, bool reflection) noexcept
     {
-        return ScreenColorShader(draw, frame.environment.program, ao, contact);
+        return ScreenColorShader(draw, frame.environment.program, ao, contact, reflection);
     }
 
     /// @brief 普通颜色使用所有批次. Deferred 的前向颜色只消费辅助几何. 独立表面没有颜色批次.
@@ -1465,10 +1477,19 @@ namespace Physara::Renderer::Detail
 
     /// @brief 请求实际屏幕颜色组合, 及它们所需的完整表面和深度前缀.
     static void VisitScreenColorShaders(const ForwardFrameData &frame, const ViewResourceNeeds &needs,
-        LightingProgram program, bool ao, bool contact, const auto &visit)
+        LightingProgram program, bool ao, bool contact, const auto &visit, bool reflection = false)
     {
         using Shader::ProductShader;
-        assert((ao || contact) && !needs.surfaceOnly);
+        assert((ao || contact || reflection) && !needs.surfaceOnly);
+        if (reflection)
+        {
+            visit(ShaderPipelineRequest{needs.deferredLighting ? ProductShader::ScreenReflectionTraceGBuffer :
+                ProductShader::ScreenReflectionTrace, 0});
+            if (ReflectionMipCount(frame.source.layout.rect.extent) > 1)
+            {
+                visit(ShaderPipelineRequest{ProductShader::ScreenReflectionGaussian, 0});
+            }
+        }
         if (ao)
         {
             visit(ShaderPipelineRequest{ProductShader::ScreenAmbientOcclusion, 0});
@@ -1478,13 +1499,14 @@ namespace Physara::Renderer::Detail
         {
             visit(ShaderPipelineRequest{ProductShader::ScreenContactShadow, 0});
         }
-        const auto surfaceNeeds = WithScreenEffects(needs,
-            ao ? std::optional{frame.aoPlan->highestMip} : std::nullopt, contact);
+        auto surfaceNeeds = WithScreenEffects(needs,
+            ao ? std::optional{frame.aoPlan->highestMip} : std::nullopt, contact || reflection);
+        surfaceNeeds.screen.ssrEligibility |= reflection;
         VisitHierarchyShaders(surfaceNeeds, visit);
         if (const auto deferred = DeferredColor(frame, needs, program))
         {
             auto key = *deferred;
-            key.role = ScreenColorRole(key.role, ao, contact);
+            key.role = ScreenColorRole(key.role, ao, contact, reflection);
             visit(key);
         }
         // 候选路径可能重新分批, 依据源 Draw 避免漏掉混合路由中的角色.
@@ -1493,12 +1515,103 @@ namespace Physara::Renderer::Detail
             const auto route = frame.materialRows[draw.material]->route;
             if (UsesForwardColor(needs, route))
             {
-                visit(ScreenColorShader(draw, program, ao, contact));
+                visit(ScreenColorShader(draw, program, ao, contact, reflection));
             }
             if (surfaceNeeds.NeedsForwardSurface())
             {
-                visit(CompactSurfaceShader(draw, needs.screen.ssrEligibility));
+                visit(CompactSurfaceShader(draw, surfaceNeeds.screen.ssrEligibility));
             }
+            else if (reflection && needs.deferredLighting)
+            {
+                visit(SurfaceShader(*frame.materialRows[draw.material], draw, true));
+            }
+        }
+    }
+
+    // 只在本 View 已具备正常环境镜面时启用反射. 缺少前驱的成功帧仍能导出新历史.
+    static void PlanReflectionForView(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view)
+    {
+        const auto quality = view.requestedReflections;
+        if (quality == ReflectionQuality::Off)
+        {
+            return;
+        }
+        const auto &camera = frame.source.camera;
+        auto &state = frame.reflectionReceipt.state;
+        if (camera.orthographic)
+        {
+            state = ReflectionState::Orthographic;
+            return;
+        }
+        // 无粗糙度图时几何过滤只会提高粗糙度. 有图或各向异性可按纹素退回等向, 保留逐片元判定.
+        const auto mayReflect = [](const auto &row)
+        {
+            constexpr auto slot = std::size_t(Asset::MaterialSlot::MetallicRoughness);
+            return !row->values.unlit && (row->values.uvX[slot].value[3] >= 0.f ||
+                                          row->values.surface[1] < std::sqrt(0.5f));
+        };
+        if (!frame.usesLighting || !frame.environment.reflection || frame.source.mode != PreviewMode::PhysicalLighting ||
+            frame.needs.surfaceOnly || IsShadowPreview(frame.environment.program) ||
+            !std::ranges::any_of(frame.materialRows, mayReflect))
+        {
+            state = ReflectionState::NoConsumer;
+            return;
+        }
+        using RHI::FormatSupport;
+        const auto image = FormatSupport::Texture | FormatSupport::RenderTarget | FormatSupport::ShaderLoad;
+        const auto rgba = image | FormatSupport::ShaderSample;
+        const auto d32 = FormatSupport::DepthStencil | FormatSupport::ShaderSample;
+        if ((device.device.QueryFormatSupport(RHI::Format::RGBA16_FLOAT) & rgba) != rgba ||
+            (device.device.QueryFormatSupport(RHI::Format::R32_FLOAT) & image) != image ||
+            (device.device.QueryFormatSupport(RHI::Format::D32) & d32) != d32)
+        {
+            state = ReflectionState::FormatUnavailable;
+            return;
+        }
+        frame.reflectionReceipt = {ReflectionState::Primed, quality};
+        frame.reflectionShadowSource = view.shadowSource;
+        frame.reflectionProfile = {.view = view.view, .scene = view.scene.scene, .contentRevision = view.scene.contentRevision,
+            .layouts = view.layouts, .path = frame.source.opaquePath, .quality = quality, .environment = frame.environment.applied};
+        if (frame.shadow)
+        {
+            const auto &depth = frame.shadow->depth;
+            auto &sampling = frame.reflectionShadows.emplace();
+            sampling.settings = depth.SamplingSettings(view.shadowSource.policy.settings);
+            // layerLimit 是本布局的可用层数. LogicalBytes 只计算实际交付给普通光照的层, 包含点光获准的六个面.
+            sampling.settings.byteBudget = std::uint64_t(view.shadowStatistics.layerLimit) * depth.edge * depth.edge *
+                                           RHI::GetFormatInfo(ShadowDepthFormat).bytesPerBlock;
+            sampling.usedBytes = depth.LogicalBytes();
+            // 查询行保留 Shader 所见的精度. 方向光每层都有正远端, 局部灯半径位于组首行.
+            for (std::size_t i = 0; i < depth.count; ++i)
+            {
+                const auto &row = frame.shadow->queryRows[i];
+                sampling.layers[i] = {depth.layers[i].light, row.farDepth, row.transition, {row.nearDepth, row.farPlane}};
+                sampling.cascades += row.farDepth > 0.f;
+                sampling.farthest = std::max({sampling.farthest, row.farDepth, row.farPlane});
+            }
+        }
+        const auto &old = view.reflectionHistory;
+        if (!old || old->profile.view != view.view || old->profile.scene != view.scene.scene ||
+            old->profile.contentRevision != view.scene.contentRevision || old->profile.quality != quality ||
+            old->profile.layouts != view.layouts || old->camera.entity != camera.entity ||
+            old->camera.cutRevision != camera.cutRevision || old->camera.orthographic != camera.orthographic ||
+            old->camera.nearPlane != camera.nearPlane || old->camera.renderFar != camera.renderFar ||
+            old->camera.renderClipFromView[0] != camera.renderClipFromView[0] ||
+            old->camera.renderClipFromView[5] != camera.renderClipFromView[5] ||
+            !old->color.Readable() || !old->depth.Readable() ||
+            !view.MatchesReflectionShadows(*old, frame.reflectionShadows))
+        {
+            return;
+        }
+        // 先验证栅格和生产相机, 才能打包两帧的相对变换. 路径和实际屏幕效果组合要等选路后才能比较.
+        frame.reflectionControls = PlanReflections(frame.source, old->camera, quality);
+        if (frame.reflectionControls)
+        {
+            frame.reflectionHistory = old;
+        }
+        else
+        {
+            frame.reflectionReceipt = {ReflectionState::ProjectionRange};
         }
     }
 
@@ -1571,21 +1684,6 @@ namespace Physara::Renderer::Detail
             frame.source.layout.rect.extent, frame.contactPlan->extentSteps[2]}, None};
     }
 
-    /// @brief 同次 CPU 投影编码为相对原点的列主序 clip 矩阵. caster 常量偏移单独追加.
-    static glm::dmat4 CascadeClip(const DirectionalShadowProjection &projection) noexcept
-    {
-        glm::dmat4 clip(1);
-        const std::array scale{1 / projection.halfExtent, 1 / projection.halfExtent, 1 / projection.depthRange};
-        for (std::uint32_t column = 0; column < 3; ++column)
-        {
-            for (std::uint32_t row = 0; row < 3; ++row)
-            {
-                clip[column][row] = projection.axes[row][column] * scale[row];
-            }
-        }
-        return clip;
-    }
-
     /// @brief 在安全槽内复用阴影 View 常量, 修改仅登记本轮的图上传.
     static void PrepareCasterConstants(ForwardDevice &device, StaticDrawWork &work, const auto &value)
     {
@@ -1644,69 +1742,31 @@ namespace Physara::Renderer::Detail
         }
     }
 
-    /// @brief 组首行同时交付组范围和覆盖参数, 每一行对应一个物理层的无偏投影.
+    /// @brief 按物理层顺序保存同次产生的查询行和写深度偏移, 两者沿相同原点与矩阵解释.
     static void PackShadowQuery(ShadowFrame &shadow, std::size_t first, const ShadowLightPlan &light)
     {
-        auto &rows = shadow.queryRows;
-        auto &group = rows[first];
-        group.count = light.regionCount;
-        static_assert(std::uint32_t(Asset::ModelLightKind::Directional) == 0 &&
-                      std::uint32_t(Asset::ModelLightKind::Point) == 1 && std::uint32_t(Asset::ModelLightKind::Spot) == 2);
-        if (const auto *plan = std::get_if<DirectionalShadowPlan>(&light.views))
+        for (std::size_t i = 0; i < light.regionCount; ++i)
         {
-            group.nearDepth = plan->nearDepth;
-            for (std::size_t i = 0; i < plan->cascades.size(); ++i)
+            const auto encoded = EncodeShadowLayer(light, i, shadow.depth.edge);
+            if (!encoded)
             {
-                auto &row = rows[first + i];
-                const auto &cascade = plan->cascades[i];
-                const auto &projection = cascade.projection;
-                if (!StoreGpuPosition(row.originHigh, row.originLow, row.originResidual, projection.origin) ||
-                    !StoreMatrix(row.clipFromOrigin, CascadeClip(projection)))
-                {
-                    Reject(ViewSettingReason::InvalidProjection, "Directional shadow projection exceeds float range");
-                }
-                row.worldTexel = static_cast<float>(projection.halfExtent * (2.0 / shadow.depth.edge));
-                row.farDepth = cascade.farDepth;
-                row.transition = cascade.transition;
+                const auto reason = std::holds_alternative<DirectionalShadowPlan>(light.views) ?
+                    "Directional shadow projection exceeds float range" : "Local shadow projection exceeds float range";
+                Reject(ViewSettingReason::InvalidProjection, reason);
             }
-            const auto &axis = plan->cascades.front().projection.axes[2];
-            std::ranges::transform(axis, group.lightDirection.begin(), [](double value)
-            {
-                return static_cast<float>(-value);
-            });
-        }
-        else
-        {
-            const auto &local = std::get<LocalShadowPlan>(light.views);
-            const auto &volume = local.volume;
-            group.kind = std::uint32_t(volume.outerCone > 0 ? Asset::ModelLightKind::Spot : Asset::ModelLightKind::Point);
-            if (!StoreGpuPosition(group.originHigh, group.originLow, group.originResidual, volume.position))
-            {
-                Reject(ViewSettingReason::InvalidProjection, "Local shadow projection exceeds float range");
-            }
-            group.nearDepth = static_cast<float>(volume.nearPlane);
-            group.farPlane = static_cast<float>(volume.farPlane);
-            group.receiverOffsetRatio = local.receiverOffsetRatio;
-            for (std::size_t i = 0; i < light.regionCount; ++i)
-            {
-                auto &matrix = rows[first + i].clipFromOrigin;
-                const auto &projection = local.projections[i].clipFromLight;
-                for (std::size_t column = 0; column < projection.size(); ++column)
-                {
-                    matrix[column].value = projection[column];
-                }
-            }
+            shadow.queryRows[first + i] = encoded->query;
+            shadow.casterClipZ[first + i] = encoded->casterClipZ;
         }
     }
 
     /// @brief 深度与查询共用同一编码, 写入沿常规深度方向追加 caster 偏移.
-    static StaticAbi::ForwardView ShadowRasterView(const ShadowFrame &shadow, const ShadowLightPlan &light,
-                                                  std::size_t first, std::size_t i) noexcept
+    static StaticAbi::ForwardView ShadowRasterView(const ShadowFrame &shadow, std::size_t first, std::size_t i) noexcept
     {
         const auto &row = shadow.queryRows[first + i];
         StaticAbi::ForwardView raster{};
-        const auto *directional = std::get_if<DirectionalShadowPlan>(&light.views);
-        const auto &origin = directional ? row : shadow.queryRows[first];
+        const auto &group = shadow.queryRows[first];
+        // 级联各有拟合原点, 点光六面共用灯位. 深度写入沿用查询矩阵, 仅替换编码时已舍入的 Z 常量.
+        const auto &origin = group.kind == 0 ? row : group;
         raster.originHigh = origin.originHigh;
         raster.originLow = origin.originLow;
         raster.originResidual = origin.originResidual;
@@ -1714,17 +1774,7 @@ namespace Physara::Renderer::Detail
         {
             raster.clipFromOrigin[column].value = row.clipFromOrigin[column].value;
         }
-        if (directional)
-        {
-            const auto &projection = directional->cascades[i].projection;
-            const double texel = projection.halfExtent * (2.0 / shadow.depth.edge);
-            raster.clipFromOrigin[3].value[2] =
-                static_cast<float>(texel * ShadowDepthConvention::CasterBiasTexels / projection.depthRange);
-        }
-        else
-        {
-            raster.clipFromOrigin[3].value[2] = std::get<LocalShadowPlan>(light.views).projections[i].casterClipZ;
-        }
+        raster.clipFromOrigin[3].value[2] = shadow.casterClipZ[first + i];
         return raster;
     }
 
@@ -1761,7 +1811,7 @@ namespace Physara::Renderer::Detail
                 {
                     continue;
                 }
-                PrepareCasterConstants(device, level, ShadowRasterView(shadow, light, first, i));
+                PrepareCasterConstants(device, level, ShadowRasterView(shadow, first, i));
                 SortDraws(level);
                 PackBatches(device, level);
                 depth.drawBatches += level.batches.size();
@@ -1912,7 +1962,7 @@ namespace Physara::Renderer::Detail
         // 不透明及折射工作集各自确定等深覆盖顺序, BLEND 按当前相机从远到近排列.
         // 间接参数与实例块按各自实际批次计量, 先归还形状不匹配的旧存储再申请本轮资源.
         SortDraws(frame, true);
-        BuildBatches(device, frame, OpaqueBatchPasses(frame.needs, shadowLight != nullptr),
+        BuildBatches(device, frame, OpaqueBatchPasses(frame.needs, shadowLight != nullptr, view.requestedReflections),
                      frame.batches, frame.indirectArguments);
         std::vector<RHI::DrawIndexedIndirectArguments> blendArguments;
         std::vector<RHI::DrawIndexedIndirectArguments> refractionArguments;
@@ -1980,6 +2030,7 @@ namespace Physara::Renderer::Detail
             frame.deferredViewValues = EncodeDeferredView(frame, view);
             device.shaderDemand.Add(*frame.deferredColor);
         }
+        PlanReflectionForView(device, frame, view);
         if (hasDraws)
         {
             // 只为实际核心或前向颜色准备灯表, 无光照的前向配方沿用共享零表.
@@ -2032,6 +2083,15 @@ namespace Physara::Renderer::Detail
         const auto addOptional = [&](ShaderPipelineRequest key) { device.shaderDemand.Add(key, false); };
         const auto visitEffects = [&](const ViewResourceNeeds &needs, LightingProgram program)
         {
+            if (frame.reflectionReceipt.state == ReflectionState::Primed)
+            {
+                // 建史帧也要预备下一帧的追踪程序. 缺少配对时, 先按最近普通颜色用过的 AO/接触组合登记需求.
+                // ApplyDrawShaders 会等本帧 AO 与接触退路确定后, 再检查实际受光角色能否支持建史.
+                const auto &old = frame.reflectionHistory;
+                const bool ao = frame.aoPlan && (old ? old->profile.ao.has_value() : view.previousColorUsedAo);
+                const bool contact = frame.contactPlan && (old ? old->profile.contact.has_value() : view.previousColorUsedContact);
+                VisitScreenColorShaders(frame, needs, program, ao, contact, addOptional, true);
+            }
             // 先登记单效果角色. 合图容量或组合 Pipeline 拒绝后, 单效果重试仍能从冻结代取得匹配配方.
             if (frame.aoPlan)
             {
@@ -2168,7 +2228,7 @@ namespace Physara::Renderer::Detail
     OpaqueResourceDemand OpaqueRequirements(const ForwardDevice &device, const ForwardFrameData &frame,
         const PreparedView &view, bool coreLighting, LightingProgram program) noexcept
     {
-        const auto passes = OpaqueBatchPasses(frame.needs, IsShadowPreview(program));
+        const auto passes = OpaqueBatchPasses(frame.needs, IsShadowPreview(program), view.requestedReflections);
         return MeasureOpaqueResources(device, frame, view, coreLighting, program, passes,
                                       std::as_bytes(std::span(frame.indirectArguments)));
     }
@@ -2231,8 +2291,9 @@ namespace Physara::Renderer::Detail
         const ViewResourceNeeds &needs, LightingProgram program, const GraphBufferSupport &buffers)
     {
         const auto core = DeferredColor(frame, needs, program);
-        const auto passes = OpaqueBatchPasses(needs, IsShadowPreview(program));
-        const auto effectivePasses = OpaqueBatchPasses(frame.needs, IsShadowPreview(frame.environment.program));
+        const auto passes = OpaqueBatchPasses(needs, IsShadowPreview(program), view.requestedReflections);
+        const auto effectivePasses = OpaqueBatchPasses(frame.needs, IsShadowPreview(frame.environment.program),
+                                                     view.requestedReflections);
         const bool rebatch = !frame.draws.empty() && passes != effectivePasses;
         std::vector<DrawBatch> batches;
         std::vector<RHI::DrawIndexedIndirectArguments> arguments;
@@ -2400,7 +2461,7 @@ namespace Physara::Renderer::Detail
 
     /// @brief 活动代的可选屏幕角色全部就绪才可改变普通颜色. 冷包等待或拒绝保留旧有着色.
     static std::optional<ForwardFailure> CheckScreenColorShaders(const ForwardDevice &device,
-        const ForwardFrameData &frame, bool ao, bool contact) noexcept
+        const ForwardFrameData &frame, bool ao, bool contact, bool reflection = false) noexcept
     {
         std::optional<ForwardFailure> failure;
         ShaderDemand checked;
@@ -2416,7 +2477,7 @@ namespace Physara::Renderer::Detail
                     assert(failure);
                 }
             }
-        });
+        }, reflection);
         return failure;
     }
 
@@ -2526,6 +2587,24 @@ namespace Physara::Renderer::Detail
             Reject(ViewSettingReason::ShaderPending, "Waiting for prepared Forward pipelines");
         }
         FinishScreenColorShaders(device, frame, view);
+        // 在实际受光组合上核对程序. 即使没有旧对, 已拒绝的角色也不能获准捕获新历史.
+        if (frame.reflectionReceipt.state == ReflectionState::Primed)
+        {
+            const bool ao = frame.aoPlan.has_value();
+            const bool contact = frame.contactPlan.has_value();
+            if (const auto issue = CheckScreenColorShaders(device, frame, ao, contact, true))
+            {
+                frame.reflectionControls.reset();
+                frame.reflectionReceipt = {issue->reason == ViewSettingReason::ShaderPending ?
+                    ReflectionState::ShaderPending : ReflectionState::ShaderUnavailable};
+            }
+            else if (frame.reflectionControls)
+            {
+                const auto index = 2 * std::size_t(contact) + std::size_t(ao);
+                frame.reflectionLightLayouts[index] = device.reflectionLightLayouts[index][LightLayoutIndex(frame.environment.program)];
+                frame.reflectionSheenLayouts[index] = device.reflectionLightLayouts[index][LightLayoutIndex(frame.environment.program, true)];
+            }
+        }
         if (frame.shadow)
         {
             ApplyShadowShaders(device, frame, view);

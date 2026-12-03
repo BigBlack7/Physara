@@ -20,6 +20,7 @@
 #include <Core/Identity.hpp>
 #include <RHI.hpp>
 #include <Scene/Scene.hpp>
+#include <Shader/ProductVariants.hpp>
 #include "FrameGraph.hpp"
 #include "Lighting/ShadowPlan.hpp"
 #include "Prepare/CameraSnapshot.hpp"
@@ -79,6 +80,16 @@ namespace Physara::Renderer
     /// @brief 每 View 的主方向光接触追踪档位. 枚举顺序对应 v1 的档位名称.
     enum class ContactShadowQuality : std::uint8_t { Off, Low, High };
 
+    /// @brief 每 View 的透视屏幕反射请求. 两个追踪档共用渲染栅格, 只改变步长与上限.
+    enum class ReflectionQuality : std::uint8_t { Off, Low, High };
+
+    /// @brief 区分普通颜色未使用反射的原因与实际完成的历史建立或追踪.
+    enum class ReflectionState : std::uint8_t
+    {
+        Disabled, NoConsumer, Orthographic, ProjectionRange, FormatUnavailable, ShaderPending, ShaderUnavailable,
+        Capacity, Primed, Traced
+    };
+
     /// @brief 进入普通颜色的实际档位和带代数的主方向光身份.
     struct ContactShadowSelection
     {
@@ -121,6 +132,7 @@ namespace Physara::Renderer
         DispersionQuality dispersionQuality = DispersionQuality::Rgb;
         AmbientOcclusionSettings ambientOcclusion;
         ContactShadowQuality contactShadows = ContactShadowQuality::Off;
+        ReflectionQuality screenSpaceReflections = ReflectionQuality::Off;
 
         bool operator==(const ViewDocumentRequests &) const = default;
     };
@@ -321,7 +333,8 @@ namespace Physara::Renderer
         std::array<char, 64> forwardSurface{}, forwardSurfaceEligibility{}, forwardSurfaceAnisotropy{};
         std::array<char, 64> aoEstimate{}, aoFilter{}, aoHierarchyBase{}, aoHierarchyReduce{};
         std::optional<AmbientOcclusionSettings> ambientOcclusion; ///< 仅实际改变普通颜色的 AO 配方进入兼容判断.
-        std::array<char, 64> contactTrace{}, contactHierarchyBase{};
+        std::array<char, 64> contactTrace{}, contactHierarchyBase{}, reflectionTrace{}, reflectionGaussian{};
+        ReflectionQuality reflectionQuality = ReflectionQuality::Off;
         std::optional<ContactShadowSelection> contactShadows;
         RHI::Format color = RHI::Format::UNKNOWN;
         RHI::Format depth = RHI::Format::UNKNOWN;
@@ -354,6 +367,68 @@ namespace Physara::Renderer
 
     /// @brief 正常帧实际消费的源与角色. settings 交付查询参数及活跃角色, 可独立于活动 Scene 保留.
     using RenderedEnvironment = Scene::SceneEnvironment;
+
+    /// @brief 透明前辐亮度的语义输入. 位姿和曝光随历史保存, 可在兼容栅格间重投影.
+    struct ReflectionProfile
+    {
+        ViewId view;
+        Scene::SceneId scene;
+        std::uint64_t contentRevision{};
+        ViewLayouts layouts;
+        OpaquePath path{};
+        ReflectionQuality quality{};
+        std::optional<AmbientOcclusionSettings> ao;
+        std::optional<ContactShadowSelection> contact;
+        std::optional<RenderedEnvironment> environment;
+        bool operator==(const ReflectionProfile &) const = default;
+    };
+
+    /// @brief 用于在同一位姿重放阴影质量选择的有界输入. 相机已随历史保存, Scene 内容由其版本核对.
+    struct ReflectionShadowSource
+    {
+        ShadowPlanningPolicy policy;
+        std::array<double, 2> sideLimit{}; ///< 稳定视锥经采样范围展宽后的 NDC 侧界.
+        std::optional<Scene::Bounds> volumeExits; ///< 此位姿可见体积的世界空间出口包围盒.
+    };
+
+    /// @brief 普通颜色实际收到的阴影查询行. usedBytes 只计入获准的层, farthest 是 Shader 收到的最大查询距离.
+    struct ReflectionShadowSampling
+    {
+        /// @brief 一层对应一盏灯的一个子视图. 组首层另带整组查询使用的近平面或半径.
+        struct Layer
+        {
+            Scene::EntityHandle light;
+            float farDepth{}; ///< 方向光级联的分割深度.
+            std::array<float, 2> transition{};
+            std::array<float, 2> groupRange{}; ///< 组首层近深度及局部灯的最远距离, 单位为米.
+            bool operator==(const Layer &) const = default;
+        };
+
+        ShadowSettings settings;
+        std::array<Layer, MaxShadowLayers> layers{};
+
+        std::uint64_t usedBytes{}; ///< 已用于普通受光的紧排 D32 层占用.
+        std::uint32_t cascades{}; ///< 实际方向光层数. 至少两层才使用内部划分和过渡.
+        float farthest{}; ///< 查询实际消费的最大级联视深或局部灯半径, 单位为米.
+
+        /// @brief 在同一接收位姿核对实际边长, 过滤和逐层查询值. 改变位姿的比较由准备器重放两套规划.
+        [[nodiscard]] bool Compatible(const ReflectionShadowSampling &other) const noexcept;
+    };
+
+    /// @brief 每一位对应一次透明前历史生产用到的产品角色, 与该次 Shader 代一起解释.
+    using ReflectionPrograms = std::bitset<Shader::ProductShaderCount>;
+
+    /// @brief 同一 View 成功提交的不透明颜色和深度. 两份保留出口共同保护历史实际使用的存储.
+    struct ReflectionHistory
+    {
+        ReflectionProfile profile;
+        ReflectionShadowSource shadowSource; ///< 此次接受的阴影规划输入, 空灯组也可核对策略变化.
+        std::optional<ReflectionShadowSampling> shadows; ///< 有普通阴影消费者时才保存所用的采样配置.
+        CameraSnapshot camera;
+        ReflectionPrograms producers;
+        std::uint64_t shaderGeneration{}, submission{};
+        GraphRetainedResource color, depth;
+    };
 
     /// @brief 当前颜色候选的实际阴影消耗. 只有该颜色被接受时才作为已渲染事实交付.
     struct RenderedShadows
@@ -484,6 +559,18 @@ namespace Physara::Renderer
     /// @brief 为界面和验证提供 AO 本身的失败原因. 原生错误仍由对应的准入点记录.
     [[nodiscard]] const char *DescribeAmbientOcclusionReason(AmbientOcclusionReason reason) noexcept;
 
+    /// @brief 普通颜色的反射记录. 前驱只在实际读取配对历史时非零.
+    struct ReflectionReceipt
+    {
+        ReflectionState state = ReflectionState::Disabled;
+        ReflectionQuality quality = ReflectionQuality::Off;
+        std::uint64_t predecessor{};
+        AmbientOcclusionReason capacity = AmbientOcclusionReason::None;
+    };
+
+    /// @brief 在普通视口和图诊断中解释 SSR 记录的实际容量退路.
+    [[nodiscard]] const char *DescribeReflectionCapacity(AmbientOcclusionReason reason) noexcept;
+
     /// @brief 普通候选实际使用的 AO. 未使用时保留当前原因, 不保存图纹理或原生绑定.
     struct AmbientOcclusionReceipt
     {
@@ -561,6 +648,7 @@ namespace Physara::Renderer
         RenderedLayerColors layerColors;
         AmbientOcclusionReceipt ambientOcclusion;
         ContactShadowReceipt contactShadows;
+        ReflectionReceipt reflections;
     };
 
     /// @brief 最近一次成功诊断的身份. 普通画面替换颜色后仍可显示这次诊断的记录.
@@ -610,6 +698,14 @@ namespace Physara::Renderer
         GraphRetainedResource retained;
         std::size_t drawBatches{}; ///< 本候选中为该数组组织的深度批次, 只读导入时为零.
         ShadowFilter filter = ShadowFilter::Hard;
+
+        /// @brief 以本路实际采样的边长和过滤方式归一化普通照明配置, 供颜色历史比较.
+        [[nodiscard]] ShadowSettings SamplingSettings(ShadowSettings settings) const noexcept
+        {
+            settings.edge = edge;
+            settings.filter = filter;
+            return settings;
+        }
 
         /// @brief 核对本次所有消费组的顺序、逻辑地址及内容代, 不依赖计划的容器下标.
         [[nodiscard]] bool Matches(ViewId owner, Scene::SceneId current, const ShadowPlan &plan,
@@ -734,6 +830,11 @@ namespace Physara::Renderer
         /// @brief 借用最近一次已接受的真实场景记录, 测试图和安全 UI 不推进此值; 后续 Publish 可替换它.
         /// @note 记录可能属于上一文档. 使用前须核对 Scene 身份及相关版本; 当前显示说明用 AcceptedScenePreview.
         [[nodiscard]] const std::optional<RenderedScene> &LastRenderedScene() const noexcept { return m_RenderedScene; }
+        /// @brief 最近接受的完整反射对. 读取方用自己冻结的场景与实际配置再次确认兼容性.
+        [[nodiscard]] const std::optional<ReflectionHistory> &LastReflectionHistory() const noexcept { return m_ReflectionHistory; }
+        /// @brief 借用指定场景的最近普通反射回执, 直至 View 切场景或接受下一次普通计划.
+        /// @param ticket 仅找到回执时写入其生产票据. 追踪读取的前驱另存于回执内.
+        [[nodiscard]] const ReflectionReceipt *LastReflections(Scene::SceneId scene, std::uint64_t &ticket) const noexcept;
         /// @brief 查询指定 Scene 在此 View 最近确认的普通 AO. 同场景的诊断及保留旧图不会更新回执.
         /// @return 空值表示该 Scene 尚无匹配普通回执. 有回执而 settings 为空表示此票据确认了单位可见性.
         [[nodiscard]] std::optional<RenderedAmbientOcclusion> LastRenderedAmbientOcclusion(
@@ -858,7 +959,7 @@ namespace Physara::Renderer
                            OpaqueProduction production = {}, RenderedLayerDraws layerDraws = {});
         /// @brief 组图后绑定实际采用的屏幕效果及程序摘要, 重试可分别为各效果选择中性输入.
         void SetPreparedScreenEffects(PreparedViewOutput &candidate, AmbientOcclusionReceipt ao,
-            ContactShadowReceipt contact, const OpaqueProduction *production = nullptr) const noexcept;
+            ContactShadowReceipt contact, const OpaqueProduction *production = nullptr, ReflectionReceipt reflection = {}) const noexcept;
         /// @brief 为本轮缺失的可绘输出记录同一原因, 供设置快照与 UI 占位读取.
         /// @note 已接受的显示色和有效设置仍归 View 持有.
         [[nodiscard]] PreparedViewOutput Unavailable(ViewSettingReason reason) noexcept;
@@ -866,10 +967,13 @@ namespace Physara::Renderer
         /// @pre outputs 属于本轮准备, 其显示色在已接受的完整图中被 UI 采样或由该 View 显式导出.
         /// @param retained 池路径传入该颜色的 ShaderRead 出口和匹配的 ticket, 可在 GPU 完成前发布.
         /// @param acceptedTexture 独立执行路径传入同一版本的已接受句柄, 由调用者核对提交.
+        /// @param reflection 建史或追踪时传入本路透明前的成对出口. Runtime 按图版本和读范围取对,
+        /// View 再核对候选身份与两项生产票据, 随普通显示色一同发布.
         /// @note 比例、相机或场景候选携带的持久请求代过期时保留原状态. 旧代由原 RHI 包保活.
         /// @return true 表示输出和有效设置已发布, false 表示候选无资格且原状态保留.
         [[nodiscard]] bool Publish(PreparedViewOutput &&outputs, const RHI::TextureHandle &acceptedTexture,
-                                   const GraphRetainedResource &retained = {}, std::uint64_t ticket = 0) noexcept;
+                                   const GraphRetainedResource &retained = {}, std::uint64_t ticket = 0,
+                                   const ReflectionHistory *reflection = nullptr) noexcept;
 
     private:
         friend class ViewWork;
@@ -917,6 +1021,7 @@ namespace Physara::Renderer
             std::uint64_t submission;
             AmbientOcclusionReceipt ambientOcclusion;
             RenderedContactShadows contactShadows;
+            ReflectionReceipt reflections;
         };
         std::optional<AcceptedOpaquePlan> m_AcceptedOpaquePlan;
         PreviewMode m_Preview = PreviewMode::BaseColor;
@@ -927,6 +1032,7 @@ namespace Physara::Renderer
         mutable std::optional<ShadowDepthSet> m_ShadowDepth; ///< 当前 View 已接受的只读深度数组.
         std::optional<ViewOutput> m_Accepted;
         std::optional<RenderedScene> m_RenderedScene;
+        std::optional<ReflectionHistory> m_ReflectionHistory;
         struct LitLayerFrame
         {
             Scene::SceneId scene;

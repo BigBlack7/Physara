@@ -57,10 +57,12 @@
 
 **职责位置：** Shaders/ScreenSpace、Renderer/Passes、View histories。**前置：** [D14-T01](#d14-t01)、[D14-T02](#d14-t02)。**架构依据：** [8.4](../Architecture.md#surface-effects)、[8.6](../Architecture.md#lighting)、[9.1](../Architecture.md#temporal-contract)。
 
-- [ ] 首次接入静态深度与相机矩阵重投影，建立 ReflectionHdr 及与颜色同次成功提交的历史深度/相机/曝光；从不透明+扩展+天空之后、透明之前导出，内容版本改变、首帧或 camera cut 时失效。
-- [ ] 实现当前表面投影深度 ray march、交点/厚度、置信度与历史深度拒绝；按 Filament 思路生成反射辐亮度 Gaussian RGBA mip，roughness/距离选择 LOD，并回退到匹配的 IBL。
-- [ ] 按当前/历史 preExposure 比重标定，处理 disocclusion、history invalid、越界和 roughness，回退到匹配的 IBL；基线粗糙 SSR 只支持透视，正交请求显示不支持而非套用透视 LOD。
-- [ ] SSR 作为预曝光入射辐亮度只替换合法各向同性基底的环境项，保留上层衰减及独立清漆/Sheen IBL，各向异性基底回退自身环境近似；不重复乘环境 intensity，检查镜面方向、曝光跃迁、纯相机移动及静态内容编辑后的失效。
+2026-12-03 已验收并归档。 [add-screen-space-reflections](../../openspec/changes/archive/2026-12-03-add-screen-space-reflections/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-03-add-screen-space-reflections/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-03-add-screen-space-reflections/tasks.md#archive-closeout)
+
+- [x] 首次接入静态深度与相机矩阵重投影，建立 ReflectionHdr 及与颜色同次成功提交的历史深度/相机/曝光；从不透明+扩展+天空之后、透明之前导出，内容版本改变、首帧或 camera cut 时失效。
+- [x] 实现当前表面投影深度 ray march、交点/厚度、置信度与历史深度拒绝；按 Filament 思路生成反射辐亮度 Gaussian RGBA mip，roughness/距离选择 LOD，并回退到匹配的 IBL。
+- [x] 按当前/历史 preExposure 比重标定，处理 disocclusion、history invalid、越界和 roughness，回退到匹配的 IBL；基线粗糙 SSR 只支持透视，正交请求显示不支持而非套用透视 LOD。
+- [x] SSR 作为预曝光入射辐亮度只替换合法各向同性基底的环境项，保留上层衰减及独立清漆/Sheen IBL，各向异性基底回退自身环境近似；不重复乘环境 intensity，检查镜面方向、曝光跃迁、纯相机移动及静态内容编辑后的失效。
 
 **完成条件：** SSR 只使用正确历史角色，首帧和缺失样本没有未初始化读或镜头/UI 反馈。
 
@@ -68,6 +70,8 @@
 ### D14-T05 · 完成屏幕效果跨路径与压力验证
 
 **职责位置：** Renderer、Editor/Diagnostics、Runtime。**前置：** [D14-T02](#d14-t02)、[D14-T03](#d14-t03)、[D14-T04](#d14-t04)。**架构依据：** [12.1](../Architecture.md#tests)、[8.4](../Architecture.md#surface-effects)、[12.2](../Architecture.md#benchmark)。
+
+前置工作包均已归档，待规划。
 
 - [ ] 固定核心/扩展/Unlit 前后遮挡、透明背景、相机运动和曝光切换的回归，比较三路径 HDR。
 - [ ] 覆盖奇数尺寸、render scale、效果切换、多 View 暂停恢复与在途资源重建，确认关闭效果可裁剪相关 Pass。

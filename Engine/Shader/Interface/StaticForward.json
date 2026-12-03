@@ -40,7 +40,8 @@
     "VolumeThicknessTextureSlot": 17,
     "RefractionBackgroundSlot": 7,
     "VolumeOpaqueDepthSlot": 8,
-    "ScreenAoSlot": 9
+    "ScreenAoSlot": 9,
+    "ScreenReflectionSlot": 11
   },
   "blocks": [
     {
@@ -59,7 +60,8 @@
         { "name": "orthographicDirection", "type": "float3" },
         { "name": "renderRect", "type": "uint4" },
         { "name": "refractionMaxMip", "type": "uint32" },
-        { "name": "dispersionRgb", "type": "uint32" }
+        { "name": "dispersionRgb", "type": "uint32" },
+        { "name": "reflectionLodOffset", "type": "float32" }
       ]
     },
     {
@@ -287,7 +289,8 @@
     { "name": "refractionSampler", "kind": "sampler", "set": 3, "slot": 7, "stages": ["fragment"] },
     { "name": "volumeOpaqueDepth", "kind": "texture2d", "set": 3, "slot": 8, "stages": ["fragment"] },
     { "name": "screenAo", "kind": "texture2d", "set": 3, "slot": 9, "stages": ["fragment"] },
-    { "name": "screenContact", "kind": "texture2d", "set": 3, "slot": 10, "stages": ["fragment"] }
+    { "name": "screenContact", "kind": "texture2d", "set": 3, "slot": 10, "stages": ["fragment"] },
+    { "name": "screenReflection", "kind": "texture2d", "set": 3, "slot": 11, "stages": ["fragment"] }
   ],
   "io": [
     { "stage": "vertex", "direction": "in", "name": "aPosition", "location": 0, "type": "float3" },

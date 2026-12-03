@@ -168,6 +168,77 @@ namespace Physara::Editor::Detail
         return filter == Renderer::ShadowFilter::Hard ? "Hard" : "PCF 3x3";
     }
 
+    // 界面按普通颜色票据区分历史建立和真实追踪. 当前诊断画面的原因可以独立于此前结果.
+    static const char *ReflectionStatus(const Renderer::ReflectionReceipt &receipt) noexcept
+    {
+        using enum Renderer::ReflectionState;
+        switch (receipt.state)
+        {
+        case Disabled: return "Off";
+        case NoConsumer: return "No opaque environment reflection consumer";
+        case Orthographic: return "Orthographic projection unsupported";
+        case ProjectionRange: return "Projection outside the supported numeric range";
+        case FormatUnavailable: return "Required image format unavailable";
+        case ShaderPending: return "Waiting for reflection pipelines";
+        case ShaderUnavailable: return "Reflection shader unavailable";
+        case Capacity: return Renderer::DescribeReflectionCapacity(receipt.capacity);
+        case Primed: return "History established";
+        case Traced: return "Traced";
+        }
+        return "Unavailable";
+    }
+
+    // 控件只发出编辑意图. 匹配的场景画面给出实际工作, 等待原因和测试图状态由 View 提供.
+    // 最近普通回执按场景匹配, 诊断画面仍可查询先前受光提交的票据.
+    static void DrawReflections(const Renderer::View &view, const Scene::Scene *scene, bool allowEdits,
+                                WorkspaceFrame &frame)
+    {
+        using namespace Renderer;
+        constexpr const char *names[]{"Off", "Low", "High"};
+        const auto requested = view.DocumentRequests().screenSpaceReflections;
+        int quality = static_cast<int>(requested);
+        ImGui::BeginDisabled(!allowEdits || !scene);
+        const bool changed = ImGui::Combo("Screen space reflections", &quality, names, IM_ARRAYSIZE(names));
+        ImGui::EndDisabled();
+        if (scene && changed)
+        {
+            frame.reflections = ReflectionIntent{scene->Id(), view.Id(), static_cast<ReflectionQuality>(quality)};
+        }
+        if (!scene)
+        {
+            return;
+        }
+        const auto *current = view.CurrentScenePreview(*scene);
+        const char *status = "Awaiting current view";
+        if (current)
+        {
+            status = ReflectionStatus(current->reflections);
+        }
+        else if (const auto reason = view.Settings().reason; reason != ViewSettingReason::None)
+        {
+            status = ViewStatus(reason);
+        }
+        else if (view.HasAcceptedTestPattern())
+        {
+            status = "Test pattern has no reflection consumer";
+        }
+        ImGui::Text("Current SSR: %s", status);
+        std::uint64_t ticket{};
+        if (const auto *last = view.LastReflections(scene->Id(), ticket))
+        {
+            ImGui::Text("Accepted SSR: %s / %s, ticket %llu", names[std::size_t(last->quality)],
+                ReflectionStatus(*last), static_cast<unsigned long long>(ticket));
+            if (last->predecessor)
+            {
+                ImGui::Text("Reflection source ticket: %llu", static_cast<unsigned long long>(last->predecessor));
+            }
+        }
+        else
+        {
+            ImGui::TextUnformatted("Accepted SSR: Unconfirmed");
+        }
+    }
+
     /// @brief 提交主 View 的档位意图, 分别显示当前颜色的不可用原因和最近一次普通颜色的接触回执.
     static void DrawContactShadows(const Renderer::View &view, const Scene::Scene *scene, bool allowEdits,
                                    WorkspaceFrame &frame)
@@ -1336,6 +1407,7 @@ namespace Physara::Editor::Detail
                                        allowEdits, frame);
                         DrawDispersionQuality(*state.view, state.scene, allowEdits, frame);
                         DrawAmbientOcclusion(*state.view, state.scene, allowEdits, frame);
+                        DrawReflections(*state.view, state.scene, allowEdits, frame);
                         constexpr const char *aaNames[]{"None", "FXAA"};
                         int antiAliasing = static_cast<int>(settings.requestedAa);
                         ImGui::BeginDisabled(!allowEdits);

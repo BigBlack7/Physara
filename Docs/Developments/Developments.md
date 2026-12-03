@@ -7,7 +7,9 @@
 <a id="current-stage"></a>
 ## 当前阶段
 
-当前阶段为 [D14 · 接入屏幕空间遮蔽、接触阴影与 SSR](D14-D15-ImagePipeline.md#dev-d14)。当前工作包为 [D14-T04 · 实现前帧辐亮度 SSR 基线](D14-D15-ImagePipeline.md#d14-t04)，待规划。 [D14 开发档位建议](D14-D15-ImagePipeline.md#d14-development-tier)
+当前阶段为 [D14 · 接入屏幕空间遮蔽、接触阴影与 SSR](D14-D15-ImagePipeline.md#dev-d14)。当前工作包为 [D14-T05 · 完成屏幕效果跨路径与压力验证](D14-D15-ImagePipeline.md#d14-t05)，前置工作包均已归档，待规划。 [D14 开发档位建议](D14-D15-ImagePipeline.md#d14-development-tier)
+
+[D14-T04 · 实现前帧辐亮度 SSR 基线](D14-D15-ImagePipeline.md#d14-t04) 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-03-add-screen-space-reflections/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-03-add-screen-space-reflections/tasks.md#archive-closeout)
 
 [D14-T03 · 实现屏幕接触阴影](D14-D15-ImagePipeline.md#d14-t03) 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-03-add-screen-space-contact-shadows/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-03-add-screen-space-contact-shadows/tasks.md#archive-closeout)
 

@@ -46,9 +46,10 @@ namespace Physara::Renderer::Detail
     inline constexpr std::size_t SurfacePreviewPipelineBase = DeferredPipelineBase + DeferredLightingCount;
     inline constexpr std::size_t SurfacePreviewRoleCount = 2;
     inline constexpr std::size_t ScreenImagePipelineBase = SurfacePreviewPipelineBase + SurfacePreviewRoleCount;
-    inline constexpr std::size_t ScreenImageRoleCount = 9;
+    inline constexpr std::size_t ScreenImageRoleCount = 12;
     inline constexpr std::uint32_t ScreenAoControlSlot = 1;
     inline constexpr std::uint32_t ScreenContactControlSlot = 2;
+    inline constexpr std::uint32_t ScreenReflectionControlSlot = 3;
     inline constexpr std::size_t ScreenColorPipelineBase = ScreenImagePipelineBase + ScreenImageRoleCount;
     inline constexpr std::size_t ScenePipelineCount =
         ScreenColorPipelineBase + Shader::ScreenColorCount * GeometryPhaseSlots;
@@ -56,13 +57,17 @@ namespace Physara::Renderer::Detail
     /// @brief 将正被颜色消费的屏幕输入添加到同一个基础光照角色.
     /// @return 所需派生未登记时返回 ProductShader::Count.
     [[nodiscard]] constexpr Shader::ProductShader ScreenColorRole(Shader::ProductShader role,
-                                                                    bool ao, bool contact) noexcept
+                                                                    bool ao, bool contact, bool reflection = false) noexcept
     {
         if (ao)
         {
             role = Shader::AmbientOcclusionColor(role);
         }
-        return contact ? Shader::ContactShadowColor(role) : role;
+        if (contact)
+        {
+            role = Shader::ContactShadowColor(role);
+        }
+        return reflection ? Shader::ReflectionColor(role) : role;
     }
     inline constexpr std::size_t ForwardPipelineLimit = ScenePipelineCount + 1 + 8;
     // SurfacePreview 的 set 0 中, 深度使用 t0, GBuffer 使用连续的 t1 至 t4 及通道参数 b0.
@@ -125,14 +130,14 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] constexpr bool IsScreenImage(Shader::ProductShader role) noexcept
     {
         return role >= Shader::ProductShader::ScreenDepthBase &&
-            role <= Shader::ProductShader::ScreenContactShadow;
+            role <= Shader::ProductShader::ScreenReflectionGaussian;
     }
 
     [[nodiscard]] constexpr std::size_t ScreenImageIndex(Shader::ProductShader role) noexcept
     {
         return std::size_t(role) - std::size_t(Shader::ProductShader::ScreenDepthBase);
     }
-    static_assert(ScreenImageIndex(Shader::ProductShader::ScreenContactShadow) + 1 == ScreenImageRoleCount);
+    static_assert(ScreenImageIndex(Shader::ProductShader::ScreenReflectionGaussian) + 1 == ScreenImageRoleCount);
 
     [[nodiscard]] constexpr Shader::ProductShader HierarchyBaseRole(bool gbuffer) noexcept
     {
@@ -149,6 +154,7 @@ namespace Physara::Renderer::Detail
         bool aoControls{};
         bool visibility{};
         bool contactControls{};
+        bool reflectionHistory{}; ///< 历史颜色, 深度与两帧变换始终成组绑定.
     };
 
     [[nodiscard]] constexpr ScreenImageBindings ScreenImageInputs(Shader::ProductShader role) noexcept
@@ -166,6 +172,10 @@ namespace Physara::Renderer::Detail
             return {.depth = true, .surface = true, .aoControls = true, .visibility = true};
         case ProductShader::ScreenAmbientOcclusionPreview: return {.controls = true, .visibility = true};
         case ProductShader::ScreenContactShadow: return {.depth = true, .contactControls = true};
+        case ProductShader::ScreenReflectionTrace: return {.depth = true, .surface = true, .reflectionHistory = true};
+        case ProductShader::ScreenReflectionTraceGBuffer:
+            return {.depth = true, .surface = true, .flags = true, .reflectionHistory = true};
+        case ProductShader::ScreenReflectionGaussian: return {.controls = true, .depth = true};
         default: return {};
         }
     }
@@ -216,6 +226,7 @@ namespace Physara::Renderer::Detail
     {
         Shader::Failure cause;
         bool rejectsRole; ///< 为真时活动代跳过同包的所有固定状态键, 继续准备其它角色. 为假时结束本次推进.
+        std::filesystem::path coldFile; ///< 仅磁盘包级拒绝持有实际读取的路径, 供原代重试.
     };
     using ProductProgramResult = std::variant<Shader::RhiProgram, ProductProgramFailure>;
 

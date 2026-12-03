@@ -626,10 +626,11 @@ namespace Physara::Renderer::Detail
     /// @brief 按实际 PerPass 灯、环境与阴影组合取得同设备可共享的布局.
     static RHI::BindingLayout *PrepareLightLayout(ForwardDevice &owner, LightingProgram kind, bool sheen = false,
                                                   bool refraction = false, bool volume = false, bool ao = false,
-                                                  bool contact = false)
+                                                  bool contact = false, bool reflection = false)
     {
         const auto fullList = FullListProgram(kind);
-        auto &layouts = contact ? owner.contactLightLayouts[std::size_t(ao)] :
+        auto &layouts = reflection ? owner.reflectionLightLayouts[std::size_t(contact) * 2 + std::size_t(ao)] :
+            contact ? owner.contactLightLayouts[std::size_t(ao)] :
             ao ? owner.aoLightLayouts : owner.lightLayouts;
         auto &layout = refraction ? owner.refractionLightLayouts[RefractionLayoutIndex(fullList, volume)] :
                                    layouts[LightLayoutIndex(fullList, sheen)];
@@ -638,8 +639,12 @@ namespace Physara::Renderer::Detail
             // 同一 schema 给出 set 3 的所有槽. 每个角色保留自己预期的活动绑定和布局.
             auto layoutsForProgram = StaticAbi::MakeBindingLayouts();
             auto &desc = layoutsForProgram.back();
-            std::erase_if(desc.bindings, [fullList, sheen, refraction, volume, ao, contact](const auto &item)
+            std::erase_if(desc.bindings, [fullList, sheen, refraction, volume, ao, contact, reflection](const auto &item)
             {
+                if (item.type == RHI::ResourceType::Texture_SRV && item.slot == StaticAbi::ScreenReflectionSlot)
+                {
+                    return !reflection;
+                }
                 if (item.type == RHI::ResourceType::Texture_SRV && item.slot == ScreenAoSlot)
                 {
                     return !ao;
@@ -677,6 +682,7 @@ namespace Physara::Renderer::Detail
     {
         const bool ao = Shader::IsAmbientOcclusionColor(role);
         const bool contact = Shader::IsContactShadowColor(role);
+        const bool reflection = Shader::IsReflectionColor(role);
         role = Shader::BaseOpaqueColor(role);
         RHI::BindingLayoutVector bindings;
         const bool color = !IsDepthRole(role) && SurfaceAttachments(role).empty() && !IsScreenGeometry(role);
@@ -689,7 +695,7 @@ namespace Physara::Renderer::Detail
         if (color)
         {
             bindings.push_back(PrepareLightLayout(owner, lighting, Shader::IsSheenProgram(role),
-                                                  Shader::IsRefractionProgram(role), Shader::IsVolumeProgram(role), ao, contact));
+                                                  Shader::IsRefractionProgram(role), Shader::IsVolumeProgram(role), ao, contact, reflection));
         }
         return bindings;
     }
@@ -742,7 +748,7 @@ namespace Physara::Renderer::Detail
         return *path;
     }
 
-    // 目录登记的屏幕和 AO 颜色包与主 D32 的产品包同处一个配置目录.
+    // 屏幕 Pass 及 AO, 接触, SSR 的颜色派生包与主 D32 的产品包同处一个配置目录.
     static std::filesystem::path ScreenPackage(const ForwardPackagePaths &paths, ProductShader role)
     {
         return paths.depth.parent_path() / (std::string(Shader::FindProductProgram(role)->name) + ".pshader");
@@ -921,7 +927,7 @@ namespace Physara::Renderer::Detail
         }
         return {PrepareFroxelViewLayout(owner), owner.deferredSurfaceLayout.Get(),
                 PrepareLightLayout(owner, DeferredLightingKind(role), false, false, false,
-                                   Shader::IsAmbientOcclusionColor(role), Shader::IsContactShadowColor(role))};
+                                   Shader::IsAmbientOcclusionColor(role), Shader::IsContactShadowColor(role), Shader::IsReflectionColor(role))};
     }
 
     void ForwardPrograms::PrepareDeferredLighting(ForwardDevice &owner, ShaderPipelineRequest key,
@@ -1019,7 +1025,8 @@ namespace Physara::Renderer::Detail
                 {
                 case 0: return !inputs.controls;
                 case ScreenAoControlSlot: return !inputs.aoControls;
-                default: return !inputs.contactControls;
+                case ScreenContactControlSlot: return !inputs.contactControls;
+                default: return !inputs.reflectionHistory;
                 }
             }
             switch (item.slot)
@@ -1027,7 +1034,8 @@ namespace Physara::Renderer::Detail
             case 0: return !inputs.depth;
             case 1: return !inputs.surface;
             case 2: return !inputs.flags;
-            default: return !inputs.visibility;
+            case 3: return !inputs.visibility;
+            default: return !inputs.reflectionHistory;
             }
         });
         const auto layout = owner.device.CreateBindingLayout(bindings);
@@ -1047,7 +1055,8 @@ namespace Physara::Renderer::Detail
         RHI::FramebufferInfo target;
         const bool contact = key.role == ProductShader::ScreenContactShadow;
         target.AddColorFormat(preview ? RHI::Format::SRGBA8_UNORM : ao ? RHI::Format::R16_FLOAT :
-            contact ? RHI::Format::R8_UNORM : RHI::Format::R32_FLOAT);
+            contact ? RHI::Format::R8_UNORM : key.role >= ProductShader::ScreenReflectionTrace ?
+                RHI::Format::RGBA16_FLOAT : RHI::Format::R32_FLOAT);
         auto ready = owner.device.CreateGraphicsPipeline(desc, target);
         if (!ready)
         {

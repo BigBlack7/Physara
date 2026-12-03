@@ -12,7 +12,7 @@
 namespace Physara::Shader
 {
     /// @brief 产品包数组的稳定索引. Count 同时表示诊断尚未定位到某个角色.
-    enum class ProductShader : std::uint8_t
+    enum class ProductShader : std::uint16_t
     {
         StaticForward,
         StaticDepth,
@@ -152,6 +152,9 @@ namespace Physara::Shader
         ScreenAmbientOcclusionFilter,
         ScreenAmbientOcclusionPreview,
         ScreenContactShadow,
+        ScreenReflectionTrace,
+        ScreenReflectionTraceGBuffer,
+        ScreenReflectionGaussian,
 #define PHYSARA_AO_COLOR(Name, Pass) Name##Ao,
 #include "AmbientOcclusionPrograms.inc"
 #undef PHYSARA_AO_COLOR
@@ -160,6 +163,9 @@ namespace Physara::Shader
 #include "ContactShadowPrograms.inc"
 #undef PHYSARA_CONTACT_COLOR_AO
 #undef PHYSARA_CONTACT_COLOR
+#define PHYSARA_REFLECTION_COLOR(Name) Name##Ssr,
+#include "ReflectionPrograms.inc"
+#undef PHYSARA_REFLECTION_COLOR
         Count
     };
 
@@ -183,7 +189,14 @@ namespace Physara::Shader
 #undef PHYSARA_CONTACT_COLOR_AO
 #undef PHYSARA_CONTACT_COLOR
     };
-    static_assert(std::size_t(ProductShader::Count) - std::size_t(FirstContactShadowColor) ==
+    inline constexpr auto FirstReflectionColor = ProductShader::StaticForwardIblSsr;
+    inline constexpr std::array ReflectionBasePrograms{
+#define PHYSARA_REFLECTION_COLOR(Name) ProductShader::Name,
+#include "ReflectionPrograms.inc"
+#undef PHYSARA_REFLECTION_COLOR
+    };
+    static_assert(std::size_t(ProductShader::Count) - std::size_t(FirstReflectionColor) == ReflectionBasePrograms.size());
+    static_assert(std::size_t(FirstReflectionColor) - std::size_t(FirstContactShadowColor) ==
         ContactShadowBasePrograms.size());
     inline constexpr std::size_t ScreenColorCount = std::size_t(ProductShader::Count) -
         std::size_t(FirstAmbientOcclusionColor);
@@ -200,11 +213,19 @@ namespace Physara::Shader
 
     [[nodiscard]] constexpr bool IsContactShadowColor(ProductShader role) noexcept
     {
-        return role >= FirstContactShadowColor && role < ProductShader::Count;
+        if (role >= FirstReflectionColor && role < ProductShader::Count)
+        {
+            role = ReflectionBasePrograms[std::size_t(role) - std::size_t(FirstReflectionColor)];
+        }
+        return role >= FirstContactShadowColor && role < FirstReflectionColor;
     }
 
     [[nodiscard]] constexpr ProductShader BaseContactShadowColor(ProductShader role) noexcept
     {
+        if (role >= FirstReflectionColor && role < ProductShader::Count)
+        {
+            role = ReflectionBasePrograms[std::size_t(role) - std::size_t(FirstReflectionColor)];
+        }
         return IsContactShadowColor(role) ?
             ContactShadowBasePrograms[std::size_t(role) - std::size_t(FirstContactShadowColor)] : role;
     }
@@ -227,7 +248,7 @@ namespace Physara::Shader
         return role >= FirstAmbientOcclusionColor && role < FirstContactShadowColor;
     }
 
-    /// @brief 先移除接触派生, 再移除 AO 派生, 得到拥有源程序清单和材质接口的原始角色.
+    /// @brief 按 SSR, 接触, AO 的顺序移除派生层, 取得拥有源程序清单和材质接口的基础角色.
     [[nodiscard]] constexpr ProductShader BaseOpaqueColor(ProductShader role) noexcept
     {
         role = BaseContactShadowColor(role);
@@ -246,10 +267,24 @@ namespace Physara::Shader
             static_cast<std::size_t>(found - AmbientOcclusionBasePrograms.begin()));
     }
 
+    /// @brief 派生自实际 IBL 颜色角色, 包含已经获准的 AO 和接触分支.
+    [[nodiscard]] constexpr ProductShader ReflectionColor(ProductShader base) noexcept
+    {
+        const auto found = std::ranges::find(ReflectionBasePrograms, base);
+        return found == ReflectionBasePrograms.end() ? ProductShader::Count :
+            static_cast<ProductShader>(std::size_t(FirstReflectionColor) + std::size_t(found - ReflectionBasePrograms.begin()));
+    }
+
+    [[nodiscard]] constexpr bool IsReflectionColor(ProductShader role) noexcept
+    {
+        return role >= FirstReflectionColor && role < ProductShader::Count;
+    }
+
     inline constexpr std::size_t ProductShaderCount = static_cast<std::size_t>(ProductShader::Count);
     inline constexpr std::string_view PhysicalLightingField = "PHYSARA_PHYSICAL_LIGHTING";
     inline constexpr std::string_view AmbientOcclusionField = "PHYSARA_SCREEN_AO";
     inline constexpr std::string_view ContactShadowField = "PHYSARA_SCREEN_CONTACT";
+    inline constexpr std::string_view ReflectionField = "PHYSARA_SCREEN_REFLECTION";
     inline constexpr std::string_view IorSpecularField = "PHYSARA_IOR_SPECULAR";
     inline constexpr std::string_view ClearcoatField = "PHYSARA_CLEARCOAT";
     inline constexpr std::string_view SheenField = "PHYSARA_SHEEN";
@@ -388,6 +423,7 @@ namespace Physara::Shader
         std::uint32_t volume = 0;
         std::uint32_t ambientOcclusion = 0;
         std::uint32_t contactShadow = 0;
+        std::uint32_t screenReflection = 0;
         bool operator==(const VariantKey &) const noexcept = default;
     };
 

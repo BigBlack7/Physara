@@ -137,9 +137,10 @@ foreach(program IN LISTS surfacePreviewPrograms)
     physara_add_shader_program(${program} SurfacePreview ../Shaders/Passes/SurfacePreview/${program}.json ../Shaders PRODUCT)
 endforeach()
 physara_add_shader_interface(ScreenSpace Shader/Interface/ScreenSpace.json)
-# 基础级, 降采样和预览只通过指定 mip 的全屏片元配方读写.
+# 全屏角色共用 ScreenSpace 接口. SSR 的两种追踪入口分别读取紧凑表面或 GBuffer, 并共用 Gaussian 程序.
 set(screenImagePrograms ScreenDepthBase ScreenDepthBaseGBuffer ScreenDepthReduce ScreenDepthMipPreview ScreenSurfacePreview
-    ScreenAmbientOcclusion ScreenAmbientOcclusionFilter ScreenAmbientOcclusionPreview ScreenContactShadow)
+    ScreenAmbientOcclusion ScreenAmbientOcclusionFilter ScreenAmbientOcclusionPreview ScreenContactShadow
+    ScreenReflectionTrace ScreenReflectionTraceGBuffer ScreenReflectionGaussian)
 foreach(program IN LISTS screenImagePrograms)
     physara_add_shader_program(${program} ScreenSpace ../Shaders/Passes/ScreenSpace/${program}.json ../Shaders PRODUCT)
 endforeach()
@@ -149,6 +150,7 @@ set(aoProgramsSource "${CMAKE_CURRENT_SOURCE_DIR}/Shader/AmbientOcclusionProgram
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${aoProgramsSource}")
 file(STRINGS "${aoProgramsSource}" aoProgramRows REGEX "^PHYSARA_AO_COLOR")
 set(aoColorPrograms)
+set(reflectionColorPrograms)
 foreach(row IN LISTS aoProgramRows)
     string(REGEX MATCH "^PHYSARA_AO_COLOR[(]([A-Za-z]+), (Forward|Deferred)[)]$" entry "${row}")
     if(NOT entry)
@@ -160,6 +162,12 @@ foreach(row IN LISTS aoProgramRows)
     physara_add_shader_program(${program} StaticForward
         ../Shaders/Passes/${basePass}/${baseProgram}.json ../Shaders PRODUCT)
     list(APPEND aoColorPrograms ${program})
+    # 相同的不透明 IBL 清单也提供独立反射与 AO 加反射, 连续档位使用同一程序.
+    foreach(reflection IN ITEMS ${baseProgram}Ssr ${program}Ssr)
+        physara_add_shader_program(${reflection} StaticForward
+            ../Shaders/Passes/${basePass}/${baseProgram}.json ../Shaders PRODUCT)
+        list(APPEND reflectionColorPrograms ${reflection})
+    endforeach()
 endforeach()
 
 # 接触读项只派生自普通不透明阴影角色. 共用 AO 的配方保留原有间接光结构位.
@@ -176,7 +184,7 @@ foreach(row IN LISTS contactProgramRows)
     set(basePass "${CMAKE_MATCH_3}")
     set(suffixes Contact)
     if(CMAKE_MATCH_1 STREQUAL "_AO")
-        list(APPEND suffixes AoContact)
+        list(APPEND suffixes AoContact ContactSsr AoContactSsr)
     endif()
     foreach(suffix IN LISTS suffixes)
         set(program "${baseProgram}${suffix}")
@@ -203,6 +211,7 @@ add_library(PhysaraRenderer STATIC
     Renderer/Lighting/FroxelGpu.hpp Renderer/Lighting/FroxelGpu.cpp
     Renderer/Lighting/LightVolume.hpp
     Renderer/Lighting/ShadowPlan.hpp Renderer/Lighting/ShadowPlan.cpp
+    Renderer/Lighting/ShadowSampling.hpp Renderer/Lighting/ShadowSampling.cpp
     Renderer/Lighting/ShadowVolumes.hpp Renderer/Lighting/ShadowVolumes.cpp
     Renderer/Lighting/EnvironmentBake.hpp Renderer/Lighting/EnvironmentBake.cpp
     Renderer/Lighting/EnvironmentCache.hpp Renderer/Lighting/EnvironmentCache.cpp
@@ -234,7 +243,7 @@ set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_ANISOTROPY_PROGRAMS "${anis
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_IRIDESCENCE_PROGRAMS "${iridescencePrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_REFRACTION_PROGRAMS "${refractionPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SCREEN_PROGRAMS
-    "${screenSurfacePrograms};${screenImagePrograms};${aoColorPrograms};${contactColorPrograms}")
+    "${screenSurfacePrograms};${screenImagePrograms};${aoColorPrograms};${contactColorPrograms};${reflectionColorPrograms}")
 foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth ForwardDisplay StaticForwardPhysical StaticForwardIbl ForwardSky
         DisplayColorGrading DisplayFxaa DisplayScale StaticShadowDepth StaticCascadePreview
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
@@ -242,7 +251,7 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
         ${surfacePreviewPrograms} ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
          ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms} ${aoColorPrograms}
-         ${contactColorPrograms})
+         ${contactColorPrograms} ${reflectionColorPrograms})
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_PACKAGE" "${${program}Package}")
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_TARGET" "${${program}PackageTarget}")
 endforeach()

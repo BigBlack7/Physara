@@ -42,6 +42,8 @@ PhysaraAsset 使用 Core 的受控读取、SHA-256 和 CPU 作业, 通过私有�
 
 产品从实际 exe 目录解析 Assets, 作业线程在首次有效请求时启动. 从任意工作目录启动时, 资产根和 UI Shader 包位置均以 exe 为基准.
 
+View Settings 的 `Screen space reflections` 控制主 View 的屏幕空间反射。单样本透视 Physical Lighting 在使用环境照明的不透明表面支持 Low（2 像素步长、最多 64 步）和 High（1 像素步长、最多 128 步）。首个兼容提交建立历史，后续帧按已接受的颜色和深度追踪。面板显示当前原因、有效档位、提交及来源票据。正交相机保留请求并继续使用环境反射。旧 v1 文档缺省 Off。 [屏幕效果](Architecture.md#surface-effects)
+
 ## 静态场景文档
 
 正式程序启动时装配空 Scene 和默认主 View. Scene 消费固定的 `ModelVersion`, 提供类型化领域事务、稳定 ID 查找、世界变换和只读记录. EditorSession 在编辑边界通过 `EditScene`、`EditMainView` 和 `ReplayEdit` 应用或重放意图. 通过 `RequestSceneFile` 请求新建、打开、保存或另存, 用 `SceneStatus` 读取未保存版本、路径和操作进度. Runtime 在每个继续运行的 CPU 轮次依次发布资产结果、推进文件工作并提交仍有效的模型实例. [Scene 入口](../Engine/Scene/Scene.hpp) · [会话入口](../Editor/Session/EditorSession.hpp)

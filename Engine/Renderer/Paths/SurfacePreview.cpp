@@ -82,7 +82,7 @@ namespace Physara::Renderer
                     add({ProductShader::ScreenDepthReduce, 0});
                 }
             }
-            if (common && !deferred && !needs.NeedsForwardSurface() && !prepared.aoPlan && !prepared.contactPlan)
+            if (common && !deferred && !needs.NeedsForwardSurface() && !prepared.aoPlan && !prepared.contactPlan && !prepared.reflectionControls)
             {
                 // 任一普通表面计划可供复用. 实际候选失去表面时, 由收尾补办预览等深重画键.
                 for (const auto &draw : prepared.draws)
@@ -100,7 +100,7 @@ namespace Physara::Renderer
 
     std::variant<PreparedSurfacePreview, ForwardFailure> ForwardRenderer::PrepareSurfacePreview(
         const ForwardFrame &frame, const PreparedView &view, SurfacePreviewRequest request,
-        AmbientOcclusionReason aoFallback, bool skipContact) noexcept
+        AmbientOcclusionReason aoFallback, bool skipContact, bool skipReflection) noexcept
     {
         assert(frame.m_Data && frame.m_Data->shaders && m_Resources);
         // 选路已结束. 请求尚未切换时, 只有本轮实际准备的主 View 能决定可读的表面.
@@ -116,6 +116,8 @@ namespace Physara::Renderer
         const bool ao = mode == SurfacePreviewMode::ScreenAo;
         const bool useAo = prepared.aoPlan && aoFallback == AmbientOcclusionReason::None;
         const bool useContact = prepared.contactPlan && !skipContact;
+        const bool capture = !skipReflection && frame.RequestsReflectionCapture(0);
+        const bool trace = capture && frame.TracesReflections(0, useAo, useContact);
         if (ao && !useAo)
         {
             const auto reason = aoFallback == AmbientOcclusionReason::None ? prepared.aoReceipt.reason : aoFallback;
@@ -161,7 +163,7 @@ namespace Physara::Renderer
             }
         }
         if (const auto failure = CheckPreparedAttachmentBytes(prepared, view.layouts, needs, display,
-                                                              true, useAo, useContact))
+                                                              true, useAo, useContact, capture, trace))
         {
             return ForwardFailure{failure->reason, Core::BoundedText("Surface preview exceeds the View attachment budget")};
         }
@@ -187,7 +189,7 @@ namespace Physara::Renderer
         {
             return *failure;
         }
-        if (compact && !useAo && !useContact && !prepared.needs.NeedsForwardSurface() && !prepared.batches.empty())
+        if (compact && !useAo && !useContact && !trace && !prepared.needs.NeedsForwardSurface() && !prepared.batches.empty())
         {
             // 等深重画还需要同一覆盖及等深胜出次序. ABI 就绪只能证明绑定兼容, 几何配对另行核对正式内容.
             const auto mismatch = [&](ProductShader role) -> std::optional<ForwardFailure>

@@ -618,6 +618,7 @@ namespace Physara::Renderer::Detail
         std::shared_ptr<ConstantRow> constants;
         std::optional<StaticAbi::ForwardShadowView> values;
         StaticAbi::ShadowLayersData queryRows{};
+        std::array<float, MaxShadowLayers> casterClipZ{}; ///< 与查询行同次编码, 补画时仍用该层写深度的齐次 Z.
         std::shared_ptr<DrawBuffer> layerRows;
         std::shared_ptr<DrawBuffer> references;
     };
@@ -664,6 +665,15 @@ namespace Physara::Renderer::Detail
         // plan 固定此 View 的控制数据. 接触单开与共用 AO 时的 set 3 不同, 按本次实际读者选布局.
         std::optional<Shader::Generated::ScreenSpace::ContactShadowControls> contactPlan;
         ContactShadowReceipt contactReceipt;
+        // 反射请求在准备时冻结. 旧对和控制量供本次构图使用, 新对由 Runtime 收齐图出口后交给 View.
+        ReflectionReceipt reflectionReceipt;
+        ReflectionProfile reflectionProfile;
+        ReflectionShadowSource reflectionShadowSource;
+        std::optional<ReflectionShadowSampling> reflectionShadows;
+        std::optional<ReflectionHistory> reflectionHistory;
+        std::optional<Shader::Generated::ScreenSpace::ReflectionControls> reflectionControls;
+        // 下标为 2 * contact + ao. Sheen 另需绑定其环境反射贴图.
+        std::array<RHI::BindingLayoutHandle, 4> reflectionLightLayouts, reflectionSheenLayouts;
         std::array<RHI::BindingLayoutHandle, 2> contactLightLayouts; ///< 无 AO, 含 AO.
         std::array<RHI::BindingLayoutHandle, 2> contactSheenLayouts;
         StaticDrawWork blend; ///< 当前 View 独立排序的透明颜色, 借用同一份观察常量和灯光.
@@ -781,6 +791,16 @@ namespace Physara::Renderer::Detail
         ForwardPrograms programs;
         PostProcess::DisplayDevice::ProgramTable display;
         std::uint64_t generation = 1;
+        std::array<std::uint64_t, Shader::ProductShaderCount> changedAt{}; ///< 各产品包最近一次语义换代.
+    };
+
+    /// @brief 磁盘包的拒绝观察. 文件写入后可立即重读, 保留时间戳的替换或临时读失败按限频重试.
+    struct RejectedShaderFile
+    {
+        std::filesystem::path path;
+        std::filesystem::file_time_type written;
+        std::chrono::steady_clock::time_point retryAfter;
+        bool retry{}; ///< 仅在帧前更新, 同帧补备沿用此次决定.
     };
 
     /// @brief 带程序角色的自持诊断. 初始化或全局观察失败时, role 可为 Count.
@@ -789,6 +809,7 @@ namespace Physara::Renderer::Detail
         Shader::ProductShader role;
         Core::BoundedText text;
         std::optional<std::size_t> variant; ///< 原生失败的固定状态槽. 包级拒绝覆盖角色, 源诊断可不涉及槽.
+        std::unique_ptr<RejectedShaderFile> file; ///< 仅活动代从磁盘读取失败的包持有路径与重试时机.
     };
 
     /// @brief 缓存映射只拥有可复用代或本次准备候选. 单线程推进 stamp, 前一帧槽保有退役代.
@@ -889,6 +910,7 @@ namespace Physara::Renderer::Detail
         std::array<RHI::BindingLayoutHandle, 2 * ForwardPerPassLayouts> lightLayouts; ///< 基础和 sheen 的固定配方.
         std::array<RHI::BindingLayoutHandle, 2 * ForwardPerPassLayouts> aoLightLayouts;
         std::array<std::array<RHI::BindingLayoutHandle, 2 * ForwardPerPassLayouts>, 2> contactLightLayouts;
+        std::array<std::array<RHI::BindingLayoutHandle, 2 * ForwardPerPassLayouts>, 4> reflectionLightLayouts;
         std::array<RHI::BindingLayoutHandle, Shader::RefractionProgramCount> refractionLightLayouts;
         RHI::BindingLayoutHandle froxelViewLayout; ///< 首次需要 Froxel Pipeline 时准备, 同设备各代共用.
         RHI::BindingLayoutHandle deferredSurfaceLayout; ///< 屏幕常量和最终表面采样, 同设备各代共用.
@@ -986,9 +1008,9 @@ namespace Physara::Renderer::Detail
     /// @brief 获取同一普通 View 实际使用的几何颜色键.
     [[nodiscard]] ShaderPipelineRequest OpaqueColorShader(const ForwardFrameData &frame, const DrawRecord &draw)
         noexcept;
-    /// @brief 从同一批首及选定照明配方取得只读等深的 AO 颜色角色.
+    /// @brief 从批首和已选受光配方派生只读等深的颜色角色, 各屏幕输入按本次实际读者组合.
     [[nodiscard]] ShaderPipelineRequest ScreenColorShader(const ForwardFrameData &frame,
-        const DrawRecord &draw, bool ao, bool contact) noexcept;
+        const DrawRecord &draw, bool ao, bool contact, bool reflection = false) noexcept;
     /// @brief 从有效策略的间接参数、覆盖输入、屏幕常量和 CPU Froxel 推导分配及写入需求.
     [[nodiscard]] OpaqueResourceDemand OpaqueRequirements(const ForwardDevice &device, const ForwardFrameData &frame,
         const PreparedView &view, bool coreLighting, LightingProgram program) noexcept;

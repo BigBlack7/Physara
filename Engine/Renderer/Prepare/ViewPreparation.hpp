@@ -79,19 +79,29 @@ namespace Physara::Renderer
         DispersionQuality requestedDispersion = DispersionQuality::Rgb; ///< 与文档代同轮冻结, 失败也保留请求.
         AmbientOcclusionSettings requestedAo; ///< 与普通颜色共用的冻结请求, 实际档位由路径准入决定.
         ContactShadowQuality requestedContactShadows = ContactShadowQuality::Off; ///< 随 documentRevision 冻结, 判定主灯需等该路的阴影组获准.
+        ReflectionQuality requestedReflections = ReflectionQuality::Off; ///< 随主或离屏 View 的文档代冻结.
         ViewLayouts layouts; ///< 同一相机的两次像素适配. 裁剪和抖动使用 render, 场景显示与命中使用 display.
+        std::optional<ReflectionHistory> reflectionHistory; ///< 同一 View 的最近完整对, 随本轮准备保活.
+        bool previousColorUsedAo{}, previousColorUsedContact{}; ///< 同场景上次颜色的组合, 用于无历史时预备 SSR 程序.
         SceneFrame scene;
         std::span<const std::uint32_t> primitives;
         std::span<const std::uint32_t> lights;
         double cullingSeconds{}; ///< 主可见几何和灯的筛选用时. 阴影拟合在计时结束后运行.
         const ShadowPlan *shadows{}; ///< 与 scene 同轮的 CPU 计划, 借用持有它的 ViewWork.
         ShadowPlanStatistics shadowStatistics; ///< 规划不可用时仍保留本轮身份及原因.
+        ReflectionShadowSource shadowSource; ///< 普通规划的请求, 能力及接收范围, 随颜色候选按值传递.
         ShadowDiagnostic shadowDiagnostic; ///< 冻结的会话请求, 可与实际准入结果不同.
         const ShadowLightPlan *previewShadow{}; ///< 请求的诊断灯组获准且有可见 OPAQUE/MASK 接收候选时, 借用该组.
         std::optional<ShadowDepthSet> acceptedShadowDepth; ///< 此 View 原本接受的存储, Forward 对照实际消耗确认可重用性.
         const FroxelLightLists *froxels{}; ///< 同轮工作集, 借用至所属 ViewWork 再次准备或销毁.
         FroxelStatus froxelStatus = FroxelStatus::NotRequested; ///< 候选不可用时仍可消费正常 View 的完整灯集.
         std::optional<FroxelPreparationStatistics> froxelStatistics; ///< 为本次请求按值保存, 可在工作区复用后读取.
+
+        /// @brief 比较两套配置在前后接收位姿的实际阴影. 读不到等价结果时只放弃本次反射前驱.
+        /// @pre old 与本次普通颜色的 View, 静态场景版本, 栅格和镜头已经匹配.
+        /// @param sampling 本次普通颜色拟采用的逐层查询摘要. 为空说明该颜色没有影图读者.
+        [[nodiscard]] bool MatchesReflectionShadows(const ReflectionHistory &old,
+            const std::optional<ReflectionShadowSampling> &sampling) const noexcept;
 
         /// @brief 有效诊断只返回选中组. 普通受光返回全部准入组, 其余分支返回空区间.
         /// @note 返回值借用此轮 ViewWork 持有的计划, 调用者在工作区再次准备前消费.

@@ -27,6 +27,9 @@ namespace Physara::Editor::Detail
     /// @brief v1 接触阴影字段的稳定值. Off 写入时省略, 读取仍接受显式 off.
     inline constexpr std::array<std::string_view, 3> DocumentContactShadowQualities{"off", "low", "high"};
     static_assert(DocumentContactShadowQualities.size() == std::size_t(Renderer::ContactShadowQuality::High) + 1);
+    /// @brief v1 的反射请求名称, 运行时状态不参与编码.
+    inline constexpr std::array<std::string_view, 3> DocumentReflectionQualities{"off", "low", "high"};
+    static_assert(DocumentReflectionQualities.size() == std::size_t(Renderer::ReflectionQuality::High) + 1);
 
     /// @brief v1 的 textures 对象按材质槽寻址. 下标与 Scene 的稀疏覆盖数组一致.
     inline constexpr std::array<std::string_view, Scene::MaterialSlotCount> DocumentTextureSlots{

@@ -85,12 +85,16 @@ namespace Physara::Renderer::Detail
 
     /// @brief 按颜色角色补充实际的屏幕读项. names 借用至本轮反射检查结束.
     static Shader::ExpectedActiveResources ScreenColorResources(Shader::ExpectedActiveResources lighting,
-        ProductShader role, std::array<std::string_view, 12> &names) noexcept
+        ProductShader role, std::array<std::string_view, 13> &names) noexcept
     {
         auto end = std::ranges::copy(lighting.names, names.begin()).out;
         if (Shader::IsAmbientOcclusionColor(role))
         {
             *end++ = "screenAo";
+        }
+        if (Shader::IsReflectionColor(role))
+        {
+            *end++ = "screenReflection";
         }
         if (Shader::IsContactShadowColor(role))
         {
@@ -108,7 +112,7 @@ namespace Physara::Renderer::Detail
         static constexpr std::array<std::string_view, 6> Surface{
             "deferredView", "gBufferG0", "gBufferG1", "gBufferG2", "gBufferG3", "gBufferDepth"};
         const auto lighting = OpaqueProgramResources(Shader::BaseOpaqueColor(role)).front();
-        std::array<std::string_view, 12> screenResources{};
+        std::array<std::string_view, 13> screenResources{};
         const std::array expected{
             Shader::ExpectedActiveResources{Stage::Vertex, 0, {}},
             Shader::ExpectedActiveResources{Stage::Vertex, 1, {}},
@@ -185,10 +189,11 @@ namespace Physara::Renderer::Detail
     static constexpr std::array<MaterialSampleNames, 1> RefractionSamples{{
         {"refractionBackground", "refractionSampler"}}};
 
-    /// @brief 每张图及其 sampler 只允许出现在本槽的实际 IR 采样对中.
+    /// @brief 从片元 IR 的实际采样对核对指定图像使用的 sampler.
+    /// @param sharedSampler 为真时其它图像也可使用此 sampler, 例如 DFG 与环境反射共用线性过滤.
     /// @pre 已核对 samples 中标明的资源都是此角色的活动片元资源.
     static std::optional<Shader::Failure> CheckMaterialSamplePairs(const Shader::ShaderModule &fragment,
-        std::string_view program, std::span<const MaterialSampleNames> samples) noexcept
+        std::string_view program, std::span<const MaterialSampleNames> samples, bool sharedSampler = false) noexcept
     {
         const auto address = [&](std::string_view name)
         {
@@ -205,7 +210,7 @@ namespace Physara::Renderer::Detail
                 // 正确配对和交叉配对可能同时活跃. 即使已找到本槽, 仍须检查余下的采样操作.
                 const bool sameImage = pair.image == image;
                 const bool sameSampler = pair.sampler == sampler;
-                if (sameImage != sameSampler)
+                if ((sameImage && !sameSampler) || (!sharedSampler && sameSampler && !sameImage))
                 {
                     found = false;
                     break;
@@ -225,6 +230,18 @@ namespace Physara::Renderer::Detail
             }
         }
         return std::nullopt;
+    }
+
+    // SSR 只可配已有的环境 sampler. DFG 和环境图也使用该 sampler, 须允许这些独立配对.
+    static std::optional<Shader::Failure> CheckReflectionSampling(const Shader::ShaderPackage &package, ProductShader role) noexcept
+    {
+        if (!Shader::IsReflectionColor(role))
+        {
+            return std::nullopt;
+        }
+        static constexpr std::array<MaterialSampleNames, 1> samples{{{"screenReflection", "environmentSampler"}}};
+        const auto fragment = std::ranges::find(package.modules, Shader::Stage::Fragment, &Shader::ShaderModule::stage);
+        return CheckMaterialSamplePairs(*fragment, package.productName, samples, true);
     }
 
     /// @brief 按已确认的块布局核对两个字段是否经片元输出使用.
@@ -263,20 +280,24 @@ namespace Physara::Renderer::Detail
     /// @brief 用各角色的附件位置与绑定配方核对包中已验证的活动反射.
     /// 冷包在创建设备程序前检查. 热重载在建立候选表前检查全部角色, 包括本帧没有绘制的角色.
     static std::optional<Shader::Failure> CheckStaticForwardResources(const Shader::ShaderPackage &package,
-                                                                    ProductShader role) noexcept
+                                                                    ProductShader colorRole) noexcept
     {
-        if (IsDeferredLighting(role))
+        if (IsDeferredLighting(colorRole))
         {
-            return CheckDeferredResources(package, role);
+            if (const auto failure = CheckDeferredResources(package, colorRole))
+            {
+                return failure;
+            }
+            return CheckReflectionSampling(package, colorRole);
         }
-        const auto colorRole = role;
-        role = Shader::BaseOpaqueColor(role);
+        // 基础角色确定材质与几何接口. 片元的屏幕读项及其 sampler 配对仍用完整颜色角色核对.
+        const auto role = Shader::BaseOpaqueColor(colorRole);
         auto groups = OpaqueProgramResources(role);
-        std::array<std::string_view, 12> screenResources{};
+        std::array<std::string_view, 13> screenResources{};
         Shader::ExpectedActiveResources screenGroup{};
         if (Shader::IsScreenColor(colorRole))
         {
-            // 基础角色决定材质与 Froxel 输入. 只有片元的 PerPass 组增加本角色读取的可见性纹理.
+            // 基础角色决定材质与 Froxel 输入. 派生角色另在片元 PerPass 组读取可见性或过滤后的反射.
             screenGroup = ScreenColorResources(groups.front(), colorRole, screenResources);
             groups = std::span(&screenGroup, 1);
         }
@@ -538,7 +559,7 @@ namespace Physara::Renderer::Detail
                                                     &Shader::ShaderModule::stage);
             return CheckMaterialSamplePairs(*fragment, package.productName, RefractionSamples);
         }
-        return std::nullopt;
+        return CheckReflectionSampling(package, colorRole);
     }
 
     /// @brief 核对深度或混合 MRT 的精确片元配方, 包括整数采样及预览色输出. 未选中的热包也须通过.
@@ -590,7 +611,7 @@ namespace Physara::Renderer::Detail
         using Stage = Shader::Stage;
         using Kind = Shader::ResourceKind;
         const auto inputs = ScreenImageInputs(role);
-        std::array<std::string_view, 7> names{};
+        std::array<std::string_view, 10> names{};
         std::size_t size = 0;
         if (inputs.controls)
         {
@@ -620,6 +641,12 @@ namespace Physara::Renderer::Detail
         {
             names[size++] = "contactControls";
         }
+        if (inputs.reflectionHistory)
+        {
+            names[size++] = "reflectionControls";
+            names[size++] = "historyColor";
+            names[size++] = "historyDepth";
+        }
         const std::array expected{Shader::ExpectedActiveResources{Stage::Vertex, 0, {}},
             Shader::ExpectedActiveResources{Stage::Fragment, 0, std::span(names).first(size)}};
         if (const auto failure = Shader::CheckActiveResources(package, expected))
@@ -639,7 +666,7 @@ namespace Physara::Renderer::Detail
             {
                 const auto kind = resource.name == "screenFlags" ? Kind::Texture2DUInt :
                     (resource.name == "screenControls" || resource.name == "aoControls" ||
-                     resource.name == "contactControls") ?
+                     resource.name == "contactControls" || resource.name == "reflectionControls") ?
                         Kind::ConstantBuffer : Kind::Texture2D;
                 if (resource.set != 0 || resource.kind != kind)
                 {
@@ -721,15 +748,21 @@ namespace Physara::Renderer::Detail
         {
             // 打开、长度和包内容检查针对该角色共用的磁盘输入. 内存不足和系统失败仍结束本次推进.
             const bool rejectsRole = failure->code != ErrorCode::OutOfMemory && failure->code != ErrorCode::SystemFailure;
-            return ProductProgramFailure{*failure, rejectsRole};
+            return ProductProgramFailure{*failure, rejectsRole, rejectsRole ? path : std::filesystem::path{}};
         }
-        return create(std::get<Shader::ShaderPackage>(loaded));
+        auto result = create(std::get<Shader::ShaderPackage>(loaded));
+        if (auto *failure = std::get_if<ProductProgramFailure>(&result); failure && failure->rejectsRole)
+        {
+            failure->coldFile = path;
+        }
+        return result;
     }
 
     /// @brief CPU 包级准入已拒绝该角色的程序. 更换固定状态槽无法修复同一个包.
     struct ShaderPackageRejection
     {
         Core::BoundedText description;
+        std::filesystem::path coldFile;
     };
 
     void RejectProductProgram(std::string_view roleName, const ProductProgramFailure &failure)
@@ -739,7 +772,7 @@ namespace Physara::Renderer::Detail
         description.Append(failure.cause.context.description.View());
         if (failure.rejectsRole)
         {
-            throw ShaderPackageRejection{description};
+            throw ShaderPackageRejection{description, failure.coldFile};
         }
         throw ForwardFailure{ViewSettingReason::ScenePipelineUnavailable, description};
     }
@@ -866,14 +899,23 @@ namespace Physara::Renderer::Detail
     static std::optional<ShaderPipelineRequest> NextMissing(const ShaderDemand &demand,
         const ForwardShaderGeneration &generation, std::span<const ShaderPreparationFailure> rejected = {}) noexcept
     {
-        std::optional<ShaderPipelineRequest> optional;
+        std::optional<ShaderPipelineRequest> optional, retry;
         for (const auto &program : Shader::ProductPrograms())
         {
             for (std::size_t variant = 0; variant < GeometryPipelineSlots; ++variant)
             {
                 const ShaderPipelineRequest key{program.key.role, variant};
-                if (demand.Contains(key) && !FindPipeline(generation, key) && !FindFailure(rejected, key))
+                if (demand.Contains(key) && !FindPipeline(generation, key))
                 {
+                    if (const auto *failure = FindFailure(rejected, key))
+                    {
+                        // 冷包复探使用其它新需求满足后的剩余额度, 等待期间继续交付原拒绝原因.
+                        if (!retry && failure->file && failure->file->retry)
+                        {
+                            retry = key;
+                        }
+                        continue;
+                    }
                     if (demand.Required(key))
                     {
                         return key;
@@ -885,7 +927,7 @@ namespace Physara::Renderer::Detail
                 }
             }
         }
-        return optional;
+        return optional ? optional : retry;
     }
 
     // 按 RHI Pipeline 句柄指向的对象去重, 将 Active, 候选及仍被帧持有的旧代合计为设备占用.
@@ -1054,6 +1096,11 @@ namespace Physara::Renderer::Detail
             }
             else if (candidate->programs.ProgramContent(role) != hash)
             {
+                const auto &previous = device.activePackages[std::size_t(role)];
+                if (!previous || previous->contentHash != hash)
+                {
+                    candidate->changedAt[std::size_t(role)] = active.generation + 1;
+                }
                 candidate->programs.ReplaceProgram(role);
             }
         }
@@ -1239,8 +1286,16 @@ namespace Physara::Renderer::Detail
             ObserveShaderRequest(*this, request, std::move(result));
             // 只在新的帧前轮次重算退出计划的错误. 同帧的补备不撤销首轮失败的键或额度.
             std::erase_if(activeFailures, [&](const auto &failure) {
-                return failure.variant ? !shaderDemand.Contains({failure.role, *failure.variant}) :
-                                         !shaderDemand.ContainsRole(failure.role);
+                const bool demanded = failure.variant ? shaderDemand.Contains({failure.role, *failure.variant}) :
+                                                        shaderDemand.ContainsRole(failure.role);
+                if (demanded && failure.file)
+                {
+                    // 文件写入时间改变可提前重读. 保留时间戳的包替换由单调时钟触发重试, 等待期间沿用已有拒绝.
+                    std::error_code error;
+                    failure.file->retry = std::filesystem::last_write_time(failure.file->path, error) != failure.file->written ||
+                                          PrepareClock::now() >= failure.file->retryAfter;
+                }
+                return !demanded;
             });
             if (candidateInput && sourceFailure && sourceFailure->variant)
             {
@@ -1294,14 +1349,20 @@ namespace Physara::Renderer::Detail
                 using Failures = std::span<const ShaderPreparationFailure>;
                 while ((key = NextMissing(shaderDemand, generation, active ? Failures{activeFailures} : Failures{})))
                 {
-                    if (ReuseLivePipeline(*this, generation, packages, other, *key))
+                    const bool reused = ReuseLivePipeline(*this, generation, packages, other, *key);
+                    if (!reused && (statistics.started >= statistics.budget || statistics.inCache >= statistics.cacheLimit))
+                    {
+                        return;
+                    }
+                    if (active && !activeFailures.empty())
+                    {
+                        // 只有真正重试这一角色才替换旧首因. 额度耗尽时下帧仍能查询同一拒绝.
+                        std::erase_if(activeFailures, [&](const auto &failure) { return failure.role == key->role && failure.file; });
+                    }
+                    if (reused)
                     {
                         ++statistics.nativeHits;
                         continue;
-                    }
-                    if (statistics.started >= statistics.budget || statistics.inCache >= statistics.cacheLimit)
-                    {
-                        return;
                     }
                     const NativePreparationStep step(statistics);
                     try
@@ -1323,7 +1384,14 @@ namespace Physara::Renderer::Detail
                         }
                         // 包准入失败发生在原生创建前. 记录角色首因后, 剩余额度继续服务其它角色.
                         assert(activeFailures.size() < activeFailures.capacity());
-                        activeFailures.push_back({key->role, error.description, std::nullopt});
+                        std::unique_ptr<RejectedShaderFile> file;
+                        if (!error.coldFile.empty())
+                        {
+                            std::error_code ec;
+                            file = std::make_unique<RejectedShaderFile>(error.coldFile,
+                                std::filesystem::last_write_time(error.coldFile, ec), PrepareClock::now() + std::chrono::seconds{1});
+                        }
+                        activeFailures.push_back({key->role, error.description, std::nullopt, std::move(file)});
                         continue;
                     }
                     ++statistics.nativeCreated;

@@ -46,6 +46,8 @@
 
 `filament-display` 保留固定快照 `filament/src/ToneMapper.cpp` 的标量 ACESToneMapper 和 `ColorSpaceUtils.h/.cpp` 的必要矩阵、Oklab 变换和目标色域求交. 向量和矩阵运算由现有 GLM 提供. 适配入口固定单位亮度倍率、中性设置和线性 Rec.709 输出, 由 Renderer 生成查表数据. 保留 Apache-2.0 许可及色域映射的 MIT 声明. [ACESToneMapper](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ToneMapper.cpp#L377) · [色域映射](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ColorSpaceUtils.cpp#L263)
 
+屏幕反射采用该快照引用的 McGuire 与 Mara (2014) 齐次屏幕空间步进。Physara 按当前 Reverse-Z 深度求交，用前一张配对 D32 核对重投影，并对预乘反射图执行可分离 Gaussian 过滤。追踪 Shader 保留完整 BSD 二条款版权与许可声明。 [Physara 实现与许可](../Shaders/ScreenSpace/ReflectionTrace.glsl) · [固定的上游实现](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/shaders/src/surface_light_reflections.fs)
+
 FXAA 取同一快照 `filament/src/materials/antiAliasing/fxaa/fxaa.fs` 的 opaque PC Console/G3D 分支及 `fxaa.mat` 的锐度和阈值. Physara Shader 用有效矩形限制取样, 线性 RGB 负责混合, A 通道传递感知亮度. 上游 G3D 和 NVIDIA 声明保留在移植文件内. [FXAA 适配](../Shaders/PostProcess/DisplayFxaa.frag) · [固定 FXAA 来源](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/materials/antiAliasing/fxaa/fxaa.fs)
 
 ## GLAD 生成来源

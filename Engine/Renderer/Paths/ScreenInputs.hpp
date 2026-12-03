@@ -1,7 +1,8 @@
 #pragma once
 
 /// @file
-/// @brief 声明同图的深度层级, SAO, 主方向光接触追踪及表面预览. 局部纹理按有效矩形与画布片元配对.
+/// @brief 从当前不透明表面声明深度层级, SAO, 接触阴影及表面预览. 透视反射还读取同一 View 的历史配对出口.
+/// 局部效果纹理从有效矩形原点寻址, 历史颜色和 D32 则保留完整渲染画布.
 
 #include "Forward.hpp"
 
@@ -16,6 +17,7 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] ViewExtent ScreenMipExtent(ViewExtent extent, std::uint32_t mip) noexcept;
 
     /// @brief 将普通屏幕效果的精确深度前缀合并到已有读者需求.
+    /// @param contact 为真时至少保留基础级. 接触追踪与 SSR 都读取这个精确深度.
     [[nodiscard]] ViewResourceNeeds WithScreenEffects(ViewResourceNeeds needs,
         std::optional<std::uint32_t> aoMip, bool contact) noexcept;
 
@@ -31,6 +33,7 @@ namespace Physara::Renderer::Detail
         TextureId visibility; ///< 过滤或预览实际读取的可见性图版本.
         BufferId uploadedControls; ///< 为空时创建普通屏幕常量, 否则读取已声明版本.
         std::uint32_t controlSlot{};
+        TextureId historyColor, historyDepth; ///< 同一接受票据的透明前颜色与深度.
     };
 
     /// @brief 声明全屏读取及拥有其常量的图上传. 所有输入与 Pipeline 在本次图存活期内有效.
@@ -43,6 +46,18 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] GraphResult<DepthHierarchyOutput> AddDepthHierarchy(RenderGraph &graph,
         std::vector<GraphUpload> &uploads, const SurfaceOutput &surface, ViewImageRect rect,
         std::uint32_t highestMip, std::optional<std::uint32_t> viewMip, const ForwardPrograms &programs);
+
+    /// @brief 固定 Gaussian 校准所需的可读层数, 包含局部追踪的基础级.
+    [[nodiscard]] std::uint32_t ReflectionMipCount(ViewExtent extent) noexcept;
+    /// @brief 编码当前到历史的相对变换和曝光比. 无法以 GPU 精度表示时返回空.
+    /// @pre 两个相机来自可配对的透视渲染栅格. 各自的采样投影已经带有生产时的 jitter.
+    [[nodiscard]] std::optional<Shader::Generated::ScreenSpace::ReflectionControls> PlanReflections(
+        const ForwardWorkingSource &source, const CameraSnapshot &history, ReflectionQuality quality) noexcept;
+    /// @brief 显式导入同一 View 的历史并写出当前预乘 RGBA 的基础级.
+    /// @pre 当前表面与深度层级配对, 历史颜色和 D32 来自同一已接受提交. 返回的版本属于本图.
+    [[nodiscard]] GraphResult<TextureId> AddReflectionTrace(RenderGraph &graph, std::vector<GraphUpload> &uploads,
+        const SurfaceOutput &surface, const DepthHierarchyOutput &hierarchy, const ReflectionHistory &history,
+        const Shader::Generated::ScreenSpace::ReflectionControls &plan, TextureId target, const ForwardPrograms &programs);
 
     /// @brief 冻结一组可通过 Shader ABI 表达的实际采样和过滤参数.
     struct AmbientOcclusionPlan

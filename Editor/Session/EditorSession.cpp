@@ -704,6 +704,13 @@ namespace Physara::Editor
                     state.editError = EditMainView(intent.scene, *view, std::move(requests));
                 }
             }
+            if (view && workspace.reflections && workspace.reflections->view == view->Id())
+            {
+                const auto &intent = *workspace.reflections;
+                auto requests = view->DocumentRequests();
+                requests.screenSpaceReflections = intent.quality;
+                state.editError = EditMainView(intent.scene, *view, std::move(requests));
+            }
             if (view && workspace.contactShadows && workspace.contactShadows->view == view->Id())
             {
                 const auto &intent = *workspace.contactShadows;

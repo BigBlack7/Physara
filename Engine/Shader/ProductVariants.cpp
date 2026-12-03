@@ -413,6 +413,12 @@ namespace Physara::Shader
          "Passes/ScreenSpace/ScreenAmbientOcclusionPreview.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/AmbientOcclusionPreview.frag"},
         {{ProductShader::ScreenContactShadow}, "ScreenContactShadow", "ScreenSpace", "Passes/ScreenSpace/ScreenContactShadow.json",
          "Passes/Forward/Display.vert", "Passes/ScreenSpace/ContactShadow.frag"},
+        {{ProductShader::ScreenReflectionTrace}, "ScreenReflectionTrace", "ScreenSpace",
+         "Passes/ScreenSpace/ScreenReflectionTrace.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/ReflectionTrace.frag"},
+        {{ProductShader::ScreenReflectionTraceGBuffer}, "ScreenReflectionTraceGBuffer", "ScreenSpace",
+         "Passes/ScreenSpace/ScreenReflectionTraceGBuffer.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/ReflectionTraceGBuffer.frag"},
+        {{ProductShader::ScreenReflectionGaussian}, "ScreenReflectionGaussian", "ScreenSpace",
+         "Passes/ScreenSpace/ScreenReflectionGaussian.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/ReflectionGaussian.frag"},
     }};
 
     static constexpr auto Programs = []
@@ -447,6 +453,18 @@ namespace Physara::Shader
 #include "ContactShadowPrograms.inc"
 #undef PHYSARA_CONTACT_COLOR_AO
 #undef PHYSARA_CONTACT_COLOR
+        // 从已经登记的颜色角色复制完整配方, 保留其材质, Froxel, AO 和接触位.
+        const auto addReflection = [&](ProductShader role, ProductShader base, std::string_view name)
+        {
+            auto program = programs[std::size_t(base)];
+            program.key.role = role;
+            program.key.screenReflection = 1;
+            program.name = name;
+            programs[std::size_t(role)] = program;
+        };
+#define PHYSARA_REFLECTION_COLOR(Name) addReflection(ProductShader::Name##Ssr, ProductShader::Name, #Name "Ssr");
+#include "ReflectionPrograms.inc"
+#undef PHYSARA_REFLECTION_COLOR
         return programs;
     }();
 
@@ -503,6 +521,7 @@ namespace Physara::Shader
             std::pair{PhysicalLightingField, &VariantKey::physicalLighting},
             std::pair{AmbientOcclusionField, &VariantKey::ambientOcclusion},
             std::pair{ContactShadowField, &VariantKey::contactShadow},
+            std::pair{ReflectionField, &VariantKey::screenReflection},
             std::pair{IorSpecularField, &VariantKey::iorSpecular},
             std::pair{ClearcoatField, &VariantKey::clearcoat},
             std::pair{SheenField, &VariantKey::sheen}, std::pair{AnisotropyField, &VariantKey::anisotropy},

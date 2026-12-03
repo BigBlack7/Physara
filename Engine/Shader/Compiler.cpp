@@ -286,6 +286,8 @@ namespace Physara::Shader
                     std::to_string(approved.ambientOcclusion));
             require("requested PHYSARA_SCREEN_CONTACT", std::to_string(requested.contactShadow),
                     std::to_string(approved.contactShadow));
+            require("requested PHYSARA_SCREEN_REFLECTION", std::to_string(requested.screenReflection),
+                    std::to_string(approved.screenReflection));
         }
     }
 
@@ -311,6 +313,10 @@ namespace Physara::Shader
                         if (IsAmbientOcclusionColor(request.variant->role))
                         {
                             program.defines.emplace(std::string(AmbientOcclusionField), 1u);
+                        }
+                        if (IsReflectionColor(request.variant->role))
+                        {
+                            program.defines.emplace(std::string(ReflectionField), 1u);
                         }
                         if (IsContactShadowColor(request.variant->role))
                         {

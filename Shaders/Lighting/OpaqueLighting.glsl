@@ -24,12 +24,26 @@ struct ScreenLighting
 
 const ScreenLighting NoScreenLighting = ScreenLighting(1.0, 0.0, vec3(0.0));
 
-// AO 的局部栅格从有效矩形起点计. 普通颜色的裁剪保证片元在此范围内.
-ScreenLighting ReadScreenLighting(vec2 fragmentPixel)
+// AO 与 SSR 从有效矩形的局部原点寻址. 反射先在本像素的基础级确认命中, 再按感知粗糙度和视深过滤.
+ScreenLighting ReadScreenLighting(vec2 fragmentPixel, float roughness, float viewDepth)
 {
     ScreenLighting screen = NoScreenLighting;
 #ifdef PHYSARA_SCREEN_AO
     screen.ao = texelFetch(screenAo, ivec2(fragmentPixel) - ivec2(perView.renderRect.xy), 0).r;
+#endif
+#ifdef PHYSARA_SCREEN_REFLECTION
+    ivec2 local = ivec2(fragmentPixel) - ivec2(perView.renderRect.xy);
+    const float limit = sqrt(0.5);
+    if (roughness < limit && viewDepth > 0.0 && texelFetch(sampler2D(screenReflection, environmentSampler), local, 0).a > 0.0)
+    {
+        float lod = max(0.0, (2.0 * log2(roughness) - log2(viewDepth) + perView.reflectionLodOffset) * 0.8614);
+        vec2 uv = (vec2(local) + 0.5) / vec2(perView.renderRect.zw);
+        vec4 filtered = textureLod(sampler2D(screenReflection, environmentSampler), uv, lod);
+        // 预乘辐亮度和用来扣减环境镜面的权重必须一起衰减.
+        filtered *= 1.0 - smoothstep(0.60, limit, roughness);
+        screen.reflectionConfidence = filtered.a;
+        screen.preExposedReflection = filtered.rgb;
+    }
 #endif
     return screen;
 }

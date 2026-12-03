@@ -31,7 +31,7 @@
 
 ### Requirement: Evaluate the configured environment in the current working color domain
 
-环境照明 SHALL 用同一环境逆旋转变换 SH9 的着色法线与镜面查询方向，并按匹配烘焙 profile 的过滤后感知粗糙度选择有效 mip。间接漫反射 SHALL 使用共享漫反射色和 `1−E`，镜面 SHALL 使用预滤波环境及 `E×C`。缺席的材质或屏幕遮蔽 SHALL 提供单位可见性，材质 AO SHALL 只调制间接照明。颜色合成 SHALL 保留直接光和自发光的各自贡献。间接光和天空在求值得到的线性 HDR 中各应用一次源标定倍率、环境强度和当帧预曝光。
+环境照明 SHALL 用同一环境逆旋转变换 SH9 的着色法线与镜面查询方向，并按匹配烘焙 profile 的过滤后感知粗糙度选择有效 mip。间接漫反射 SHALL 使用共享漫反射色和 `1−E`，环境镜面分量 SHALL 使用预滤波环境及 `E×C`。缺席的材质或屏幕遮蔽 SHALL 提供单位可见性，材质 AO SHALL 只调制间接照明。颜色合成 SHALL 保留直接光和自发光的各自贡献。来自环境贴图的间接光和天空在求值得到的线性 HDR 中各应用一次源标定倍率、环境强度和当帧预曝光。
 
 正常单样本 Physical Lighting 的合格 OPAQUE/MASK 片元 SHALL 从已配对的本 View 不透明光照输入取得屏幕可见性。共享间接光入口 SHALL 使用一次 `min(materialAo, screenAo)`。现有多反弹漫反射可见性和各间接镜面波瓣可见性 SHALL 各按自己的模型使用这个合并值。直接光及 shadow map 可见性、自发光、Unlit 与天空 SHALL 独立于屏幕 AO。BLEND 与 Refractive 的自身着色 SHALL 使用单位屏幕可见性。合成或折射采样仍可读到已经完成间接遮蔽的背景辐亮度。
 
@@ -172,3 +172,19 @@ RGB 质量的每个波段 SHALL 以本波段出口、方向和粗糙度分别决
 
 - **WHEN** 同一 RGB 体积片元的一个波段取得可辨的背景，另一个投影被前景遮挡或移出矩形，另有靠边的粗糙取样。使用有色定向照明环境，切换该环境并增加一档曝光
 - **THEN** 可用分量保留自己的屏幕贡献，遮挡或越界的分量取得其方向对应的环境值，边缘分量以自己的有效范围混合。关闭环境只移除相应退路份额，单档曝光变化使所有可表示的透射差值按当轮比例变化
+
+### Requirement: Replace only the eligible isotropic base environment reflection
+
+三条不透明路径及其合格受光扩展 SHALL 在相同单位、曝光及基底模型下混合过滤的屏幕入射量和环境镜面。设过滤输入为预曝光预乘 RGB 和权重 A，基底镜面 SHALL 等于 `EnvBase × (1−A) + RGB × BaseResponse`。EnvBase 已包含环境标定，BaseResponse 为该基底实际使用的 DFG 与能量补偿；基底镜面 AO 和上层衰减在两项上按相同合同各应用一次。RGB 已含置信度及当前预曝光。环境强度和源标定只作用于环境来源。没有有效屏幕输入时交付匹配的完整环境响应。
+
+合格的 IOR/specular、薄膜、清漆和 Sheen 材质 SHALL 按片元实际基底使用这个结果。独立的清漆和 Sheen 环境项保有自己的法线、权重和强度。活动各向异性基底保留其 bent-reflection 环境近似；实际退回各向同性的纹素可按其资格参与。直接光、阴影、间接漫反射、自发光与天空沿原合同求值。Refractive 和 BLEND 自身着色使用中性 SSR，它们可看到已受反射影响的本帧不透明背景。
+
+#### Scenario: Resolve partial confidence on a layered isotropic base
+
+- **WHEN** 可区分的环境和屏幕有色入射共同照亮带清漆或 Sheen 的各向同性基底，在三条路径上读取同一实际表面的部分置信度样点及匹配 Off 对照
+- **THEN** HDR 的基底变化符合上述一次加权及衰减，独立上层环境项保有原响应。用环境强度不同且各自已建立历史的发光目标对照时，屏幕来源的发光贡献仍只按该次曝光换算。
+
+#### Scenario: Preserve fallback lobes and independent transparent shading
+
+- **WHEN** 同一图中含有效各向异性、退回各向同性的纹素、Unlit 遮挡和后段透明，并有合法 SSR 命中
+- **THEN** 获准纹素可改变基底环境镜面。各向异性基底、Unlit 自身颜色和透明自身的着色仍符合各自独立对照；Unlit 可向另一合法反射提供有覆盖的辐亮度。
