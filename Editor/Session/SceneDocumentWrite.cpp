@@ -315,6 +315,10 @@ namespace Physara::Editor::Detail
                 {"enabled", ao.enabled}, {"quality", DocumentAoQualities[std::size_t(ao.quality)]},
                 {"radiusMeters", ao.radiusMeters}, {"biasMeters", ao.biasMeters}, {"intensity", ao.intensity}};
         }
+        if (view.contactShadows != Renderer::ContactShadowQuality::Off)
+        {
+            mainView["requested"]["contactShadows"] = DocumentContactShadowQualities[std::size_t(view.contactShadows)];
+        }
         CountValues(mainView, remaining);
         append("\n],\"mainView\":");
         append(mainView.dump());

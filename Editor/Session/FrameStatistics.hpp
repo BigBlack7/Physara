@@ -97,6 +97,15 @@ namespace Physara::Editor
         std::optional<Renderer::RenderedShadows> work;
     };
 
+    /// @brief 某路普通颜色接受的接触工作. 准备中的请求及诊断不替换该条事实.
+    struct AcceptedViewContactShadows
+    {
+        Renderer::ViewId view;
+        Scene::SceneId scene;
+        Renderer::RenderedContactShadows frame;
+        [[nodiscard]] std::uint32_t TracePasses() const noexcept { return frame.receipt.work ? 1u : 0u; }
+    };
+
     /// @brief CPU 区间, 原生计数与存活 Pass 数属于整图. forward 的表面, 灯及两个几何 Pass 的计数属于 source.view.
     /// 两路都接受时选主视口为 source, 仅附加路接受时选该路. 每路裁剪与接受情况在 preparation.views 中.
     /// 仅尝试了窗口交换时才有交换耗时.
@@ -171,5 +180,6 @@ namespace Physara::Editor
         std::array<std::optional<ViewFroxelStatistics>, Renderer::ForwardViewCount> froxels;
         /// 主 View 及最近选定的附加 View 各自的接受事实. 缺席表示该 View 尚未接受正常场景色.
         std::array<std::optional<AcceptedViewShadows>, Renderer::ForwardViewCount> acceptedShadows;
+        std::array<std::optional<AcceptedViewContactShadows>, Renderer::ForwardViewCount> acceptedContactShadows;
     };
 }

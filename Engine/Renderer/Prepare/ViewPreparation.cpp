@@ -370,6 +370,7 @@ namespace Physara::Renderer
                             .preview = preview, .opaquePath = path, .reason = view.CheckViewport(request, use),
                             .requestedDispersion = document.dispersionQuality,
                             .requestedAo = document.ambientOcclusion,
+                            .requestedContactShadows = document.contactShadows,
                             .shadowDiagnostic = view.RequestedShadowDiagnostic(),
                             .froxelStatus = listsRequest ? FroxelStatus::ViewUnavailable : FroxelStatus::NotRequested};
         const auto &scene = shared.Source();

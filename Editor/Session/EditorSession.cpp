@@ -704,6 +704,13 @@ namespace Physara::Editor
                     state.editError = EditMainView(intent.scene, *view, std::move(requests));
                 }
             }
+            if (view && workspace.contactShadows && workspace.contactShadows->view == view->Id())
+            {
+                const auto &intent = *workspace.contactShadows;
+                auto requests = view->DocumentRequests();
+                requests.contactShadows = intent.quality;
+                state.editError = EditMainView(intent.scene, *view, std::move(requests));
+            }
             if (view && scene && !frozen && !discard)
             {
                 // 控件可以来自同一批布局. 按顺序把每个字段合入当前 Scene, 文件替换在本批最后处理.

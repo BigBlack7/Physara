@@ -21,6 +21,17 @@
         { "name": "kernel", "type": "float4" },
         { "name": "projectedRadius", "type": "float2" }
       ]
+    },
+    {
+      "name": "ContactShadowControls",
+      "layout": "std140",
+      "fields": [
+        { "name": "renderClipFromView", "type": "float4x4" },
+        { "name": "viewFromRenderClip", "type": "float4x4" },
+        { "name": "directionDistance", "type": "float4" },
+        { "name": "biasThickness", "type": "float2" },
+        { "name": "extentSteps", "type": "uint4" }
+      ]
     }
   ],
   "resources": [
@@ -29,6 +40,7 @@
     { "name": "screenSurface", "kind": "texture2d", "set": 0, "slot": 1, "stages": ["fragment"] },
     { "name": "screenFlags", "kind": "texture2d-uint", "set": 0, "slot": 2, "stages": ["fragment"] },
     { "name": "aoControls", "kind": "constant-buffer", "set": 0, "slot": 1, "stages": ["fragment"], "block": "AmbientOcclusionControls" },
+    { "name": "contactControls", "kind": "constant-buffer", "set": 0, "slot": 2, "stages": ["fragment"], "block": "ContactShadowControls" },
     { "name": "screenVisibility", "kind": "texture2d", "set": 0, "slot": 3, "stages": ["fragment"] }
   ],
   "io": [

@@ -76,6 +76,17 @@ namespace Physara::Renderer
     /// @brief 同时选择 SAO 的工作分辨率和采样上限. 枚举顺序也用于 v1 质量名称表.
     enum class AmbientOcclusionQuality : std::uint8_t { Low, Medium, High };
 
+    /// @brief 每 View 的主方向光接触追踪档位. 枚举顺序对应 v1 的档位名称.
+    enum class ContactShadowQuality : std::uint8_t { Off, Low, High };
+
+    /// @brief 进入普通颜色的实际档位和带代数的主方向光身份.
+    struct ContactShadowSelection
+    {
+        Scene::EntityHandle light;
+        ContactShadowQuality quality;
+        bool operator==(const ContactShadowSelection &) const = default;
+    };
+
     /// @brief 每 View 的 SAO 请求. 保留文档数值的精度, 在建立 GPU 控制时转换.
     struct AmbientOcclusionSettings
     {
@@ -109,6 +120,7 @@ namespace Physara::Renderer
         OpaquePath opaquePath = OpaquePath::Forward;
         DispersionQuality dispersionQuality = DispersionQuality::Rgb;
         AmbientOcclusionSettings ambientOcclusion;
+        ContactShadowQuality contactShadows = ContactShadowQuality::Off;
 
         bool operator==(const ViewDocumentRequests &) const = default;
     };
@@ -309,6 +321,8 @@ namespace Physara::Renderer
         std::array<char, 64> forwardSurface{}, forwardSurfaceEligibility{}, forwardSurfaceAnisotropy{};
         std::array<char, 64> aoEstimate{}, aoFilter{}, aoHierarchyBase{}, aoHierarchyReduce{};
         std::optional<AmbientOcclusionSettings> ambientOcclusion; ///< 仅实际改变普通颜色的 AO 配方进入兼容判断.
+        std::array<char, 64> contactTrace{}, contactHierarchyBase{};
+        std::optional<ContactShadowSelection> contactShadows;
         RHI::Format color = RHI::Format::UNKNOWN;
         RHI::Format depth = RHI::Format::UNKNOWN;
         std::uint32_t samples = 1;
@@ -485,6 +499,44 @@ namespace Physara::Renderer
         std::uint64_t submission;
     };
 
+    /// @brief 中性接触项的来源. 帧的首份原生错误由实际失败阶段记录.
+    enum class ContactShadowReason : std::uint8_t
+    {
+        None, Disabled, NoConsumer, NoDirectionalGroup, FormatUnavailable, ProjectionRange, AttachmentCapacity,
+        ShaderPending, ShaderUnavailable, GraphStorage, GraphTransientCapacity, PoolCapacity, PoolInFlight,
+        PoolRetained, PoolRecording, UploadPending, UploadCapacity
+    };
+
+    [[nodiscard]] const char *DescribeContactShadowReason(ContactShadowReason reason) noexcept;
+
+    /// @brief 只有配对的正常颜色读者存活时才含工作量. 一次追踪写一张本地 R8_UNORM.
+    struct ContactShadowWork
+    {
+        ContactShadowSelection selection;
+        ViewExtent extent;
+        std::uint32_t stepLimit;
+        [[nodiscard]] std::uint64_t LogicalBytes() const noexcept
+        {
+            return std::uint64_t(extent.width) * extent.height;
+        }
+    };
+
+    /// @brief 记录图准入后实际选择的接触项或中性原因. 不保存瞬态图纹理.
+    struct ContactShadowReceipt
+    {
+        std::optional<ContactShadowWork> work;
+        ContactShadowReason reason = ContactShadowReason::Disabled;
+    };
+
+    /// @brief 普通颜色已接受的接触回执. submission 和 documentRevision 都取自该次发布.
+    /// 最近一次显示为阴影诊断时, 此票据仍指向先前消费或关闭接触的那张普通颜色图.
+    struct RenderedContactShadows
+    {
+        ContactShadowReceipt receipt;
+        std::uint64_t submission;
+        std::uint64_t documentRevision;
+    };
+
     /// @brief 一代场景预览的身份, 相机与模式. 候选携带准备值, View 接受后才成为已渲染记录.
     struct RenderedScene
     {
@@ -508,6 +560,7 @@ namespace Physara::Renderer
         std::uint64_t compatiblePredecessor{}; ///< 同一 View 此次可接续的受光提交, 零表示需重新开始.
         RenderedLayerColors layerColors;
         AmbientOcclusionReceipt ambientOcclusion;
+        ContactShadowReceipt contactShadows;
     };
 
     /// @brief 最近一次成功诊断的身份. 普通画面替换颜色后仍可显示这次诊断的记录.
@@ -685,6 +738,9 @@ namespace Physara::Renderer
         /// @return 空值表示该 Scene 尚无匹配普通回执. 有回执而 settings 为空表示此票据确认了单位可见性.
         [[nodiscard]] std::optional<RenderedAmbientOcclusion> LastRenderedAmbientOcclusion(
             Scene::SceneId scene) const noexcept;
+        /// @brief 查询此场景最近一次普通颜色的接触项. 诊断颜色不会替换此回执.
+        [[nodiscard]] std::optional<RenderedContactShadows> LastRenderedContactShadows(
+            Scene::SceneId scene) const noexcept;
         /// @brief 查询此 View 最近一次正常受光提交中的固定实例和源槽. 诊断帧保留这份快照.
         /// @return 命中返回实际家族、颜色程序和提交票据. 指定层时要求该层参与实际 Draw.
         [[nodiscard]] std::optional<RenderedMaterialColor> LastLayerColor(const RenderedMaterialTarget &target,
@@ -800,9 +856,9 @@ namespace Physara::Renderer
                            std::optional<RenderedEnvironment> environment = std::nullopt,
                            std::uint64_t shaderGeneration = 0, const ShadowDepthSet *shadow = nullptr,
                            OpaqueProduction production = {}, RenderedLayerDraws layerDraws = {});
-        /// @brief 组图后绑定实际采用的 AO 和程序摘要, 重试可为同一个尚未发布的候选选择中性输入.
-        void SetPreparedAmbientOcclusion(PreparedViewOutput &candidate, AmbientOcclusionReceipt receipt,
-                                         const OpaqueProduction *production = nullptr) const noexcept;
+        /// @brief 组图后绑定实际采用的屏幕效果及程序摘要, 重试可分别为各效果选择中性输入.
+        void SetPreparedScreenEffects(PreparedViewOutput &candidate, AmbientOcclusionReceipt ao,
+            ContactShadowReceipt contact, const OpaqueProduction *production = nullptr) const noexcept;
         /// @brief 为本轮缺失的可绘输出记录同一原因, 供设置快照与 UI 占位读取.
         /// @note 已接受的显示色和有效设置仍归 View 持有.
         [[nodiscard]] PreparedViewOutput Unavailable(ViewSettingReason reason) noexcept;
@@ -860,6 +916,7 @@ namespace Physara::Renderer
             PreparedViewOutput::OpaquePlan key;
             std::uint64_t submission;
             AmbientOcclusionReceipt ambientOcclusion;
+            RenderedContactShadows contactShadows;
         };
         std::optional<AcceptedOpaquePlan> m_AcceptedOpaquePlan;
         PreviewMode m_Preview = PreviewMode::BaseColor;

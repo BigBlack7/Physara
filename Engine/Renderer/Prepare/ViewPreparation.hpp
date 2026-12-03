@@ -78,6 +78,7 @@ namespace Physara::Renderer
         AntiAliasing requestedAa = AntiAliasing::None; ///< 随本轮文档代封存, 供后处理选择.
         DispersionQuality requestedDispersion = DispersionQuality::Rgb; ///< 与文档代同轮冻结, 失败也保留请求.
         AmbientOcclusionSettings requestedAo; ///< 与普通颜色共用的冻结请求, 实际档位由路径准入决定.
+        ContactShadowQuality requestedContactShadows = ContactShadowQuality::Off; ///< 随 documentRevision 冻结, 判定主灯需等该路的阴影组获准.
         ViewLayouts layouts; ///< 同一相机的两次像素适配. 裁剪和抖动使用 render, 场景显示与命中使用 display.
         SceneFrame scene;
         std::span<const std::uint32_t> primitives;

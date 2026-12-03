@@ -440,6 +440,7 @@ namespace Physara::Renderer::Detail
     inline constexpr std::uint32_t DfgSlot = 1; ///< StaticForward 的 PerPass t1.
     inline constexpr std::uint32_t ReflectionSlot = 2; ///< StaticForward 的 PerPass t2.
     inline constexpr std::uint32_t ScreenAoSlot = StaticAbi::ScreenAoSlot; ///< 仅启用 AO 的不透明 IBL 角色读取.
+    inline constexpr std::uint32_t ScreenContactSlot = 10; ///< StaticForward 的 PerPass t10.
     inline constexpr std::uint32_t SheenReflectionSlot = StaticAbi::SheenReflectionSlot;
     inline constexpr std::uint32_t RefractionBackgroundSlot = StaticAbi::RefractionBackgroundSlot;
     inline constexpr std::uint32_t VolumeOpaqueDepthSlot = StaticAbi::VolumeOpaqueDepthSlot;
@@ -660,6 +661,11 @@ namespace Physara::Renderer::Detail
         AmbientOcclusionReceipt aoReceipt;
         RHI::BindingLayoutHandle aoLightLayout;
         RHI::BindingLayoutHandle aoSheenLayout;
+        // plan 固定此 View 的控制数据. 接触单开与共用 AO 时的 set 3 不同, 按本次实际读者选布局.
+        std::optional<Shader::Generated::ScreenSpace::ContactShadowControls> contactPlan;
+        ContactShadowReceipt contactReceipt;
+        std::array<RHI::BindingLayoutHandle, 2> contactLightLayouts; ///< 无 AO, 含 AO.
+        std::array<RHI::BindingLayoutHandle, 2> contactSheenLayouts;
         StaticDrawWork blend; ///< 当前 View 独立排序的透明颜色, 借用同一份观察常量和灯光.
         StaticDrawWork refraction; ///< 同一冻结 View 的薄壁颜色, 写入独立的后段遮挡深度.
         // 附件不兼容的候选也保留在这里, 供选择阶段向对应请求报告具体失败.
@@ -738,7 +744,7 @@ namespace Physara::Renderer::Detail
         Shader::RhiProgram surfaceAux;
         std::array<Shader::RhiProgram, ScreenGeometryRoleCount> screenGeometry;
         std::array<Shader::RhiProgram, ScreenImageRoleCount> screenImages;
-        std::array<Shader::RhiProgram, Shader::AmbientOcclusionColorCount> aoColors;
+        std::array<Shader::RhiProgram, Shader::ScreenColorCount> screenColors;
         std::array<RHI::BindingLayoutHandle, 3> layouts;
         std::string skyContent;
         RHI::BindingLayoutHandle skyLayout;
@@ -882,6 +888,7 @@ namespace Physara::Renderer::Detail
         PostProcess::DisplayDevice display;
         std::array<RHI::BindingLayoutHandle, 2 * ForwardPerPassLayouts> lightLayouts; ///< 基础和 sheen 的固定配方.
         std::array<RHI::BindingLayoutHandle, 2 * ForwardPerPassLayouts> aoLightLayouts;
+        std::array<std::array<RHI::BindingLayoutHandle, 2 * ForwardPerPassLayouts>, 2> contactLightLayouts;
         std::array<RHI::BindingLayoutHandle, Shader::RefractionProgramCount> refractionLightLayouts;
         RHI::BindingLayoutHandle froxelViewLayout; ///< 首次需要 Froxel Pipeline 时准备, 同设备各代共用.
         RHI::BindingLayoutHandle deferredSurfaceLayout; ///< 屏幕常量和最终表面采样, 同设备各代共用.
@@ -980,8 +987,8 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] ShaderPipelineRequest OpaqueColorShader(const ForwardFrameData &frame, const DrawRecord &draw)
         noexcept;
     /// @brief 从同一批首及选定照明配方取得只读等深的 AO 颜色角色.
-    [[nodiscard]] ShaderPipelineRequest AmbientOcclusionColorShader(const ForwardFrameData &frame,
-                                                                     const DrawRecord &draw) noexcept;
+    [[nodiscard]] ShaderPipelineRequest ScreenColorShader(const ForwardFrameData &frame,
+        const DrawRecord &draw, bool ao, bool contact) noexcept;
     /// @brief 从有效策略的间接参数、覆盖输入、屏幕常量和 CPU Froxel 推导分配及写入需求.
     [[nodiscard]] OpaqueResourceDemand OpaqueRequirements(const ForwardDevice &device, const ForwardFrameData &frame,
         const PreparedView &view, bool coreLighting, LightingProgram program) noexcept;

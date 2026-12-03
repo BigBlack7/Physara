@@ -1,7 +1,7 @@
 #include "ScreenInputs.hpp"
 
 /// @file
-/// @brief 将完整不透明表面映射到局部 R32F 层级, 按该 View 的投影求值并过滤 R16F 可见性.
+/// @brief 从完整不透明表面建立局部 R32F 深度层级. SAO 求值和过滤输出 R16F, 接触追踪从基础级输出 R8.
 
 #include <algorithm>
 #include <bit>
@@ -26,6 +26,17 @@ namespace Physara::Renderer::Detail
     {
         assert(mip < ScreenMipCount(extent));
         return {std::max(1u, extent.width >> mip), std::max(1u, extent.height >> mip)};
+    }
+
+    ViewResourceNeeds WithScreenEffects(ViewResourceNeeds needs, std::optional<std::uint32_t> aoMip,
+                                         bool contact) noexcept
+    {
+        needs.screen.highestMip = std::max(needs.screen.highestMip, aoMip);
+        if (contact)
+        {
+            needs.screen.highestMip = std::max(needs.screen.highestMip, std::optional{0u});
+        }
+        return needs;
     }
 
     /// @brief 常量属于单个图尝试, 由延迟上传回调保有. 候选废弃时不产生设备写入.
@@ -94,8 +105,7 @@ namespace Physara::Renderer::Detail
             return true;
         };
         const auto &input = data.input;
-        const auto controlSlot = input.aoControls.IsValid() ? 1u : 0u;
-        if (!push(preparation.ReadBuffer(controlSlot, data.controls, GraphUsage::ConstantBuffer)) ||
+        if (!push(preparation.ReadBuffer(input.controlSlot, data.controls, GraphUsage::ConstantBuffer)) ||
             (input.depth.IsValid() && !push(preparation.SampledTexture(DepthSlot, input.depth, input.depthRange))) ||
             (input.surface.IsValid() && !push(preparation.SampledTexture(SurfaceSlot, input.surface))) ||
             (input.flags.IsValid() && !push(preparation.SampledTexture(FlagsSlot, input.flags))) ||
@@ -115,7 +125,7 @@ namespace Physara::Renderer::Detail
         assert(inputs.pipeline);
         const ScreenAbi::ScreenControls value{{inputs.source.x, inputs.source.y, inputs.control, 0},
             {inputs.source.extent.width, inputs.source.extent.height, 0, 0}};
-        const auto controls = inputs.aoControls.IsValid() ? GraphResult<BufferId>{inputs.aoControls} :
+        const auto controls = inputs.uploadedControls.IsValid() ? GraphResult<BufferId>{inputs.uploadedControls} :
             AddScreenControls(graph, value, uploads, uploadSource);
         if (const auto *error = std::get_if<GraphError>(&controls))
         {
@@ -286,7 +296,8 @@ namespace Physara::Renderer::Detail
         const TextureWriteOps full{.coverage = WriteCoverage::Full};
         ScreenImagePass input{.depth = hierarchy.depth, .surface = surface.normalMaterial,
             .depthRange = {.mipCount = plan.highestMip + 1}, .viewport = {.extent = plan.workExtent},
-            .pipeline = evaluate.Get(), .aoControls = std::get<BufferId>(controls)};
+            .pipeline = evaluate.Get(), .uploadedControls = std::get<BufferId>(controls),
+            .controlSlot = ScreenAoControlSlot};
         const auto visibility = AddScreenImagePass(graph, uploads, "Screen ambient occlusion", input,
             std::get<TextureId>(raw), {}, full, GraphUploadSource::ForwardView);
         if (const auto *error = std::get_if<GraphError>(&visibility))
@@ -310,5 +321,69 @@ namespace Physara::Renderer::Detail
             return *error;
         }
         return AmbientOcclusionOutput{std::get<TextureId>(filtered), hierarchy.sourceRect};
+    }
+
+    std::optional<ScreenAbi::ContactShadowControls> PlanContactShadows(ContactShadowQuality quality,
+        const ForwardWorkingSource &source, const std::array<float, 3> &toLight) noexcept
+    {
+        assert(quality == ContactShadowQuality::Low || quality == ContactShadowQuality::High);
+        const auto &camera = source.camera;
+        ScreenAbi::ContactShadowControls result{};
+        constexpr double limit = (std::numeric_limits<float>::max)();
+        for (std::size_t column = 0; column < 4; ++column)
+        {
+            for (std::size_t row = 0; row < 4; ++row)
+            {
+                const auto forward = camera.renderClipFromView[4 * column + row];
+                const auto inverse = camera.viewFromRenderClip[4 * column + row];
+                if (!(std::abs(forward) <= limit && std::abs(inverse) <= limit))
+                {
+                    return std::nullopt;
+                }
+                result.renderClipFromView[column].value[row] = static_cast<float>(forward);
+                result.viewFromRenderClip[column].value[row] = static_cast<float>(inverse);
+            }
+        }
+        // 方向由已编码的阴影组给出, 仅旋转到观察空间. 归一化使步长仍以米为单位.
+        std::array<double, 3> viewDirection{};
+        for (std::size_t row = 0; row < viewDirection.size(); ++row)
+        {
+            viewDirection[row] = camera.viewFromWorld[row] * toLight[0] +
+                camera.viewFromWorld[4 + row] * toLight[1] + camera.viewFromWorld[8 + row] * toLight[2];
+        }
+        const auto length = std::hypot(viewDirection[0], viewDirection[1], viewDirection[2]);
+        assert(length > 0.0);
+        result.directionDistance = {static_cast<float>(viewDirection[0] / length),
+            static_cast<float>(viewDirection[1] / length), static_cast<float>(viewDirection[2] / length), 0.30f};
+        result.biasThickness = {0.02f, 0.04f};
+        const auto extent = source.layout.rect.extent;
+        result.extentSteps = {extent.width, extent.height, quality == ContactShadowQuality::Low ? 8u : 16u, 0};
+        return result;
+    }
+
+    GraphResult<TextureId> AddContactShadows(RenderGraph &graph, std::vector<GraphUpload> &uploads,
+        const DepthHierarchyOutput &hierarchy, const ScreenAbi::ContactShadowControls &plan,
+        const ForwardPrograms &programs)
+    {
+        // 常量上传与追踪同属普通 View. 即使另一读者把层级延伸到更高 mip, 本 Pass 的 SRV 也只开放第零级.
+        constexpr auto source = GraphUploadSource::ForwardView;
+        const auto controls = AddScreenControls(graph, plan, uploads, source);
+        if (const auto *error = std::get_if<GraphError>(&controls))
+        {
+            return *error;
+        }
+        const auto extent = hierarchy.sourceRect.extent;
+        const auto target = graph.CreateTexture({.width = extent.width, .height = extent.height,
+            .format = RHI::Format::R8_UNORM, .debugName = "Contact shadow visibility", .isRenderTarget = true});
+        if (const auto *error = std::get_if<GraphError>(&target))
+        {
+            return *error;
+        }
+        const auto pipeline = programs.FindPipeline({Shader::ProductShader::ScreenContactShadow, 0});
+        return AddScreenImagePass(graph, uploads, "Screen contact shadows",
+            {.depth = hierarchy.depth, .depthRange = {}, .viewport = {.extent = extent},
+             .pipeline = pipeline.Get(), .uploadedControls = std::get<BufferId>(controls),
+             .controlSlot = ScreenContactControlSlot},
+            std::get<TextureId>(target), {}, {.coverage = WriteCoverage::Full}, source);
     }
 }

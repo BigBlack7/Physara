@@ -55,14 +55,17 @@ namespace Physara::Runtime
         /// @param deliveryFailure 此路在 CPU 网格准备之后遇到的交付错误.
         void PublishFroxels(std::size_t index, const Renderer::PreparedView *view,
                            std::optional<Core::BoundedText> deliveryFailure = std::nullopt) noexcept;
-        /// @brief 从对应 View 复制最近正常接受的场景身份与阴影工作, 首次接受前为空.
-        /// 在颜色接受后更新该路. 附加路也可在准备时读取当前选定 View 的旧接受记录.
+        /// @brief 从该 View 复制最近场景色的阴影图工作及同场景最近普通受光颜色的接触工作.
+        /// 级联诊断可有自己的阴影图票据, 接触工作沿用普通颜色票据. 附加路准备时也可回读已选 View 的记录.
         void PublishAcceptedShadows(std::size_t index, const Renderer::View &view) noexcept
         {
             const auto &scene = view.LastRenderedScene();
             m_Stats.acceptedShadows[index] = scene ?
                 std::optional{Editor::AcceptedViewShadows{view.Id(), scene->scene, scene->submission, scene->shadows}} :
                 std::nullopt;
+            const auto contact = scene ? view.LastRenderedContactShadows(scene->scene) : std::nullopt;
+            m_Stats.acceptedContactShadows[index] = contact ?
+                std::optional{Editor::AcceptedViewContactShadows{view.Id(), scene->scene, *contact}} : std::nullopt;
         }
         /// @brief 复制本轮 owner 准备及最近一次 worker 回报. 场景统计另随实际接受的提交发布.
         void PublishShaders(Renderer::ShaderPreparationStatistics native, Shader::ReloadStatistics cpu) noexcept

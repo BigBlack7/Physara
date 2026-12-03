@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 声明同图的深度层级, SAO 和类型化预览. 局部纹理通过源矩形与画布上的片元配对.
+/// @brief 声明同图的深度层级, SAO, 主方向光接触追踪及表面预览. 局部纹理按有效矩形与画布片元配对.
 
 #include "Forward.hpp"
 
@@ -15,6 +15,10 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] std::uint32_t ScreenMipCount(ViewExtent extent) noexcept;
     [[nodiscard]] ViewExtent ScreenMipExtent(ViewExtent extent, std::uint32_t mip) noexcept;
 
+    /// @brief 将普通屏幕效果的精确深度前缀合并到已有读者需求.
+    [[nodiscard]] ViewResourceNeeds WithScreenEffects(ViewResourceNeeds needs,
+        std::optional<std::uint32_t> aoMip, bool contact) noexcept;
+
     /// @brief 同一全屏角色使用的精确图输入及像素范围. depthRange 是原始存储的子资源范围.
     struct ScreenImagePass
     {
@@ -25,7 +29,8 @@ namespace Physara::Renderer::Detail
         std::uint32_t control{}; ///< 预览模式或实际 mip.
         RHI::GraphicsPipeline *pipeline{}; ///< 借用本帧冻结的配方, 覆盖声明和录制阶段.
         TextureId visibility; ///< 过滤或预览实际读取的可见性图版本.
-        BufferId aoControls; ///< 求值与过滤共用的 AO 上传. 为空时使用普通屏幕常量.
+        BufferId uploadedControls; ///< 为空时创建普通屏幕常量, 否则读取已声明版本.
+        std::uint32_t controlSlot{};
     };
 
     /// @brief 声明全屏读取及拥有其常量的图上传. 所有输入与 Pipeline 在本次图存活期内有效.
@@ -56,4 +61,15 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] GraphResult<AmbientOcclusionOutput> AddAmbientOcclusion(RenderGraph &graph,
         std::vector<GraphUpload> &uploads, const SurfaceOutput &surface, const DepthHierarchyOutput &hierarchy,
         const AmbientOcclusionPlan &plan, const ForwardPrograms &programs);
+
+    /// @brief 以主方向光朝光单位轴及当前采样投影冻结米制短射线. 无法表达矩阵时返回空.
+    /// @pre quality 已通过 View 校验且不是 Off. toLight 来自同轮获准阴影组.
+    [[nodiscard]] std::optional<Shader::Generated::ScreenSpace::ContactShadowControls> PlanContactShadows(
+        ContactShadowQuality quality, const ForwardWorkingSource &source, const std::array<float, 3> &toLight) noexcept;
+
+    /// @brief 只读基础级, 在有效渲染矩形的局部栅格交付单样本二值可见性.
+    /// @pre hierarchy, plan 和 programs 来自同一 View 的当轮准备. 返回的图版本只在当前图中有效.
+    [[nodiscard]] GraphResult<TextureId> AddContactShadows(RenderGraph &graph, std::vector<GraphUpload> &uploads,
+        const DepthHierarchyOutput &hierarchy, const Shader::Generated::ScreenSpace::ContactShadowControls &plan,
+        const ForwardPrograms &programs);
 }

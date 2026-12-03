@@ -411,6 +411,8 @@ namespace Physara::Shader
          "Passes/ScreenSpace/ScreenAmbientOcclusionFilter.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/AmbientOcclusionFilter.frag"},
         {{ProductShader::ScreenAmbientOcclusionPreview}, "ScreenAmbientOcclusionPreview", "ScreenSpace",
          "Passes/ScreenSpace/ScreenAmbientOcclusionPreview.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/AmbientOcclusionPreview.frag"},
+        {{ProductShader::ScreenContactShadow}, "ScreenContactShadow", "ScreenSpace", "Passes/ScreenSpace/ScreenContactShadow.json",
+         "Passes/Forward/Display.vert", "Passes/ScreenSpace/ContactShadow.frag"},
     }};
 
     static constexpr auto Programs = []
@@ -428,21 +430,40 @@ namespace Physara::Shader
         }
 #include "AmbientOcclusionPrograms.inc"
 #undef PHYSARA_AO_COLOR
+        // 共用 AO 的接触角色从上面刚生成的 AO 项复制, 保留间接光结构位及原材质入口.
+        const auto addContact = [&](ProductShader role, ProductShader base, std::string_view name)
+        {
+            auto program = programs[std::size_t(base)];
+            program.key.role = role;
+            program.key.contactShadow = 1;
+            program.name = name;
+            programs[std::size_t(role)] = program;
+        };
+#define PHYSARA_CONTACT_COLOR(Name, Pass) \
+        addContact(ProductShader::Name##Contact, ProductShader::Name, #Name "Contact");
+#define PHYSARA_CONTACT_COLOR_AO(Name, Pass) \
+        PHYSARA_CONTACT_COLOR(Name, Pass) \
+        addContact(ProductShader::Name##AoContact, ProductShader::Name##Ao, #Name "AoContact");
+#include "ContactShadowPrograms.inc"
+#undef PHYSARA_CONTACT_COLOR_AO
+#undef PHYSARA_CONTACT_COLOR
         return programs;
     }();
 
     // 名称查找和按枚举索引须落在同一项, 重名或错位在构建目录时就会报错.
     static_assert([]
     {
+        std::array<std::string_view, ProductShaderCount> names;
         for (std::size_t index = 0; index < Programs.size(); ++index)
         {
-            if (static_cast<std::size_t>(Programs[index].key.role) != index ||
-                std::ranges::count(Programs, Programs[index].name, &ProductProgram::name) != 1)
+            if (static_cast<std::size_t>(Programs[index].key.role) != index)
             {
                 return false;
             }
+            names[index] = Programs[index].name;
         }
-        return true;
+        std::ranges::sort(names);
+        return std::ranges::adjacent_find(names) == names.end();
     }());
 
     std::span<const ProductProgram, ProductShaderCount> ProductPrograms() noexcept
@@ -481,6 +502,7 @@ namespace Physara::Shader
         constexpr std::array members{
             std::pair{PhysicalLightingField, &VariantKey::physicalLighting},
             std::pair{AmbientOcclusionField, &VariantKey::ambientOcclusion},
+            std::pair{ContactShadowField, &VariantKey::contactShadow},
             std::pair{IorSpecularField, &VariantKey::iorSpecular},
             std::pair{ClearcoatField, &VariantKey::clearcoat},
             std::pair{SheenField, &VariantKey::sheen}, std::pair{AnisotropyField, &VariantKey::anisotropy},

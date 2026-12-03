@@ -98,6 +98,14 @@ namespace Physara::Editor::Detail
         Renderer::AmbientOcclusionSettings settings;
     };
 
+    /// @brief 接触档位在当前主 View 文档事务中发布.
+    struct ContactShadowIntent
+    {
+        Scene::SceneId scene;
+        Renderer::ViewId view;
+        Renderer::ContactShadowQuality quality;
+    };
+
     /// @brief 当前 UI 批次的布局及值意图. 会话封存绘制数据后消费.
     /// @note 视口图像借用当轮 ImGui 列表及字体. 编辑和窗口请求由本值持有.
     /// 相机字段意图只在本批当前文档的编辑边界消费, 先于可替换 Scene 的文件操作.
@@ -119,6 +127,7 @@ namespace Physara::Editor::Detail
         std::optional<OpaquePathIntent> opaquePath;
         std::optional<DispersionQualityIntent> dispersionQuality;
         std::optional<AmbientOcclusionIntent> ambientOcclusion;
+        std::optional<ContactShadowIntent> contactShadows;
         std::optional<Renderer::PreviewMode> preview; ///< 会话内显示意图, 不进入持久化文档或撤销历史.
         std::optional<ShadowSettingsIntent> shadowSettings;
         std::optional<ShadowDiagnosticIntent> shadowDiagnostic;

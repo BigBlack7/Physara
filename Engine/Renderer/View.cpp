@@ -144,6 +144,10 @@ namespace Physara::Renderer
         {
             return Core::BoundedText("Invalid mainView.requested.dispersionQuality");
         }
+        if (requests.contactShadows > ContactShadowQuality::High)
+        {
+            return Core::BoundedText("Invalid mainView.requested.contactShadows");
+        }
         const auto &ao = requests.ambientOcclusion;
         if (ao.quality > AmbientOcclusionQuality::High)
         {
@@ -382,6 +386,15 @@ namespace Physara::Renderer
         }
         const auto &accepted = *m_AcceptedOpaquePlan;
         return RenderedAmbientOcclusion{accepted.ambientOcclusion, accepted.submission};
+    }
+
+    std::optional<RenderedContactShadows> View::LastRenderedContactShadows(Scene::SceneId scene) const noexcept
+    {
+        if (scene != m_PlanScene || !m_AcceptedOpaquePlan)
+        {
+            return std::nullopt;
+        }
+        return m_AcceptedOpaquePlan->contactShadows;
     }
 
     void View::ReportOpaquePreparation(Scene::SceneId scene, std::uint64_t revision,
@@ -661,7 +674,8 @@ namespace Physara::Renderer
             if (m_Document.physicalCamera != update.m_Value.physicalCamera ||
                 m_Document.antiAliasing != update.m_Value.antiAliasing ||
                 m_Document.dispersionQuality != update.m_Value.dispersionQuality ||
-                m_Document.ambientOcclusion != update.m_Value.ambientOcclusion)
+                m_Document.ambientOcclusion != update.m_Value.ambientOcclusion ||
+                m_Document.contactShadows != update.m_Value.contactShadows)
             {
                 m_Reason = ViewSettingReason::SubmissionPending;
             }
@@ -918,14 +932,42 @@ namespace Physara::Renderer
         return "No matching screen AO result";
     }
 
-    void View::SetPreparedAmbientOcclusion(PreparedViewOutput &candidate, AmbientOcclusionReceipt receipt,
-                                            const OpaqueProduction *production) const noexcept
+    const char *DescribeContactShadowReason(ContactShadowReason reason) noexcept
+    {
+        using enum ContactShadowReason;
+        switch (reason)
+        {
+        case None: return "Contact shadows are active";
+        case Disabled: return "Contact shadows are off";
+        case NoConsumer: return "Contact shadows require ordinary opaque lighting";
+        case NoDirectionalGroup: return "Contact shadows require an admitted main directional shadow";
+        case FormatUnavailable: return "The contact shadow image format is unavailable";
+        case ProjectionRange: return "The contact shadow projection exceeds float range";
+        case AttachmentCapacity: return "Contact shadows exceed the view attachment budget";
+        case ShaderPending: return "Contact shadow pipelines are preparing";
+        case ShaderUnavailable: return "A contact shadow shader is unavailable";
+        case GraphStorage: return "Contact shadows exceed available graph storage";
+        case GraphTransientCapacity: return "Contact shadows exceed the transient graph budget";
+        case PoolCapacity: return "Contact shadows exceed the graph pool budget";
+        case PoolInFlight: return "Contact shadow allocation is blocked by in-flight resources";
+        case PoolRetained: return "Contact shadow allocation is blocked by retained resources";
+        case PoolRecording: return "Contact shadow allocation is blocked by a recording reservation";
+        case UploadPending: return "Contact shadow upload capacity is still in flight";
+        case UploadCapacity: return "Contact shadow uploads exceed available capacity";
+        }
+        return "No matching contact shadow result";
+    }
+
+    void View::SetPreparedScreenEffects(PreparedViewOutput &candidate, AmbientOcclusionReceipt ao,
+        ContactShadowReceipt contact, const OpaqueProduction *production) const noexcept
     {
         assert(candidate.m_Output && candidate.m_Output->scene && !candidate.m_Retained);
         auto &scene = *candidate.m_Output->scene;
-        scene.ambientOcclusion = std::move(receipt);
+        scene.ambientOcclusion = std::move(ao);
+        scene.contactShadows = std::move(contact);
         if (production && candidate.m_OpaquePlan)
         {
+            // 组图才决定实际屏幕颜色角色. 材质回执与可接续的前驱票据须使用同一组最终摘要.
             auto &plan = *candidate.m_OpaquePlan;
             plan.production = *production;
             scene.layerColors = MakeRenderedLayerColors(std::move(scene.layerColors.plan), *production);
@@ -1040,7 +1082,7 @@ namespace Physara::Renderer
             {
                 ObserveScene(scene->scene);
                 m_AcceptedOpaquePlan = AcceptedOpaquePlan{std::move(*outputs.m_OpaquePlan), ticket,
-                                                          scene->ambientOcclusion};
+                    scene->ambientOcclusion, {scene->contactShadows, ticket, scene->documentRevision}};
                 // 正常受光接受时一起替换参绘和跳过记录. 同场诊断保留原集及其票据, 供 Inspector 回看.
                 m_LitLayerFrame = LitLayerFrame{scene->scene, scene->layerColors, ticket,
                     scene->opaquePath, scene->shaderGeneration};

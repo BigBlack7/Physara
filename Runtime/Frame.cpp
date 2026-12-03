@@ -108,7 +108,7 @@ namespace Physara::Runtime
 
     EditorGraphProfile::EditorGraphProfile(const Platform::DeviceHost &host, std::size_t sceneViews,
                                             bool diagnostic, std::uint64_t shadowBytes, bool coreGBuffer,
-                                            bool depthHierarchy, bool ambientOcclusion)
+                                            bool depthHierarchy, bool ambientOcclusion, bool contactShadows)
     {
         const bool scene = sceneViews != 0;
         const auto info = host.GetInfo();
@@ -159,15 +159,22 @@ namespace Physara::Runtime
             }
         }
         const bool structuredUav = scene && host.SupportsDirectCompute();
-        if (ambientOcclusion)
+        const auto addScreenTarget = [&](RHI::Format format)
         {
             auto &row = m_Textures[count++];
-            constexpr auto format = RHI::Format::R16_FLOAT;
             row = {.format = format, .dimension = RHI::TextureDimension::Texture2D,
                 .sampleCount = 1, .maxWidth = info.maxTextureSizePixels, .maxHeight = info.maxTextureSizePixels,
                 .maxDepth = 1, .maxLayers = 1, .formatSupport = host.GetDevice()->QueryFormatSupport(format),
                 .copySource = true, .copyDestination = true, .clear = true};
             row.maxSampledLayers = row.SupportsShaderRead() ? 1u : 0u;
+        };
+        if (ambientOcclusion)
+        {
+            addScreenTarget(RHI::Format::R16_FLOAT);
+        }
+        if (contactShadows)
+        {
+            addScreenTarget(RHI::Format::R8_UNORM);
         }
         if (depthHierarchy)
         {
@@ -227,6 +234,7 @@ namespace Physara::Runtime
         Succeeded,
         RebuildWithoutSurfacePreview,
         RebuildWithoutAmbientOcclusion,
+        RebuildWithoutContactShadows,
         RebuildWithMainView,
         RebuildWithoutViewport,
         UploadPending,
@@ -245,8 +253,8 @@ namespace Physara::Runtime
         bool surfacePreviewPublished = false; ///< 仅在匹配普通主 View 的完整正常回执上成立.
         bool sceneCapacityRejected = false; ///< 仅在 Open 前拒绝了场景图、资源池或上传容量.
         Editor::SurfacePreviewIssue previewFallback = Editor::SurfacePreviewIssue::None;
-        std::size_t aoFallbackView = ForwardViewCount;
-        AmbientOcclusionReason aoFallbackReason = AmbientOcclusionReason::None;
+        std::size_t effectFallbackView = ForwardViewCount;
+        AmbientOcclusionReason effectFallbackReason = AmbientOcclusionReason::None;
     };
 
     /// @brief 帧循环持有候选一次首错与收拢摘要. 准入分支的返回值只携带动作和状态.
@@ -287,15 +295,38 @@ namespace Physara::Runtime
         return result;
     }
 
-    static AttemptResult RebuildWithoutAmbientOcclusion(Platform::DeviceHost &host, AttemptMessages &messages,
-        std::size_t index, AmbientOcclusionReason reason) noexcept
+    /// @brief 两种可选屏幕效果共用录制前容量分类, 接触回执保留自己的有效状态.
+    static ContactShadowReason ContactCapacityReason(AmbientOcclusionReason reason) noexcept
+    {
+        switch (reason)
+        {
+        case AmbientOcclusionReason::GraphStorage: return ContactShadowReason::GraphStorage;
+        case AmbientOcclusionReason::GraphTransientCapacity: return ContactShadowReason::GraphTransientCapacity;
+        case AmbientOcclusionReason::PoolCapacity: return ContactShadowReason::PoolCapacity;
+        case AmbientOcclusionReason::PoolInFlight: return ContactShadowReason::PoolInFlight;
+        case AmbientOcclusionReason::PoolRetained: return ContactShadowReason::PoolRetained;
+        case AmbientOcclusionReason::PoolRecording: return ContactShadowReason::PoolRecording;
+        case AmbientOcclusionReason::UploadPending: return ContactShadowReason::UploadPending;
+        case AmbientOcclusionReason::UploadCapacity: return ContactShadowReason::UploadCapacity;
+        default:
+            assert(false);
+            return ContactShadowReason::GraphStorage;
+        }
+    }
+
+    /// @brief 在当前取得内撤去一路尚未录制的可选屏幕工作. 宿主致命错误仍结束整帧.
+    static AttemptResult RebuildWithoutScreenEffect(Platform::DeviceHost &host, AttemptMessages &messages,
+        std::size_t index, AmbientOcclusionReason reason, bool contact) noexcept
     {
         if (host.HasFatalGraphicsError())
         {
-            return Failed(host, messages, AttemptStatus::Stopped, "Frame.ScreenAO", DescribeAmbientOcclusionReason(reason));
+            return Failed(host, messages, AttemptStatus::Stopped, contact ? "Frame.ContactShadows" : "Frame.ScreenAO",
+                contact ? DescribeContactShadowReason(ContactCapacityReason(reason)) :
+                          DescribeAmbientOcclusionReason(reason));
         }
-        return {.status = AttemptStatus::RebuildWithoutAmbientOcclusion, .aoFallbackView = index,
-                .aoFallbackReason = reason};
+        return {.status = contact ? AttemptStatus::RebuildWithoutContactShadows :
+                                    AttemptStatus::RebuildWithoutAmbientOcclusion,
+                .effectFallbackView = index, .effectFallbackReason = reason};
     }
 
     /// @brief 本图颜色版本和实际上传账单. 不保存到跨帧 owner.
@@ -361,7 +392,8 @@ namespace Physara::Runtime
         PreparedViewOutput &outputs, Editor::PreparedUiFrame *prepared, FrameSlot &slot,
         GraphExecutionDiagnostics diagnostics, const std::array<bool, ForwardViewCount> &selected,
         const PreparedSurfacePreview *preview, Editor::SurfacePreviewIssue previewIssue,
-        Platform::DeviceHost &host, std::size_t uploadChunkSize, const std::array<bool, ForwardViewCount> &skipAo)
+        Platform::DeviceHost &host, std::size_t uploadChunkSize, const std::array<bool, ForwardViewCount> &skipAo,
+        const std::array<bool, ForwardViewCount> &skipContact)
     {
         FrameDeclaration declared;
         if (previewIssue != Editor::SurfacePreviewIssue::None)
@@ -415,7 +447,7 @@ namespace Physara::Runtime
         if (main || offscreen)
         {
             // UI 几何已准备好, 此时才知道主视口与预览是否都有实际采样. 离屏沿自己的准备值声明.
-            auto forward = slot.forward.Declare(graph, declared.uploads, selected, preview, skipAo);
+            auto forward = slot.forward.Declare(graph, declared.uploads, selected, preview, skipAo, skipContact);
             if (const auto *error = std::get_if<GraphError>(&forward))
             {
                 if (preview && preview->NeedsSurface() && !host.HasFatalGraphicsError())
@@ -895,6 +927,7 @@ namespace Physara::Runtime
         const bool offscreen = declared.scene && declared.scene->views[OffscreenViewIndex];
         const auto single = main ? MainViewIndex : OffscreenViewIndex;
         const bool soloAo = main != offscreen && declared.scene->views[single]->ambientOcclusion.has_value();
+        const bool soloContact = main != offscreen && declared.scene->views[single]->contactShadows.IsValid();
         // 先解开可选预览, 再分离场景路. 单路重试均重新编译实际存活的图并向原池准入.
         if (capacity && declared.surfacePreview.IsValid())
         {
@@ -906,14 +939,14 @@ namespace Physara::Runtime
         {
             result.status = AttemptStatus::RebuildWithMainView;
         }
-        else if (capacity && soloAo)
+        else if (capacity && (soloContact || soloAo))
         {
-            // CPU 存储错误还需保留原阶段和分配首因. 其它容量退路的原因由 AO 回执传递.
+            // CPU 存储失败保留原阶段及首因. 其余容量原因写入本次撤去的效果回执.
             if (!cpuStorage)
             {
                 messages.error.reset();
             }
-            return RebuildWithoutAmbientOcclusion(host, messages, single, capacityReason);
+            return RebuildWithoutScreenEffect(host, messages, single, capacityReason, soloContact);
         }
         result.sceneCapacityRejected = capacity && (main || offscreen);
         if (pool || capacity)
@@ -971,7 +1004,8 @@ namespace Physara::Runtime
         Core::Diagnostics &diagnostics, PreparedViewOutput &outputs, Editor::UiFrameMode mode,
         FrameMeasurements measurements, OffscreenCandidate *offscreen, GraphResourcePool &graphPool,
         const PreparedSurfacePreview *preview, std::string_view previewReason, Editor::SurfacePreviewIssue previewFallback,
-        const std::array<AmbientOcclusionReason, ForwardViewCount> &aoFallback, AttemptMessages &messages)
+        const std::array<AmbientOcclusionReason, ForwardViewCount> &aoFallback,
+        const std::array<AmbientOcclusionReason, ForwardViewCount> &contactFallback, AttemptMessages &messages)
     {
         bool opened = false;
         try
@@ -1014,9 +1048,14 @@ namespace Physara::Runtime
             const std::array selected{UsesMainScene(outputs, prepared, mode), offscreen != nullptr};
             const std::array skipAo{aoFallback[MainViewIndex] != AmbientOcclusionReason::None,
                                     aoFallback[OffscreenViewIndex] != AmbientOcclusionReason::None};
+            const std::array skipContact{contactFallback[MainViewIndex] != AmbientOcclusionReason::None,
+                                         contactFallback[OffscreenViewIndex] != AmbientOcclusionReason::None};
             const auto single = selected[MainViewIndex] ? MainViewIndex : OffscreenViewIndex;
-            const bool soloAo = selected[MainViewIndex] != selected[OffscreenViewIndex] && !skipAo[single] &&
+            const bool solo = selected[MainViewIndex] != selected[OffscreenViewIndex];
+            const bool soloAo = solo && !skipAo[single] &&
                 slot.forward.PreparedAmbientOcclusion(single).settings.has_value();
+            const bool soloContact = solo && !skipContact[single] &&
+                slot.forward.PreparedContactShadows(single).work.has_value();
             const auto *selectedPreview = surface.issue == Editor::SurfacePreviewIssue::None &&
                 selected[MainViewIndex] && prepared->UsesSurfacePreview() ? preview : nullptr;
             const auto rejectStorage = [&](AttemptStatus status, std::string_view stage, std::string_view reason)
@@ -1025,9 +1064,11 @@ namespace Physara::Runtime
                 {
                     return RebuildWithoutPreview(host, messages, Editor::SurfacePreviewIssue::Unavailable, reason);
                 }
-                if (soloAo)
+                if (soloContact || soloAo)
                 {
-                    return RebuildWithoutAmbientOcclusion(host, messages, single, AmbientOcclusionReason::GraphStorage);
+                    messages.error = DescribeFrameFailure(host, stage, reason);
+                    return RebuildWithoutScreenEffect(host, messages, single, AmbientOcclusionReason::GraphStorage,
+                                                      soloContact);
                 }
                 const auto [main, peer] = selected;
                 // CPU 图存储拒绝没有私有 Pass 归属. 拆图仍使用同一取得和两路已冻结的输入.
@@ -1049,7 +1090,7 @@ namespace Physara::Runtime
                 return result;
             };
             const auto sceneBytes = selected[MainViewIndex] || selected[OffscreenViewIndex] ?
-                slot.forward.GraphStorageBytes(selected, selectedPreview, skipAo) : 0;
+                slot.forward.GraphStorageBytes(selected, selectedPreview, skipAo, skipContact) : 0;
             if (!slot.graphArena.Reserve((prepared ? prepared->GraphStorageBytes() : 0) + 1024 + sceneBytes))
             {
                 // 扩容失败仍保有旧 arena, 此时尚无场景图借用.
@@ -1058,7 +1099,7 @@ namespace Physara::Runtime
             RenderGraph graph(slot.graphArena, host.GetDevice());
             auto declaration = DeclareFrame(graph, presentation.target, outputs, prepared, slot, graphErrors,
                                               selected, selectedPreview, surface.issue, host,
-                                            commands.GetDesc().uploadChunkSize, skipAo);
+                                            commands.GetDesc().uploadChunkSize, skipAo, skipContact);
             // 其它图消费者的准备也属于此边界, Fatal 不能被编译或安全图覆盖.
             if (const auto *error = std::get_if<GraphError>(&declaration))
             {
@@ -1088,6 +1129,7 @@ namespace Physara::Runtime
             bool coreGBuffer = false;
             bool depthHierarchy = false;
             bool ambientOcclusion = false;
+            bool contactShadows = false;
             if (declared.scene)
             {
                 for (const auto &source : declared.scene->views)
@@ -1098,11 +1140,12 @@ namespace Physara::Runtime
                         coreGBuffer |= source->coreGBuffer.has_value();
                         depthHierarchy |= source->depthHierarchy.has_value();
                         ambientOcclusion |= source->ambientOcclusion.has_value();
+                        contactShadows |= source->contactShadows.IsValid();
                     }
                 }
             }
             EditorGraphProfile profile(host, static_cast<std::size_t>(sceneCount), declared.diagnosticUpload.IsValid(),
-                                        shadowBytes, coreGBuffer, depthHierarchy, ambientOcclusion);
+                                        shadowBytes, coreGBuffer, depthHierarchy, ambientOcclusion, contactShadows);
             if (!errors.IsClear())
             {
                 return Failed(host, messages, preparationFailure, "Frame.Profile", "Cannot prepare graph capabilities");
@@ -1151,10 +1194,11 @@ namespace Physara::Runtime
             if ((admission == Platform::UploadAdmission::Pending || admission == Platform::UploadAdmission::ExceedsLimit) &&
                 (liveSceneUpload || IsLivePass(plan, declared.diagnosticUpload)))
             {
-                if (soloAo)
+                if (soloContact || soloAo)
                 {
-                    return RebuildWithoutAmbientOcclusion(host, messages, single, admission == Platform::UploadAdmission::Pending ?
-                        AmbientOcclusionReason::UploadPending : AmbientOcclusionReason::UploadCapacity);
+                    const auto reason = admission == Platform::UploadAdmission::Pending ?
+                        AmbientOcclusionReason::UploadPending : AmbientOcclusionReason::UploadCapacity;
+                    return RebuildWithoutScreenEffect(host, messages, single, reason, soloContact);
                 }
                 // 合图失败后保留两路准备值. 单路图用写入的真实存活顺序重新计算共享资源和 UI 的额度.
                 const bool waiting = admission == Platform::UploadAdmission::Pending;
@@ -1189,29 +1233,32 @@ namespace Physara::Runtime
             {
                 return RejectGraphAdmission(host, measurements.statistics, declared, *error, GraphAdmissionStage::Pool, messages);
             }
-            // 回执以本图真实存活的 AO 为准. 被准入重试撤掉的 AO 不会改变此前已接受的颜色身份.
-            const auto sealAo = [&](std::size_t index, View &owner, PreparedViewOutput &candidate)
+            // 回执只携带已准入颜色使用的屏幕组合, 由完整正常提交确认.
+            const auto sealEffects = [&](std::size_t index, View &owner, PreparedViewOutput &candidate)
             {
-                auto receipt = slot.forward.PreparedAmbientOcclusion(index);
-                if (skipAo[index])
+                const auto &output = *declared.scene->views[index];
+                const auto ao = skipAo[index] ? AmbientOcclusionReceipt{{}, {}, aoFallback[index]} :
+                    slot.forward.PreparedAmbientOcclusion(index);
+                const auto contact = skipContact[index] ? ContactShadowReceipt{{}, ContactCapacityReason(contactFallback[index])} :
+                    slot.forward.PreparedContactShadows(index);
+                if (output.ambientOcclusion || output.contactShadows.IsValid())
                 {
-                    receipt = {{}, {}, aoFallback[index]};
+                    const auto production = slot.forward.Production(index, bool(output.ambientOcclusion),
+                                                                     output.contactShadows.IsValid());
+                    owner.SetPreparedScreenEffects(candidate, ao, contact, &production);
                 }
-                if (declared.scene->views[index]->ambientOcclusion)
+                else
                 {
-                    const auto production = slot.forward.Production(index, true);
-                    owner.SetPreparedAmbientOcclusion(candidate, receipt, &production);
-                    return;
+                    owner.SetPreparedScreenEffects(candidate, ao, contact);
                 }
-                owner.SetPreparedAmbientOcclusion(candidate, receipt);
             };
             if (selected[MainViewIndex])
             {
-                sealAo(MainViewIndex, view, outputs);
+                sealEffects(MainViewIndex, view, outputs);
             }
             if (selected[OffscreenViewIndex])
             {
-                sealAo(OffscreenViewIndex, offscreen->request->view, offscreen->outputs);
+                sealEffects(OffscreenViewIndex, offscreen->request->view, offscreen->outputs);
             }
             return ExecuteFrame(host, editor, view, presentation, slot, commands, diagnostics, graph, plan, declared,
                                 outputs, prepared, mode, errors, graphErrors, opened, measurements, offscreen,
@@ -1740,13 +1787,13 @@ namespace Physara::Runtime
         std::optional<Core::BoundedText> previewUnavailable;
         const bool canPreparePreview = previewRequested && !mainFailure &&
             mode == Editor::UiFrameMode::Normal && outputs.Color();
-        const auto preparePreview = [&](AmbientOcclusionReason aoFallback)
+        const auto preparePreview = [&](AmbientOcclusionReason aoFallback, bool skipContact = false)
         {
             surfacePreview.reset();
             previewUnavailable.reset();
             const auto errors = host.BeginFrameGraphicsDiagnostics();
             const auto priorDemand = forward.ShaderStatistics().demand;
-            auto preview = forward.PrepareSurfacePreview(slot.forward, prepared, *previewMode, aoFallback);
+            auto preview = forward.PrepareSurfacePreview(slot.forward, prepared, *previewMode, aoFallback, skipContact);
             if (!errors.IsClear())
             {
                 if (const auto native = host.FirstGraphicsError())
@@ -1853,10 +1900,10 @@ namespace Physara::Runtime
         slot.lastSubmission = 0;
         slot.diagnosticUploadBytes = 0;
         auto combinedAdmissionReason = ViewSettingReason::None;
-        // 预览拒绝只对当前选中的 View 和 AO 组合有效. 组合变化后允许重新准入预览.
+        // 预览拒绝只对当前选中的 View 和屏幕效果组合有效. 组合变化后允许重新准入预览.
         std::optional<Core::BoundedText> previewAdmissionError;
         auto previewFallback = Editor::SurfacePreviewIssue::None;
-        std::array<AmbientOcclusionReason, ForwardViewCount> aoFallback{};
+        std::array<AmbientOcclusionReason, ForwardViewCount> aoFallback{}, contactFallback{};
         for (;;)
         {
             // 首轮已由同槽 Ready 证明安全; 后继候选只会在无录制且旧尝试完全析构后到达.
@@ -1874,21 +1921,23 @@ namespace Physara::Runtime
             }
             const auto attempt = TryFrame(host, editor, view, presentation, slot, commands, diagnostics, outputs, mode,
                 measurements, selectedOffscreen, graphPool, surfacePreview ? &*surfacePreview : nullptr,
-                previewReason, previewFallback, aoFallback, messages);
-            if (attempt.status == AttemptStatus::RebuildWithoutAmbientOcclusion)
+                previewReason, previewFallback, aoFallback, contactFallback, messages);
+            const bool dropContact = attempt.status == AttemptStatus::RebuildWithoutContactShadows;
+            if (dropContact || attempt.status == AttemptStatus::RebuildWithoutAmbientOcclusion)
             {
-                const auto index = attempt.aoFallbackView;
-                assert(index < aoFallback.size() && aoFallback[index] == AmbientOcclusionReason::None &&
-                       slot.lastSubmission == 0 && attempt.aoFallbackReason != AmbientOcclusionReason::None);
+                const auto index = attempt.effectFallbackView;
+                auto &fallback = dropContact ? contactFallback : aoFallback;
+                assert(index < fallback.size() && fallback[index] == AmbientOcclusionReason::None &&
+                       slot.lastSubmission == 0 && attempt.effectFallbackReason != AmbientOcclusionReason::None);
                 remember(messages.error);
-                aoFallback[index] = attempt.aoFallbackReason;
+                fallback[index] = attempt.effectFallbackReason;
                 slot.forward.AbandonGraphDeclaration();
                 if (index == MainViewIndex && canPreparePreview)
                 {
                     // 中性方案重新核对普通表面、重画配方和附件. 新图根据新的活跃 UI 读取计量上传.
                     previewAdmissionError.reset();
                     previewFallback = Editor::SurfacePreviewIssue::None;
-                    preparePreview(aoFallback[index]);
+                    preparePreview(aoFallback[index], contactFallback[index] != AmbientOcclusionReason::None);
                     if (host.HasFatalGraphicsError())
                     {
                         remember(previewUnavailable);
@@ -1914,6 +1963,7 @@ namespace Physara::Runtime
                 previewAdmissionError.reset();
                 previewFallback = Editor::SurfacePreviewIssue::None;
                 aoFallback = {};
+                contactFallback = {};
                 offscreen.error = messages.error;
                 remember(offscreen.error);
                 selectedOffscreen = nullptr;
@@ -1935,6 +1985,7 @@ namespace Physara::Runtime
                     previewAdmissionError.reset();
                     previewFallback = Editor::SurfacePreviewIssue::None;
                     aoFallback = {};
+                    contactFallback = {};
                     remember(messages.error);
                     UseLastAcceptedViewport(view, outputs, mode, attempt.viewportReason);
                     selectedOffscreen = &offscreen;

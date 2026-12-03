@@ -151,9 +151,15 @@ namespace Physara::Shader
         ScreenAmbientOcclusion,
         ScreenAmbientOcclusionFilter,
         ScreenAmbientOcclusionPreview,
+        ScreenContactShadow,
 #define PHYSARA_AO_COLOR(Name, Pass) Name##Ao,
 #include "AmbientOcclusionPrograms.inc"
 #undef PHYSARA_AO_COLOR
+#define PHYSARA_CONTACT_COLOR(Name, Pass) Name##Contact,
+#define PHYSARA_CONTACT_COLOR_AO(Name, Pass) Name##Contact, Name##AoContact,
+#include "ContactShadowPrograms.inc"
+#undef PHYSARA_CONTACT_COLOR_AO
+#undef PHYSARA_CONTACT_COLOR
         Count
     };
 
@@ -165,28 +171,77 @@ namespace Physara::Shader
     };
     inline constexpr std::size_t AmbientOcclusionColorCount = AmbientOcclusionBasePrograms.size();
     inline constexpr auto FirstAmbientOcclusionColor = ProductShader::StaticForwardIblAo;
-    static_assert(std::size_t(ProductShader::Count) - std::size_t(FirstAmbientOcclusionColor) ==
+    inline constexpr auto FirstContactShadowColor = ProductShader::StaticForwardShadowsContact;
+    static_assert(std::size_t(FirstContactShadowColor) - std::size_t(FirstAmbientOcclusionColor) ==
                   AmbientOcclusionColorCount);
 
-    [[nodiscard]] constexpr bool IsAmbientOcclusionColor(ProductShader role) noexcept
+    /// @brief 接触颜色保留其原颜色配方, 包括金属/环境角色及已存在的 AO 结构位.
+    inline constexpr std::array ContactShadowBasePrograms{
+#define PHYSARA_CONTACT_COLOR(Name, Pass) ProductShader::Name,
+#define PHYSARA_CONTACT_COLOR_AO(Name, Pass) ProductShader::Name, ProductShader::Name##Ao,
+#include "ContactShadowPrograms.inc"
+#undef PHYSARA_CONTACT_COLOR_AO
+#undef PHYSARA_CONTACT_COLOR
+    };
+    static_assert(std::size_t(ProductShader::Count) - std::size_t(FirstContactShadowColor) ==
+        ContactShadowBasePrograms.size());
+    inline constexpr std::size_t ScreenColorCount = std::size_t(ProductShader::Count) -
+        std::size_t(FirstAmbientOcclusionColor);
+
+    [[nodiscard]] constexpr bool IsScreenColor(ProductShader role) noexcept
     {
         return role >= FirstAmbientOcclusionColor && role < ProductShader::Count;
     }
 
-    [[nodiscard]] constexpr std::size_t AmbientOcclusionColorIndex(ProductShader role) noexcept
+    [[nodiscard]] constexpr std::size_t ScreenColorIndex(ProductShader role) noexcept
     {
         return std::size_t(role) - std::size_t(FirstAmbientOcclusionColor);
     }
 
-    [[nodiscard]] constexpr ProductShader BaseAmbientOcclusionColor(ProductShader role) noexcept
+    [[nodiscard]] constexpr bool IsContactShadowColor(ProductShader role) noexcept
     {
-        return IsAmbientOcclusionColor(role) ? AmbientOcclusionBasePrograms[AmbientOcclusionColorIndex(role)] : role;
+        return role >= FirstContactShadowColor && role < ProductShader::Count;
+    }
+
+    [[nodiscard]] constexpr ProductShader BaseContactShadowColor(ProductShader role) noexcept
+    {
+        return IsContactShadowColor(role) ?
+            ContactShadowBasePrograms[std::size_t(role) - std::size_t(FirstContactShadowColor)] : role;
+    }
+
+    /// @brief 查询原配方的已登记接触版本. 无配方时返回 Count.
+    [[nodiscard]] constexpr ProductShader ContactShadowColor(ProductShader base) noexcept
+    {
+        const auto found = std::ranges::find(ContactShadowBasePrograms, base);
+        if (found == ContactShadowBasePrograms.end())
+        {
+            return ProductShader::Count;
+        }
+        return static_cast<ProductShader>(std::size_t(FirstContactShadowColor) +
+            static_cast<std::size_t>(found - ContactShadowBasePrograms.begin()));
+    }
+
+    [[nodiscard]] constexpr bool IsAmbientOcclusionColor(ProductShader role) noexcept
+    {
+        role = BaseContactShadowColor(role);
+        return role >= FirstAmbientOcclusionColor && role < FirstContactShadowColor;
+    }
+
+    /// @brief 先移除接触派生, 再移除 AO 派生, 得到拥有源程序清单和材质接口的原始角色.
+    [[nodiscard]] constexpr ProductShader BaseOpaqueColor(ProductShader role) noexcept
+    {
+        role = BaseContactShadowColor(role);
+        return IsAmbientOcclusionColor(role) ? AmbientOcclusionBasePrograms[ScreenColorIndex(role)] : role;
     }
 
     /// @brief 返回已登记的 AO 配方. 无配方的角色返回 Count.
     [[nodiscard]] constexpr ProductShader AmbientOcclusionColor(ProductShader base) noexcept
     {
         const auto found = std::ranges::find(AmbientOcclusionBasePrograms, base);
+        if (found == AmbientOcclusionBasePrograms.end())
+        {
+            return ProductShader::Count;
+        }
         return static_cast<ProductShader>(std::size_t(FirstAmbientOcclusionColor) +
             static_cast<std::size_t>(found - AmbientOcclusionBasePrograms.begin()));
     }
@@ -194,6 +249,7 @@ namespace Physara::Shader
     inline constexpr std::size_t ProductShaderCount = static_cast<std::size_t>(ProductShader::Count);
     inline constexpr std::string_view PhysicalLightingField = "PHYSARA_PHYSICAL_LIGHTING";
     inline constexpr std::string_view AmbientOcclusionField = "PHYSARA_SCREEN_AO";
+    inline constexpr std::string_view ContactShadowField = "PHYSARA_SCREEN_CONTACT";
     inline constexpr std::string_view IorSpecularField = "PHYSARA_IOR_SPECULAR";
     inline constexpr std::string_view ClearcoatField = "PHYSARA_CLEARCOAT";
     inline constexpr std::string_view SheenField = "PHYSARA_SHEEN";
@@ -331,6 +387,7 @@ namespace Physara::Shader
         std::uint32_t transmission = 0;
         std::uint32_t volume = 0;
         std::uint32_t ambientOcclusion = 0;
+        std::uint32_t contactShadow = 0;
         bool operator==(const VariantKey &) const noexcept = default;
     };
 

@@ -83,14 +83,20 @@ namespace Physara::Renderer::Detail
     static constexpr std::array<std::string_view, 5> FroxelViewResources{
         "perView", "froxelView", "froxelHeaders", "froxelIndices", "froxelGlobalLights"};
 
-    /// @brief 在原间接光活动集上附加一个屏幕可见性读槽. names 借用至本轮反射检查结束.
-    static Shader::ExpectedActiveResources AddAoResource(Shader::ExpectedActiveResources lighting,
-                                                         std::array<std::string_view, 11> &names) noexcept
+    /// @brief 按颜色角色补充实际的屏幕读项. names 借用至本轮反射检查结束.
+    static Shader::ExpectedActiveResources ScreenColorResources(Shader::ExpectedActiveResources lighting,
+        ProductShader role, std::array<std::string_view, 12> &names) noexcept
     {
-        const auto end = std::ranges::copy(lighting.names, names.begin()).out;
-        assert(end != names.end());
-        *end = "screenAo";
-        lighting.names = std::span(names).first(static_cast<std::size_t>(end - names.begin()) + 1);
+        auto end = std::ranges::copy(lighting.names, names.begin()).out;
+        if (Shader::IsAmbientOcclusionColor(role))
+        {
+            *end++ = "screenAo";
+        }
+        if (Shader::IsContactShadowColor(role))
+        {
+            *end++ = "screenContact";
+        }
+        lighting.names = std::span(names).first(static_cast<std::size_t>(end - names.begin()));
         return lighting;
     }
 
@@ -101,8 +107,8 @@ namespace Physara::Renderer::Detail
         using Stage = Shader::Stage;
         static constexpr std::array<std::string_view, 6> Surface{
             "deferredView", "gBufferG0", "gBufferG1", "gBufferG2", "gBufferG3", "gBufferDepth"};
-        const auto lighting = OpaqueProgramResources(Shader::BaseAmbientOcclusionColor(role)).front();
-        std::array<std::string_view, 11> aoResources{};
+        const auto lighting = OpaqueProgramResources(Shader::BaseOpaqueColor(role)).front();
+        std::array<std::string_view, 12> screenResources{};
         const std::array expected{
             Shader::ExpectedActiveResources{Stage::Vertex, 0, {}},
             Shader::ExpectedActiveResources{Stage::Vertex, 1, {}},
@@ -111,7 +117,7 @@ namespace Physara::Renderer::Detail
             Shader::ExpectedActiveResources{Stage::Fragment, 0, FroxelViewResources},
             Shader::ExpectedActiveResources{Stage::Fragment, 1, Surface},
             Shader::ExpectedActiveResources{Stage::Fragment, 2, {}},
-            Shader::IsAmbientOcclusionColor(role) ? AddAoResource(lighting, aoResources) : lighting};
+            Shader::IsScreenColor(role) ? ScreenColorResources(lighting, role, screenResources) : lighting};
         if (const auto failure = Shader::CheckActiveResources(package, expected))
         {
             return failure;
@@ -263,15 +269,16 @@ namespace Physara::Renderer::Detail
         {
             return CheckDeferredResources(package, role);
         }
-        const bool ao = Shader::IsAmbientOcclusionColor(role);
-        role = Shader::BaseAmbientOcclusionColor(role);
+        const auto colorRole = role;
+        role = Shader::BaseOpaqueColor(role);
         auto groups = OpaqueProgramResources(role);
-        std::array<std::string_view, 11> aoResources{};
-        Shader::ExpectedActiveResources aoGroup{};
-        if (ao)
+        std::array<std::string_view, 12> screenResources{};
+        Shader::ExpectedActiveResources screenGroup{};
+        if (Shader::IsScreenColor(colorRole))
         {
-            aoGroup = AddAoResource(groups.front(), aoResources);
-            groups = std::span(&aoGroup, 1);
+            // 基础角色决定材质与 Froxel 输入. 只有片元的 PerPass 组增加本角色读取的可见性纹理.
+            screenGroup = ScreenColorResources(groups.front(), colorRole, screenResources);
+            groups = std::span(&screenGroup, 1);
         }
         const bool perPass = std::ranges::any_of(groups, [](const auto &group) { return group.set == 3; });
         const bool froxels = IsFroxelProgram(role);
@@ -583,7 +590,7 @@ namespace Physara::Renderer::Detail
         using Stage = Shader::Stage;
         using Kind = Shader::ResourceKind;
         const auto inputs = ScreenImageInputs(role);
-        std::array<std::string_view, 6> names{};
+        std::array<std::string_view, 7> names{};
         std::size_t size = 0;
         if (inputs.controls)
         {
@@ -609,6 +616,10 @@ namespace Physara::Renderer::Detail
         {
             names[size++] = "screenVisibility";
         }
+        if (inputs.contactControls)
+        {
+            names[size++] = "contactControls";
+        }
         const std::array expected{Shader::ExpectedActiveResources{Stage::Vertex, 0, {}},
             Shader::ExpectedActiveResources{Stage::Fragment, 0, std::span(names).first(size)}};
         if (const auto failure = Shader::CheckActiveResources(package, expected))
@@ -627,7 +638,8 @@ namespace Physara::Renderer::Detail
             for (const auto &resource : module.resources)
             {
                 const auto kind = resource.name == "screenFlags" ? Kind::Texture2DUInt :
-                    (resource.name == "screenControls" || resource.name == "aoControls") ?
+                    (resource.name == "screenControls" || resource.name == "aoControls" ||
+                     resource.name == "contactControls") ?
                         Kind::ConstantBuffer : Kind::Texture2D;
                 if (resource.set != 0 || resource.kind != kind)
                 {

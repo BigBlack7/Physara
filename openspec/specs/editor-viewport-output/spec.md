@@ -222,3 +222,12 @@ View SHALL 分别提供当前合法请求的曝光计算结果和最后成功渲
 
 - **WHEN** 前向视口从源码代首次请求共同表面预览，配套包读取暂时失败，随后在同一会话及 Shader 代恢复可读且内容匹配
 - **THEN** 失败期间继续提交普通帧并显示未能配对的角色。当前预览请求重试成功后，交付与新普通票据配对的预览，两阶段的普通 HDR 和主 D32 均遵循普通计划。
+
+### Requirement: Edit and inspect contact shadows for the main view
+
+主 View 的 Renderer 阴影设置 SHALL 提供 Off、Low 和 High 档位。编辑 SHALL 随当前 Scene、View 和既有文档编辑许可提交。面板 SHALL 区分请求档位、本轮不可用原因和该 View 最近正常颜色实际接受的档位。有效记录 SHALL 可辨认其灯、追踪步数上限、工作量和提交来源。尚无匹配的普通接收记录时，面板 SHALL 显示未确认状态。显示或隐藏面板 SHALL 只改变 UI 构建。
+
+#### Scenario: Distinguish an unavailable request from accepted contact work
+
+- **WHEN** 编辑器主 View 请求 High，而当前无有效主方向光组，随后以相同请求接受一帧带接触追踪的普通颜色
+- **THEN** 前一状态显示 High 请求、当前原因与真实中性或未确认的接受状态。后一状态显示与本次颜色票据匹配的灯、High、16 步上限和接受工作量。

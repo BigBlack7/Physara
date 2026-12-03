@@ -211,6 +211,7 @@ namespace Physara::Renderer
         std::optional<SurfaceOutput> surface;
         std::optional<DepthHierarchyOutput> depthHierarchy;
         std::optional<AmbientOcclusionOutput> ambientOcclusion;
+        TextureId contactShadows; ///< 只在实际不透明颜色消费接触可见性时声明.
         std::optional<CompositeOutput> composite;
         TextureId displayColor;
         ForwardWorkingSource source;
@@ -361,10 +362,11 @@ namespace Physara::Renderer
         [[nodiscard]] const std::optional<Core::BoundedText> &Degradation(std::size_t index = 0) const noexcept;
         /// @brief 本候选实际使用的环境角色, 与当前 PreparedView 一起交给 View.
         [[nodiscard]] const std::optional<RenderedEnvironment> &Environment(std::size_t index = 0) const noexcept;
-        /// @brief 预留共享上传和选中 View 的图回调存储. View, 预览和 skipAo 均须与本次 Declare 一致.
+        /// @brief 预留共享上传和选中 View 的图回调存储. View, 预览及可选效果与本次 Declare 一致.
         [[nodiscard]] std::size_t GraphStorageBytes(const std::array<bool, ForwardViewCount> &selected,
             const PreparedSurfacePreview *preview = nullptr,
-            const std::array<bool, ForwardViewCount> &skipAo = {}) const noexcept;
+            const std::array<bool, ForwardViewCount> &skipAo = {},
+            const std::array<bool, ForwardViewCount> &skipContact = {}) const noexcept;
         /// @brief 返回本槽已准备的几何绘制项和活动灯表行数. 同一项供深度及颜色 Pass 消费时仍只计一次.
         [[nodiscard]] ForwardWorkCounts WorkCounts(std::size_t index = 0) const noexcept;
         /// @brief 表面和灯按该 View 计一次, 批次和参数记录分别计入存活的深度与颜色 Pass.
@@ -396,10 +398,12 @@ namespace Physara::Renderer
         /// 调用方也可按实际范围为 shadowDepth 独立声明读回.
         /// @param preview 仅在主 View 及其预览都有读者时传入. 同一深度层级覆盖普通与预览读者的最大范围.
         /// @param skipAo 按 View 撤去本次尝试的 AO 分支. View 的文档请求仍可用于下一帧.
+        /// @param skipContact 同一尝试中撤去选定 View 的接触追踪与消费.
         [[nodiscard]] GraphResult<ForwardGraph> Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
             const std::array<bool, ForwardViewCount> &selected = {true, false},
             const PreparedSurfacePreview *preview = nullptr,
-            const std::array<bool, ForwardViewCount> &skipAo = {});
+            const std::array<bool, ForwardViewCount> &skipAo = {},
+            const std::array<bool, ForwardViewCount> &skipContact = {});
         /// @brief 放弃一次候选并清理可能存在的合并载荷, 保留已冻结的准备值以重新组图.
         /// @pre 旧图及其所有 CPU 借用均已销毁, 该候选尚未开放原生命令列表.
         void AbandonGraphDeclaration() noexcept;
@@ -415,10 +419,14 @@ namespace Physara::Renderer
         /// @brief 复制收尾时冻结的表面, 天空和场景颜色程序摘要, 随 View 的颜色接受结果保存.
         /// 仅表面请求记录其深度格式和参与写入的表面阶段.
         /// @param useAo 图确实交付本路过滤可见性时传 true, 此时历史键包含 AO 和消费它的颜色角色.
+        /// @param useContact 本路颜色实际读取接触纹理时传 true, 将追踪程序, 基础级, 灯和档位纳入历史比较.
         /// @pre 本槽的 index 已成功完成绑定. 返回值拥有程序摘要, 可随输出保存到槽复用之后.
-        [[nodiscard]] OpaqueProduction Production(std::size_t index = 0, bool useAo = false) const noexcept;
+        [[nodiscard]] OpaqueProduction Production(std::size_t index = 0, bool useAo = false,
+                                                   bool useContact = false) const noexcept;
         /// @brief 取得本路尚未公布的 AO 准备结果, 由正常图按实际消费选择回执.
         [[nodiscard]] const AmbientOcclusionReceipt &PreparedAmbientOcclusion(std::size_t index = 0) const noexcept;
+        /// @brief 取得尚未公布的接触计划或中性原因. 回执由普通颜色提交确认.
+        [[nodiscard]] const ContactShadowReceipt &PreparedContactShadows(std::size_t index) const noexcept;
         /// @brief 取得该路为正常颜色准备的源槽集合. 仅表面、诊断及空 Draw 集返回空指针.
         /// 该集合记录参与计划的实例及局部跳过的原因. 颜色所属票据由 View 在正常提交后填写.
         /// @pre 本路 FinishView 已成功. 结果独立保活, 读取不分配存储.
@@ -469,12 +477,13 @@ namespace Physara::Renderer
         /// @brief 主 View 成功 PlanView 后, 按有效及待选路径登记此通道实际可用的可选键.
         /// @pre 本轮尚未推进 Shader 准备. frame 的主 View 及 request 须与收尾时相同.
         void RequestSurfacePreview(const ForwardFrame &frame, SurfacePreviewRequest request) noexcept;
-        /// @brief 根据本次准入实际能用的普通表面与 AO 计划检查预览. 失败只供预览占位使用.
+        /// @brief 按本次尝试保留的普通表面和屏幕效果检查主 View 预览. 失败原因交给预览占位.
         /// 需要补画时可使用本帧剩余的活动代原生准备额度. 不切换 Shader 代.
         /// @pre 传入本轮已收尾的主 View 和登记时的 request. aoFallback 为此次尝试撤去 AO 的原因.
+        /// @param skipContact 接触已在本次取得中退回中性时传 true, 预览须重新核算表面来源和附件额度.
         [[nodiscard]] std::variant<PreparedSurfacePreview, ForwardFailure> PrepareSurfacePreview(
             const ForwardFrame &frame, const PreparedView &view, SurfacePreviewRequest request,
-            AmbientOcclusionReason aoFallback = AmbientOcclusionReason::None) noexcept;
+            AmbientOcclusionReason aoFallback = AmbientOcclusionReason::None, bool skipContact = false) noexcept;
 
         /// @brief 在同一已选代中连续规划并完成一路 View. 空可见集允许背景输出.
         /// 产品多 View 帧分别调用 PlanView 和 FinishView, 在两者之间推进一次原生预算.
@@ -534,7 +543,8 @@ namespace Physara::Renderer
         /// 折射背景按源矩形逐级计费, 后段 D32 和预览色按完整渲染画布计费, useAo 时合并实际 AO 附件.
         [[nodiscard]] static std::optional<ForwardFailure> CheckPreparedAttachmentBytes(
             const Detail::ForwardFrameData &data, const ViewLayouts &layouts, ViewResourceNeeds needs,
-            DisplaySettings display, bool surfacePreview = false, bool useAo = false) noexcept;
+            DisplaySettings display, bool surfacePreview = false, bool useAo = false,
+            bool useContact = false) noexcept;
 
         /// @brief 设备准备器首次接管前的当前请求与回执. 更新的修订撤销旧回执, 设备失败后仍可交接.
         struct InitialShaderPreparation

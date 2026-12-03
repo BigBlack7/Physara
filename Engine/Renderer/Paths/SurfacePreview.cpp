@@ -82,9 +82,9 @@ namespace Physara::Renderer
                     add({ProductShader::ScreenDepthReduce, 0});
                 }
             }
-            if (common && !deferred && !needs.NeedsForwardSurface() && !prepared.aoPlan)
+            if (common && !deferred && !needs.NeedsForwardSurface() && !prepared.aoPlan && !prepared.contactPlan)
             {
-                // 没有普通表面计划时, 此预览需要自己的等深重画键.
+                // 任一普通表面计划可供复用. 实际候选失去表面时, 由收尾补办预览等深重画键.
                 for (const auto &draw : prepared.draws)
                 {
                     add(Detail::CompactSurfaceShader(draw, false, true));
@@ -100,7 +100,7 @@ namespace Physara::Renderer
 
     std::variant<PreparedSurfacePreview, ForwardFailure> ForwardRenderer::PrepareSurfacePreview(
         const ForwardFrame &frame, const PreparedView &view, SurfacePreviewRequest request,
-        AmbientOcclusionReason aoFallback) noexcept
+        AmbientOcclusionReason aoFallback, bool skipContact) noexcept
     {
         assert(frame.m_Data && frame.m_Data->shaders && m_Resources);
         // 选路已结束. 请求尚未切换时, 只有本轮实际准备的主 View 能决定可读的表面.
@@ -115,6 +115,7 @@ namespace Physara::Renderer
         const bool hierarchy = mode == SurfacePreviewMode::DepthHierarchy;
         const bool ao = mode == SurfacePreviewMode::ScreenAo;
         const bool useAo = prepared.aoPlan && aoFallback == AmbientOcclusionReason::None;
+        const bool useContact = prepared.contactPlan && !skipContact;
         if (ao && !useAo)
         {
             const auto reason = aoFallback == AmbientOcclusionReason::None ? prepared.aoReceipt.reason : aoFallback;
@@ -159,7 +160,8 @@ namespace Physara::Renderer
                 return *failure;
             }
         }
-        if (const auto failure = CheckPreparedAttachmentBytes(prepared, view.layouts, needs, display, true, useAo))
+        if (const auto failure = CheckPreparedAttachmentBytes(prepared, view.layouts, needs, display,
+                                                              true, useAo, useContact))
         {
             return ForwardFailure{failure->reason, Core::BoundedText("Surface preview exceeds the View attachment budget")};
         }
@@ -185,7 +187,7 @@ namespace Physara::Renderer
         {
             return *failure;
         }
-        if (compact && !useAo && !prepared.needs.NeedsForwardSurface() && !prepared.batches.empty())
+        if (compact && !useAo && !useContact && !prepared.needs.NeedsForwardSurface() && !prepared.batches.empty())
         {
             // 等深重画还需要同一覆盖及等深胜出次序. ABI 就绪只能证明绑定兼容, 几何配对另行核对正式内容.
             const auto mismatch = [&](ProductShader role) -> std::optional<ForwardFailure>
@@ -221,7 +223,7 @@ namespace Physara::Renderer
                     verifiedColors.set(index);
                 }
             }
-            // AO 在收尾或准入时退让后才登记新产生的重画需求, 仍在 Open 前使用当帧原生额度.
+            // 普通颜色已无需紧凑表面时, 在 Open 前按剩余额度补齐预览独占的等深重画键.
             for (const auto &batch : prepared.batches)
             {
                 const auto redraw = Detail::CompactSurfaceShader(prepared.draws[batch.firstDraw], false, true);

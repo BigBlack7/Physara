@@ -1383,19 +1383,21 @@ namespace Physara::Renderer::Detail
         return DrawShader(frame, draw, ColorPhase(frame.needs));
     }
 
-    // 完整表面已经写入主 D32. 保持批首的剔面和材质配方, 颜色以 Equal 测试读取该深度.
-    static ShaderPipelineRequest AmbientOcclusionColorShader(const DrawRecord &draw, LightingProgram program) noexcept
+    // 完整表面已经写入主 D32. 保持批首剔面与材质配方, 等深颜色只读该深度.
+    static ShaderPipelineRequest ScreenColorShader(const DrawRecord &draw, LightingProgram program,
+                                                    bool ao, bool contact) noexcept
     {
         auto key = GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, SurfacePhase::ReadOnlyDepth,
                                    program, draw.color);
-        key.role = Shader::AmbientOcclusionColor(key.role);
+        key.role = ScreenColorRole(key.role, ao, contact);
         assert(key.role != Shader::ProductShader::Count);
         return key;
     }
 
-    ShaderPipelineRequest AmbientOcclusionColorShader(const ForwardFrameData &frame, const DrawRecord &draw) noexcept
+    ShaderPipelineRequest ScreenColorShader(const ForwardFrameData &frame, const DrawRecord &draw,
+                                            bool ao, bool contact) noexcept
     {
-        return AmbientOcclusionColorShader(draw, frame.environment.program);
+        return ScreenColorShader(draw, frame.environment.program, ao, contact);
     }
 
     /// @brief 普通颜色使用所有批次. Deferred 的前向颜色只消费辅助几何. 独立表面没有颜色批次.
@@ -1461,28 +1463,37 @@ namespace Physara::Renderer::Detail
         }
     }
 
-    /// @brief 只为普通 AO 颜色及其完整表面登记可选准备. 原计划在 AO 专属角色拒绝时仍可交付.
-    static void VisitAmbientOcclusionShaders(const ForwardFrameData &frame, const ViewResourceNeeds &needs,
-        LightingProgram program, const auto &visit)
+    /// @brief 请求实际屏幕颜色组合, 及它们所需的完整表面和深度前缀.
+    static void VisitScreenColorShaders(const ForwardFrameData &frame, const ViewResourceNeeds &needs,
+        LightingProgram program, bool ao, bool contact, const auto &visit)
     {
         using Shader::ProductShader;
-        assert(frame.aoPlan && !needs.surfaceOnly);
-        visit(ShaderPipelineRequest{ProductShader::ScreenAmbientOcclusion, 0});
-        visit(ShaderPipelineRequest{ProductShader::ScreenAmbientOcclusionFilter, 0});
-        auto surfaceNeeds = needs;
-        surfaceNeeds.screen.highestMip = std::max(needs.screen.highestMip, std::optional{frame.aoPlan->highestMip});
+        assert((ao || contact) && !needs.surfaceOnly);
+        if (ao)
+        {
+            visit(ShaderPipelineRequest{ProductShader::ScreenAmbientOcclusion, 0});
+            visit(ShaderPipelineRequest{ProductShader::ScreenAmbientOcclusionFilter, 0});
+        }
+        if (contact)
+        {
+            visit(ShaderPipelineRequest{ProductShader::ScreenContactShadow, 0});
+        }
+        const auto surfaceNeeds = WithScreenEffects(needs,
+            ao ? std::optional{frame.aoPlan->highestMip} : std::nullopt, contact);
         VisitHierarchyShaders(surfaceNeeds, visit);
         if (const auto deferred = DeferredColor(frame, needs, program))
         {
-            visit(ShaderPipelineRequest{Shader::AmbientOcclusionColor(deferred->role), 0});
+            auto key = *deferred;
+            key.role = ScreenColorRole(key.role, ao, contact);
+            visit(key);
         }
-        // 候选路径可能重新分批. 按源 Draw 登记, 避免混合路由中的候选角色缺失.
+        // 候选路径可能重新分批, 依据源 Draw 避免漏掉混合路由中的角色.
         for (const auto &draw : frame.draws)
         {
             const auto route = frame.materialRows[draw.material]->route;
             if (UsesForwardColor(needs, route))
             {
-                visit(AmbientOcclusionColorShader(draw, program));
+                visit(ScreenColorShader(draw, program, ao, contact));
             }
             if (surfaceNeeds.NeedsForwardSurface())
             {
@@ -1518,6 +1529,46 @@ namespace Physara::Renderer::Detail
         {
             frame.aoReceipt.reason = AmbientOcclusionReason::ProjectionRange;
         }
+    }
+
+    /// @brief 只有当前普通不透明颜色和真实方向阴影组可共同驱动接触追踪.
+    static void PlanContactShadowsForView(const ForwardDevice &device, ForwardFrameData &frame,
+                                          const PreparedView &view)
+    {
+        using enum ContactShadowReason;
+        if (view.requestedContactShadows == ContactShadowQuality::Off)
+        {
+            return;
+        }
+        if (!frame.usesLighting || frame.needs.surfaceOnly || IsShadowPreview(frame.environment.program))
+        {
+            frame.contactReceipt.reason = NoConsumer;
+            return;
+        }
+        if (!frame.shadow || frame.shadow->queryRows.front().kind != 0)
+        {
+            frame.contactReceipt.reason = NoDirectionalGroup;
+            return;
+        }
+        using RHI::FormatSupport;
+        const auto required = FormatSupport::Texture | FormatSupport::RenderTarget | FormatSupport::ShaderLoad;
+        if ((device.device.QueryFormatSupport(RHI::Format::R8_UNORM) & required) != required ||
+            (device.device.QueryFormatSupport(RHI::Format::R32_FLOAT) & required) != required)
+        {
+            frame.contactReceipt.reason = FormatUnavailable;
+            return;
+        }
+        const auto &shadow = *frame.shadow;
+        // 主方向组在实际紧排绑定中居首. 追踪沿用该组已编码的朝光轴.
+        frame.contactPlan = PlanContactShadows(view.requestedContactShadows, frame.source,
+                                              shadow.queryRows.front().lightDirection);
+        if (!frame.contactPlan)
+        {
+            frame.contactReceipt.reason = ProjectionRange;
+            return;
+        }
+        frame.contactReceipt = {ContactShadowWork{{shadow.depth.layers.front().light, view.requestedContactShadows},
+            frame.source.layout.rect.extent, frame.contactPlan->extentSteps[2]}, None};
     }
 
     /// @brief 同次 CPU 投影编码为相对原点的列主序 clip 矩阵. caster 常量偏移单独追加.
@@ -1564,6 +1615,7 @@ namespace Physara::Renderer::Detail
         // 方向光若获准总是首组. 级联选级使用这里的前向和主 View 行的眼点.
         if (shadow.queryRows.front().kind == 0)
         {
+            value.directionalGroup = 1;
             const std::span camera(view.camera->worldFromView);
             for (std::size_t axis = 0; axis < 3; ++axis)
             {
@@ -1582,7 +1634,8 @@ namespace Physara::Renderer::Detail
         device.Use(*shadow.constants);
         const auto &previous = shadow.values;
         if (!shadow.constants->accepted || !previous || previous->cameraForward != value.cameraForward ||
-            previous->edge != value.edge || previous->layerCount != value.layerCount || previous->pcf != value.pcf)
+            previous->edge != value.edge || previous->layerCount != value.layerCount || previous->pcf != value.pcf ||
+            previous->directionalGroup != value.directionalGroup)
         {
             shadow.constants->accepted = false;
             frame.uploads.Add(shadow.constants, shadow.constants->buffer, std::as_bytes(std::span(&value, 1)),
@@ -1975,11 +2028,25 @@ namespace Physara::Renderer::Detail
         }
         VisitHierarchyShaders(frame.needs, [&](ShaderPipelineRequest key) { device.shaderDemand.Add(key); });
         PlanAmbientOcclusionForView(device, frame, view);
-        const auto addAo = [&](ShaderPipelineRequest key) { device.shaderDemand.Add(key, false); };
-        if (frame.aoPlan)
+        PlanContactShadowsForView(device, frame, view);
+        const auto addOptional = [&](ShaderPipelineRequest key) { device.shaderDemand.Add(key, false); };
+        const auto visitEffects = [&](const ViewResourceNeeds &needs, LightingProgram program)
         {
-            VisitAmbientOcclusionShaders(frame, frame.needs, frame.environment.program, addAo);
-        }
+            // 先登记单效果角色. 合图容量或组合 Pipeline 拒绝后, 单效果重试仍能从冻结代取得匹配配方.
+            if (frame.aoPlan)
+            {
+                VisitScreenColorShaders(frame, needs, program, true, false, addOptional);
+            }
+            if (frame.contactPlan)
+            {
+                VisitScreenColorShaders(frame, needs, program, false, true, addOptional);
+                if (frame.aoPlan)
+                {
+                    VisitScreenColorShaders(frame, needs, program, true, true, addOptional);
+                }
+            }
+        };
+        visitEffects(frame.needs, frame.environment.program);
         if (frame.alternate && !frame.alternate->failure)
         {
             const auto &candidate = *frame.alternate;
@@ -1996,10 +2063,7 @@ namespace Physara::Renderer::Detail
                     [&](ShaderPipelineRequest key) { device.shaderDemand.Add(key, false); });
             }
             VisitHierarchyShaders(candidate.needs, [&](ShaderPipelineRequest key) { device.shaderDemand.Add(key, false); });
-            if (frame.aoPlan)
-            {
-                VisitAmbientOcclusionShaders(frame, candidate.needs, program, addAo);
-            }
+            visitEffects(candidate.needs, program);
         }
     }
 
@@ -2334,22 +2398,18 @@ namespace Physara::Renderer::Detail
         depth.program.Assign(program);
     }
 
-    /// @brief AO 专属角色全部可用才绑定 AO. 冷包拒绝和等待不影响原有普通句柄.
-    static void FinishAmbientOcclusionShaders(const ForwardDevice &device, ForwardFrameData &frame,
-                                               const PreparedView &view) noexcept
+    /// @brief 活动代的可选屏幕角色全部就绪才可改变普通颜色. 冷包等待或拒绝保留旧有着色.
+    static std::optional<ForwardFailure> CheckScreenColorShaders(const ForwardDevice &device,
+        const ForwardFrameData &frame, bool ao, bool contact) noexcept
     {
-        if (!frame.aoPlan)
-        {
-            return;
-        }
         std::optional<ForwardFailure> failure;
         ShaderDemand checked;
-        VisitAmbientOcclusionShaders(frame, frame.needs, frame.environment.program, [&](ShaderPipelineRequest key)
+        VisitScreenColorShaders(frame, frame.needs, frame.environment.program, ao, contact,
+            [&](ShaderPipelineRequest key)
         {
             if (!checked.Contains(key) && (!failure || failure->reason == ViewSettingReason::ShaderPending))
             {
                 checked.Add(key);
-                // 源码候选失败或等待时仍可消费当前完整代. 只有活动表缺失才检查等待和失败原因.
                 if (!device.activeShaders->programs.FindPipeline(key))
                 {
                     failure = device.CheckSwitchShader(key);
@@ -2357,17 +2417,51 @@ namespace Physara::Renderer::Detail
                 }
             }
         });
-        if (failure)
-        {
-            frame.aoReceipt.reason = failure->reason == ViewSettingReason::ShaderPending ?
-                AmbientOcclusionReason::ShaderPending : AmbientOcclusionReason::ShaderUnavailable;
-            frame.aoPlan.reset();
-            return;
-        }
+        return failure;
+    }
+
+    /// @brief 分别结算 AO 和接触组合. 录制前候选可单独撤去接触并继续使用 AO.
+    static void FinishScreenColorShaders(const ForwardDevice &device, ForwardFrameData &frame,
+                                          const PreparedView &view) noexcept
+    {
         const auto program = FullListProgram(frame.environment.program);
-        frame.aoLightLayout = device.aoLightLayouts[LightLayoutIndex(program, false)];
-        frame.aoSheenLayout = device.aoLightLayouts[LightLayoutIndex(program, true)];
-        frame.aoReceipt = {view.requestedAo, frame.aoPlan->workExtent, {}};
+        const auto base = LightLayoutIndex(program, false);
+        const auto sheen = LightLayoutIndex(program, true);
+        if (frame.aoPlan)
+        {
+            if (const auto failure = CheckScreenColorShaders(device, frame, true, false))
+            {
+                frame.aoReceipt.reason = failure->reason == ViewSettingReason::ShaderPending ?
+                    AmbientOcclusionReason::ShaderPending : AmbientOcclusionReason::ShaderUnavailable;
+                frame.aoPlan.reset();
+            }
+            else
+            {
+                frame.aoLightLayout = device.aoLightLayouts[base];
+                frame.aoSheenLayout = device.aoLightLayouts[sheen];
+                frame.aoReceipt = {view.requestedAo, frame.aoPlan->workExtent, {}};
+            }
+        }
+        if (frame.contactPlan)
+        {
+            auto failure = CheckScreenColorShaders(device, frame, false, true);
+            if (!failure && frame.aoPlan)
+            {
+                failure = CheckScreenColorShaders(device, frame, true, true);
+            }
+            if (failure)
+            {
+                frame.contactReceipt = {{}, failure->reason == ViewSettingReason::ShaderPending ?
+                    ContactShadowReason::ShaderPending : ContactShadowReason::ShaderUnavailable};
+                frame.contactPlan.reset();
+                return;
+            }
+            for (std::size_t ao = 0; ao < frame.contactLightLayouts.size(); ++ao)
+            {
+                frame.contactLightLayouts[ao] = device.contactLightLayouts[ao][base];
+                frame.contactSheenLayouts[ao] = device.contactLightLayouts[ao][sheen];
+            }
+        }
     }
 
     void ApplyDrawShaders(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view)
@@ -2431,7 +2525,7 @@ namespace Physara::Renderer::Detail
         {
             Reject(ViewSettingReason::ShaderPending, "Waiting for prepared Forward pipelines");
         }
-        FinishAmbientOcclusionShaders(device, frame, view);
+        FinishScreenColorShaders(device, frame, view);
         if (frame.shadow)
         {
             ApplyShadowShaders(device, frame, view);

@@ -44,9 +44,11 @@
 
 **职责位置：** Shaders/ScreenSpace/Shadow、Renderer/Lighting/Passes。**前置：** [D14-T01](#d14-t01)。**架构依据：** [8.4](../Architecture.md#surface-effects)、[8.3](../Architecture.md#shadows)、[8.6](../Architecture.md#lighting)。
 
-- [ ] 实现有限步数深度追踪、厚度/偏移和质量边界，定义与 shadow-map 可见性组合的规则。
-- [ ] 接入相应灯/材质可见性输入和中性退路；离屏或深度不足不伪造完整场景阴影。
-- [ ] 验证薄片、屏幕边界、自遮挡、静态实例和不同分辨率，暴露步数/质量及成本。
+2026-12-03 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-03-add-screen-space-contact-shadows/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-03-add-screen-space-contact-shadows/tasks.md#archive-closeout)
+
+- [x] 实现有限步数深度追踪、厚度/偏移和质量边界，定义与 shadow-map 可见性组合的规则。
+- [x] 接入相应灯/材质可见性输入和中性退路；离屏或深度不足不伪造完整场景阴影。
+- [x] 验证薄片、屏幕边界、自遮挡、静态实例和不同分辨率，暴露步数/质量及成本。
 
 **完成条件：** 接触阴影补充已有 shadow map，算法边界和屏幕信息缺失可解释。
 

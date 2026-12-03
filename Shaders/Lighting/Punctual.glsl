@@ -213,8 +213,17 @@ vec3 EvaluateDirect(ForwardLight light, uint lightIndex, bool directional, Pixel
     }
 #ifdef PHYSARA_FORWARD_SHADOWS
     // 同点薄壁的两侧共用此位置. 查询按实际指向灯的方向确定偏移侧, 本灯只在所属半球内加权.
-    attenuation *= QueryShadow(shadowReferences.records[lightIndex].group,
-                               surface, geometry.geometricNormal).visibility;
+    uint group = shadowReferences.records[lightIndex].group;
+    ShadowResult shadow = QueryShadow(group, surface, geometry.geometricNormal);
+#ifdef PHYSARA_SCREEN_CONTACT
+    if (directional && group == shadowView.directionalGroup && shadow.subview >= 0)
+    {
+        // 已过滤的阴影图只和同组、同一不透明胜出像素的可见性相乘一次.
+        ivec2 pixel = ivec2(gl_FragCoord.xy) - ivec2(perView.renderRect.xy);
+        shadow.visibility *= texelFetch(screenContact, pixel, 0).r;
+    }
+#endif
+    attenuation *= shadow.visibility;
 #endif
     // BRDF 波瓣按 sr^-1 返回. NoL 在权重中乘一次, 强度, 曝光和距离尺度的指数在最后合并.
     int intensityExponent;

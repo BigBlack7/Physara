@@ -130,7 +130,7 @@ namespace Physara::Editor::Detail
     /// @brief 用名称及灯型显示选择, 由实体 handle 单独标识同名灯.
     static std::string ShadowLightLabel(const Scene::EntityRecord &record, Asset::ModelLightKind kind)
     {
-        std::string label(LocalShadowPreviewName(kind));
+        std::string label(kind == Asset::ModelLightKind::Directional ? "Directional light" : LocalShadowPreviewName(kind));
         label.append(" - ");
         label.append(record.properties.name.empty() ? record.id : record.properties.name);
         return label;
@@ -166,6 +166,71 @@ namespace Physara::Editor::Detail
     static const char *ShadowFilterName(Renderer::ShadowFilter filter) noexcept
     {
         return filter == Renderer::ShadowFilter::Hard ? "Hard" : "PCF 3x3";
+    }
+
+    /// @brief 提交主 View 的档位意图, 分别显示当前颜色的不可用原因和最近一次普通颜色的接触回执.
+    static void DrawContactShadows(const Renderer::View &view, const Scene::Scene *scene, bool allowEdits,
+                                   WorkspaceFrame &frame)
+    {
+        using namespace Renderer;
+        constexpr const char *names[]{"Off", "Low", "High"};
+        const auto requested = view.DocumentRequests().contactShadows;
+        int quality = static_cast<int>(requested);
+        ImGui::BeginDisabled(!allowEdits || !scene);
+        const bool changed = ImGui::Combo("Contact shadows", &quality, names, IM_ARRAYSIZE(names));
+        ImGui::EndDisabled();
+        if (changed && scene)
+        {
+            frame.contactShadows = ContactShadowIntent{scene->Id(), view.Id(), static_cast<ContactShadowQuality>(quality)};
+        }
+        if (!scene)
+        {
+            return;
+        }
+        const auto last = view.LastRenderedContactShadows(scene->Id());
+        const auto *current = view.CurrentScenePreview(*scene);
+        // 优先展示匹配画面的原因. 缺少匹配画面时, 已关闭的阴影开关仍能确定主光组不可用.
+        const auto currentReason = current ? current->contactShadows.reason :
+            (requested != ContactShadowQuality::Off && !view.RequestedShadows().enabled ?
+                ContactShadowReason::NoDirectionalGroup : ContactShadowReason::None);
+        if (!last)
+        {
+            ImGui::TextUnformatted("Contact shadow state - Unconfirmed");
+        }
+        else
+        {
+            const auto &work = last->receipt.work;
+            // 诊断可以替换显示色. 用票据和文档代判断这份普通受光回执应显示为当前还是历史.
+            const bool matches = current && current->submission == last->submission &&
+                last->documentRevision == view.DocumentRevision();
+            ImGui::Text("%s contact shadows - %s (frame %llu)", matches ? "Effective" : "Last accepted",
+                work ? names[std::size_t(work->selection.quality)] : "Off",
+                static_cast<unsigned long long>(last->submission));
+            if (work)
+            {
+                const auto light = scene->Get(work->selection.light);
+                if (light)
+                {
+                    const auto label = ShadowLightLabel(light->record, Asset::ModelLightKind::Directional);
+                    ImGui::TextUnformatted(label.c_str());
+                }
+                else
+                {
+                    ImGui::Text("Directional light %u (generation %llu)", work->selection.light.index,
+                        static_cast<unsigned long long>(work->selection.light.generation));
+                }
+                ImGui::Text("1 trace pass, up to %u steps, %u x %u, %llu logical bytes", work->stepLimit,
+                    work->extent.width, work->extent.height, static_cast<unsigned long long>(work->LogicalBytes()));
+            }
+            else if (last->receipt.reason != currentReason)
+            {
+                ImGui::TextWrapped("Last accepted reason - %s", DescribeContactShadowReason(last->receipt.reason));
+            }
+        }
+        if (currentReason != ContactShadowReason::None)
+        {
+            ImGui::TextWrapped("%s", DescribeContactShadowReason(currentReason));
+        }
     }
 
     /// @brief 记录本 View 的选择意图, 同时区分当前 CPU 计划、显示退路和最后接受的诊断.
@@ -1345,6 +1410,7 @@ namespace Physara::Editor::Detail
                         }
                         DrawViewSettings(settings, allowEdits, frame);
                         DrawViewShadows(state, acceptedPreview, allowEdits, frame);
+                        DrawContactShadows(*state.view, state.scene, allowEdits, frame);
                         drawEditError();
                     }
                     break;

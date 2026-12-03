@@ -139,7 +139,7 @@ endforeach()
 physara_add_shader_interface(ScreenSpace Shader/Interface/ScreenSpace.json)
 # 基础级, 降采样和预览只通过指定 mip 的全屏片元配方读写.
 set(screenImagePrograms ScreenDepthBase ScreenDepthBaseGBuffer ScreenDepthReduce ScreenDepthMipPreview ScreenSurfacePreview
-    ScreenAmbientOcclusion ScreenAmbientOcclusionFilter ScreenAmbientOcclusionPreview)
+    ScreenAmbientOcclusion ScreenAmbientOcclusionFilter ScreenAmbientOcclusionPreview ScreenContactShadow)
 foreach(program IN LISTS screenImagePrograms)
     physara_add_shader_program(${program} ScreenSpace ../Shaders/Passes/ScreenSpace/${program}.json ../Shaders PRODUCT)
 endforeach()
@@ -160,6 +160,30 @@ foreach(row IN LISTS aoProgramRows)
     physara_add_shader_program(${program} StaticForward
         ../Shaders/Passes/${basePass}/${baseProgram}.json ../Shaders PRODUCT)
     list(APPEND aoColorPrograms ${program})
+endforeach()
+
+# 接触读项只派生自普通不透明阴影角色. 共用 AO 的配方保留原有间接光结构位.
+set(contactProgramsSource "${CMAKE_CURRENT_SOURCE_DIR}/Shader/ContactShadowPrograms.inc")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${contactProgramsSource}")
+file(STRINGS "${contactProgramsSource}" contactProgramRows REGEX "^PHYSARA_CONTACT_COLOR")
+set(contactColorPrograms)
+foreach(row IN LISTS contactProgramRows)
+    string(REGEX MATCH "^PHYSARA_CONTACT_COLOR(_AO)?[(]([A-Za-z]+), (Forward|Deferred)[)]$" entry "${row}")
+    if(NOT entry)
+        message(FATAL_ERROR "Invalid contact shadow product entry: ${row}")
+    endif()
+    set(baseProgram "${CMAKE_MATCH_2}")
+    set(basePass "${CMAKE_MATCH_3}")
+    set(suffixes Contact)
+    if(CMAKE_MATCH_1 STREQUAL "_AO")
+        list(APPEND suffixes AoContact)
+    endif()
+    foreach(suffix IN LISTS suffixes)
+        set(program "${baseProgram}${suffix}")
+        physara_add_shader_program(${program} StaticForward
+            ../Shaders/Passes/${basePass}/${baseProgram}.json ../Shaders PRODUCT)
+        list(APPEND contactColorPrograms ${program})
+    endforeach()
 endforeach()
 
 # Renderer 管理只读 Scene/View 工作集、生效颜色代及静态 Forward 准备与图声明.
@@ -210,14 +234,15 @@ set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_ANISOTROPY_PROGRAMS "${anis
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_IRIDESCENCE_PROGRAMS "${iridescencePrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_REFRACTION_PROGRAMS "${refractionPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SCREEN_PROGRAMS
-    "${screenSurfacePrograms};${screenImagePrograms};${aoColorPrograms}")
+    "${screenSurfacePrograms};${screenImagePrograms};${aoColorPrograms};${contactColorPrograms}")
 foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth ForwardDisplay StaticForwardPhysical StaticForwardIbl ForwardSky
         DisplayColorGrading DisplayFxaa DisplayScale StaticShadowDepth StaticCascadePreview
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
         StaticForwardIblShadows StaticForwardPlus StaticForwardPlusPhysical StaticForwardPlusIbl
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
         ${surfacePreviewPrograms} ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
-         ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms} ${aoColorPrograms})
+         ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms} ${aoColorPrograms}
+         ${contactColorPrograms})
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_PACKAGE" "${${program}Package}")
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_TARGET" "${${program}PackageTarget}")
 endforeach()
