@@ -121,6 +121,11 @@ namespace Physara::RHI::Validation
         return 0;
     }
 
+    bool CommandListWrapper::TryBeginGraphTimer(TimerQuery &query)
+    {
+        return m_GraphRecorder->TryBeginGraphTimer(query);
+    }
+
     bool CommandListWrapper::EndGraphManaged(std::uint64_t recordingId, bool executionSucceeded) noexcept
     {
         if (recordingId == 0 || m_GraphRecording != recordingId)

@@ -102,6 +102,7 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 |---|---|
 | `--help` | 显示用法后退出, 不创建 Diagnostics 或初始化原生库; 其余参数仍须通过语法检查 |
 | `--hidden` | 创建隐藏窗口 |
+| `--screen-timing` | 启动时开启屏幕效果 GPU 分项采集，记录写入标准输出。也可在 `View > Frame Statistics` 通过 `Capture screen GPU timings to stdout` 启停。 |
 | `--width=N` / `--height=N` | 十进制无符号 32 位逻辑尺寸, 默认 1280x720; 零值或超过原生 int 范围由宿主配置校验拒绝 |
 | `--poll-limit=N` | 成功消费指定次数的 poll 后退出; N 为正的无符号 64 位整数 |
 | `--shader-source-root=<checkout>` | 从指定工作区绝对路径启用 Forward 与显示 Shader 的开发热重载 |
@@ -139,6 +140,10 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 - 在 View Settings 的 Screen Ambient Occlusion 中开启 SAO，设定质量、半径、bias 和强度。普通 Physical Lighting 的不透明环境照明消费该结果，面板显示最近普通受光帧确认的配置、采样尺寸和票据，切到诊断画面后仍可查看这份回执。Surface Preview 的 `Screen AO` 显示光照所用的最终可见性，白色对应无遮挡。图像标签显示实际尺寸和 View 帧号，预览历史记录关联该帧号和 Graphics 提交票据。正式产品生成屏幕 Pass 以及不透明 IBL 所用的 AO 配套包。 [屏幕效果合同](Architecture.md#surface-effects)
 - 显示处理和显示前读回使用 `ForwardOutput::composite` 的 `hdrColor` (RGBA16F). 配对的 `depth` (D32) 是普通 BLEND 测试的代表性深度, 有折射时含通过覆盖测试的折射表面. 表面预览及独立表面读取 `opaqueDepth`. 用同次成功工作的 `source` 核对模式、相机、预曝光和渲染布局. Physical Lighting 的受光及天空样点用于预曝光 HDR 对照, 材质诊断通道和 Unlit 基色按实际生成模式解释. ViewOutput 和 PresentColor 分别交付显示色和含 UI 的窗口色. [Forward 输出](../Engine/Renderer/Paths/Forward.hpp) · [颜色合同](Architecture.md#display-output)
 - 在 `View > Frame Statistics` 查看最后正常接受的场景票据、CPU 阶段耗时、图执行区间内实际发出的 Draw、资源绑定、上传笔数和紧密字节、原生 barrier 和 Forward 缓存条目。GPU 以毫秒显示同一图执行区间，包含场景和 UI，结果带原票据。窗口交换耗时单独列出。固定场景的资源安装和标样见 [Forward 参考场景](../Assets/README.md#forward-参考场景)。
+- 分项采集默认关闭。开启后，把同一次运行的 CSV 行按提交票据和 View 的 index、generation 关联。各分项依次为 `depth`（共享深度）、`sao`、`contact`、`ssr`（追踪与过滤）和 `history-copy`（历史专有复制）。每项包括自己的控制上传。直接导出既有历史资源时没有复制区间。
+  - `screen-view` 依次记录票据、View index/generation、路径、有效矩形 x/y/w/h、有效 AO/接触/SSR 档、反射状态及前驱、深度与反射级数、AO 工作宽/高、历史导出数，以及实际渲染画布宽/高。AO 的 0 表示关闭，1–3 对应 Low 至 High。其余档位与状态沿用 View 枚举。
+  - `screen-work` 依次记录票据、View index/generation、分项、执行 Pass 数、取得查询的 Pass 数、状态和首次使用的逻辑纹理/缓冲字节。一个物理槽在不同时间承载两个逻辑资源时分别记账。`culled` 表示无执行区间，`skipped` 表示容量不足，`unavailable` 表示查询不可用，`failed` 表示查询失败，`discarded` 表示该路未发布普通颜色。
+  - `screen-pass` 依次记录票据、View index/generation、分项、图内 Pass 下标和查询终态。仅 `ready` 带有效秒数。只有同一分项全部存活 Pass 的区间就绪才可合计。整图的 `screen-graph` 行按原票据输出一次终态。ready 带秒数，skipped、unavailable、failed 的时长字段为空。停止采集后，已发查询仍可按原身份写出。会话正常关闭前最后轮询一次，仍未就绪的已接受区间输出 closed，时长留空。
 - `Frame Statistics` 的不透明附件按已接受 View 列出 D32、工作色和 G0 至 G3 的逻辑字节，预览目标单列。逻辑读写按存活 Pass 声明的整附件范围累加。路由比例按可绘实例表面项计，分别显示 lit 前向扩展和 Unlit 的计数。
 - 通过 `View > Viewport` 或面板关闭按钮编辑主视口显隐. 在 `Edit` 菜单用 `Undo`、`Redo` 重放显隐和比例编辑, 也可用 `Ctrl+Z`、`Ctrl+Y`. 一次拖拽只生成一条记录, 按 Esc 或失焦会取消尚未结束的预览.
 - 在 `Window` 菜单切换 `VSync`, 用 `Effective interval` 查看宿主确认的交换区间. 在 `Title` 中输入标题后按 Enter 提交, 用标题栏和 `Requested title`、`Effective title` 核对结果. 字库缺失的字符在 `Draft title` 和标题回执中显示为 Unicode 码点, 如 `\u{4e2d}`. 两项窗口设置各有自己的确认结果和错误原因. [编辑与窗口设置计划](Developments/D03-D05-FramePipeline.md#d04-t05)

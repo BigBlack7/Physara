@@ -636,8 +636,6 @@ namespace Physara::Renderer::Detail
     GraphFailure GraphExecutor::ExecutePass(const PlannedGraphPass &pass, std::size_t position)
     {
         const auto &declaration = m_Graph.Passes()[pass.id.index];
-        m_CurrentPass = declaration.name;
-        m_CurrentPassId = pass.id;
         m_Stage = "GraphExec.Materialize";
         for (const auto &use : pass.uses)
         {
@@ -789,38 +787,75 @@ namespace Physara::Renderer::Detail
     }
 
     GraphFailure GraphExecutor::Record()
-    try
     {
-        for (std::size_t position = 0; position < m_Plan.passes.size(); ++position)
+        // 错误返回或异常先形成原 Pass 的失败记录, 然后守卫补齐仍未配对的结束点.
+        struct EndInterval
         {
-            if (auto failure = ExecutePass(m_Plan.passes[position], position))
+            RHI::CommandList &commands;
+            RHI::TimerQuery *query{};
+            // true 表示已调用 End. 调用方从当前 Pass 的设备诊断判断结果, 析构只处理尚未结束的查询.
+            bool Finish()
             {
-                // 资源查询和回调返回的错误也归属于此轮实际执行的 Pass.
-                failure->pass = m_Plan.passes[position].id;
-                return failure;
+                if (!query)
+                {
+                    return false;
+                }
+                commands.EndTimerQuery(std::exchange(query, nullptr));
+                return true;
             }
-        }
-        return Handoff();
-    }
-    catch (const std::bad_alloc &)
-    {
-        return Error(GraphErrorCode::OutOfStorage, m_Stage, {}, "Could not prepare execution storage");
-    }
-    catch (const std::length_error &)
-    {
-        return Error(GraphErrorCode::OutOfStorage, m_Stage, {}, "Execution storage size is not representable");
-    }
-    catch (const std::exception &error)
-    {
-        if (!m_Diagnostics.IsClear())
+            ~EndInterval() { Finish(); }
+        } interval{m_Commands};
+        try
         {
-            return Error(GraphErrorCode::ExecutionFailed, m_Stage, {}, "RHI reported Error/Fatal; see the device diagnostic");
+            for (std::size_t position = 0; position < m_Plan.passes.size(); ++position)
+            {
+                const auto &pass = m_Plan.passes[position];
+                m_CurrentPass = m_Graph.Passes()[pass.id.index].name;
+                m_CurrentPassId = pass.id;
+                interval.query = m_Diagnostics.beginPassTimer ?
+                    m_Diagnostics.beginPassTimer(m_Diagnostics.timerOwner, pass.id, m_Recording) : nullptr;
+                if (m_Diagnostics.beginPassTimer && !m_Diagnostics.IsClear())
+                {
+                    auto error = Error(GraphErrorCode::ExecutionFailed, "GraphExec.TimerBegin", {}, "RHI rejected Pass timing");
+                    error.pass = pass.id;
+                    return error;
+                }
+                if (auto failure = ExecutePass(pass, position))
+                {
+                    // 资源查询和回调返回的错误也归属于此轮实际执行的 Pass.
+                    failure->pass = m_Plan.passes[position].id;
+                    return failure;
+                }
+                // 在推进 Pass 身份前结束本区间并检查结束点.
+                if (interval.Finish() && !m_Diagnostics.IsClear())
+                {
+                    auto error = Error(GraphErrorCode::ExecutionFailed, "GraphExec.TimerEnd", {}, "RHI rejected Pass timer end");
+                    error.pass = pass.id;
+                    return error;
+                }
+            }
+            return Handoff();
         }
-        return Error(GraphErrorCode::ExecutionFailed, m_Stage, {}, error.what());
-    }
-    catch (...)
-    {
-        return Error(GraphErrorCode::ExecutionFailed, m_Stage, {}, "Pass preparation threw");
+        catch (const std::bad_alloc &)
+        {
+            return Error(GraphErrorCode::OutOfStorage, m_Stage, {}, "Could not prepare execution storage");
+        }
+        catch (const std::length_error &)
+        {
+            return Error(GraphErrorCode::OutOfStorage, m_Stage, {}, "Execution storage size is not representable");
+        }
+        catch (const std::exception &error)
+        {
+            if (!m_Diagnostics.IsClear())
+            {
+                return Error(GraphErrorCode::ExecutionFailed, m_Stage, {}, "RHI reported Error/Fatal; see the device diagnostic");
+            }
+            return Error(GraphErrorCode::ExecutionFailed, m_Stage, {}, error.what());
+        }
+        catch (...)
+        {
+            return Error(GraphErrorCode::ExecutionFailed, m_Stage, {}, "Pass preparation threw");
+        }
     }
 
     template <typename Planned, typename Declared>

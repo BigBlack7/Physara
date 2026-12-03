@@ -24,6 +24,7 @@ namespace Physara::Editor
     /// @brief 一次 Advance 的值结果. 暂停轮次也可以请求归还光标.
     struct EditorFrame
     {
+        std::optional<bool> screenTiming; ///< 统计面板的采集请求, 由宿主在同一轮消费.
         bool hasDrawData = false; ///< 本轮是否封存了新帧, 暂停期间为 false.
         /// @brief 请求相对捕获或归还. 只有归还成功后在等待或轮询前通知会话.
         std::optional<Platform::HostRequest> hostRequest;

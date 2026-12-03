@@ -36,7 +36,7 @@ namespace Physara::Runtime
     static constexpr std::string_view Usage =
         "Physara - native window and RHI editor runtime\n"
         "Usage: Physara [--help] [--hidden] [--width=N] [--height=N] [--poll-limit=N]\n"
-        "               [--shader-source-root=<checkout>]\n"
+        "               [--shader-source-root=<checkout>] [--screen-timing]\n"
         "Dimensions are unsigned 32-bit logical units. Poll limit is a positive unsigned 64-bit value.\n"
         "Visible and hidden modes use the same editor session and require a real graphics context.\n"
         "Renderable frames compose the editor through RHI and present the window color.\n";
@@ -48,6 +48,7 @@ namespace Physara::Runtime
         // 按宿主成功发布的输入批次数计数, 与资产发布数量无关; 空值表示由窗口关闭请求决定退出时机.
         std::optional<std::uint64_t> pollLimit;
         std::string_view shaderSourceRoot; ///< 借用本进程入口的参数字节, 仅供冷路径装配.
+        bool screenTiming = false; ///< 启用时将分项及整图的带票据记录写入标准输出.
         bool help = false;
     };
 
@@ -100,6 +101,11 @@ namespace Physara::Runtime
                 std::uint64_t limit = 0;
                 valid = ParseUnsigned(argument.substr(13), limit) && limit > 0;
                 options.pollLimit = limit;
+            }
+            else if (argument == "--screen-timing")
+            {
+                bit = 64;
+                options.screenTiming = true;
             }
             else if (argument.starts_with("--shader-source-root="))
             {
@@ -159,7 +165,7 @@ namespace Physara::Runtime
     static int RunEditor(Platform::DeviceHost &host, Editor::EditorSession &editor, Renderer::View &view,
                          Renderer::ForwardRenderer &forward, Asset::AssetManager &assets, Core::Diagnostics &diagnostics,
                          Renderer::GraphResourcePool &graphPool, std::optional<std::uint64_t> pollLimit,
-                         Shader::SourceReload *reload, std::optional<Shader::Failure> startupShaderFailure)
+                         Shader::SourceReload *reload, std::optional<Shader::Failure> startupShaderFailure, bool screenTiming)
     {
         std::optional<bool> previousFrame;
         std::array<FrameSlot, FrameSlotCount> slots;
@@ -174,7 +180,7 @@ namespace Physara::Runtime
             PrintError(Core::BoundedText("Cannot create the product Graphics list"));
             return 1;
         }
-        FrameStatistics statistics(host);
+        FrameStatistics statistics(host, screenTiming ? stdout : nullptr);
         for (;;)
         {
             if (host.HasFatalGraphicsError())
@@ -218,6 +224,11 @@ namespace Physara::Runtime
             // CPU 仍在槽忙时推进. Advance 封存 UI 并应用领域编辑, 窗口请求随后在录制前处理.
             const auto startUi = std::chrono::steady_clock::now();
             const auto frame = editor.Advance(input, &view, host.GetWindowSettings(), &assets, &statistics.Snapshot());
+            // 面板显隐不改变采集. 只有本轮明确交回开关值时才更新, 同轮后续录制读取新状态.
+            if (frame.screenTiming)
+            {
+                statistics.SetScreenTiming(device, *frame.screenTiming);
+            }
             const auto editorElapsed = std::chrono::steady_clock::now() - startUi;
             const auto editorSeconds = std::chrono::duration<double>(editorElapsed).count();
             if (host.HasFatalGraphicsError())
@@ -410,7 +421,7 @@ namespace Physara::Runtime
             }
         }
         const auto result = RunEditor(host, editor, *view, forward, manager, diagnostics, graphPool, options.pollLimit,
-                                      reload.get(), std::move(startupShaderFailure));
+                                      reload.get(), std::move(startupShaderFailure), options.screenTiming);
         // 此时循环已结束. 收拢可能仍在编译的 CPU 作业, 此后才析构设备侧的 Forward 表.
         reload.reset();
         editor.ShutdownSceneDocument();

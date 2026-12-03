@@ -101,6 +101,8 @@ namespace Physara::RHI
 
     private:
         friend class GraphRecording;
+        /// @brief 尝试启动诊断时间戳. CPU 登记不足时返回 false, 原生错误仍由设备报告.
+        virtual bool TryBeginGraphTimer(TimerQuery &query) = 0;
         friend class Validation::CommandListWrapper;
 
         /// @brief 在同设备的有效 Graphics 录制上进入 GraphManaged, 撤销原有 Draw 和 Dispatch 候选.
@@ -175,6 +177,13 @@ namespace Physara::RHI
         [[nodiscard]] explicit operator bool() const noexcept
         {
             return m_Id != 0;
+        }
+
+        /// @brief 在本图录制上尝试发出时间戳起点. 查询须属于同一设备, 返回 true 后调用方在本录制内结束它.
+        /// 返回 false 时检查本轮设备诊断. 未发点的可选登记可以跳过, 设备报告的录制错误仍须沿图失败路径处理.
+        [[nodiscard]] bool TryBeginTimer(TimerQuery &query)
+        {
+            return m_Id != 0 && m_Recording->TryBeginGraphTimer(query);
         }
 
         /// @brief 按物理身份归还录制. 仍有效时返回 true, 已发工作保留在原包中.

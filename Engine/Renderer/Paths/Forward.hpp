@@ -230,6 +230,14 @@ namespace Physara::Renderer
         PassId lastWorkingPass; ///< 实际合成色的最后阶段, 早于显示及诊断消费.
         TextureId shadowDepth; ///< 本图用于受光或诊断的分层常规深度.
         std::uint64_t shadowBytes{}; ///< 这路消费的紧凑数组字节, 用于图准入.
+        /// 依次覆盖深度层级, SAO, 接触, SSR 追踪与过滤及单独的历史复制. 区间为本图声明下标的半开范围.
+        enum ScreenGroup : std::size_t { DepthHierarchy, Sao, Contact, Reflection, HistoryCopy, ScreenGroupCount };
+        /// @brief 当前图的声明下标范围 [first, end). 两端相等时此项没有独立声明的 Pass.
+        struct PassRange
+        {
+            std::size_t first{}, end{};
+        };
+        std::array<PassRange, ScreenGroupCount> screenPasses{};
         PassId firstPass, lastPass; ///< 本 View 私有子图的声明范围, 不含共享上传和 UI.
 
         /// @brief 检查 DeclareView 连续声明的 Pass. 含先行独占上传的完整归属由 ForwardGraph::PassOwner 查询.

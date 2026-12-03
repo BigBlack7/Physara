@@ -686,7 +686,7 @@ namespace Physara::Runtime
                 {
                     measurements.statistics.FailTimer(timer);
                 }
-                timer = {.state = Editor::GpuIntervalState::Failed};
+                timer = {.state = Editor::GpuIntervalState::Failed, .reportWhole = timer.reportWhole};
                 if (!host.HasFatalGraphicsError())
                 {
                     // 计时前区间已干净. 为实际图和其消费者重开同一个诊断对象, 由图接管确认包仍有效.
@@ -694,6 +694,17 @@ namespace Physara::Runtime
                     errors = host.BeginFrameGraphicsDiagnostics();
                 }
             }
+        }
+        // 区间绑定本次已准入的场景和编译计划. 执行器只见 PassId, View 和效果归属留在采集器.
+        auto *screen = declared.scene ? measurements.statistics.ScreenTimers() : nullptr;
+        if (screen)
+        {
+            screen->Prepare(*declared.scene, plan);
+            graphErrors.timerOwner = screen;
+            graphErrors.beginPassTimer = +[](void *owner, PassId pass, RHI::GraphRecording &recording)
+            {
+                return static_cast<ScreenTiming *>(owner)->Begin(pass, recording);
+            };
         }
         const auto graphStorageBefore = host.ReadGraphicsCounts();
         const auto graphStart = CpuClock::now();
@@ -710,7 +721,7 @@ namespace Physara::Runtime
             if (!end.IsClear())
             {
                 measurements.statistics.FailTimer(timer);
-                timer = {.state = Editor::GpuIntervalState::Failed};
+                timer = {.state = Editor::GpuIntervalState::Failed, .reportWhole = timer.reportWhole};
             }
         }
         ViewId rejectedView;
@@ -862,14 +873,17 @@ namespace Physara::Runtime
                 }
             }
         }
-        const auto result = host.Present(presentation.token, hostError);
-        if (hostError)
+        if (screen)
         {
-            return stopped("Frame.Present", Platform::DescribeHostError(*hostError).View());
+            // 同一提交可能只发布一路. 分别按实际颜色回执结算, 另一 View 保留的旧颜色没有本票据的样本.
+            const auto *main = published && mainScene ? &*view.LastRenderedScene() : nullptr;
+            const auto *peer = offscreen && offscreen->request->submission == receipt.ticket ?
+                &*offscreen->request->view.LastRenderedScene() : nullptr;
+            screen->Finish(receipt.ticket, {main, peer});
         }
         std::optional<Editor::SceneFrameIdentity> measuredSource;
         const bool measuredMain = published && measure && declared.scene->views[MainViewIndex].has_value();
-        const bool measuredOffscreen = offscreen && offscreen->request->submission != 0;
+        const bool measuredOffscreen = offscreen && offscreen->request->submission == receipt.ticket;
         if (measuredMain || measuredOffscreen)
         {
             // 单个统计来源优先保留主 View, 纯离屏正常帧使用实际接受的附加 View.
@@ -879,6 +893,17 @@ namespace Physara::Runtime
             measuredSource = Editor::SceneFrameIdentity{receipt.ticket, last.scene, measured.Id(), last.contentRevision,
                 last.documentRevision, last.mode, last.renderLayout, retained.Color()->layout, last.display,
                 last.shaderGeneration, last.directionalCascades, last.localShadow, last.opaquePath};
+        }
+        // 已发布的场景颜色按本次票据登记整图计时. 只有失败前缀时, 已发查询交回计时池等待回收.
+        // Present 失败会直接返回, 所以在交换前完成登记. 交换结果和等待耗时在下方另行发布.
+        measurements.statistics.FinishTimer(timer, measuredSource ? &*measuredSource : nullptr);
+        const auto result = host.Present(presentation.token, hostError);
+        if (hostError)
+        {
+            return stopped("Frame.Present", Platform::DescribeHostError(*hostError).View());
+        }
+        if (measuredSource)
+        {
             const auto index = measuredMain ? MainViewIndex : OffscreenViewIndex;
             // 上传账单汇总整张正常图. 几何工作量只取所选出口, 用其深度和颜色 Pass 的存活性分别计数.
             CompletePreparationStatistics(measurements.preparation, slot, declared, plan, measuredMain,
@@ -889,10 +914,6 @@ namespace Physara::Runtime
                 result.attempted ? std::optional(result.presentWaitSeconds) : std::nullopt, timer.state,
                 measurements.preparation, slot.forward.ExecutedOpaqueWork(index, *declared.scene->views[index],
                     graph, plan, measuredMain ? declared.surfacePreview : TextureId{})});
-        }
-        if (timer.query)
-        {
-            measurements.statistics.FinishTimer(timer, measuredSource ? &*measuredSource : nullptr);
         }
         if (failure)
         {

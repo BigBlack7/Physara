@@ -215,7 +215,12 @@ namespace Physara::RHI::OpenGL
                                      OpenGLTexture &src, std::uint32_t srcMip, std::uint32_t srcLayer,
                                      GLenum filter, const char *operation, std::uint64_t &epoch);
         /// @brief 已验证的原生复合对象按实际依赖展开一次, 返回稳定账目; nullptr 表示准备失败.
-        [[nodiscard]] InternalOwnership *RetainResource(Resource *resource);
+        /// optional 由分项时间戳用于叶查询对象. 其 CPU 登记容量不足时由调用者记录缺样.
+        [[nodiscard]] InternalOwnership *RetainResource(Resource *resource, bool optional = false);
+        /// @brief 为已接管的图尝试发出起点. true 表示已发送并检查成功, 需要同包 End.
+        bool TryBeginGraphTimer(TimerQuery &query) override;
+        /// @brief 共用查询状态机. 普通 Begin 报告登记错误, 可选 Begin 允许在首个原生点前放弃观测.
+        bool StartTimer(TimerQuery *query, bool optional);
         /// @brief 自动模式请求状态. 图模式核对已提交范围, 无 range 时只检查该 Buffer 能否绑定到指定角色.
         /// @param structuredBinding 核对结构化 SRV 的原生绑定时为 true, 允许匹配本 Pass 另行声明的表绑定范围.
         [[nodiscard]] bool UseBuffer(OpenGLBuffer &buffer, ResourceStates state, const char *operation,

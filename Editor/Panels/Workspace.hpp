@@ -120,6 +120,7 @@ namespace Physara::Editor::Detail
     /// physicalEdits 按收集顺序合并字段, physicalSource 单独保留最后一次确认的资源路径.
     struct WorkspaceFrame
     {
+        std::optional<bool> screenTiming; ///< 用户本轮确认的分项采集请求.
         ViewportLayout viewport;
         std::optional<Renderer::SurfacePreviewRequest> surfacePreview;
         ViewportImage surfacePreviewImage; ///< 封存诊断画布, 当前颜色和状态由 UI 准备解析.

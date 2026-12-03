@@ -22,6 +22,11 @@
 
 #include "Core/FrameArena.hpp"
 
+namespace Physara::RHI
+{
+    class GraphRecording;
+}
+
 namespace Physara::Renderer
 {
     class RenderGraph;
@@ -38,6 +43,12 @@ namespace Physara::Renderer
     {
         const void *scope = nullptr;
         bool (*isClear)(const void *) noexcept = nullptr;
+
+        /// @brief 分项计时回调的调用方状态, 借用至本次图执行返回.
+        void *timerOwner = nullptr;
+        /// @brief 在每个存活 Pass 前传回声明时的 PassId. 回调通过当前接管对象启动同设备查询.
+        /// 无查询且设备诊断干净时继续执行. 非空查询已经开始, 由 Record 结束, 提交后由查询所有者解析.
+        RHI::TimerQuery *(*beginPassTimer)(void *, PassId, RHI::GraphRecording &) = nullptr;
 
         [[nodiscard]] bool IsClear() const noexcept { return !isClear || isClear(scope); }
     };

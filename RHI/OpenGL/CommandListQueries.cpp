@@ -9,31 +9,42 @@
 
 namespace Physara::RHI::OpenGL
 {
-    // 依次确认 recording/归属/阶段, 准备包 lease 与查询索引, 成功后才改变查询状态并发起时间戳.
+    // 公共 Begin 通过设备诊断通知调用方. 图内可选起点另用返回值决定是否需要配对 End.
     void OpenGLCommandList::BeginTimerQuery(TimerQuery *query)
+    {
+        static_cast<void>(StartTimer(query, false));
+    }
+
+    bool OpenGLCommandList::TryBeginGraphTimer(TimerQuery &query)
+    {
+        return StartTimer(&query, true);
+    }
+
+    // 可选观测的 CPU 登记拒绝发生在发点前. 已触及原生设备的错误保持原诊断及包失效语义.
+    bool OpenGLCommandList::StartTimer(TimerQuery *query, bool optional)
     {
         auto *packet = Recording("BeginTimerQuery");
         if (packet == nullptr)
         {
-            return;
+            return false;
         }
         auto *native = dynamic_cast<OpenGLTimerQuery *>(query);
         if (native == nullptr || native->Owner() != m_Device.Get())
         {
             m_Device->Report("BeginTimerQuery", "InvalidArgument: null or foreign query implementation/Device");
-            return;
+            return false;
         }
         native->ObserveRecording();
         if ((native->m_Phase != OpenGLTimerQuery::Phase::Idle && native->m_Phase != OpenGLTimerQuery::Phase::Ready) ||
             native->m_LastRecordingId == packet->recordingId)
         {
             m_Device->Report("BeginTimerQuery", "InvalidState: unresolved interval or repeated use in this recording");
-            return;
+            return false;
         }
-        // resources 是强引用权威, timers 只提供 Close/退休时的遍历入口; 后者准备失败不发出新点.
-        if (RetainResource(native) == nullptr)
+        // resources 持有强引用, timers 供 Close 和退休遍历. 若后一次登记失败, 已取得的引用仍保留到包退休.
+        if (RetainResource(native, optional) == nullptr)
         {
-            return;
+            return false;
         }
         try
         {
@@ -41,13 +52,16 @@ namespace Physara::RHI::OpenGL
         }
         catch (const std::bad_alloc &)
         {
-            m_Device->Report("BeginTimerQuery", "CPU allocation failed before timestamp");
-            return;
+            if (!optional)
+            {
+                m_Device->Report("BeginTimerQuery", "CPU allocation failed before timestamp");
+            }
+            return false;
         }
         if (!m_Device->BeginNative("BeginTimerQuery"))
         {
             packet->invalid = true;
-            return;
+            return false;
         }
         native->m_Packet = packet;
         // Ready 结果已解析, 下一次合法 recording 的 Begin 明确消费前值, 旧包仍保留自己的 lease.
@@ -62,7 +76,9 @@ namespace Physara::RHI::OpenGL
         {
             native->m_Phase = OpenGLTimerQuery::Phase::Failed;
             packet->invalid = true;
+            return false;
         }
+        return true;
     }
 
     // End 复用同一包中 Begin 取得的 lease. 原生成功只补齐结束点, Execute 接受本包后才可查询这次区间.

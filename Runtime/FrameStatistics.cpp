@@ -17,7 +17,7 @@ namespace Physara::Runtime
             view->reason, view->froxelStatus, *view->froxelStatistics, deliveryFailure}} : std::nullopt;
     }
 
-    FrameStatistics::FrameStatistics(Platform::DeviceHost &host)
+    FrameStatistics::FrameStatistics(Platform::DeviceHost &host, std::FILE *screenOutput) : m_Host(host)
     {
         auto &device = *host.GetDevice();
         for (auto &interval : m_Intervals)
@@ -29,6 +29,42 @@ namespace Physara::Runtime
                 break;
             }
         }
+        // 每个整图和分项查询都消耗设备上的两个原生名字. 先满足原有整图池, 再以剩余配额启动分项.
+        if (screenOutput)
+        {
+            m_ScreenTiming = std::make_unique<ScreenTiming>(device, *screenOutput);
+            m_Stats.screenTiming = true;
+        }
+    }
+
+    FrameStatistics::~FrameStatistics()
+    {
+        if (!m_ScreenTiming)
+        {
+            return;
+        }
+        // 宿主可用且没有已记录的 RHI 首错时, 最后一次轮询可取回已经就绪的结果.
+        // 以下只给仍在等待表中的整图写终态. 各 Pass 的剩余记录由 ScreenTiming 析构时结算.
+        if (m_Host.IsReady() && !m_Host.HasFatalGraphicsError() && !m_Host.FirstGraphicsError())
+        {
+            Poll(m_Host);
+        }
+        for (const auto &interval : m_Intervals)
+        {
+            if (interval.awaiting && interval.reportWhole && interval.source)
+            {
+                m_ScreenTiming->Whole(interval.source->submission, "closed");
+            }
+        }
+    }
+
+    void FrameStatistics::SetScreenTiming(RHI::Device &device, bool enabled)
+    {
+        if (enabled && !m_ScreenTiming)
+        {
+            m_ScreenTiming = std::make_unique<ScreenTiming>(device, *stdout);
+        }
+        m_Stats.screenTiming = enabled;
     }
 
     FrameStatistics::TimerReservation FrameStatistics::ReserveTimer() const noexcept
@@ -42,19 +78,32 @@ namespace Physara::Runtime
             {
                 if (!interval.awaiting)
                 {
-                    return {interval.query.Get(), i, State::Pending};
+                    return {interval.query.Get(), i, State::Pending, m_Stats.screenTiming};
                 }
                 unavailable = State::Skipped;
             }
         }
-        return {.state = unavailable};
+        return {.state = unavailable, .reportWhole = m_Stats.screenTiming};
     }
 
     void FrameStatistics::FinishTimer(TimerReservation timer, const Editor::SceneFrameIdentity *source) noexcept
     {
+        if (!timer.query)
+        {
+            if (source && timer.reportWhole)
+            {
+                using State = Editor::GpuIntervalState;
+                const char *reason = timer.state == State::Skipped ? "skipped" :
+                    timer.state == State::Unavailable ? "unavailable" : "failed";
+                m_ScreenTiming->Whole(source->submission, reason);
+            }
+            return;
+        }
         auto &interval = m_Intervals[timer.index];
         assert(timer.query == interval.query.Get() && !interval.awaiting);
         interval.awaiting = true;
+        // 是否写采集流取自录制起点. 之后关闭面板开关仍须结算已借出的整图区间.
+        interval.reportWhole = timer.reportWhole;
         interval.source = source ? std::optional(*source) : std::nullopt;
     }
 
@@ -71,6 +120,10 @@ namespace Physara::Runtime
     {
         using State = Editor::GpuIntervalState;
         auto &device = *host.GetDevice();
+        if (m_ScreenTiming)
+        {
+            m_ScreenTiming->Poll(host);
+        }
         for (auto &interval : m_Intervals)
         {
             if (!interval.awaiting)
@@ -89,6 +142,11 @@ namespace Physara::Runtime
             if (interval.source)
             {
                 const auto &source = *interval.source;
+                if (interval.reportWhole)
+                {
+                    m_ScreenTiming->Whole(source.submission, valid ? "ready" : "failed",
+                                          valid ? std::optional(seconds) : std::nullopt);
+                }
                 if (m_Stats.latestScene && m_Stats.latestScene->source.submission == source.submission)
                 {
                     m_Stats.latestScene->gpu = valid ? State::Ready : State::Failed;

@@ -34,7 +34,7 @@ namespace Physara::RHI::OpenGL
                 return true;
             }
         }
-        if (m_Packet->resources.size() == UploadItemLimit)
+        if (m_Packet->RequiredLeaseCount() == UploadItemLimit)
         {
             m_Device->ReportBudget("RetainUploadResource", 1, UploadItemLimit, UploadItemLimit);
             return false;

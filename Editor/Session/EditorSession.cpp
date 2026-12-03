@@ -567,6 +567,7 @@ namespace Physara::Editor
             state.viewportLayout = workspace.viewport;
             state.surfacePreviewImage = workspace.surfacePreviewImage;
             frame.surfacePreview = workspace.surfacePreview;
+            frame.screenTiming = workspace.screenTiming;
             frame.hasDrawData = state.drawData != nullptr;
             if (state.drawData)
             {

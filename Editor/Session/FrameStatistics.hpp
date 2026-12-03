@@ -169,6 +169,7 @@ namespace Physara::Editor
     /// 读取 CPU 规划时按各路自身的 Scene 和 View 定位, latestScene 带此前被接受的提交身份.
     struct FrameStatistics
     {
+        bool screenTiming{}; ///< 当前是否为屏幕效果新建采样, 已提交的结果可在关闭后到达.
         std::optional<SceneFrameStatistics> latestScene;
         std::optional<SceneGpuInterval> latestGpu;
         std::optional<GraphFrameSummary> latestGraph;

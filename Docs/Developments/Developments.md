@@ -7,7 +7,9 @@
 <a id="current-stage"></a>
 ## 当前阶段
 
-当前阶段为 [D14 · 接入屏幕空间遮蔽、接触阴影与 SSR](D14-D15-ImagePipeline.md#dev-d14)。当前工作包为 [D14-T05 · 完成屏幕效果跨路径与压力验证](D14-D15-ImagePipeline.md#d14-t05)，前置工作包均已归档，待规划。 [D14 开发档位建议](D14-D15-ImagePipeline.md#d14-development-tier)
+当前阶段为 [D15 · 完成时域、镜头和显示链](D14-D15-ImagePipeline.md#dev-d15)。当前工作包为 [D15-T01 · 完善 HDR 历史准入与失效协议](D14-D15-ImagePipeline.md#d15-t01)，待规划。 [D15 开发档位建议](D14-D15-ImagePipeline.md#d15-development-tier)
+
+[D14-T05 · 完成屏幕效果跨路径与压力验证](D14-D15-ImagePipeline.md#d14-t05) 已于 2026-12-03 归档，D14 阶段出口已通过。 [最终验证](../../openspec/changes/archive/2026-12-03-verify-screen-space-effects-across-paths/tasks.md#final-verification) · [归档与交接](../../openspec/changes/archive/2026-12-03-verify-screen-space-effects-across-paths/tasks.md#archive-closeout)
 
 [D14-T04 · 实现前帧辐亮度 SSR 基线](D14-D15-ImagePipeline.md#d14-t04) 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-03-add-screen-space-reflections/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-03-add-screen-space-reflections/tasks.md#archive-closeout)
 

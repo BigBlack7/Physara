@@ -116,6 +116,12 @@ namespace Physara::RHI::OpenGL
         std::size_t writes = 0;
         std::size_t logicalBytes = 0;
         std::vector<UploadResourceLease> resources;
+        std::size_t optionalTimerLeases{}; ///< 包内可选时间戳占用独立额度, 仍随同一 resources 表退休.
+        /// @brief 普通资源保活额度的已用项数. 同包重复引用只算一项, 可选叶查询占用自己的额度.
+        [[nodiscard]] std::size_t RequiredLeaseCount() const noexcept
+        {
+            return resources.size() - optionalTimerLeases;
+        }
         /// @brief 观察表借包内资源 lease, 只把 Close 状态和提交事实写给外部 owner.
         struct ResourceObservation
         {

@@ -2,7 +2,8 @@
 # Runtime 通过各模块的公开接口装配. GLFW 和 ImGui 头留在各自的私有实现.
 # Frame 负责一次取得内的正常/安全图和取消, Main 负责输入与有界槽调度.
 # FrameStatistics 随产品编译, 在录制及后续查询轮询处为 Editor 填充带票据的统计值.
-add_executable(Physara Main.cpp Frame.hpp Frame.cpp FrameStatistics.hpp FrameStatistics.cpp Resources.hpp Resources.cpp)
+# ScreenTiming 复用产品的 RHI 设备, 在开启采集时向输出流写各 View 的区间.
+add_executable(Physara Main.cpp Frame.hpp Frame.cpp FrameStatistics.hpp FrameStatistics.cpp ScreenTiming.hpp ScreenTiming.cpp Resources.hpp Resources.cpp)
 
 # 从唯一包 target 取得配置产物, 生成相对实际 exe 目录的路径, 不固化本机绝对资源根.
 get_target_property(editorUiPackage PhysaraEditor PHYSARA_UI_PACKAGE)

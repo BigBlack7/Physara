@@ -4,9 +4,12 @@
 /// @brief 分别发布当前 View 的阴影和 Froxel 准备结果, 最近编译图, 设备池容量及已接受的场景统计.
 
 #include <array>
+#include <memory>
 
 #include <DeviceHost.hpp>
 #include <Session/FrameStatistics.hpp>
+
+#include "ScreenTiming.hpp"
 
 namespace Physara::Runtime
 {
@@ -14,21 +17,29 @@ namespace Physara::Runtime
     class FrameStatistics final
     {
     public:
-        /// @brief 从就绪宿主的 Device 创建至多 MaxPresentationSlots 个查询对, 按实际取得数量供后续录制使用.
-        explicit FrameStatistics(Platform::DeviceHost &host);
+        /// @brief 创建整图查询池. 提供输出流时同时启用屏幕分项, 调用者须让该流存活至本对象销毁.
+        /// 整图最多保有 MaxPresentationSlots 对时间戳, 各池按实际取得的句柄采集.
+        explicit FrameStatistics(Platform::DeviceHost &host, std::FILE *screenOutput = nullptr);
+        /// @brief 在宿主销毁前最后轮询一次并结算尚未就绪的采集记录. 不等待 GPU.
+        ~FrameStatistics();
+        /// @brief 开启时借出本次录制使用的采集器. FrameStatistics 持有它并在关闭新采集后继续轮询.
+        [[nodiscard]] ScreenTiming *ScreenTimers() noexcept { return m_Stats.screenTiming ? m_ScreenTiming.get() : nullptr; }
 
+        /// @brief 宿主消费启停请求. 首次打开才创建查询, 停止后仍回收已发区间.
+        void SetScreenTiming(RHI::Device &device, bool enabled);
         /// @brief 单次录制借用的池项. 只有 query 非空时 index 才标识池内句柄.
         struct TimerReservation
         {
             RHI::TimerQuery *query{};
             std::size_t index{};
             Editor::GpuIntervalState state = Editor::GpuIntervalState::Unavailable;
+            bool reportWhole{}; ///< 开始录制时该整图是否属于采集会话.
         };
 
         /// @brief 借用空闲或已读取的查询. 成功录制以 FinishTimer 交回, 起点拒绝后可重置再复用.
         [[nodiscard]] TimerReservation ReserveTimer() const noexcept;
         /// @brief 结束已录制的区间. source 为空时仅回收有效区间, 不发布失败图的数值.
-        /// @pre 区间的两个时间戳均已录制, 列表已 Close 并取得可靠票据.
+        /// 有句柄时两点已录制并取得可靠票据. 无句柄时仅为获接受的采集帧发布缺样原因.
         void FinishTimer(TimerReservation timer, const Editor::SceneFrameIdentity *source) noexcept;
         /// @brief 无法安全复用时释放池引用. RHI 保留已登记到包中的资源直至退休.
         void FailTimer(TimerReservation timer) noexcept;
@@ -98,11 +109,13 @@ namespace Physara::Runtime
         struct Interval
         {
             RHI::TimerQueryHandle query;
-            bool awaiting{};
+            bool awaiting{}, reportWhole{};
             std::optional<Editor::SceneFrameIdentity> source;
         };
 
         std::array<Interval, Platform::MaxPresentationSlots> m_Intervals;
+        Platform::DeviceHost &m_Host;
+        std::unique_ptr<ScreenTiming> m_ScreenTiming;
         bool m_QueryFailed{};
         Editor::FrameStatistics m_Stats;
     };

@@ -71,22 +71,28 @@
 
 **职责位置：** Renderer、Editor/Diagnostics、Runtime。**前置：** [D14-T02](#d14-t02)、[D14-T03](#d14-t03)、[D14-T04](#d14-t04)。**架构依据：** [12.1](../Architecture.md#tests)、[8.4](../Architecture.md#surface-effects)、[12.2](../Architecture.md#benchmark)。
 
-前置工作包均已归档，待规划。
+2026-12-03 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-03-verify-screen-space-effects-across-paths/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-03-verify-screen-space-effects-across-paths/tasks.md#archive-closeout)
 
-- [ ] 固定核心/扩展/Unlit 前后遮挡、透明背景、相机运动和曝光切换的回归，比较三路径 HDR。
-- [ ] 覆盖奇数尺寸、render scale、效果切换、多 View 暂停恢复与在途资源重建，确认关闭效果可裁剪相关 Pass。
-- [ ] 测量 depth hierarchy、AO、contact、SSR 各自成本与质量，Hi-Z traversal 优化另走可选任务。
+- [x] 固定核心/扩展/Unlit 前后遮挡、透明背景、相机运动和曝光切换的回归，比较三路径 HDR。
+- [x] 覆盖奇数尺寸、render scale、效果切换、多 View 暂停恢复与在途资源重建，确认关闭效果可裁剪相关 Pass。
+- [x] 测量 depth hierarchy、AO、contact、SSR 各自成本与质量，Hi-Z traversal 优化另走可选任务。
 
 **完成条件：** 基线屏幕效果具备输入完整性、历史安全、质量等级和独立成本证据。
 
-**D14 阶段出口：** SAO、接触阴影、SSR 在三路径同输入下结果一致；扩展/Unlit 正确遮挡，历史失效/越界有正确退路，效果不污染能量与曝光语义。
+<a id="d14-exit"></a>
+
+**D14 阶段出口已通过。**  SAO、接触阴影、SSR 在三路径同输入下结果一致；扩展/Unlit 正确遮挡，历史失效/越界有正确退路，效果不污染能量与曝光语义。
 
 <a id="dev-d15"></a>
 ## D15 · 完成时域、镜头和显示链
 
-**性质：** 基线。**入口：** [D14](#dev-d14) 的阶段出口通过。
+**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。首个工作包为 [D15-T01](#d15-t01)，待规划。
 
 **阶段目标：** 把 HDR 合成、基础高度雾、TAA、物理 DoF、Bloom 和完整显示设置组织为唯一后处理链。
+
+<a id="d15-development-tier"></a>
+
+**A 开发档位建议 M（GPT-6.2 Astra，high）。** T01 的历史准入决定 T03 能否从同一次成功提交取得颜色、深度、相机与曝光。T02 至 T06 的雾、TAA、镜头与显示处理还需维持各自的生产顺序，T07 要在三条路径上复核相机运动、曝光变化及透明区域的连续帧结果。实际调度由维护者确定。 [档位依据](AgentModels.md#development-tier) · [时域合同](../Architecture.md#temporal-contract)
 
 <a id="d15-t01"></a>
 ### D15-T01 · 完善 HDR 历史准入与失效协议

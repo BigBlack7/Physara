@@ -1,0 +1,233 @@
+#include "ScreenTiming.hpp"
+
+/// @file
+/// @brief 记录实际进入执行器的分项 Pass. 工作量随颜色接受确认, GPU 秒数可以在更晚的宿主轮次到达.
+
+#include <cmath>
+
+#include <ImmediateGraphics.hpp>
+
+namespace Physara::Runtime
+{
+    // CSV 分项名按 ForwardOutput::ScreenGroup 的顺序映射. 历史复制可以与 SSR 追踪独立发生.
+    static constexpr const char *GroupNames[]{"depth", "sao", "contact", "ssr", "history-copy"};
+    static_assert(std::size(GroupNames) == Renderer::ForwardOutput::ScreenGroupCount);
+
+    ScreenTiming::ScreenTiming(RHI::Device &device, std::FILE &output) : m_Output(output)
+    {
+        for (auto &interval : m_Intervals)
+        {
+            interval.query = device.CreateTimerQuery();
+            if (!interval.query)
+            {
+                break;
+            }
+            ++m_Usable;
+        }
+    }
+
+    ScreenTiming::~ScreenTiming()
+    {
+        // Poll 已清除结算过的票据. 剩余槽只为已发布的 View 写 closed, 每项沿用原 Pass 身份.
+        for (const auto &slot : m_Intervals)
+        {
+            if (slot.ticket && slot.accepted)
+            {
+                std::fprintf(&m_Output, "screen-pass,%llu,%u,%llu,%s,%u,closed,\n", slot.ticket, slot.view.index,
+                             slot.view.generation, GroupNames[slot.group], slot.pass.index);
+            }
+        }
+    }
+
+    void ScreenTiming::Prepare(const Renderer::ForwardGraph &scene, const Renderer::CompiledGraphPlan &plan) noexcept
+    {
+        m_Views = {};
+        for (std::size_t i = 0; i < scene.views.size(); ++i)
+        {
+            const auto &view = scene.views[i];
+            if (view && view->composite && !view->source.directionalCascades && !view->source.localShadow &&
+                Renderer::IsLitPreview(view->source.mode))
+            {
+                m_Views[i].source = &*view;
+            }
+        }
+        // firstUse 是编译后的执行位置, 须先还原为声明 PassId 才能定位 View 和分项.
+        // 字节数来自整个存活计划. 同一物理槽承载的两个逻辑对象分别计数.
+        const auto account = [&](const auto &resources, std::uint64_t Work::*member)
+        {
+            for (const auto &resource : resources)
+            {
+                if (resource.transientSlot && resource.firstUse < plan.passes.size())
+                {
+                    if (const auto owner = FindOwner(plan.passes[resource.firstUse].id))
+                    {
+                        auto &work = m_Views[owner->view].groups[owner->group];
+                        work.*member += plan.transientSlots[*resource.transientSlot].bytes;
+                    }
+                }
+            }
+        };
+        account(plan.textures, &Work::textureBytes);
+        account(plan.buffers, &Work::bufferBytes);
+    }
+
+    std::optional<ScreenTiming::Owner> ScreenTiming::FindOwner(Renderer::PassId pass) const noexcept
+    {
+        for (std::size_t i = 0; i < m_Views.size(); ++i)
+        {
+            auto &view = m_Views[i];
+            if (!view.source || !view.source->OwnsPass(pass))
+            {
+                continue;
+            }
+            for (std::size_t group = 0; group < view.groups.size(); ++group)
+            {
+                const auto range = view.source->screenPasses[group];
+                if (pass.index < range.first || pass.index >= range.end)
+                {
+                    continue;
+                }
+                return Owner{i, group};
+            }
+        }
+        return std::nullopt;
+    }
+
+    RHI::TimerQuery *ScreenTiming::Begin(Renderer::PassId pass, RHI::GraphRecording &recording)
+    {
+        const auto owner = FindOwner(pass);
+        if (!owner)
+        {
+            return nullptr;
+        }
+        auto &view = m_Views[owner->view];
+        auto &work = view.groups[owner->group];
+        ++work.passes;
+        if (!m_Usable)
+        {
+            return nullptr;
+        }
+        for (std::size_t n = 0; n < Capacity; ++n)
+        {
+            auto &slot = m_Intervals[m_Cursor];
+            m_Cursor = (m_Cursor + 1) % Capacity;
+            if (slot.query && !slot.pass.IsValid())
+            {
+                if (!recording.TryBeginTimer(*slot.query.Get()))
+                {
+                    return nullptr;
+                }
+                slot.pass = pass;
+                slot.owner = owner->view;
+                slot.view = view.source->source.view;
+                slot.group = owner->group;
+                ++work.queries;
+                return slot.query.Get();
+            }
+        }
+        return nullptr;
+    }
+
+    void ScreenTiming::Finish(std::uint64_t ticket, const std::array<const Renderer::RenderedScene *,
+                              Renderer::ForwardViewCount> &accepted)
+    {
+        for (std::size_t i = 0; i < m_Views.size(); ++i)
+        {
+            const auto *src = m_Views[i].source;
+            if (!src)
+            {
+                continue;
+            }
+            const auto *color = accepted[i];
+            const auto &rect = src->source.layout.rect;
+            if (color)
+            {
+                const auto &ao = color->ambientOcclusion;
+                const auto &contact = color->contactShadows.work;
+                std::fprintf(&m_Output, "screen-view,%llu,%u,%llu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%llu,%u,%u,%u,%u,%u,%u,%u\n",
+                    ticket, src->source.view.index, src->source.view.generation, unsigned(src->source.opaquePath),
+                    rect.x, rect.y, rect.extent.width, rect.extent.height,
+                    ao.settings ? 1u + unsigned(ao.settings->quality) : 0u,
+                    contact ? unsigned(contact->selection.quality) : 0u, unsigned(color->reflections.quality),
+                    unsigned(color->reflections.state), color->reflections.predecessor,
+                    src->depthHierarchy ? src->depthHierarchy->mipCount : 0u, src->reflectionLevels,
+                    ao.workExtent.width, ao.workExtent.height, src->reflectionCapture ? 2u : 0u,
+                    src->source.layout.outputExtent.width, src->source.layout.outputExtent.height);
+            }
+            for (std::size_t group = 0; group < m_Views[i].groups.size(); ++group)
+            {
+                const auto work = m_Views[i].groups[group];
+                const char *state = !color ? "discarded" : !work.passes ? "culled" :
+                    work.queries == work.passes ? "pending" : m_Usable ? "skipped" :
+                    m_QueryFailed ? "failed" : "unavailable";
+                std::fprintf(&m_Output, "screen-work,%llu,%u,%llu,%s,%u,%u,%s,%llu,%llu\n", ticket, src->source.view.index,
+                    src->source.view.generation, GroupNames[group], work.passes, work.queries, state, work.textureBytes, work.bufferBytes);
+            }
+        }
+        // 两路可共用 ticket. 将录制时保存的 owner 对到各自颜色的发布结果, 再释放对声明的借用.
+        for (auto &slot : m_Intervals)
+        {
+            if (slot.pass.IsValid() && !slot.ticket)
+            {
+                ++m_Pending;
+                slot.ticket = ticket;
+                slot.accepted = accepted[slot.owner] != nullptr;
+            }
+        }
+        m_Views = {};
+    }
+
+    void ScreenTiming::Poll(Platform::DeviceHost &host)
+    {
+        if (!m_Pending)
+        {
+            return;
+        }
+        auto &device = *host.GetDevice();
+        for (auto &slot : m_Intervals)
+        {
+            if (!slot.ticket)
+            {
+                continue;
+            }
+            const auto errors = host.CaptureRhiErrors();
+            const bool ready = device.PollTimerQuery(slot.query.Get());
+            if (!ready && errors.IsClear())
+            {
+                continue;
+            }
+            // RHI 只在 Ready 后保证读取不等待. 合法零秒也要通过两次设备调用的诊断检查.
+            const double seconds = ready ? device.GetTimerQueryTime(slot.query.Get()) : 0;
+            const bool valid = ready && errors.IsClear() && std::isfinite(seconds) && seconds >= 0;
+            if (slot.accepted)
+            {
+                std::fprintf(&m_Output, "screen-pass,%llu,%u,%llu,%s,%u,%s,", slot.ticket, slot.view.index,
+                    slot.view.generation, GroupNames[slot.group], slot.pass.index, valid ? "ready" : "failed");
+                if (valid)
+                {
+                    std::fprintf(&m_Output, "%.12g", seconds);
+                }
+                std::fputc('\n', &m_Output);
+            }
+            if (!valid)
+            {
+                slot.query.Reset();
+                --m_Usable;
+                m_QueryFailed = true;
+            }
+            slot.pass = {};
+            slot.ticket = 0;
+            --m_Pending;
+        }
+    }
+
+    void ScreenTiming::Whole(std::uint64_t ticket, const char *state, std::optional<double> seconds)
+    {
+        std::fprintf(&m_Output, "screen-graph,%llu,%s,", ticket, state);
+        if (seconds)
+        {
+            std::fprintf(&m_Output, "%.12g", *seconds);
+        }
+        std::fputc('\n', &m_Output);
+    }
+}

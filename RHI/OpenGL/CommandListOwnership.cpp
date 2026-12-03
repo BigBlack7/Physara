@@ -57,7 +57,7 @@ namespace Physara::RHI::OpenGL
     }
 
     // 将已验证对象的实际强引用树接入包账目, CPU 准备失败可以留下额外 lease, 不发出本次原生操作.
-    InternalOwnership *OpenGLCommandList::RetainResource(Resource *resource)
+    InternalOwnership *OpenGLCommandList::RetainResource(Resource *resource, bool optional)
     {
         // 本包已保活的根不再展开; 依赖记录描述父对象已有的强引用边, 不增加第二组子引用.
         for (const auto &lease : m_Packet->resources)
@@ -176,18 +176,30 @@ namespace Physara::RHI::OpenGL
             }
             // 所有入口及复合子对象已由创建/候选边界确认实际实现, 不再重复解析描述.
             assert(owners != nullptr);
-            if (m_Packet->resources.size() == UploadItemLimit)
+            if (optional ? m_Packet->optionalTimerLeases == TimerNameLimit / 2 :
+                           m_Packet->RequiredLeaseCount() == UploadItemLimit)
             {
-                m_Device->ReportBudget("RetainExecutionResource", 1, UploadItemLimit, UploadItemLimit);
+                if (!optional)
+                {
+                    m_Device->ReportBudget("RetainExecutionResource", 1, UploadItemLimit, UploadItemLimit);
+                }
                 return nullptr;
             }
             // 保留边的重数, 同一子对象被父对象多个字段持有时也须逐边计账.
             m_Packet->resources.emplace_back(*m_Device, resource, *owners, std::move(dependencies));
+            // 取得强引用后才从普通额度中扣除这个可选项. 同包重复使用会在入口命中已有引用.
+            if (optional)
+            {
+                ++m_Packet->optionalTimerLeases;
+            }
             return owners;
         }
         catch (const std::bad_alloc &)
         {
-            m_Device->Report("RetainExecutionResource", "CPU allocation failed before native operation");
+            if (!optional)
+            {
+                m_Device->Report("RetainExecutionResource", "CPU allocation failed before native operation");
+            }
             return nullptr;
         }
     }

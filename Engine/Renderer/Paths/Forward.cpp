@@ -3158,13 +3158,16 @@ namespace Physara::Renderer
         // 接触只读 mip 0. AO 和预览可延长同一条 R32F 前缀, viewMip 区分普通颜色与预览专用的上传.
         const auto viewMip = NeedsWithScreenEffects(frame, useAo, useContact, trace).screen.highestMip;
         const auto highestMip = preview ? std::max(viewMip, preview->HierarchyMip()) : viewMip;
+        // 此处记录的是声明范围. 共享层级只登记一次, 编译后由真正进入执行器的 Pass 决定采样数.
         const auto declareHierarchy = [&]
         {
             if (highestMip)
             {
                 assert(output.surface);
+                const auto first = graph.Passes().size();
                 output.depthHierarchy = TakeGraph(Detail::AddDepthHierarchy(graph, uploads, *output.surface,
                     frame.source.layout.rect, *highestMip, viewMip, programs));
+                output.screenPasses[ForwardOutput::DepthHierarchy] = {first, graph.Passes().size()};
             }
         };
         if (output.surface)
@@ -3174,18 +3177,24 @@ namespace Physara::Renderer
         if (useAo)
         {
             assert(output.surface && output.depthHierarchy);
+            const auto first = graph.Passes().size();
             output.ambientOcclusion = TakeGraph(Detail::AddAmbientOcclusion(graph, uploads, *output.surface,
                 *output.depthHierarchy, *frame.aoPlan, programs));
+            output.screenPasses[ForwardOutput::Sao] = {first, graph.Passes().size()};
         }
         if (useContact)
         {
             assert(output.depthHierarchy && frame.contactPlan);
+            const auto first = graph.Passes().size();
             output.contactShadows = TakeGraph(Detail::AddContactShadows(graph, uploads, *output.depthHierarchy,
                                                                        *frame.contactPlan, programs));
+            output.screenPasses[ForwardOutput::Contact] = {first, graph.Passes().size()};
         }
         if (trace)
         {
+            const auto first = graph.Passes().size();
             AddReflectionMips(graph, uploads, output, frame, programs);
+            output.screenPasses[ForwardOutput::Reflection] = {first, graph.Passes().size()};
         }
         if (frame.needs.surfaceOnly)
         {
@@ -3206,9 +3215,12 @@ namespace Physara::Renderer
         output.lastOpaquePass = graph.Passes().back().id;
         if (capture)
         {
-            // 没有后段写入时工作色本身即可保留. 后续折射或混合会覆盖同一画布, 此时先复制所有像素.
+            // 后续折射或混合会覆盖当前工作色, 此时先复制整个画布. 直接导出 HDR 时复制范围为空.
+            // 历史深度始终导出透明前 D32. 折射给自己复制的深度由透明后段承担.
+            const auto first = graph.Passes().size();
             output.reflectionColor = frame.refraction.batches.empty() && frame.blend.batches.empty() ? workingColor.AsReadOnly() :
                 CopyOpaqueAttachment(graph, workingColor, extent, {}, WorkingFormat, "Capture pre-transparency reflection").AsReadOnly();
+            output.screenPasses[ForwardOutput::HistoryCopy] = {first, graph.Passes().size()};
         }
         if (previewSurface && !output.surface)
         {

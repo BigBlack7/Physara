@@ -661,11 +661,16 @@ namespace Physara::Editor::Detail
     }
 
     /// @brief 展示最近一次场景提交. 表面, 批次和参数记录取自 source.view, 原生调用数还包括同图 UI 等消费者.
-    /// GPU 时长可以稍后就绪, 使用它自己的场景和票据标注.
-    static void DrawFrameStatistics(const WorkspaceState &state)
+    /// GPU 时长可以稍后就绪, 使用它自己的场景和票据标注. 复选框只向宿主提交采集意图.
+    static void DrawFrameStatistics(const WorkspaceState &state, WorkspaceFrame &actions)
     {
         if (state.statistics)
         {
+            bool capture = state.statistics->screenTiming;
+            if (ImGui::Checkbox("Capture screen GPU timings to stdout", &capture))
+            {
+                actions.screenTiming = capture;
+            }
             // CPU 计划和图准入可以早于首个接受场景, 因此先显示它们, 再判断是否已有场景票据.
             DrawGraphStatistics(*state.statistics);
             DrawShaderStatistics(*state.statistics);
@@ -1361,7 +1366,7 @@ namespace Physara::Editor::Detail
                     m_ScenePanels.DrawHierarchy(state.scene, state.selection, state.allowActions, frame);
                     break;
                 case ActionId::ToggleStatistics:
-                    DrawFrameStatistics(state);
+                    DrawFrameStatistics(state, frame);
                     break;
                 case ActionId::ToggleInspector:
                     inspectorDrawn = true;
