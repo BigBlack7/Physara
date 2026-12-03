@@ -241,9 +241,8 @@ namespace Physara::Renderer
         view.contactReceipt = {};
         view.reflectionReceipt = {};
         view.reflectionProfile = {};
-        view.reflectionShadowSource = {};
-        view.reflectionShadows.reset();
         view.reflectionHistory.reset();
+        view.shadowHistory = {};
         view.reflectionControls.reset();
         view.reflectionLightLayouts = {};
         view.reflectionSheenLayouts = {};
@@ -304,6 +303,11 @@ namespace Physara::Renderer
         assert(m_Data);
         const auto &shadow = m_Data->views[index].shadow;
         return shadow ? &shadow->depth : nullptr;
+    }
+
+    const PreparedShadowHistory &ForwardFrame::PreparedShadows(std::size_t index) const noexcept
+    {
+        return m_Data->views[index].shadowHistory;
     }
 
     const AmbientOcclusionReceipt &ForwardFrame::PreparedAmbientOcclusion(std::size_t index) const noexcept
@@ -2993,7 +2997,11 @@ namespace Physara::Renderer
                                               output.shadowDepth);
         output.lastWorkingPass = output.blendPass.IsValid() ? output.blendPass :
             output.refractionPass.IsValid() ? output.refractionPass : output.lastOpaquePass;
-        return {composite.hdrColor.AsReadOnly(), composite.depth.AsReadOnly()};
+        // 仅 BLEND 时仍交付不透明 D32, 但 RGB 可能含其它深度的贡献. 两项信息须分别提供给时域读者.
+        const bool refracted = output.refractionPass.IsValid();
+        return {composite.hdrColor.AsReadOnly(), composite.depth.AsReadOnly(),
+            {refracted ? CompositeDepthSource::Refraction : CompositeDepthSource::Opaque,
+             refracted || output.blendPass.IsValid()}};
     }
 
     /// @brief 普通读者需要紧凑表面时写主 D32. 专属诊断重画只在末版主 D32 上等深测试.
@@ -3138,8 +3146,6 @@ namespace Physara::Renderer
         {
             auto &next = output.reflectionCapture.emplace();
             next.profile = CurrentReflectionProfile(frame, useAo, useContact);
-            next.shadowSource = frame.reflectionShadowSource;
-            next.shadows = frame.reflectionShadows;
             next.camera = frame.source.camera;
             next.shaderGeneration = shaders.generation;
             const auto &old = frame.reflectionHistory;

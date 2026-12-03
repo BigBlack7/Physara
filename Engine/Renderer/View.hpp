@@ -368,13 +368,26 @@ namespace Physara::Renderer
     /// @brief 正常帧实际消费的源与角色. settings 交付查询参数及活跃角色, 可独立于活动 Scene 保留.
     using RenderedEnvironment = Scene::SceneEnvironment;
 
-    /// @brief 透明前辐亮度的语义输入. 位姿和曝光随历史保存, 可在兼容栅格间重投影.
-    struct ReflectionProfile
+    /// @brief 普通合成与各历史角色共用的相机和栅格身份. 角色的实际路径和生产配方另行结算.
+    /// 位姿, 曝光和采样偏移随成功输出保存. 投影使用光栅远面语义, 包括无限远.
+    struct ViewHistoryInputs
     {
         ViewId view;
         Scene::SceneId scene;
         std::uint64_t contentRevision{};
         ViewLayouts layouts;
+        std::optional<Scene::EntityHandle> camera;
+        std::uint64_t cameraCutRevision{};
+        double scaleX{}, scaleY{}, nearPlane{};
+        std::optional<double> renderFar; ///< 米. 空值为无限远透视, 与本帧有限裁剪范围独立.
+        bool orthographic{};
+        bool operator==(const ViewHistoryInputs &) const = default;
+    };
+
+    /// @brief 透明前辐亮度的语义输入. 位姿和曝光随历史保存, 可在兼容栅格间重投影.
+    struct ReflectionProfile
+    {
+        ViewHistoryInputs inputs;
         OpaquePath path{};
         ReflectionQuality quality{};
         std::optional<AmbientOcclusionSettings> ao;
@@ -384,15 +397,15 @@ namespace Physara::Renderer
     };
 
     /// @brief 用于在同一位姿重放阴影质量选择的有界输入. 相机已随历史保存, Scene 内容由其版本核对.
-    struct ReflectionShadowSource
+    struct ShadowHistorySource
     {
         ShadowPlanningPolicy policy;
         std::array<double, 2> sideLimit{}; ///< 稳定视锥经采样范围展宽后的 NDC 侧界.
         std::optional<Scene::Bounds> volumeExits; ///< 此位姿可见体积的世界空间出口包围盒.
     };
 
-    /// @brief 普通颜色实际收到的阴影查询行. usedBytes 只计入获准的层, farthest 是 Shader 收到的最大查询距离.
-    struct ReflectionShadowSampling
+    /// @brief 普通照明实际使用的阴影边长、过滤及查询行. 空余层不表示阴影生产.
+    struct ShadowHistorySampling
     {
         /// @brief 一层对应一盏灯的一个子视图. 组首层另带整组查询使用的近平面或半径.
         struct Layer
@@ -404,15 +417,28 @@ namespace Physara::Renderer
             bool operator==(const Layer &) const = default;
         };
 
-        ShadowSettings settings;
+        std::uint32_t edge{};
+        ShadowFilter filter{};
         std::array<Layer, MaxShadowLayers> layers{};
+        bool operator==(const ShadowHistorySampling &) const = default;
+    };
 
-        std::uint64_t usedBytes{}; ///< 已用于普通受光的紧排 D32 层占用.
-        std::uint32_t cascades{}; ///< 实际方向光层数. 至少两层才使用内部划分和过渡.
-        float farthest{}; ///< 查询实际消费的最大级联视深或局部灯半径, 单位为米.
+    /// @brief 上次普通提交的阴影规划与实际查询. 在前后接收位姿比较设置时共用于普通合成与反射.
+    struct AcceptedShadowHistory
+    {
+        CameraSnapshot camera;
+        ShadowHistorySource source;
+        std::optional<ShadowHistorySampling> sampling; ///< 仅在普通颜色实际读取影图时有值.
+        std::uint64_t submission{};
+        bool hasReceiver{}; ///< 受光绘制可接收阴影, 即使当次规划未交付影图.
+    };
 
-        /// @brief 在同一接收位姿核对实际边长, 过滤和逐层查询值. 改变位姿的比较由准备器重放两套规划.
-        [[nodiscard]] bool Compatible(const ReflectionShadowSampling &other) const noexcept;
+    /// @brief 本轮普通颜色的实际阴影查询和可接续的上一笔票据. 各颜色角色另行核对自身配方.
+    struct PreparedShadowHistory
+    {
+        std::optional<ShadowHistorySampling> sampling;
+        std::uint64_t compatiblePredecessor{}; ///< 零表示没有可接续的普通票据. 未使用影图的成功帧也可能有前驱.
+        bool hasReceiver{}; ///< 同次普通颜色是否有可接收阴影的绘制.
     };
 
     /// @brief 每一位对应一次透明前历史生产用到的产品角色, 与该次 Shader 代一起解释.
@@ -422,8 +448,6 @@ namespace Physara::Renderer
     struct ReflectionHistory
     {
         ReflectionProfile profile;
-        ReflectionShadowSource shadowSource; ///< 此次接受的阴影规划输入, 空灯组也可核对策略变化.
-        std::optional<ReflectionShadowSampling> shadows; ///< 有普通阴影消费者时才保存所用的采样配置.
         CameraSnapshot camera;
         ReflectionPrograms producers;
         std::uint64_t shaderGeneration{}, submission{};
@@ -624,6 +648,17 @@ namespace Physara::Renderer
         std::uint64_t documentRevision;
     };
 
+    /// @brief 普通合成深度的生产阶段. 折射深度包含从透明前附件保留的覆盖.
+    enum class CompositeDepthSource : std::uint8_t { Opaque, Refraction };
+
+    /// @brief 和合成 HDR、代表性 raw D32 同次生产的深度解释.
+    /// 几何覆盖来自该 HDR 的 alpha 和有效矩形. 活跃透明阶段只提供图级不确定性.
+    struct CompositeDepthInfo
+    {
+        CompositeDepthSource source = CompositeDepthSource::Opaque;
+        bool transparentReprojectionUnknown{}; ///< 有透明绘制且缺少逐像素标记时为真, 不指示具体像素是否被覆盖.
+    };
+
     /// @brief 一代场景预览的身份, 相机与模式. 候选携带准备值, View 接受后才成为已渲染记录.
     struct RenderedScene
     {
@@ -649,6 +684,7 @@ namespace Physara::Renderer
         AmbientOcclusionReceipt ambientOcclusion;
         ContactShadowReceipt contactShadows;
         ReflectionReceipt reflections;
+        std::optional<CompositeDepthInfo> compositeDepth; ///< 合成实际生产的深度解释, 随匹配的颜色确认.
     };
 
     /// @brief 最近一次成功诊断的身份. 普通画面替换颜色后仍可显示这次诊断的记录.
@@ -698,14 +734,6 @@ namespace Physara::Renderer
         GraphRetainedResource retained;
         std::size_t drawBatches{}; ///< 本候选中为该数组组织的深度批次, 只读导入时为零.
         ShadowFilter filter = ShadowFilter::Hard;
-
-        /// @brief 以本路实际采样的边长和过滤方式归一化普通照明配置, 供颜色历史比较.
-        [[nodiscard]] ShadowSettings SamplingSettings(ShadowSettings settings) const noexcept
-        {
-            settings.edge = edge;
-            settings.filter = filter;
-            return settings;
-        }
 
         /// @brief 核对本次所有消费组的顺序、逻辑地址及内容代, 不依赖计划的容器下标.
         [[nodiscard]] bool Matches(ViewId owner, Scene::SceneId current, const ShadowPlan &plan,
@@ -758,20 +786,12 @@ namespace Physara::Renderer
 
     private:
         friend class View;
-        /// @brief 受光输出的生产身份. 逐帧位姿、曝光和抖动随颜色另存, 无须使历史失效.
+        /// @brief 直到共享合成出口的生产身份. 阴影按实际查询核对, 位姿、曝光和抖动随颜色保存.
         struct OpaquePlan
         {
-            Scene::SceneId scene;
-            std::uint64_t contentRevision;
+            ViewHistoryInputs inputs;
             OpaquePath path;
             PreviewMode mode;
-            ViewLayouts layouts;
-            std::optional<Scene::EntityHandle> camera;
-            std::uint64_t cameraCutRevision;
-            double scaleX, scaleY, nearPlane;
-            std::optional<double> farPlane;
-            bool orthographic;
-            std::optional<ShadowSettings> shadows;
             std::optional<RenderedEnvironment> environment;
             OpaqueProduction production;
             std::optional<DispersionQuality> dispersionQuality; ///< 参与本轮生产的档位才影响历史.
@@ -780,6 +800,8 @@ namespace Physara::Renderer
 
         std::optional<ViewOutput> m_Output;
         std::optional<OpaquePlan> m_OpaquePlan;
+        ShadowHistorySource m_ShadowSource;
+        PreparedShadowHistory m_ShadowHistory;
         std::size_t m_UploadBytes = 0;
         std::span<const std::byte> m_Pixels;
         bool m_Retained = false;
@@ -830,16 +852,18 @@ namespace Physara::Renderer
         /// @brief 借用最近一次已接受的真实场景记录, 测试图和安全 UI 不推进此值; 后续 Publish 可替换它.
         /// @note 记录可能属于上一文档. 使用前须核对 Scene 身份及相关版本; 当前显示说明用 AcceptedScenePreview.
         [[nodiscard]] const std::optional<RenderedScene> &LastRenderedScene() const noexcept { return m_RenderedScene; }
-        /// @brief 最近接受的完整反射对. 读取方用自己冻结的场景与实际配置再次确认兼容性.
+        /// @brief 最近接受的完整反射对. 切换文档后仍可能来自先前 Scene, 可按其身份和票据追溯.
+        /// 本轮能否读取还取决于冻结的场景, 栅格和实际生产配方.
         [[nodiscard]] const std::optional<ReflectionHistory> &LastReflectionHistory() const noexcept { return m_ReflectionHistory; }
-        /// @brief 借用指定场景的最近普通反射回执, 直至 View 切场景或接受下一次普通计划.
+        /// @brief 按生产 Scene 查询最近一次普通提交的反射回执. 文档切换与诊断保留此记录.
+        /// 借用持续到下一次普通计划获接受. 查询回执不授予当前 Scene 取样资格.
         /// @param ticket 仅找到回执时写入其生产票据. 追踪读取的前驱另存于回执内.
         [[nodiscard]] const ReflectionReceipt *LastReflections(Scene::SceneId scene, std::uint64_t &ticket) const noexcept;
-        /// @brief 查询指定 Scene 在此 View 最近确认的普通 AO. 同场景的诊断及保留旧图不会更新回执.
+        /// @brief 查询最近一次普通提交的 AO. 按生产 Scene 匹配, 诊断及保留旧图不会更新回执.
         /// @return 空值表示该 Scene 尚无匹配普通回执. 有回执而 settings 为空表示此票据确认了单位可见性.
         [[nodiscard]] std::optional<RenderedAmbientOcclusion> LastRenderedAmbientOcclusion(
             Scene::SceneId scene) const noexcept;
-        /// @brief 查询此场景最近一次普通颜色的接触项. 诊断颜色不会替换此回执.
+        /// @brief 查询最近一次普通提交的接触项. 按生产 Scene 匹配, 诊断颜色不会替换此回执.
         [[nodiscard]] std::optional<RenderedContactShadows> LastRenderedContactShadows(
             Scene::SceneId scene) const noexcept;
         /// @brief 查询此 View 最近一次正常受光提交中的固定实例和源槽. 诊断帧保留这份快照.
@@ -861,7 +885,7 @@ namespace Physara::Renderer
         [[nodiscard]] bool RequestOpaquePath(OpaquePath path) noexcept;
         [[nodiscard]] OpaquePath RequestedOpaquePath() const noexcept { return m_Document.opaquePath; }
 
-        /// @brief 为当前文档或离屏调用绑定场景身份. 换场使旧计划失效, 已接受的旧色仍可只读.
+        /// @brief 为当前文档或离屏调用绑定场景身份. 新 Scene 独立建立有效路径, 旧回执按生产身份追溯.
         void ObserveScene(Scene::SceneId scene) noexcept;
         /// @brief 为本轮场景准备清空普通受光报告标记. 已确认的路径和候选重试信息仍由 View 持有.
         void BeginScenePreparation(Scene::SceneId scene) noexcept;
@@ -952,11 +976,13 @@ namespace Physara::Renderer
         /// @param shadow 借用本轮受光或诊断消费的深度集合以记录候选工作量. 重新生产或无消费时解除旧深度引用.
         /// @param production 正常渲染入口传入本槽该 View 已绑定的 HDR/深度生产描述, 用于核对前次提交的兼容性.
         /// @param layerDraws 本 View 正常颜色计划的参绘及跳过项, 与 production 一起冻结并随候选持有.
+        /// @param shadowHistory 本路共享照明实际采用的查询和相容票据, 与 shadow 来自同一次准备.
         [[nodiscard]] std::variant<PreparedViewOutput, Core::BoundedText>
             PreparePreview(const PreparedView &prepared, std::optional<Core::BoundedText> degradation,
                            std::optional<RenderedEnvironment> environment = std::nullopt,
                            std::uint64_t shaderGeneration = 0, const ShadowDepthSet *shadow = nullptr,
-                           OpaqueProduction production = {}, RenderedLayerDraws layerDraws = {});
+                           OpaqueProduction production = {}, RenderedLayerDraws layerDraws = {},
+                           const PreparedShadowHistory &shadowHistory = {});
         /// @brief 组图后绑定实际采用的屏幕效果及程序摘要, 重试可分别为各效果选择中性输入.
         void SetPreparedScreenEffects(PreparedViewOutput &candidate, AmbientOcclusionReceipt ao,
             ContactShadowReceipt contact, const OpaqueProduction *production = nullptr, ReflectionReceipt reflection = {}) const noexcept;
@@ -969,11 +995,13 @@ namespace Physara::Renderer
         /// @param acceptedTexture 独立执行路径传入同一版本的已接受句柄, 由调用者核对提交.
         /// @param reflection 建史或追踪时传入本路透明前的成对出口. Runtime 按图版本和读范围取对,
         /// View 再核对候选身份与两项生产票据, 随普通显示色一同发布.
+        /// @param compositeDepth Runtime 传入同一合成颜色的深度解释. 测试图和无合成出口的调用为空.
         /// @note 比例、相机或场景候选携带的持久请求代过期时保留原状态. 旧代由原 RHI 包保活.
         /// @return true 表示输出和有效设置已发布, false 表示候选无资格且原状态保留.
         [[nodiscard]] bool Publish(PreparedViewOutput &&outputs, const RHI::TextureHandle &acceptedTexture,
                                    const GraphRetainedResource &retained = {}, std::uint64_t ticket = 0,
-                                   const ReflectionHistory *reflection = nullptr) noexcept;
+                                   const ReflectionHistory *reflection = nullptr,
+                                   const CompositeDepthInfo *compositeDepth = nullptr) noexcept;
 
     private:
         friend class ViewWork;
@@ -1015,14 +1043,17 @@ namespace Physara::Renderer
             std::optional<Core::BoundedText> detail;
         };
         std::optional<OpaqueRejection> m_OpaqueRejection;
+        /// @brief 最近一次获接受的普通颜色身份, 包括其阴影生产及屏幕效果回执. 独立于活动文档和显示诊断.
         struct AcceptedOpaquePlan
         {
             PreparedViewOutput::OpaquePlan key;
-            std::uint64_t submission;
+            AcceptedShadowHistory shadowHistory;
             AmbientOcclusionReceipt ambientOcclusion;
             RenderedContactShadows contactShadows;
             ReflectionReceipt reflections;
         };
+        /// @brief 按生产 Scene 查找最近普通提交. 判断活动路径时还须核对 m_PlanScene.
+        [[nodiscard]] const AcceptedOpaquePlan *FindAcceptedOpaquePlan(Scene::SceneId scene) const noexcept;
         std::optional<AcceptedOpaquePlan> m_AcceptedOpaquePlan;
         PreviewMode m_Preview = PreviewMode::BaseColor;
         ShadowSettings m_ShadowSettings;

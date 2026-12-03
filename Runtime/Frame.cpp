@@ -802,6 +802,7 @@ namespace Physara::Runtime
                  produced->source.view != owner.Id() || produced->source.scene != planned->scene->scene ||
                  produced->source.contentRevision != planned->scene->contentRevision ||
                  produced->source.layout != planned->scene->renderLayout ||
+                 produced->source.camera != planned->scene->camera ||
                  produced->source.opaquePath != planned->scene->opaquePath ||
                  planned->scene->shaderGeneration != slot.forward.ShaderGeneration()))
             {
@@ -810,7 +811,8 @@ namespace Physara::Runtime
             std::optional<ReflectionHistory> history;
             if (produced && produced->reflectionCapture)
             {
-                // 同一票据可以有两路同尺寸出口. 用本路的图版本, 用途与子资源查找 HDR 和 D32.
+                // 同一票据可同时含两路同尺寸 D32, 折射还会产生后段 D32. 此处只取本路透明前的图版本.
+                // depth aspect 和 ShaderRead 用途须与导出声明一致. 下方的尺寸和格式检查只核对附件布局.
                 const auto *hdr = FindTextureExport(*execution, TextureExport{produced->reflectionColor, {}, ExportUsage::ShaderRead});
                 const auto *raw = FindTextureExport(*execution, TextureExport{produced->opaqueDepth,
                     {.aspect = TextureAspect::Depth}, ExportUsage::ShaderRead});
@@ -833,7 +835,8 @@ namespace Physara::Runtime
                 history->depth = raw->retained;
             }
             return output && owner.Publish(std::move(candidate), output->object, output->retained, receipt.ticket,
-                                           history ? &*history : nullptr);
+                history ? &*history : nullptr,
+                produced && produced->composite ? &produced->composite->depthInfo : nullptr);
         };
         const auto *mainScene = declared.scene && declared.scene->views[MainViewIndex] ?
             &*declared.scene->views[MainViewIndex] : nullptr;
@@ -1618,7 +1621,7 @@ namespace Physara::Runtime
         auto output = view.PreparePreview(prepared, slot.forward.Degradation(OffscreenViewIndex),
             slot.forward.Environment(OffscreenViewIndex), slot.forward.ShaderGeneration(),
             slot.forward.PreparedShadowDepth(OffscreenViewIndex), production,
-            slot.forward.LayerDraws(OffscreenViewIndex));
+            slot.forward.LayerDraws(OffscreenViewIndex), slot.forward.PreparedShadows(OffscreenViewIndex));
         if (const auto *error = std::get_if<Core::BoundedText>(&output))
         {
             request.reason = ViewSettingReason::ScenePreparationFailed;
@@ -1820,7 +1823,7 @@ namespace Physara::Runtime
                 const auto production = slot.forward.Production();
                 candidate = view.PreparePreview(prepared, slot.forward.Degradation(), slot.forward.Environment(),
                     slot.forward.ShaderGeneration(), slot.forward.PreparedShadowDepth(), production,
-                    slot.forward.LayerDraws());
+                    slot.forward.LayerDraws(), slot.forward.PreparedShadows());
             }
             if (host.HasFatalGraphicsError())
             {

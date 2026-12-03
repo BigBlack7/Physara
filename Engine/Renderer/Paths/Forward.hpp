@@ -199,6 +199,7 @@ namespace Physara::Renderer
     {
         TextureId hdrColor;
         TextureId depth;
+        CompositeDepthInfo depthInfo; ///< 说明整路使用的 D32 来源及透明阶段. 单像素覆盖仍从有效矩形内的 hdrColor.a 读取.
     };
 
     /// @brief 一个 View 在本图的表面, 合成及显示出口. 所有 TextureId 仅在本图有效.
@@ -432,6 +433,8 @@ namespace Physara::Renderer
         /// @brief 借出该路实际消费的深度集合, 无消费时返回空指针. retained 有值表示本次使用已接受的数组.
         /// @pre 本路 FinishView 已成功. 返回值只借用到槽 Reset 或再次准备.
         [[nodiscard]] const ShadowDepthSet *PreparedShadowDepth(std::size_t index = 0) const noexcept;
+        /// @brief 借用本路普通照明的阴影查询和前驱票据, 有效至本槽重置或本路撤回.
+        [[nodiscard]] const PreparedShadowHistory &PreparedShadows(std::size_t index = 0) const noexcept;
         /// @brief 复制收尾时冻结的表面, 天空和场景颜色程序摘要, 随 View 的颜色接受结果保存.
         /// 仅表面请求记录其深度格式和参与写入的表面阶段.
         /// @param useAo 图确实交付本路过滤可见性时传 true, 此时历史键包含 AO 和消费它的颜色角色.

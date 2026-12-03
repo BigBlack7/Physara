@@ -5,6 +5,7 @@
 /// 布局和相机先确定稳定视锥, 再从同一 SceneFrame 选出主可见集. 阴影与可选的 Froxel 各用自己的范围和预算.
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <new>
@@ -212,6 +213,19 @@ namespace Physara::Renderer
                 CullingPlane{forward, -camera.nearPlane}, CullingPlane{-forward, camera.cullingFar}};
     }
 
+    CameraProjection CameraSnapshot::UnjitteredRenderProjection() const noexcept
+    {
+        auto projection = CameraProjection{renderClipFromView, viewFromRenderClip};
+        // Project 生成中心对称的镜头, 这两个 XY 项只含采样偏移. 透视用 -Z 产生 clip.w, 正交用常量 1.
+        // 两种逆矩阵都在平移列消去偏移. 保留其余元素可直接解释本次 D32, 包括无限远透视.
+        const auto jitterColumn = orthographic ? 12 : 8;
+        projection.clipFromView[jitterColumn] = 0.0;
+        projection.clipFromView[jitterColumn + 1] = 0.0;
+        projection.viewFromClip[12] = 0.0;
+        projection.viewFromClip[13] = 0.0;
+        return projection;
+    }
+
     std::optional<CameraRay> CameraSnapshot::RayAt(double u, double v) const noexcept
     {
         if (!(u >= 0 && u < 1 && v >= 0 && v < 1))
@@ -328,19 +342,33 @@ namespace Physara::Renderer
         }
     }
 
-    bool PreparedView::MatchesReflectionShadows(const ReflectionHistory &old,
-        const std::optional<ReflectionShadowSampling> &sampling) const noexcept
+    ViewHistoryInputs PreparedView::HistoryInputs() const noexcept
+    {
+        assert(camera);
+        // 对角项是实际光栅的横纵尺度. 裁剪远面可随位姿变化, 此处只取参与深度编码的 renderFar.
+        return {view, scene.scene, scene.contentRevision, layouts, camera->entity, camera->cutRevision,
+                camera->renderClipFromView[0], camera->renderClipFromView[5], camera->nearPlane, camera->renderFar,
+                camera->orthographic};
+    }
+
+    std::uint64_t PreparedView::CompatibleShadowPredecessor(
+        const std::optional<ShadowHistorySampling> &sampling, bool hasReceiver) const noexcept
     try
     {
-        const auto &previous = old.shadowSource;
+        if (!previousShadows)
+        {
+            return 0;
+        }
+        const auto &old = *previousShadows;
+        const auto &previous = old.source;
         const bool samePolicy = previous.policy == shadowSource.policy ||
             (!previous.policy.settings.enabled && !shadowSource.policy.settings.enabled);
-        // 设置相同且两帧都采样或都没有采样时, 允许可见灯随位姿进出. 采样有无发生变化时再核对规划.
-        if (samePolicy && old.shadows.has_value() == sampling.has_value())
+        // 两帧均无接收者时不需要试算. 同设置允许灯进出视锥, 采样状态变化时核对各帧实际准入.
+        if ((!old.hasReceiver && !hasReceiver) || (samePolicy && old.sampling.has_value() == sampling.has_value()))
         {
-            return true;
+            return old.submission;
         }
-        const auto exitsOf = [](const ReflectionShadowSource &source) -> std::optional<Detail::VolumeExitBounds>
+        const auto exitsOf = [](const ShadowHistorySource &source) -> std::optional<Detail::VolumeExitBounds>
         {
             if (source.volumeExits)
             {
@@ -350,35 +378,37 @@ namespace Physara::Renderer
         };
         const auto exits = exitsOf(shadowSource);
         const auto oldExits = exitsOf(previous);
-        const bool sameReceiver = camera->worldFromView == old.camera.worldFromView &&
+        const bool sameReceiver = old.hasReceiver && hasReceiver && camera->worldFromView == old.camera.worldFromView &&
             camera->cullingFar == old.camera.cullingFar && shadowSource.sideLimit == previous.sideLimit &&
             exits == oldExits;
         // 同一接收位姿下先核对已交付的查询行. 行相同仍需检查投影和投射物, 这些数据由完整计划提供.
-        if (sameReceiver && (old.shadows.has_value() != sampling.has_value() ||
-            (sampling && !old.shadows->Compatible(*sampling))))
+        if (sameReceiver && old.sampling != sampling)
         {
-            return false;
+            return 0;
         }
-        // 终点沿用本轮实际计划, 只试算上一套设置. 放宽限制并移回起点时, 变化可能只影响旧颜色.
-        if (!SameShadowSamplingAt(scene, *camera, Frustum(*camera, shadowSource.sideLimit), shadowSource.sideLimit,
-            lights, exits ? &*exits : nullptr, shadowSource.policy, previous.policy, shadows, sampling.has_value()))
+        // 终点有接收者时沿用本轮实际计划, 试算上一套设置. 即使本轮没有影图, 旧设置也可能在此准入.
+        if (hasReceiver && !SameShadowSamplingAt(scene, *camera, Frustum(*camera, shadowSource.sideLimit),
+            shadowSource.sideLimit, lights, exits ? &*exits : nullptr, shadowSource.policy, previous.policy, shadows,
+            sampling.has_value()))
         {
-            return false;
+            return 0;
         }
-        if (sameReceiver)
+        if (!old.hasReceiver || sameReceiver)
         {
-            return true;
+            return old.submission;
         }
+        // 起点按最近一次普通提交的接收范围重放两套设置, 检出只影响旧位姿的变化.
         const auto oldPlanes = Frustum(old.camera, previous.sideLimit);
         std::vector<std::uint32_t> oldLights;
         CollectVisibleLights(scene, old.camera, oldPlanes, oldExits, oldLights);
         return SameShadowSamplingAt(scene, old.camera, oldPlanes, previous.sideLimit, oldLights,
-            oldExits ? &*oldExits : nullptr, previous.policy, shadowSource.policy, nullptr, old.shadows.has_value());
+            oldExits ? &*oldExits : nullptr, previous.policy, shadowSource.policy, nullptr, old.sampling.has_value()) ?
+            old.submission : 0;
     }
     catch (const std::bad_alloc &)
     {
-        // 只读试算没有改写 View 的活动分配. 本路仍可用正式计划出图并建立新对.
-        return false;
+        // 只读试算没有改写 View 的活动分配. 本路仍可用正式计划出图, 由下次成功提交重新提供前驱.
+        return 0;
     }
 
     ViewWork::ViewWork() = default;
@@ -449,8 +479,12 @@ namespace Physara::Renderer
                             .froxelStatus = listsRequest ? FroxelStatus::ViewUnavailable : FroxelStatus::NotRequested};
         if (result.requestedReflections != ReflectionQuality::Off)
         {
-            result.reflectionHistory = view.LastReflectionHistory();
             const auto scene = shared.Source().Id();
+            const auto &history = view.LastReflectionHistory();
+            if (history && history->profile.inputs.scene == scene)
+            {
+                result.reflectionHistory = history;
+            }
             const auto ao = view.LastRenderedAmbientOcclusion(scene);
             const auto contact = view.LastRenderedContactShadows(scene);
             result.previousColorUsedAo = ao && ao->receipt.settings;
@@ -571,6 +605,14 @@ namespace Physara::Renderer
         result.primitives = m_Primitives;
         result.lights = m_Lights;
         result.cullingSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - cullingStart).count();
+        if (IsLitPreview(preview))
+        {
+            const auto *accepted = view.FindAcceptedOpaquePlan(frame.scene);
+            if (accepted && accepted->key.inputs == result.HistoryInputs())
+            {
+                result.previousShadows = accepted->shadowHistory;
+            }
+        }
         std::uint32_t directionalCount = 0;
         if (result.froxelStatistics)
         {
@@ -586,7 +628,7 @@ namespace Physara::Renderer
                 return frame.AlphaMode(frame.primitives[index]) != Asset::ModelAlpha::Blend;
             });
         // Lighting 读取冻结场景全表. 保持主可见集及其计时口径, 即使阴影预算拒绝也交付完整灯集.
-        if (volumeExits && result.requestedReflections != ReflectionQuality::Off)
+        if (volumeExits)
         {
             result.shadowSource.volumeExits = Scene::Bounds{volumeExits->minimum, volumeExits->maximum};
         }

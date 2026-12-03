@@ -20,12 +20,6 @@
 
 namespace Physara::Renderer
 {
-    bool ReflectionShadowSampling::Compatible(const ReflectionShadowSampling &other) const noexcept
-    {
-        return settings.edge == other.settings.edge && settings.filter == other.settings.filter &&
-            layers == other.layers;
-    }
-
     bool RenderedLayerDraw::Uses(MaterialLayer layer) const noexcept
     {
         switch (layer)
@@ -350,7 +344,7 @@ namespace Physara::Renderer
     void View::OpaquePathChanged() noexcept
     {
         m_Reason = ViewSettingReason::SubmissionPending;
-        m_OpaqueReason = m_AcceptedOpaquePlan && m_AcceptedOpaquePlan->key.path == RequestedOpaquePath()
+        m_OpaqueReason = OpaqueSettings(m_PlanScene).effective == RequestedOpaquePath()
             ? ViewSettingReason::None : ViewSettingReason::SubmissionPending;
         m_OpaquePreparationReported = false;
         m_OpaqueDetail.reset();
@@ -361,9 +355,8 @@ namespace Physara::Renderer
     {
         if (m_PlanScene != scene)
         {
+            // 新 Scene 从待定路径开始. 旧普通回执与反射对继续归原 Scene, 直到下一次普通接受.
             m_PlanScene = scene;
-            m_AcceptedOpaquePlan.reset();
-            m_ReflectionHistory.reset();
             m_OpaqueReason = ViewSettingReason::LayoutPending;
             m_OpaquePreparationReported = false;
             m_OpaqueDetail.reset();
@@ -384,38 +377,44 @@ namespace Physara::Renderer
         {
             return {RequestedOpaquePath(), {}, ViewSettingReason::LayoutPending, false, nullptr};
         }
-        return {RequestedOpaquePath(), m_AcceptedOpaquePlan ? std::optional{m_AcceptedOpaquePlan->key.path}
-                                                          : std::nullopt,
+        const auto *accepted = FindAcceptedOpaquePlan(scene);
+        return {RequestedOpaquePath(), accepted ? std::optional{accepted->key.path} : std::nullopt,
                 m_OpaqueReason, m_OpaquePreparationReported, m_OpaqueDetail ? &*m_OpaqueDetail : nullptr};
+    }
+
+    // 生产回执按原 Scene 查询, 独立于活动路径的作用域.
+    const View::AcceptedOpaquePlan *View::FindAcceptedOpaquePlan(Scene::SceneId scene) const noexcept
+    {
+        return m_AcceptedOpaquePlan && m_AcceptedOpaquePlan->key.inputs.scene == scene ?
+            &*m_AcceptedOpaquePlan : nullptr;
     }
 
     std::optional<RenderedAmbientOcclusion> View::LastRenderedAmbientOcclusion(Scene::SceneId scene) const noexcept
     {
-        if (scene != m_PlanScene || !m_AcceptedOpaquePlan)
+        if (const auto *accepted = FindAcceptedOpaquePlan(scene))
         {
-            return std::nullopt;
+            return RenderedAmbientOcclusion{accepted->ambientOcclusion, accepted->shadowHistory.submission};
         }
-        const auto &accepted = *m_AcceptedOpaquePlan;
-        return RenderedAmbientOcclusion{accepted.ambientOcclusion, accepted.submission};
+        return std::nullopt;
     }
 
     std::optional<RenderedContactShadows> View::LastRenderedContactShadows(Scene::SceneId scene) const noexcept
     {
-        if (scene != m_PlanScene || !m_AcceptedOpaquePlan)
+        if (const auto *accepted = FindAcceptedOpaquePlan(scene))
         {
-            return std::nullopt;
+            return accepted->contactShadows;
         }
-        return m_AcceptedOpaquePlan->contactShadows;
+        return std::nullopt;
     }
 
     const ReflectionReceipt *View::LastReflections(Scene::SceneId scene, std::uint64_t &ticket) const noexcept
     {
-        if (scene != m_PlanScene || !m_AcceptedOpaquePlan)
+        if (const auto *accepted = FindAcceptedOpaquePlan(scene))
         {
-            return nullptr;
+            ticket = accepted->shadowHistory.submission;
+            return &accepted->reflections;
         }
-        ticket = m_AcceptedOpaquePlan->submission;
-        return &m_AcceptedOpaquePlan->reflections;
+        return nullptr;
     }
 
     void View::ReportOpaquePreparation(Scene::SceneId scene, std::uint64_t revision,
@@ -443,7 +442,7 @@ namespace Physara::Renderer
             return;
         }
         ReportOpaquePreparation(scene.scene, scene.documentRevision, reason, detail);
-        if (!m_AcceptedOpaquePlan || m_AcceptedOpaquePlan->key.path != scene.opaquePath)
+        if (OpaqueSettings(scene.scene).effective != scene.opaquePath)
         {
             m_OpaqueRejection = OpaqueRejection{
                 {scene.scene, scene.contentRevision, scene.documentRevision, candidate.m_CameraRevision,
@@ -863,7 +862,8 @@ namespace Physara::Renderer
     std::variant<PreparedViewOutput, Core::BoundedText> View::PreparePreview(
         const PreparedView &prepared, std::optional<Core::BoundedText> degradation,
         std::optional<RenderedEnvironment> environment, std::uint64_t shaderGeneration,
-        const ShadowDepthSet *shadow, OpaqueProduction production, RenderedLayerDraws layerDraws)
+        const ShadowDepthSet *shadow, OpaqueProduction production, RenderedLayerDraws layerDraws,
+        const PreparedShadowHistory &shadowHistory)
     {
         // 即使布局相同也分配独立场景代, 失败回退仍可只读上一代颜色及其相机记录.
         assert(prepared.camera && prepared.view == m_Id && prepared.reason == ViewSettingReason::None);
@@ -892,24 +892,13 @@ namespace Physara::Renderer
                 shadow->retained ? 0u : shadow->count, shadow->retained ? shadow->count : 0u,
                 shadow->drawBatches, shadow->LogicalBytes(), diagnostic};
         }
-        std::uint64_t compatiblePredecessor = 0;
         if (!diagnostic && IsLitPreview(prepared.preview))
         {
-            const auto &camera = *prepared.camera;
-            const auto shadows = shadow ? std::optional{shadow->SamplingSettings(m_ShadowSettings)} : std::nullopt;
-            // 投影对角尺度独立于本帧抖动. 采用渲染远面的语义, 不把随裁剪变化的有限工作范围当作相机 cut.
             outputs.m_OpaquePlan.emplace(PreparedViewOutput::OpaquePlan{
-                prepared.scene.scene, prepared.scene.contentRevision, prepared.opaquePath, prepared.preview,
-                prepared.layouts, camera.entity, camera.cutRevision, camera.renderClipFromView[0],
-                camera.renderClipFromView[5],
-                camera.nearPlane, camera.renderFar, camera.orthographic, shadows, environment, production,
+                prepared.HistoryInputs(), prepared.opaquePath, prepared.preview, environment, production,
                 layerDraws ? layerDraws->dispersionQuality : std::nullopt});
-            // 兼容性比较包含本路实际写入表面, HDR 和阴影的程序摘要. 未被选用的角色换代不影响比较.
-            // 此处只借用上一笔接受票据. Publish 接受本轮显示色后才替换生产记录.
-            if (m_AcceptedOpaquePlan && m_AcceptedOpaquePlan->key == *outputs.m_OpaquePlan)
-            {
-                compatiblePredecessor = m_AcceptedOpaquePlan->submission;
-            }
+            outputs.m_ShadowSource = prepared.shadowSource;
+            outputs.m_ShadowHistory = shadowHistory;
         }
         // 将本轮策略, 曝光, 显示设置和程序代一起留在颜色候选. Publish 核对当前请求与提交回执后才更新历史.
         outputs.m_Output = ViewOutput{m_Id, ViewOutputRole::DisplayColor, m_LastGeneration, prepared.layouts.display, {},
@@ -918,7 +907,7 @@ namespace Physara::Renderer
                           ResolveDisplaySettings(displayMode, prepared.requestedAa), prepared.layouts.render,
                           prepared.layouts.display.outputExtent, shaderGeneration, cascades,
                           prepared.shadowStatistics.requestRevision, local ? std::optional{*local} : std::nullopt,
-                          0, shadowWork, prepared.opaquePath, compatiblePredecessor,
+                          0, shadowWork, prepared.opaquePath, 0,
                           MakeRenderedLayerColors(std::move(layerDraws), production)}};
         m_Reason = ViewSettingReason::SubmissionPending;
         return outputs;
@@ -1003,12 +992,9 @@ namespace Physara::Renderer
         scene.reflections = reflection;
         if (production && candidate.m_OpaquePlan)
         {
-            // 组图才决定实际屏幕颜色角色. 材质回执与可接续的前驱票据须使用同一组最终摘要.
-            auto &plan = *candidate.m_OpaquePlan;
-            plan.production = *production;
+            // 组图才决定实际屏幕颜色角色. 材质回执与合成兼容判断共用这一份最终摘要.
+            candidate.m_OpaquePlan->production = *production;
             scene.layerColors = MakeRenderedLayerColors(std::move(scene.layerColors.plan), *production);
-            scene.compatiblePredecessor = m_AcceptedOpaquePlan && m_AcceptedOpaquePlan->key == plan ?
-                m_AcceptedOpaquePlan->submission : 0;
         }
     }
 
@@ -1087,11 +1073,12 @@ namespace Physara::Renderer
 
     // 换入已接受的新代并释放旧代的 View 引用. 原有 UI 绑定由已提交的 RHI 包继续持有.
     bool View::Publish(PreparedViewOutput &&outputs, const RHI::TextureHandle &acceptedTexture,
-                       const GraphRetainedResource &retained, std::uint64_t ticket, const ReflectionHistory *reflection) noexcept
+                       const GraphRetainedResource &retained, std::uint64_t ticket, const ReflectionHistory *reflection,
+                       const CompositeDepthInfo *compositeDepth) noexcept
     {
         // 拒绝安全图旧快照和已被后继编辑取代的候选, 即使尺寸或比例碰巧相同也不重新确认.
         const auto *color = retained ? retained.Texture() : acceptedTexture.Get();
-        const auto *scene = outputs.m_Output && outputs.m_Output->scene ? &*outputs.m_Output->scene : nullptr;
+        auto *scene = outputs.m_Output && outputs.m_Output->scene ? &*outputs.m_Output->scene : nullptr;
         if (outputs.m_Retained || !color || !outputs.m_Output || outputs.m_Output->view != m_Id ||
             outputs.m_RequestRevision != m_RequestRevision || outputs.m_CameraRevision != m_CameraRevision ||
             (scene && (scene->mode != m_Preview || scene->shadowRequestRevision != m_ShadowRequestRevision ||
@@ -1112,32 +1099,40 @@ namespace Physara::Renderer
         {
             return false;
         }
-        // 先核对整对资源再换入任何已接受状态. 两个 View 可以在同一提交中各自产生一对.
+        // Primed 与 Traced 都要交付本帧出口, 只有 Traced 还须对上实际读取的旧票据.
+        // 所有拒绝都先于 View 状态替换. 同一提交中的另一路可独立通过自己的检查.
         const bool expectsPair = scene && (scene->reflections.state == ReflectionState::Primed ||
                                             scene->reflections.state == ReflectionState::Traced);
         if (expectsPair != bool(reflection))
         {
             return false;
         }
-        if (reflection && (!outputs.m_OpaquePlan || reflection->profile.view != m_Id ||
-            reflection->profile.scene != scene->scene || reflection->profile.contentRevision != scene->contentRevision ||
-            reflection->profile.path != scene->opaquePath || reflection->profile.layouts.render != scene->renderLayout ||
+        if (reflection && (!outputs.m_OpaquePlan || reflection->profile.inputs != outputs.m_OpaquePlan->inputs ||
+            reflection->profile.path != scene->opaquePath ||
             reflection->profile.quality != scene->reflections.quality || reflection->shaderGeneration != scene->shaderGeneration ||
-            reflection->camera.renderClipFromView != scene->camera.renderClipFromView ||
-            reflection->camera.worldFromView != scene->camera.worldFromView ||
-            reflection->camera.exposure.preExposure != scene->camera.exposure.preExposure ||
+            reflection->camera != scene->camera ||
             (scene->reflections.state == ReflectionState::Traced && (!m_ReflectionHistory ||
-                scene->reflections.predecessor != m_ReflectionHistory->submission)) ||
+                scene->reflections.predecessor != m_ReflectionHistory->submission ||
+                reflection->profile != m_ReflectionHistory->profile)) ||
             !reflection->color.Accepted(ticket) || !reflection->depth.Accepted(ticket)))
         {
             return false;
         }
-        if (outputs.m_Output->scene)
+        if (scene)
         {
             if (outputs.m_OpaquePlan)
             {
                 ObserveScene(scene->scene);
-                m_AcceptedOpaquePlan = AcceptedOpaquePlan{std::move(*outputs.m_OpaquePlan), ticket,
+                const auto &shadows = outputs.m_ShadowHistory;
+                // 阴影使用共用的前驱判断, 普通合成还需核对实际屏幕效果和透明后段程序及色散档位.
+                if (m_AcceptedOpaquePlan &&
+                    m_AcceptedOpaquePlan->shadowHistory.submission == shadows.compatiblePredecessor &&
+                    m_AcceptedOpaquePlan->key == *outputs.m_OpaquePlan)
+                {
+                    scene->compatiblePredecessor = shadows.compatiblePredecessor;
+                }
+                m_AcceptedOpaquePlan = AcceptedOpaquePlan{std::move(*outputs.m_OpaquePlan),
+                    {scene->camera, outputs.m_ShadowSource, shadows.sampling, ticket, shadows.hasReceiver},
                     scene->ambientOcclusion, {scene->contactShadows, ticket, scene->documentRevision}, scene->reflections};
                 if (reflection)
                 {
@@ -1160,7 +1155,11 @@ namespace Physara::Renderer
                 }
             }
             // 测试图恢复为空文档时只替换显示色, 不伪造一次新的场景渲染记录.
-            outputs.m_Output->scene->submission = ticket;
+            scene->submission = ticket;
+            if (compositeDepth)
+            {
+                scene->compositeDepth = *compositeDepth;
+            }
             m_RenderedScene = outputs.m_Output->scene;
             // 实际显示的诊断可替换场景帧, 同场景的受光快照仍由原票据保有.
             if (m_LitLayerFrame && m_LitLayerFrame->scene != scene->scene)

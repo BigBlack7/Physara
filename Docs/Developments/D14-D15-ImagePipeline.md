@@ -86,7 +86,7 @@
 <a id="dev-d15"></a>
 ## D15 · 完成时域、镜头和显示链
 
-**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。首个工作包为 [D15-T01](#d15-t01)，待规划。
+**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 已验收并归档，当前工作包为 [D15-T02](#d15-t02)。
 
 **阶段目标：** 把 HDR 合成、基础高度雾、TAA、物理 DoF、Bloom 和完整显示设置组织为唯一后处理链。
 
@@ -99,11 +99,15 @@
 
 **职责位置：** View、Renderer/PostProcess、Shaders/PostProcess。**前置：** 本阶段入口满足。**架构依据：** [9.1](../Architecture.md#temporal-contract)、[11.2](../Architecture.md#history-commit)。
 
-- [ ] 统一 camera cut、尺寸/路径/投影/曝光、RenderContentRevision 及质量变更的历史兼容判定；纯相机 pose 变化不递增静态内容版本，继续使用相机重投影。
-- [ ] 核对 CompositeOutput 的静态代表性深度、透明 reactive/invalidity 和曝光比，保证所需元数据随历史版本一起发布。
-- [ ] 测试 NoSceneOutputs、最小化、暂停 View、多视口不同节奏和曝光跃迁，只在成功场景提交时轮转。
+2026-12-03 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-03-prepare-hdr-temporal-history/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-03-prepare-hdr-temporal-history/tasks.md#archive-closeout)
+
+- [x] 统一 camera cut、尺寸/路径/投影/曝光、RenderContentRevision 及质量变更的历史兼容判定；纯相机 pose 变化不递增静态内容版本，继续使用相机重投影。
+- [x] 核对 CompositeOutput 的静态代表性深度、透明 reactive/invalidity 和曝光比，保证所需元数据随历史版本一起发布。
+- [x] 测试 NoSceneOutputs、最小化、暂停 View、多视口不同节奏和曝光跃迁，只在成功场景提交时轮转。
 
 **完成条件：** 所有 temporal 消费者可判断历史是否可用，不拼接失败帧、不同内容版本或另一 View 的相机/深度历史。
+
+**相关 change**　[prepare-hdr-temporal-history](../../openspec/changes/archive/2026-12-03-prepare-hdr-temporal-history/proposal.md) · [实施与验收清单](../../openspec/changes/archive/2026-12-03-prepare-hdr-temporal-history/tasks.md)
 
 <a id="d15-t02"></a>
 ### D15-T02 · 实现 TAA 前高度雾合成

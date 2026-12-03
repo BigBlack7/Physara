@@ -81,7 +81,7 @@ namespace Physara::Renderer
         ContactShadowQuality requestedContactShadows = ContactShadowQuality::Off; ///< 随 documentRevision 冻结, 判定主灯需等该路的阴影组获准.
         ReflectionQuality requestedReflections = ReflectionQuality::Off; ///< 随主或离屏 View 的文档代冻结.
         ViewLayouts layouts; ///< 同一相机的两次像素适配. 裁剪和抖动使用 render, 场景显示与命中使用 display.
-        std::optional<ReflectionHistory> reflectionHistory; ///< 同一 View 的最近完整对, 随本轮准备保活.
+        std::optional<ReflectionHistory> reflectionHistory; ///< 本次准备持有同 View 同 Scene 的旧出口, 绘制规划决定能否读取.
         bool previousColorUsedAo{}, previousColorUsedContact{}; ///< 同场景上次颜色的组合, 用于无历史时预备 SSR 程序.
         SceneFrame scene;
         std::span<const std::uint32_t> primitives;
@@ -89,7 +89,8 @@ namespace Physara::Renderer
         double cullingSeconds{}; ///< 主可见几何和灯的筛选用时. 阴影拟合在计时结束后运行.
         const ShadowPlan *shadows{}; ///< 与 scene 同轮的 CPU 计划, 借用持有它的 ViewWork.
         ShadowPlanStatistics shadowStatistics; ///< 规划不可用时仍保留本轮身份及原因.
-        ReflectionShadowSource shadowSource; ///< 普通规划的请求, 能力及接收范围, 随颜色候选按值传递.
+        ShadowHistorySource shadowSource; ///< 普通规划的请求, 能力及接收范围, 随颜色候选按值传递.
+        std::optional<AcceptedShadowHistory> previousShadows; ///< 匹配共用历史输入的上一次普通提交.
         ShadowDiagnostic shadowDiagnostic; ///< 冻结的会话请求, 可与实际准入结果不同.
         const ShadowLightPlan *previewShadow{}; ///< 请求的诊断灯组获准且有可见 OPAQUE/MASK 接收候选时, 借用该组.
         std::optional<ShadowDepthSet> acceptedShadowDepth; ///< 此 View 原本接受的存储, Forward 对照实际消耗确认可重用性.
@@ -97,11 +98,16 @@ namespace Physara::Renderer
         FroxelStatus froxelStatus = FroxelStatus::NotRequested; ///< 候选不可用时仍可消费正常 View 的完整灯集.
         std::optional<FroxelPreparationStatistics> froxelStatistics; ///< 为本次请求按值保存, 可在工作区复用后读取.
 
-        /// @brief 比较两套配置在前后接收位姿的实际阴影. 读不到等价结果时只放弃本次反射前驱.
-        /// @pre old 与本次普通颜色的 View, 静态场景版本, 栅格和镜头已经匹配.
-        /// @param sampling 本次普通颜色拟采用的逐层查询摘要. 为空说明该颜色没有影图读者.
-        [[nodiscard]] bool MatchesReflectionShadows(const ReflectionHistory &old,
-            const std::optional<ReflectionShadowSampling> &sampling) const noexcept;
+        /// @brief 从匹配的场景快照和光栅相机取得共用的历史比较值. 相等后仍须核对该角色实际采用的生产配方.
+        /// @pre 本次 View 已完成相机和场景工作集准备.
+        [[nodiscard]] ViewHistoryInputs HistoryInputs() const noexcept;
+
+        /// @brief 比较前后接收位姿上的实际阴影. 若可接续, 返回准备时冻结的上一笔普通票据.
+        /// @param sampling 本次普通照明实际采用的查询摘要. 没有准入影图时为空.
+        /// @param hasReceiver 普通颜色含可读取影图的绘制, 与阴影设置和灯组准入结果独立.
+        /// @return 无匹配的旧输入或无法证明等价时返回 0. 其它角色的配方比较仍由各自消费者完成.
+        [[nodiscard]] std::uint64_t CompatibleShadowPredecessor(
+            const std::optional<ShadowHistorySampling> &sampling, bool hasReceiver) const noexcept;
 
         /// @brief 有效诊断只返回选中组. 普通受光返回全部准入组, 其余分支返回空区间.
         /// @note 返回值借用此轮 ViewWork 持有的计划, 调用者在工作区再次准备前消费.

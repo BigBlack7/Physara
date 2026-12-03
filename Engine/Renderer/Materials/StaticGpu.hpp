@@ -668,8 +668,6 @@ namespace Physara::Renderer::Detail
         // 反射请求在准备时冻结. 旧对和控制量供本次构图使用, 新对由 Runtime 收齐图出口后交给 View.
         ReflectionReceipt reflectionReceipt;
         ReflectionProfile reflectionProfile;
-        ReflectionShadowSource reflectionShadowSource;
-        std::optional<ReflectionShadowSampling> reflectionShadows;
         std::optional<ReflectionHistory> reflectionHistory;
         std::optional<Shader::Generated::ScreenSpace::ReflectionControls> reflectionControls;
         // 下标为 2 * contact + ao. Sheen 另需绑定其环境反射贴图.
@@ -702,6 +700,7 @@ namespace Physara::Renderer::Detail
         std::optional<ResidencyDemand> effectiveOpaqueResidency; ///< 有效策略已经准入但尚未物化的设备驻留.
         EnvironmentFrame environment;
         std::optional<ShadowFrame> shadow;
+        PreparedShadowHistory shadowHistory; ///< 此槽中本 View 的阴影查询及前驱. 组图重试沿用, ResetView 时清空.
         PostProcess::DisplayFrame display;
         bool displayReserved = false; ///< PlanDisplay 已为这份输入登记额度, 本轮失败时可撤回.
         OpaqueProduction production; ///< FinishView 冻结的实际生产身份.

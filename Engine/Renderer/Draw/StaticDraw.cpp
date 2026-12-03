@@ -1569,37 +1569,13 @@ namespace Physara::Renderer::Detail
             return;
         }
         frame.reflectionReceipt = {ReflectionState::Primed, quality};
-        frame.reflectionShadowSource = view.shadowSource;
-        frame.reflectionProfile = {.view = view.view, .scene = view.scene.scene, .contentRevision = view.scene.contentRevision,
-            .layouts = view.layouts, .path = frame.source.opaquePath, .quality = quality, .environment = frame.environment.applied};
-        if (frame.shadow)
-        {
-            const auto &depth = frame.shadow->depth;
-            auto &sampling = frame.reflectionShadows.emplace();
-            sampling.settings = depth.SamplingSettings(view.shadowSource.policy.settings);
-            // layerLimit 是本布局的可用层数. LogicalBytes 只计算实际交付给普通光照的层, 包含点光获准的六个面.
-            sampling.settings.byteBudget = std::uint64_t(view.shadowStatistics.layerLimit) * depth.edge * depth.edge *
-                                           RHI::GetFormatInfo(ShadowDepthFormat).bytesPerBlock;
-            sampling.usedBytes = depth.LogicalBytes();
-            // 查询行保留 Shader 所见的精度. 方向光每层都有正远端, 局部灯半径位于组首行.
-            for (std::size_t i = 0; i < depth.count; ++i)
-            {
-                const auto &row = frame.shadow->queryRows[i];
-                sampling.layers[i] = {depth.layers[i].light, row.farDepth, row.transition, {row.nearDepth, row.farPlane}};
-                sampling.cascades += row.farDepth > 0.f;
-                sampling.farthest = std::max({sampling.farthest, row.farDepth, row.farPlane});
-            }
-        }
+        frame.reflectionProfile = {.inputs = view.HistoryInputs(), .path = frame.source.opaquePath,
+            .quality = quality, .environment = frame.environment.applied};
+        // Primed 已允许本帧捕获. 旧对无法用于重投影时仍保留该状态, 待本路正常提交后建史.
         const auto &old = view.reflectionHistory;
-        if (!old || old->profile.view != view.view || old->profile.scene != view.scene.scene ||
-            old->profile.contentRevision != view.scene.contentRevision || old->profile.quality != quality ||
-            old->profile.layouts != view.layouts || old->camera.entity != camera.entity ||
-            old->camera.cutRevision != camera.cutRevision || old->camera.orthographic != camera.orthographic ||
-            old->camera.nearPlane != camera.nearPlane || old->camera.renderFar != camera.renderFar ||
-            old->camera.renderClipFromView[0] != camera.renderClipFromView[0] ||
-            old->camera.renderClipFromView[5] != camera.renderClipFromView[5] ||
+        if (!old || old->profile.inputs != frame.reflectionProfile.inputs || old->profile.quality != quality ||
             !old->color.Readable() || !old->depth.Readable() ||
-            !view.MatchesReflectionShadows(*old, frame.reflectionShadows))
+            old->submission != frame.shadowHistory.compatiblePredecessor)
         {
             return;
         }
@@ -1910,6 +1886,20 @@ namespace Physara::Renderer::Detail
         }
     }
 
+    /// @brief 冻结已绑定的阴影查询. 不透明、折射和受光 BLEND 共用这一份灯组及查询常量.
+    static ShadowHistorySampling CaptureShadowSampling(const ShadowFrame &shadow) noexcept
+    {
+        const auto &depth = shadow.depth;
+        ShadowHistorySampling sampling{.edge = depth.edge, .filter = depth.filter};
+        // 保留 Shader 所见的精度. 方向光每层都有正远端, 局部灯半径位于组首行.
+        for (std::size_t i = 0; i < depth.count; ++i)
+        {
+            const auto &row = shadow.queryRows[i];
+            sampling.layers[i] = {depth.layers[i].light, row.farDepth, row.transition, {row.nearDepth, row.farPlane}};
+        }
+        return sampling;
+    }
+
     void PlanDraws(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view, PreviewMode mode,
                    const ShadowLightPlan *shadowLight)
     {
@@ -2022,6 +2012,17 @@ namespace Physara::Renderer::Detail
         else
         {
             frame.shadow.reset();
+        }
+        if (litColor)
+        {
+            auto &history = frame.shadowHistory;
+            // 按实际参绘的不透明, 折射及 BLEND 判断接收资格. 即使本轮没有准入影图, 另一套设置仍可能在此位姿产生阴影.
+            history.hasReceiver = usesLighting && hasDraws;
+            if (frame.shadow)
+            {
+                history.sampling = CaptureShadowSampling(*frame.shadow);
+            }
+            history.compatiblePredecessor = view.CompatibleShadowPredecessor(history.sampling, history.hasReceiver);
         }
         frame.environment.program = OpaqueColorProgram(frame, frame.source.opaquePath);
         frame.deferredColor = DeferredColor(frame, frame.needs, frame.environment.program);

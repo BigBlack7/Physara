@@ -7,7 +7,9 @@
 <a id="current-stage"></a>
 ## 当前阶段
 
-当前阶段为 [D15 · 完成时域、镜头和显示链](D14-D15-ImagePipeline.md#dev-d15)。当前工作包为 [D15-T01 · 完善 HDR 历史准入与失效协议](D14-D15-ImagePipeline.md#d15-t01)，待规划。 [D15 开发档位建议](D14-D15-ImagePipeline.md#d15-development-tier)
+当前阶段为 [D15 · 完成时域、镜头和显示链](D14-D15-ImagePipeline.md#dev-d15)。当前工作包为 [D15-T02 · 实现 TAA 前高度雾合成](D14-D15-ImagePipeline.md#d15-t02)，前置已满足，待规划。 [D15 开发档位建议](D14-D15-ImagePipeline.md#d15-development-tier)
+
+[D15-T01 · 完善 HDR 历史准入与失效协议](D14-D15-ImagePipeline.md#d15-t01) 已于 2026-12-03 验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-03-prepare-hdr-temporal-history/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-03-prepare-hdr-temporal-history/tasks.md#archive-closeout)
 
 [D14-T05 · 完成屏幕效果跨路径与压力验证](D14-D15-ImagePipeline.md#d14-t05) 已于 2026-12-03 归档，D14 阶段出口已通过。 [最终验证](../../openspec/changes/archive/2026-12-03-verify-screen-space-effects-across-paths/tasks.md#final-verification) · [归档与交接](../../openspec/changes/archive/2026-12-03-verify-screen-space-effects-across-paths/tasks.md#archive-closeout)
 

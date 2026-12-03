@@ -28,6 +28,7 @@ namespace Physara::Renderer
         double focusDistanceMeters;
         std::optional<double> yfov; ///< 透视垂直视场, 弧度.
         std::optional<double> focalLengthMeters;
+        bool operator==(const CameraLens &) const = default;
     };
 
     /// @brief 未补偿名义 EV100 及应用补偿后的线性预曝光. 倍率按 GPU 使用的 FP32 值保存.
@@ -36,6 +37,14 @@ namespace Physara::Renderer
     {
         double ev100;
         float preExposure;
+        bool operator==(const CameraExposure &) const = default;
+    };
+
+    /// @brief 同一深度映射下的正反投影, 均采用列主序.
+    struct CameraProjection
+    {
+        std::array<double, 16> clipFromView;
+        std::array<double, 16> viewFromClip;
     };
 
     /// @brief 本帧相机的独立值. 右手系, 列主序, 主视图 NDC 深度为 [0,1] Reverse-Z.
@@ -60,6 +69,14 @@ namespace Physara::Renderer
         CameraLens lens;
         CameraExposure exposure;
         std::uint64_t cutRevision{}; ///< View 显式相机跳转代. 连续位姿更新沿用原值.
+
+        /// @brief 核对同次出图的完整相机记录, 包括位姿, 采样偏移和曝光. 跨帧准入使用 ViewHistoryInputs.
+        bool operator==(const CameraSnapshot &) const = default;
+
+        /// @brief 去除实际光栅投影的采样偏移, 保留其 Reverse-Z 深度映射, 包括无限远.
+        /// @note 用于稳定栅格重投影. 从实际 D32 的像素恢复位置时使用 viewFromRenderClip,
+        /// 或先按有效矩形消去该像素的采样偏移, 再使用返回的逆矩阵.
+        [[nodiscard]] CameraProjection UnjitteredRenderProjection() const noexcept;
 
         /// @brief 从有效图像的左上 UV 得到稳定视线, 两轴范围均为 [0,1). 越界或无法表示时返回空.
         /// 透视射线起于眼点, 正交射线起于对应近面位置; 两者都不含本帧 jitter.
