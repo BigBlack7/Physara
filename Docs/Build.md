@@ -56,7 +56,9 @@ v1 的 `mainView.requested.antiAliasing` 可写 `none` 或 `fxaa`. 省略字段�
 
 v1 的 `mainView.requested.opaquePath` 可写 `forward`、`forward-plus` 或 `deferred`。省略时使用 Forward。保存捕获主 View 请求，有效路径由匹配的受光帧确认。View Settings 与离屏 View 都可以请求三条路径。单样本 Physical Lighting 消费 None 或 FXAA，Direct Lighting 使用 LinearClamp/None。Deferred+MSAA 能力为 false。 [路径准备](Architecture.md#plan-readiness)
 
-v1 可省略顶层 `environment`. 对象使用 `path`、环境到世界的 xyzw 单位四元数 `rotation`、有限非负 `intensity` 和布尔用途 `lighting`、`sky`. 至少选择一个用途, 路径相对 exe 资源根并位于 `Assets/Environments`. Open 取得当前 CPU 版本后才整体恢复 Scene/View, Save 保留请求字段. [场景文档合同](Architecture.md#asset-persistence)
+v1 可省略顶层 `environment`. 环境源配置使用 `path`、环境到世界的 xyzw 单位四元数 `rotation`、有限非负 `intensity` 和布尔用途 `lighting`、`sky`. 配置源时至少选择一个用途, 路径相对 exe 资源根并位于 `Assets/Environments`. Open 取得当前 CPU 版本后才整体恢复 Scene/View, Save 保留请求字段. [场景文档合同](Architecture.md#asset-persistence)
+
+Scene 可在 `environment.heightFog` 保存独立于环境源的高度雾介质, 包括米制高度和雾程、每米消光及高度衰减、场景线性 RGB 相对散射辐亮度. 主 View 的 `mainView.requested.heightFog` 接受 `off` 或 `analytic`, 缺省为 Off, 保存 Off 时省略. 介质参数在 Inspector 编辑, View Settings 显示请求和正常物理帧确认的实际档位. [D15-T02](Developments/D14-D15-ImagePipeline.md#d15-t02)
 
 ## Shader 构建
 
@@ -65,6 +67,8 @@ PhysaraShader 是 CPU 编译/包消费库, PUBLIC 使用 Core 的有界错误值
 运行期消费使用 [RhiProgram.hpp](../Engine/Shader/RhiProgram.hpp) 的 `LoadRhiProgram(device, packagePath, expectedAbiHash)`, 通常从生成 Data.hpp 的 `AbiHash` 传入期望值. 成功结果拥有 VS/PS RHI 句柄和包身份, 包原始 CPU 存储可释放; 返回前任一阶段失败不交付部分集合. 此入口只链接通用 RHI, 不反向依赖 native backend; 所用 Device 的 owner/context 前提由实际消费者满足. 原生 GL 的绑定展平、GLSL 460 编译/link 在 `CreateGraphicsPipeline` 中发生, 随后通过公共集合/Framebuffer、SetGraphicsState 和受支持的直接或固定数量 indexed indirect Draw 消费. 单样本执行及未交付命令见 [RHI](../RHI/README.md#opengl-原生消费边界).
 
 默认产品构建还生成 `StaticCoreGBuffer` 与 `StaticSurfaceAux`，两包共用当前 `StaticForward` 生成接口。Renderer 按显式表面需求准备原生角色。透明合成复用核心前向颜色程序及独立的透明 Pipeline 状态。部署时将与程序同配置生成的 Shader 包一同交付。 [D11-T02](Developments/D08-D11-RenderPaths.md#d11-t02) · [D13-T01](Developments/D12-D13-Materials.md#d13-t01)
+
+同一配置的 `HeightFog.pshader` 随产品生成及部署. 正常 Physical Lighting 启用有效介质时才请求原生程序, 雾使用透明后 HDR 与代表性 D32. 程序等待或不可用时, 视口显示普通合成色和当前原因. [时域前边界](Architecture.md#temporal-contract)
 
 `DeferredLighting` 产品包族沿用 `StaticForward` 生成接口. Renderer 在 Deferred 策略需要核心受光时准备对应的 Direct、DFG 或 IBL 角色, 各自按实际阴影需求选择版本. 屏幕角色采样最终 GBuffer 和 D32, 使用同 View 的光照资源. 启动与热重载沿用同配置包及原有的帧前准备预算. [D11-T04](Developments/D08-D11-RenderPaths.md#d11-t04)
 

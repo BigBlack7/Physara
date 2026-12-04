@@ -419,6 +419,8 @@ namespace Physara::Shader
          "Passes/ScreenSpace/ScreenReflectionTraceGBuffer.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/ReflectionTraceGBuffer.frag"},
         {{ProductShader::ScreenReflectionGaussian}, "ScreenReflectionGaussian", "ScreenSpace",
          "Passes/ScreenSpace/ScreenReflectionGaussian.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/ReflectionGaussian.frag"},
+        {{ProductShader::HeightFog}, "HeightFog", "HeightFog",
+         "PostProcess/HeightFog.json", "Passes/Forward/Display.vert", "PostProcess/HeightFog.frag"},
     }};
 
     static constexpr auto Programs = []

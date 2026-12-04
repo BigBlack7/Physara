@@ -84,6 +84,7 @@ namespace Physara::Editor::Detail
         std::vector<ModelFileReference> models;
         std::vector<ImageFileReference> images;
         std::optional<EnvironmentFileReference> environment;
+        std::optional<Scene::HeightFogMedium> heightFog;
     };
 
     /// @brief 只接受项目相对目录和 .scene.json 后缀. Core 在 I/O 时确认物理位置.
@@ -94,8 +95,10 @@ namespace Physara::Editor::Detail
     [[nodiscard]] ParsedSceneDocument DecodeSceneDocument(std::span<const std::byte> bytes, std::stop_token stop);
     /// @brief 从 Scene/View 的自持值写出 v1. 超预算或无法编码时抛出自持的有界错误.
     /// @param environment 随保存快照持有的环境. 存在时写入源路径和创作值, 重开时解析届时的源.
+    /// @param heightFog 同次保存捕获的场景介质. 有值时单独写出全部字段, 包括零消光和零高度衰减.
     [[nodiscard]] std::string EncodeSceneDocument(std::span<const Scene::EntityRecord> entities,
                                                    const Renderer::ViewDocumentRequests &view,
                                                    std::stop_token stop,
-                                                   const std::optional<Scene::SceneEnvironment> &environment = {});
+                                                   const std::optional<Scene::SceneEnvironment> &environment = {},
+                                                   const std::optional<Scene::HeightFogMedium> &heightFog = {});
 }

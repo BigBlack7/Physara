@@ -155,6 +155,7 @@ namespace Physara::Shader
         ScreenReflectionTrace,
         ScreenReflectionTraceGBuffer,
         ScreenReflectionGaussian,
+        HeightFog,
 #define PHYSARA_AO_COLOR(Name, Pass) Name##Ao,
 #include "AmbientOcclusionPrograms.inc"
 #undef PHYSARA_AO_COLOR

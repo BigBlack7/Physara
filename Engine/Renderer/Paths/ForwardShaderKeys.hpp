@@ -46,7 +46,7 @@ namespace Physara::Renderer::Detail
     inline constexpr std::size_t SurfacePreviewPipelineBase = DeferredPipelineBase + DeferredLightingCount;
     inline constexpr std::size_t SurfacePreviewRoleCount = 2;
     inline constexpr std::size_t ScreenImagePipelineBase = SurfacePreviewPipelineBase + SurfacePreviewRoleCount;
-    inline constexpr std::size_t ScreenImageRoleCount = 12;
+    inline constexpr std::size_t ScreenImageRoleCount = 13;
     inline constexpr std::uint32_t ScreenAoControlSlot = 1;
     inline constexpr std::uint32_t ScreenContactControlSlot = 2;
     inline constexpr std::uint32_t ScreenReflectionControlSlot = 3;
@@ -130,14 +130,14 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] constexpr bool IsScreenImage(Shader::ProductShader role) noexcept
     {
         return role >= Shader::ProductShader::ScreenDepthBase &&
-            role <= Shader::ProductShader::ScreenReflectionGaussian;
+            role <= Shader::ProductShader::HeightFog;
     }
 
     [[nodiscard]] constexpr std::size_t ScreenImageIndex(Shader::ProductShader role) noexcept
     {
         return std::size_t(role) - std::size_t(Shader::ProductShader::ScreenDepthBase);
     }
-    static_assert(ScreenImageIndex(Shader::ProductShader::ScreenReflectionGaussian) + 1 == ScreenImageRoleCount);
+    static_assert(ScreenImageIndex(Shader::ProductShader::HeightFog) + 1 == ScreenImageRoleCount);
 
     [[nodiscard]] constexpr Shader::ProductShader HierarchyBaseRole(bool gbuffer) noexcept
     {
@@ -149,7 +149,7 @@ namespace Physara::Renderer::Detail
     {
         bool controls{};
         bool depth{};
-        bool surface{};
+        bool surface{}; ///< 纹理槽 1. 表面角色绑定法线等表面数据, 高度雾在此绑定透明后 HDR.
         bool flags{};
         bool aoControls{};
         bool visibility{};
@@ -176,6 +176,7 @@ namespace Physara::Renderer::Detail
         case ProductShader::ScreenReflectionTraceGBuffer:
             return {.depth = true, .surface = true, .flags = true, .reflectionHistory = true};
         case ProductShader::ScreenReflectionGaussian: return {.controls = true, .depth = true};
+        case ProductShader::HeightFog: return {.controls = true, .depth = true, .surface = true};
         default: return {};
         }
     }

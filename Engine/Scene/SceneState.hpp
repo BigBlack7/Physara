@@ -45,6 +45,7 @@ namespace Physara::Scene
         std::string generatedPrefix;
         Revisions revisions;
         std::optional<SceneEnvironment> environment;
+        std::optional<HeightFogMedium> heightFog;
         std::uint64_t lastGeneration{};
         std::uint64_t lastEntityId{};
         // 明细只覆盖上次分发之后的事务. 结构换代清除旧键, 由各槽在安全复用时重建.
@@ -73,6 +74,8 @@ namespace Physara::Scene
     [[nodiscard]] const char *LightError(const Light &light) noexcept;
     /// @brief 候选文档与编辑共用的环境源及创作字段校验.
     [[nodiscard]] std::optional<Core::BoundedText> CheckEnvironment(const SceneEnvironment &environment) noexcept;
+    /// @brief 候选文档与编辑共用的介质值域, 失败信息包含 v1 字段名.
+    [[nodiscard]] const char *HeightFogError(const HeightFogMedium &medium) noexcept;
     /// @brief 将已导入的矩阵或 TRS 转为 Scene local; 无法表示为有限 TRS 时返回空.
     [[nodiscard]] std::optional<LocalTransform> ImportLocal(const Asset::ModelTransform &value) noexcept;
     /// @brief 反解新父级下可保持原 world 的 local. 空父级表示根.

@@ -106,6 +106,14 @@ namespace Physara::Editor::Detail
         Renderer::ReflectionQuality quality;
     };
 
+    /// @brief 在编辑边界为同一场景和主 View 更新文档中的雾档位.
+    struct HeightFogIntent
+    {
+        Scene::SceneId scene;
+        Renderer::ViewId view;
+        Renderer::HeightFogQuality quality;
+    };
+
     /// @brief 接触档位与当前 View 的持久化请求一起提交.
     struct ContactShadowIntent
     {
@@ -138,6 +146,7 @@ namespace Physara::Editor::Detail
         std::optional<AmbientOcclusionIntent> ambientOcclusion;
         std::optional<ContactShadowIntent> contactShadows;
         std::optional<ReflectionIntent> reflections;
+        std::optional<HeightFogIntent> heightFog;
         std::optional<Renderer::PreviewMode> preview; ///< 会话内显示意图, 不进入持久化文档或撤销历史.
         std::optional<ShadowSettingsIntent> shadowSettings;
         std::optional<ShadowDiagnosticIntent> shadowDiagnostic;

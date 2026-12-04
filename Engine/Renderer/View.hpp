@@ -83,6 +83,15 @@ namespace Physara::Renderer
     /// @brief 每 View 的透视屏幕反射请求. 两个追踪档共用渲染栅格, 只改变步长与上限.
     enum class ReflectionQuality : std::uint8_t { Off, Low, High };
 
+    /// @brief 雾介质可由同一 Scene 共享, 档位由每个 View 请求.
+    enum class HeightFogQuality : std::uint8_t { Off, Analytic };
+
+    /// @brief 实际时域前颜色采用的雾状态. 只有 Analytic 经过雾 Pass.
+    enum class HeightFogState : std::uint8_t
+    {
+        Off, Diagnostic, NoMedium, ZeroDensity, ShaderPending, ShaderUnavailable, InputRange, Analytic
+    };
+
     /// @brief 区分普通颜色未使用反射的原因与实际完成的历史建立或追踪.
     enum class ReflectionState : std::uint8_t
     {
@@ -133,6 +142,7 @@ namespace Physara::Renderer
         AmbientOcclusionSettings ambientOcclusion;
         ContactShadowQuality contactShadows = ContactShadowQuality::Off;
         ReflectionQuality screenSpaceReflections = ReflectionQuality::Off;
+        HeightFogQuality heightFog = HeightFogQuality::Off;
 
         bool operator==(const ViewDocumentRequests &) const = default;
     };
@@ -685,6 +695,24 @@ namespace Physara::Renderer
         ContactShadowReceipt contactShadows;
         ReflectionReceipt reflections;
         std::optional<CompositeDepthInfo> compositeDepth; ///< 合成实际生产的深度解释, 随匹配的颜色确认.
+        HeightFogState heightFog = HeightFogState::Off;
+    };
+
+    /// @brief 最近正常物理结果的雾状态与其成功票据, 独立于当前画面和请求.
+    struct RenderedHeightFog
+    {
+        Scene::SceneId scene;
+        HeightFogState state;
+        std::uint64_t submission;
+    };
+
+    /// @brief 普通时域前颜色的雾生产身份. 只有实际执行 Analytic 时才与前驱比较这组值.
+    /// 相机和预曝光按各自的历史合同判断. 透明前反射取自更早的颜色版本.
+    struct HeightFogProduction
+    {
+        Scene::HeightFogMedium medium;
+        std::array<char, 64> program;
+        bool operator==(const HeightFogProduction &) const = default;
     };
 
     /// @brief 最近一次成功诊断的身份. 普通画面替换颜色后仍可显示这次诊断的记录.
@@ -786,7 +814,7 @@ namespace Physara::Renderer
 
     private:
         friend class View;
-        /// @brief 直到共享合成出口的生产身份. 阴影按实际查询核对, 位姿、曝光和抖动随颜色保存.
+        /// @brief 普通时域前出口的生产身份. 阴影按实际查询核对, 位姿、曝光和抖动随颜色保存.
         struct OpaquePlan
         {
             ViewHistoryInputs inputs;
@@ -795,6 +823,7 @@ namespace Physara::Renderer
             std::optional<RenderedEnvironment> environment;
             OpaqueProduction production;
             std::optional<DispersionQuality> dispersionQuality; ///< 参与本轮生产的档位才影响历史.
+            std::optional<HeightFogProduction> heightFog; ///< 本图实际存活的下游生产者. 中性输出为空.
             bool operator==(const OpaquePlan &) const = default;
         };
 
@@ -859,6 +888,9 @@ namespace Physara::Renderer
         /// 借用持续到下一次普通计划获接受. 查询回执不授予当前 Scene 取样资格.
         /// @param ticket 仅找到回执时写入其生产票据. 追踪读取的前驱另存于回执内.
         [[nodiscard]] const ReflectionReceipt *LastReflections(Scene::SceneId scene, std::uint64_t &ticket) const noexcept;
+        /// @brief 查询指定场景最近接受的物理雾状态. 诊断及失败不会替换该记录.
+        /// @return 匹配时借用 View 内的回执, 下一次物理颜色发布可替换其内容. 无匹配场景时返回空.
+        [[nodiscard]] const RenderedHeightFog *LastHeightFog(Scene::SceneId scene) const noexcept;
         /// @brief 查询最近一次普通提交的 AO. 按生产 Scene 匹配, 诊断及保留旧图不会更新回执.
         /// @return 空值表示该 Scene 尚无匹配普通回执. 有回执而 settings 为空表示此票据确认了单位可见性.
         [[nodiscard]] std::optional<RenderedAmbientOcclusion> LastRenderedAmbientOcclusion(
@@ -986,6 +1018,10 @@ namespace Physara::Renderer
         /// @brief 组图后绑定实际采用的屏幕效果及程序摘要, 重试可分别为各效果选择中性输入.
         void SetPreparedScreenEffects(PreparedViewOutput &candidate, AmbientOcclusionReceipt ao,
             ContactShadowReceipt contact, const OpaqueProduction *production = nullptr, ReflectionReceipt reflection = {}) const noexcept;
+        /// @brief 记录与实际图颜色相符的雾状态, 仍由 Publish 核对并确认该候选.
+        /// @pre candidate 持有本 View 的新场景输出. Analytic 须提供已核对存活的雾生产身份.
+        void SetPreparedHeightFog(PreparedViewOutput &candidate, HeightFogState state,
+                                  const std::optional<HeightFogProduction> &production) const noexcept;
         /// @brief 为本轮缺失的可绘输出记录同一原因, 供设置快照与 UI 占位读取.
         /// @note 已接受的显示色和有效设置仍归 View 持有.
         [[nodiscard]] PreparedViewOutput Unavailable(ViewSettingReason reason) noexcept;
@@ -1064,6 +1100,7 @@ namespace Physara::Renderer
         std::optional<ViewOutput> m_Accepted;
         std::optional<RenderedScene> m_RenderedScene;
         std::optional<ReflectionHistory> m_ReflectionHistory;
+        std::optional<RenderedHeightFog> m_RenderedHeightFog;
         struct LitLayerFrame
         {
             Scene::SceneId scene;

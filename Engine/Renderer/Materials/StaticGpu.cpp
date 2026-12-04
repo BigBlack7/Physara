@@ -9,6 +9,7 @@
 
 #include <ForwardSky/Bindings.hpp>
 #include <GraphicsShaderBindings.hpp>
+#include <HeightFog/Bindings.hpp>
 #include <ScreenSpace/Bindings.hpp>
 #include <Shader/Package.hpp>
 #include <StaticForward/Bindings.hpp>
@@ -1011,10 +1012,12 @@ namespace Physara::Renderer::Detail
             return;
         }
         namespace Abi = Shader::Generated::ScreenSpace;
+        namespace FogAbi = Shader::Generated::HeightFog;
+        const bool fog = key.role == ProductShader::HeightFog;
         auto shaders = LoadProgram(owner.device, key.role, ScreenPackage(owner.packagePaths, key.role), packages,
-                                   Abi::AbiHash);
-        // 生成接口给出全部槽. 基础级只取对应来源的覆盖, 降采样只取深度, 两者沿同一角色表裁剪布局.
-        auto declarations = Abi::MakeBindingLayouts();
+                                   fog ? FogAbi::AbiHash : Abi::AbiHash);
+        // 雾用独立接口, 与其它全屏角色共用程序准备及采样槽约定.
+        auto declarations = fog ? FogAbi::MakeBindingLayouts() : Abi::MakeBindingLayouts();
         auto &bindings = declarations.front();
         const auto inputs = ScreenImageInputs(key.role);
         std::erase_if(bindings.bindings, [inputs](const auto &item)

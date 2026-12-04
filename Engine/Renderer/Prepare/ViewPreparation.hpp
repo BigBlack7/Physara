@@ -80,6 +80,7 @@ namespace Physara::Renderer
         AmbientOcclusionSettings requestedAo; ///< 与普通颜色共用的冻结请求, 实际档位由路径准入决定.
         ContactShadowQuality requestedContactShadows = ContactShadowQuality::Off; ///< 随 documentRevision 冻结, 判定主灯需等该路的阴影组获准.
         ReflectionQuality requestedReflections = ReflectionQuality::Off; ///< 随主或离屏 View 的文档代冻结.
+        HeightFogQuality requestedHeightFog = HeightFogQuality::Off; ///< 选择从同一冻结场景取雾介质.
         ViewLayouts layouts; ///< 同一相机的两次像素适配. 裁剪和抖动使用 render, 场景显示与命中使用 display.
         std::optional<ReflectionHistory> reflectionHistory; ///< 本次准备持有同 View 同 Scene 的旧出口, 绘制规划决定能否读取.
         bool previousColorUsedAo{}, previousColorUsedContact{}; ///< 同场景上次颜色的组合, 用于无历史时预备 SSR 程序.

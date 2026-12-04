@@ -152,7 +152,7 @@ namespace Physara::Renderer
         {
             needs.screen.highestMip = std::max(needs.screen.highestMip.value_or(0), request.mip);
         }
-        // 单路限额计入已选普通颜色、实际折射附件及此预览色. 图池仍按含实际 UI 读者的计划准入.
+        // 单路限额计入已选普通颜色, 实际折射, 雾及此预览色. 图池仍按含实际 UI 读者的计划准入.
         const auto display = ResolveDisplaySettings(prepared.source.mode, view.requestedAa);
         if (common)
         {
@@ -163,7 +163,9 @@ namespace Physara::Renderer
             }
         }
         if (const auto failure = CheckPreparedAttachmentBytes(prepared, view.layouts, needs, display,
-                                                              true, useAo, useContact, capture, trace))
+            {.heightFog = prepared.heightFogControls.has_value(), .surfacePreview = true,
+             .ambientOcclusion = useAo, .contactShadows = useContact,
+             .reflectionCapture = capture, .reflectionTrace = trace}))
         {
             return ForwardFailure{failure->reason, Core::BoundedText("Surface preview exceeds the View attachment budget")};
         }

@@ -124,6 +124,33 @@ namespace Physara::Editor::Detail
         return history.ApplyScene(scene, view, Scene::SetEnvironment{std::move(value)});
     }
 
+    /// @brief 在当前介质上合入离散编辑, 退役场景和已移除介质不接收字段输入.
+    static std::optional<Core::BoundedText> ApplyHeightFog(Scene::Scene &scene, Renderer::View &view,
+        EditHistory &history, const HeightFogEdit &edit)
+    {
+        if (edit.target != scene.Id())
+        {
+            return Core::BoundedText("The height fog edit belongs to an expired scene");
+        }
+        return std::visit([&](const auto &field) -> std::optional<Core::BoundedText>
+        {
+            if constexpr (std::is_same_v<std::decay_t<decltype(field)>, std::optional<Scene::HeightFogMedium>>)
+            {
+                return history.ApplyScene(scene, view, Scene::SetHeightFog{field});
+            }
+            else
+            {
+                auto medium = scene.HeightFog();
+                if (!medium)
+                {
+                    return Core::BoundedText("The height fog medium was removed");
+                }
+                (*medium).*field.field = field.value;
+                return history.ApplyScene(scene, view, Scene::SetHeightFog{medium});
+            }
+        }, edit.field);
+    }
+
     // 每项从当前领域值合并. 清除意图即使没有改动已存字段, 也会撤销同一目标的迟到回填.
     std::optional<Core::BoundedText> PhysicalEdits::Apply(Scene::Scene &scene, Renderer::View &view,
         EditHistory &history, const PhysicalEdit &edit)
@@ -161,13 +188,17 @@ namespace Physara::Editor::Detail
                 WriteField(*properties.light, input.field);
                 return history.ApplyScene(scene, view, Scene::EditProperties{input.target, std::move(properties)});
             }
-            else
+            else if constexpr (std::is_same_v<Input, EnvironmentEdit>)
             {
                 if (std::holds_alternative<std::monostate>(input.field))
                 {
                     cleared = input.target;
                 }
                 return ApplyEnvironment(scene, view, history, input);
+            }
+            else
+            {
+                return ApplyHeightFog(scene, view, history, input);
             }
         }, edit.value);
         if (error)

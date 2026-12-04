@@ -152,6 +152,10 @@ namespace Physara::Renderer
         {
             return Core::BoundedText("Invalid mainView.requested.screenSpaceReflections");
         }
+        if (requests.heightFog > HeightFogQuality::Analytic)
+        {
+            return Core::BoundedText("Invalid mainView.requested.heightFog");
+        }
         const auto &ao = requests.ambientOcclusion;
         if (ao.quality > AmbientOcclusionQuality::High)
         {
@@ -415,6 +419,11 @@ namespace Physara::Renderer
             return &accepted->reflections;
         }
         return nullptr;
+    }
+
+    const RenderedHeightFog *View::LastHeightFog(Scene::SceneId scene) const noexcept
+    {
+        return m_RenderedHeightFog && m_RenderedHeightFog->scene == scene ? &*m_RenderedHeightFog : nullptr;
     }
 
     void View::ReportOpaquePreparation(Scene::SceneId scene, std::uint64_t revision,
@@ -696,7 +705,8 @@ namespace Physara::Renderer
                 m_Document.dispersionQuality != update.m_Value.dispersionQuality ||
                 m_Document.ambientOcclusion != update.m_Value.ambientOcclusion ||
                 m_Document.contactShadows != update.m_Value.contactShadows ||
-                m_Document.screenSpaceReflections != update.m_Value.screenSpaceReflections)
+                m_Document.screenSpaceReflections != update.m_Value.screenSpaceReflections ||
+                m_Document.heightFog != update.m_Value.heightFog)
             {
                 m_Reason = ViewSettingReason::SubmissionPending;
             }
@@ -1005,6 +1015,18 @@ namespace Physara::Renderer
         return outputs;
     }
 
+    void View::SetPreparedHeightFog(PreparedViewOutput &candidate, HeightFogState state,
+                                    const std::optional<HeightFogProduction> &production) const noexcept
+    {
+        assert(candidate.m_Output && candidate.m_Output->scene && !candidate.m_Retained);
+        assert((state == HeightFogState::Analytic) == bool(production));
+        candidate.m_Output->scene->heightFog = state;
+        if (candidate.m_OpaquePlan)
+        {
+            candidate.m_OpaquePlan->heightFog = production;
+        }
+    }
+
     // 一次填充当前新代的紧密像素. 声明图只借用该区段, 不转移 arena 所有权.
     bool PreparedViewOutput::PrepareUpload(Core::FrameArena &arena) noexcept
     {
@@ -1146,6 +1168,10 @@ namespace Physara::Renderer
                 // 正常受光接受时一起替换参绘和跳过记录. 同场诊断保留原集及其票据, 供 Inspector 回看.
                 m_LitLayerFrame = LitLayerFrame{scene->scene, scene->layerColors, ticket,
                     scene->opaquePath, scene->shaderGeneration};
+                if (scene->mode == PreviewMode::PhysicalLighting)
+                {
+                    m_RenderedHeightFog = RenderedHeightFog{scene->scene, scene->heightFog, ticket};
+                }
                 if (scene->opaquePath == RequestedOpaquePath())
                 {
                     m_OpaqueReason = ViewSettingReason::None;

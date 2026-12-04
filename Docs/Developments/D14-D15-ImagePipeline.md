@@ -86,7 +86,7 @@
 <a id="dev-d15"></a>
 ## D15 · 完成时域、镜头和显示链
 
-**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 已验收并归档，当前工作包为 [D15-T02](#d15-t02)。
+**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 和 [D15-T02](#d15-t02) 已验收并归档，当前工作包为 [D15-T03](#d15-t03)。
 
 **阶段目标：** 把 HDR 合成、基础高度雾、TAA、物理 DoF、Bloom 和完整显示设置组织为唯一后处理链。
 
@@ -114,9 +114,11 @@
 
 **职责位置：** Renderer/PostProcess、Shaders/PostProcess、Editor/Panels。**前置：** [D15-T01](#d15-t01)。**架构依据：** [9.1](../Architecture.md#temporal-contract)、[9.4](../Architecture.md#display-output)。
 
-- [ ] 定义架构基线高度雾的物理/近似参数、空间与曝光域，使用明确的代表性场景深度。
-- [ ] 实现 HDR 合成并放入 TAA 之前，结合透明/reactive 处理和中性关闭输入；明确多层透明与离屏信息的近似。
-- [ ] 验证相机高度/距离、曝光、天空/透明、三路径及历史稳定性，接入参数命令和可见质量设置。
+2026-12-04 已验收并归档。 [add-pre-taa-height-fog](../../openspec/changes/archive/2026-12-04-add-pre-taa-height-fog/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-04-add-pre-taa-height-fog/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-04-add-pre-taa-height-fog/tasks.md#archive-closeout)
+
+- [x] 定义架构基线高度雾的物理/近似参数、空间与曝光域，使用明确的代表性场景深度。
+- [x] 在时域前合成高度雾。沿用代表性深度、覆盖及图级透明重投影不确定性，提供中性关闭输入，明确多层透明与离屏信息的近似。
+- [x] 验证相机高度/距离、曝光、天空/透明、三路径及历史稳定性，接入参数命令和可见质量设置。
 
 **完成条件：** 高度雾在唯一后处理链的固定位置工作，单位、历史影响与近似边界可验证。
 

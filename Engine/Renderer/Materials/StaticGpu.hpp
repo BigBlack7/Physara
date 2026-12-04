@@ -20,6 +20,7 @@
 #include "../Lighting/EnvironmentCache.hpp"
 #include "../Lighting/FroxelGpu.hpp"
 #include "../PostProcess/Display.hpp"
+#include "../PostProcess/HeightFog.hpp"
 #include "../Prepare/VolumeGeometry.hpp"
 
 namespace Physara::Renderer::Detail
@@ -665,6 +666,10 @@ namespace Physara::Renderer::Detail
         // plan 固定此 View 的控制数据. 接触单开与共用 AO 时的 set 3 不同, 按本次实际读者选布局.
         std::optional<Shader::Generated::ScreenSpace::ContactShadowControls> contactPlan;
         ContactShadowReceipt contactReceipt;
+        std::optional<PostProcess::HeightFogControls> heightFogControls; ///< 冻结的雾参数供本槽各次图尝试借用.
+        // 收尾选中可用程序后才保存介质和程序身份. 中性色只携带本路未启用雾的原因.
+        std::optional<HeightFogProduction> heightFogProduction;
+        HeightFogState heightFogState = HeightFogState::Off;
         // 反射请求在准备时冻结. 旧对和控制量供本次构图使用, 新对由 Runtime 收齐图出口后交给 View.
         ReflectionReceipt reflectionReceipt;
         ReflectionProfile reflectionProfile;

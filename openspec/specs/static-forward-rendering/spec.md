@@ -305,14 +305,14 @@ Deferred SHALL 保留既有四附件、D32 和 G3 合同。获胜薄膜表面在
 
 每个 View SHALL 以变换后 Primitive 包围盒中心的稳定相机空间正向深度为依据，按远到近提交 BLEND Draw。同深时按实体下标、实体代和源 Primitive 槽升序。批次仅可包含排序后相邻且完整状态兼容的 Draw，批内命令及实例次序 SHALL 保留合成顺序。
 
-Forward、Forward+ 和 Deferred SHALL 在该 View 的不透明颜色、所需辅助着色、天空及存在的 Refractive Draw 之后使用同一普通排序透明阶段。BLEND SHALL 加载上游工作色，以后段可见折射面参与之后的 D32 进行只读 Reverse-Z `GreaterOrEqual` 比较，无折射时使用最终不透明 D32。RGB 继续以预乘覆盖率的 `over` 合成。目的色的访问由附件加载与混合声明，深度和目的几何覆盖 alpha 保留原值。显示和显示前 HDR 读回 SHALL 使用该 View 实际合成的颜色版本。
+Forward、Forward+ 和 Deferred SHALL 在该 View 的不透明颜色、所需辅助着色、天空及存在的 Refractive Draw 之后使用同一普通排序透明阶段。BLEND SHALL 加载上游工作色，以后段可见折射面参与之后的 D32 进行只读 Reverse-Z `GreaterOrEqual` 比较，无折射时使用最终不透明 D32。RGB 继续以预乘覆盖率的 `over` 合成。目的色的访问由附件加载与混合声明，深度和目的几何覆盖 alpha 保留原值。正常颜色链 SHALL 以该 View 实际合成的颜色版本作为后处理输入。
 
 在受光模式下，核心 BLEND SHALL 消费同一冻结 View 的完整可见灯集及该模式需要的阴影和环境输入，沿用共享表面、BRDF、间接光与预曝光自发光。阴影接收沿用现有不透明与 MASK caster 的可见性，BLEND Draw 只产生颜色。Unlit 及其他材质颜色预览使用各自既有的颜色求值，随后按相同覆盖及顺序合成。
 
 #### Scenario: Composite the same visible layers across the three opaque paths
 
 - **WHEN** 同一单样本场景的两层透明色跨越不透明接收面、MASK 孔及天空，另有一层在不透明深度之后，三种路径分别正常接受同一视角及曝光
-- **THEN** 透明重叠处按实际背景与从远到近的 `over` 得到预显示 HDR，深度之后的片元不改变像素。目的覆盖 alpha、D32 和不透明表面仍来自各自匹配的上游版本，有效矩形外维持原底色
+- **THEN** 透明重叠处按实际背景与从远到近的 `over` 得到透明后合成 HDR，深度之后的片元不改变像素。目的覆盖 alpha、D32 和不透明表面仍来自各自匹配的上游版本，有效矩形外维持原底色
 
 #### Scenario: Preserve an order that conflicts with state grouping
 
@@ -326,11 +326,11 @@ Forward、Forward+ 和 Deferred SHALL 在该 View 的不透明颜色、所需辅
 
 ### Requirement: Supply a pre-exposed background for screen-space refraction
 
-Forward、Forward+ 和 Deferred 的正常单样本 Physical Lighting SHALL 共用一个背景生产边界。输入 SHALL 是本 View 完成不透明着色、所需 ForwardExtension 和已启用天空后的工作色版本，早于任何折射、排序 Alpha Blend、显示映射和编辑叠加。几何覆盖、MASK 孔、有限远平面及无天空时的初始化底色 SHALL 沿用实际不透明和天空合成语义。仅天空可见时，背景 SHALL 以该次天空工作色建立同样的采样链。
+Forward、Forward+ 和 Deferred 的正常单样本 Physical Lighting SHALL 共用一个背景生产边界。输入 SHALL 是本 View 完成不透明着色、所需 ForwardExtension 和已启用天空后的工作色版本，早于任何折射、排序 Alpha Blend、高度雾、显示映射和编辑叠加。几何覆盖、MASK 孔、有限远平面及无天空时的初始化底色 SHALL 沿用实际不透明和天空合成语义。仅天空可见时，背景 SHALL 以该次天空工作色建立同样的采样链。
 
 背景 SHALL 使用独立的二维、单样本 RGBA16F 存储。mip 0 SHALL 一对一复制当帧渲染有效矩形内的工作色。背景图像的左上角对应源矩形的左上角，查询坐标 SHALL 由同次渲染矩形映射到背景 UV，滤波范围止于其边缘。可取样链 SHALL 从该矩形尺寸逐轴向下取整减半且每轴至少为 1，至 1×1 为止。各级 SHALL 以同一线性 Rec.709/D65 工作域逐级过滤，RGB 沿用生产该工作色的当轮曝光和超白值范围。背景 RGB 供辐亮度查询，几何覆盖 alpha 与配对 D32 仍由上游表面和场景色合同确定。
 
-消费背景的 Pass SHALL 声明自己实际采样的该图版本及 mip 范围。可变 LOD 的声明范围 SHALL 覆盖其滤波可能读取的各级，包括相邻级。透明后段写入的场景工作色和该背景 SHALL 使用不同存储，显示及显示前 HDR 读回继续读取实际合成工作色。
+消费背景的 Pass SHALL 声明自己实际采样的该图版本及 mip 范围。可变 LOD 的声明范围 SHALL 覆盖其滤波可能读取的各级，包括相邻级。透明后段写入的场景工作色和该背景 SHALL 使用不同存储，正常颜色链继续使用实际的透明后合成工作色作为后处理输入。
 
 #### Scenario: Capture the same opaque and sky composition across paths
 - **WHEN** 以同一相机和曝光分别运行三条路径。一个静态场景同时包含核心受光面、辅助扩展或 Unlit、MASK 孔、背景天空及颜色可辨的 BLEND
@@ -350,7 +350,7 @@ Forward、Forward+ 和 Deferred 的正常单样本 Physical Lighting SHALL 共�
 
 ### Requirement: Composite the thin refraction stage from the current transparent-free inputs
 
-Forward、Forward+ 和 Deferred 的正常单样本 Physical Lighting SHALL 在不透明、适用的 ForwardExtension 和已声明天空之后，以同一颜色及覆盖合同绘制支持的活动 Refractive Draw。背景 SHALL 由上述已完成版本生成，读取范围包含三线性取样可达的 mip。工作色作为不同存储的加载附件，显示及显示前 HDR 读取本轮最终合成身份。
+Forward、Forward+ 和 Deferred 的正常单样本 Physical Lighting SHALL 在不透明、适用的 ForwardExtension 和已声明天空之后，以同一颜色及覆盖合同绘制支持的活动 Refractive Draw。背景 SHALL 由上述已完成版本生成，读取范围包含三线性取样可达的 mip。工作色作为不同存储的加载附件，后处理从本轮实际的透明后合成工作色取得输入。
 
 无体积的平均出射方向沿视线延续。背景中心 SHALL 在生产该颜色的有效渲染矩形中定位，映射沿本帧栅格方向及偏移。一级纹理或 IOR=1 使用 mip 0，通常 IOR 下粗糙度增大应使该背景过滤加宽，LOD SHALL 受实际 mip 范围约束。中心越界使用环境退路，粗糙 footprint 跨边缘时按有效范围分配环境贡献。单层屏幕近似的可见内容以冻结背景为限。
 
@@ -396,11 +396,11 @@ RGB 阶段 SHALL 让各波段分别遵循上述投影、D32、LOD 和边缘口�
 
 ### Requirement: Deliver the shared scene composite and its representative reverse depth
 
-正常单样本场景颜色 SHALL 在 Forward、Forward+ 和 Deferred 的不透明着色及适用的 ForwardExtension 之后，接续同一天空、按需背景、Refractive、排序 Alpha Blend 和显示边界。合成输出 SHALL 交付配对的最终线性 RGBA16F 和代表性单样本 Reverse-Z D32。颜色及深度使用该 View 的同一实际渲染栅格、有效矩形和相机。Physical Lighting 的 HDR SHALL 保留同轮预曝光的 linear Rec.709/D65 及可表示的超白。
+正常单样本场景颜色 SHALL 在 Forward、Forward+ 和 Deferred 的不透明着色及适用的 ForwardExtension 之后，接续同一天空、按需背景、Refractive 和排序 Alpha Blend。合成输出 SHALL 交付透明后、雾前的线性 RGBA16F 与配对的代表性单样本 Reverse-Z D32。颜色及深度使用该 View 的同一实际渲染栅格、有效矩形和相机。Physical Lighting 的 HDR SHALL 保留同轮预曝光的 linear Rec.709/D65 及可表示的超白。
 
 代表性深度 SHALL 使用普通 BLEND 遮挡所依据的版本。有 Refractive 绘制时，该版本 SHALL 从最终不透明 D32 初始化，按既有 Reverse-Z 比较和 OPAQUE/MASK 覆盖接收最近的折射表面。无 Refractive 绘制时，代表性深度 SHALL 直接使用最终不透明 D32。代表性深度描述已覆盖表面的光栅位置。折射出口、背景取样和 BRDF/BTDF 只决定对应的颜色贡献。普通 BLEND SHALL 以只读深度依稳定视深次序合成预乘 RGB，保留目的覆盖 alpha 和深度。天空、留边及 MASK 孔服从各自的上游覆盖合同，有限远平面与空背景的同值深度 SHALL 可按有效范围和几何覆盖区分。
 
-背景消费者 SHALL 读取本轮不透明、扩展和天空之后的透明前颜色副本及实际需要的 mip。Refractive 与 BLEND 的目的色 SHALL 通过附件加载取得，Refractive 的背景取样使用独立存储。体积的屏幕深度采样 SHALL 读取透明前 D32，折射光栅写入独立的后段 D32。独立表面与类型化表面预览 SHALL 继续取得其对应的透明前表面版本。显示前合成色 SHALL 取自本轮实际最后的颜色生产者，缺少相应阶段时沿用最近的已定义上游颜色。
+背景消费者 SHALL 读取本轮不透明、扩展和天空之后的透明前颜色副本及实际需要的 mip。Refractive 与 BLEND 的目的色 SHALL 通过附件加载取得，Refractive 的背景取样使用独立存储。体积的屏幕深度采样 SHALL 读取透明前 D32，折射光栅写入独立的后段 D32。独立表面与类型化表面预览 SHALL 继续取得其对应的透明前表面版本。合成色 SHALL 取自本轮实际最后的透明合成生产者，缺少相应阶段时沿用最近的已定义上游颜色。启用高度雾时 SHALL 读取此合成对，产生独立的时域前颜色版本并传递同版深度和覆盖；折射背景和 `ReflectionHdr` 继续取各自的透明前输入。
 
 供时域阶段消费的合成输入 SHALL 标明实际代表性深度来自不透明版本还是折射后的版本。几何有效性 SHALL 随同一像素的覆盖及有效矩形判定。对只有天空、留边或空孔的像素，深度不提供有效表面位置。存在活跃折射或 BLEND 生产且未交付配对的像素级透明标记时，合成输入 SHALL 在图级将透明重投影可靠性报告为未知。可验证的几何覆盖与 D32 SHALL 继续交付。依赖透明标记的消费者须按该不确定性选择有效退路。无透明生产的计划 SHALL 表达无透明贡献。时域专用图资源 SHALL 由实际读者的需求准入。
 
@@ -423,3 +423,8 @@ RGB 阶段 SHALL 让各波段分别遵循上述投影、D32、LOD 和边缘口�
 
 - **WHEN** 普通色在同一渲染栅格含可见折射、不透明表面上的普通 BLEND、空 MASK 孔及有覆盖的远面零深度，且该图没有像素级透明标记的消费者，随后用无透明 Draw 的正常计划提交
 - **THEN** 第一笔交付可辨别的折射后代表性深度、原有覆盖和同次曝光。BLEND 样点的 D32 表示其遮挡表面，透明重投影可靠性未知。远面覆盖与空孔可辨。后一笔直接使用最终不透明 D32 并报告无透明贡献。两笔均随实际普通颜色生产确认各自身份。
+
+#### Scenario: Apply fog once to the actual transparent composite
+
+- **WHEN** 单样本正常 Physical Lighting 在同一 View 输出颜色可区分的薄折射面、具有 MASK 孔的几何、压在背景或折射面前的 BLEND，以及无覆盖背景，且有效高度雾与 SSR 都有实际消费
+- **THEN** 雾使用最终透明后 RGB 与实际代表性 D32；折射位置按入射表面距离取样，BLEND 保持所依附的代表性深度或背景雾程。雾后颜色可追溯到该合成对，覆盖、D32 及透明不确定性相同。折射背景和配对反射历史仍取透明前颜色及各自深度。

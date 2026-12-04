@@ -834,6 +834,15 @@ namespace Physara::Runtime
                 history->color = hdr->retained;
                 history->depth = raw->retained;
             }
+            if (output && planned && planned->scene)
+            {
+                // 导出色与上方的场景候选已配对. 只有编译计划保留了雾 Pass, 其程序和介质才属于这笔提交.
+                if (produced->heightFogProduction && !IsLivePass(plan, produced->heightFogPass))
+                {
+                    return false;
+                }
+                owner.SetPreparedHeightFog(candidate, produced->heightFogState, produced->heightFogProduction);
+            }
             return output && owner.Publish(std::move(candidate), output->object, output->retained, receipt.ticket,
                 history ? &*history : nullptr,
                 produced && produced->composite ? &produced->composite->depthInfo : nullptr);

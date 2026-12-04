@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "name": "HeightFog",
+  "blocks": [
+    {
+      "name": "HeightFogControls",
+      "layout": "std140",
+      "fields": [
+        { "name": "renderRect", "type": "uint4" },
+        { "name": "worldUpAndLogBaseDensity", "type": "float4" },
+        { "name": "logScatterAndDistance", "type": "float4" },
+        { "name": "worldUpLow", "type": "float3" },
+        { "name": "maxDistanceLow", "type": "float32" },
+        { "name": "heightFalloff", "type": "float32" },
+        { "name": "orthographic", "type": "uint32" },
+        { "name": "referenceHeight", "type": "float2" },
+        { "name": "orthoHeightStepX", "type": "float2" },
+        { "name": "orthoHeightStepY", "type": "float2" },
+        { "name": "orthoSpan", "type": "float2" },
+        { "name": "rayStepX", "type": "float2" },
+        { "name": "rayStepY", "type": "float2" },
+        { "name": "rayCenterX", "type": "float2" },
+        { "name": "rayCenterY", "type": "float2" },
+        { "name": "inverseDepthScale", "type": "float2" },
+        { "name": "inverseDepthBias", "type": "float2" }
+      ]
+    }
+  ],
+  "resources": [
+    { "name": "screenControls", "kind": "constant-buffer", "set": 0, "slot": 0, "stages": ["fragment"], "block": "HeightFogControls" },
+    { "name": "screenDepth", "kind": "texture2d", "set": 0, "slot": 0, "stages": ["fragment"] },
+    { "name": "screenColor", "kind": "texture2d", "set": 0, "slot": 1, "stages": ["fragment"] }
+  ],
+  "io": [
+    { "stage": "fragment", "direction": "out", "name": "outColor", "location": 0, "type": "float4" }
+  ]
+}

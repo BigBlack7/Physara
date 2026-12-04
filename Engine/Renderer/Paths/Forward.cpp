@@ -10,6 +10,7 @@
 #include <ImmediateGraphics.hpp>
 
 #include "../Materials/StaticGpu.hpp"
+#include "../PostProcess/HeightFog.hpp"
 #include "../RenderGraph/GraphRanges.hpp"
 
 /// @file
@@ -17,7 +18,8 @@
 /// 受光分支按准入组紧排深度层, 诊断只取选中组. 深度逐层写入或整体只读导入, 颜色 Pass 绑定连续数组视图.
 /// 显式表面请求先写核心 MRT, 再按辅助覆盖更新 G1, G3 和 D32. Deferred 从这些最终版本着色,
 /// 与 Forward+ 共用本 View 的 Froxel 上传. 薄壁与体积读取天空后的独立背景, 体积另读透明前 D32.
-/// 两类折射 Draw 按入口几何写入同一后段深度. 排序混合用它测试遮挡, 显示消费混合后的 HDR.
+/// 两类折射 Draw 按入口几何写入同一后段深度. 排序混合用它测试遮挡, 高度雾用它定位代表面.
+/// 显示从时域前 HDR 取色. 关雾时该版本直接指向透明后工作色.
 /// SSR 在天空完成处截取历史. 其追踪和 Gaussian 使用当前图的局部栅格, 受光在透明合成前读取结果.
 
 namespace Physara::Renderer
@@ -239,6 +241,9 @@ namespace Physara::Renderer
         view.aoSheenLayout = nullptr;
         view.contactPlan.reset();
         view.contactReceipt = {};
+        view.heightFogControls.reset();
+        view.heightFogProduction.reset();
+        view.heightFogState = HeightFogState::Off;
         view.reflectionReceipt = {};
         view.reflectionProfile = {};
         view.reflectionHistory.reset();
@@ -687,6 +692,10 @@ namespace Physara::Renderer
             {
                 bytes += 2 * 1024; // 一次追踪和其常量上传, 基础级由存活读者另计.
             }
+            if (view.heightFogControls)
+            {
+                bytes += 2 * 1024; // 与显示阶段独立的全屏写入和参数上传.
+            }
             if (view.needs.refractionBackground)
             {
                 bytes += 2 * 256; // 两个小型传输 Pass 的数据、回调和对齐, 沿用上传 Pass 的预留粒度.
@@ -945,7 +954,8 @@ namespace Physara::Renderer
     static std::optional<ForwardFailure> CheckAttachmentBytes(ViewExtent render, ViewExtent output,
         DisplaySettings display, bool resample, ViewResourceNeeds needs, bool surfacePreview,
         std::optional<ViewExtent> refractionSource = std::nullopt, ViewExtent hierarchySource = {},
-        std::optional<ViewExtent> aoWorkExtent = std::nullopt, bool useContact = false, std::size_t reflectionBytes = 0) noexcept
+        std::optional<ViewExtent> aoWorkExtent = std::nullopt, bool useContact = false,
+        std::size_t reflectionBytes = 0, bool useFog = false) noexcept
     {
         // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
         std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
@@ -1018,10 +1028,10 @@ namespace Physara::Renderer
             return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
                                   Core::BoundedText("Display output exceeds the view byte budget")};
         }
+        remaining -= std::size_t(output.width) * output.height * 4;
         if (refractionSource)
         {
             assert(refractionSource->width <= render.width && refractionSource->height <= render.height);
-            const auto afterDisplay = remaining - std::size_t(output.width) * output.height * 4;
             auto extraBytes = renderPixels * 4;
             for (std::uint32_t level = 0; level < Detail::RefractionMipCount(*refractionSource); ++level)
             {
@@ -1029,11 +1039,18 @@ namespace Physara::Renderer
                 const auto height = std::max(1u, refractionSource->height >> level);
                 extraBytes += std::size_t(width) * height * 8;
             }
-            if (extraBytes > afterDisplay)
+            if (extraBytes > remaining)
             {
                 return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
                     Core::BoundedText("Refraction background and depth exceed the view attachment byte budget")};
             }
+            remaining -= extraBytes;
+        }
+        // 雾写入整张渲染画布, 包括从合成色原样复制的留边.
+        if (useFog && renderPixels > remaining / RHI::GetFormatInfo(PostProcess::HeightFogFormat).bytesPerBlock)
+        {
+            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                Core::BoundedText("Height fog exceeds the view attachment byte budget")};
         }
         return std::nullopt;
     }
@@ -1108,25 +1125,28 @@ namespace Physara::Renderer
     }
 
     std::optional<ForwardFailure> ForwardRenderer::CheckPreparedAttachmentBytes(const Detail::ForwardFrameData &data,
-        const ViewLayouts &layouts, ViewResourceNeeds needs, DisplaySettings display, bool surfacePreview,
-        bool useAo, bool useContact, bool capture, bool trace) noexcept
+        const ViewLayouts &layouts, ViewResourceNeeds needs, DisplaySettings display, AttachmentEffects effects) noexcept
     {
         const auto background = data.refraction.batches.empty() ? std::nullopt :
             std::optional{data.source.layout.rect.extent};
-        assert((!useAo || data.aoPlan) && (!useContact || data.contactPlan));
-        const auto aoWork = useAo ? std::optional{data.aoPlan->workExtent} : std::nullopt;
+        assert((!effects.ambientOcclusion || data.aoPlan) && (!effects.contactShadows || data.contactPlan));
+        const auto aoWork = effects.ambientOcclusion ? std::optional{data.aoPlan->workExtent} : std::nullopt;
         needs = Detail::WithScreenEffects(needs,
-            useAo ? std::optional{data.aoPlan->highestMip} : std::nullopt, useContact || trace);
-        needs.screen.ssrEligibility |= trace;
-        if (!background && !surfacePreview && !needs.screen.highestMip && !capture)
+            effects.ambientOcclusion ? std::optional{data.aoPlan->highestMip} : std::nullopt,
+            effects.contactShadows || effects.reflectionTrace);
+        needs.screen.ssrEligibility |= effects.reflectionTrace;
+        if (!background && !effects.surfacePreview && !needs.screen.highestMip &&
+            !effects.reflectionCapture && !effects.heightFog)
         {
             return std::nullopt;
         }
         const auto work = data.source.layout.rect.extent;
         const auto canvas = layouts.render.outputExtent;
-        std::size_t reflectionBytes = capture && (!data.refraction.batches.empty() || !data.blend.batches.empty()) ?
+        const bool copiesReflectionColor =
+            effects.reflectionCapture && (!data.refraction.batches.empty() || !data.blend.batches.empty());
+        std::size_t reflectionBytes = copiesReflectionColor ?
             std::size_t(canvas.width) * canvas.height * 8 : 0;
-        if (trace)
+        if (effects.reflectionTrace)
         {
             reflectionBytes += std::size_t(work.width) * work.height * 8;
             const auto count = Detail::ReflectionMipCount(work);
@@ -1137,8 +1157,8 @@ namespace Physara::Renderer
             }
         }
         return CheckAttachmentBytes(layouts.render.outputExtent, layouts.display.outputExtent, display,
-            layouts.render != layouts.display, needs, surfacePreview, background, data.source.layout.rect.extent,
-            aoWork, useContact, reflectionBytes);
+            layouts.render != layouts.display, needs, effects.surfacePreview, background, data.source.layout.rect.extent,
+            aoWork, effects.contactShadows, reflectionBytes, effects.heightFog);
     }
 
     /// @brief 同一槽内有任一路为待写的共享 LUT 保留额度.
@@ -1278,6 +1298,40 @@ namespace Physara::Renderer
             : std::pair<std::size_t, std::size_t>{};
     }
 
+    static constexpr Detail::ShaderPipelineRequest HeightFogPipeline{Shader::ProductShader::HeightFog, 0};
+
+    /// @brief 在帧前 Shader 推进之前登记本次可用的雾程序需求. 参数与 View 的生产投影一起冻结.
+    static HeightFogState PlanHeightFog(Detail::ForwardDevice &device, Detail::ForwardFrameData &data,
+                                       const PreparedView &view, DisplaySettings display)
+    {
+        using enum HeightFogState;
+        if (display.profile != DisplayProfile::AcesSdr || data.needs.surfaceOnly)
+        {
+            return Diagnostic;
+        }
+        if (view.requestedHeightFog == HeightFogQuality::Off)
+        {
+            return Off;
+        }
+        const auto &medium = view.scene.heightFog;
+        if (!medium)
+        {
+            return NoMedium;
+        }
+        if (medium->densityPerMeter == 0)
+        {
+            return ZeroDensity;
+        }
+        data.heightFogControls = PostProcess::PrepareHeightFogControls(*medium, data.source.camera,
+                                                                      data.source.layout.rect);
+        if (!data.heightFogControls)
+        {
+            return InputRange;
+        }
+        device.shaderDemand.Add(HeightFogPipeline, false);
+        return ShaderPending;
+    }
+
     std::optional<ForwardFailure> ForwardRenderer::PlanView(ForwardFrame &frame, const PreparedView &view,
         PreviewMode mode, ViewResourceNeeds needs, std::size_t index, std::optional<OpaquePath> alternate,
         bool protectEffectiveResources)
@@ -1391,6 +1445,7 @@ namespace Physara::Renderer
         {
             PlanDisplay(*m_Resources, *frame.m_Data, data, view.layouts, display);
         }
+        data.heightFogState = PlanHeightFog(*m_Resources, data, view, display);
         if (protectEffectiveResources)
         {
             const auto demand = Detail::OpaqueRequirements(*m_Resources, data, view,
@@ -1479,7 +1534,10 @@ namespace Physara::Renderer
                 return std::nullopt;
             }
             const auto display = ResolveDisplaySettings(view.preview, view.requestedAa);
-            if (const auto issue = CheckPreparedAttachmentBytes(data, view.layouts, candidate.needs, display))
+            const bool useFog = data.heightFogControls &&
+                m_Resources->activeShaders->programs.FindPipeline(HeightFogPipeline);
+            if (const auto issue = CheckPreparedAttachmentBytes(data, view.layouts, candidate.needs, display,
+                                                                {.heightFog = useFog}))
             {
                 report(issue->reason, &issue->description);
                 return std::nullopt;
@@ -1521,6 +1579,33 @@ namespace Physara::Renderer
         RejectView(*frame.m_Data, index);
     }
 
+    /// @brief 选取帧前已准备的雾程序. 等待或拒绝时移除本路雾参数, 交付透明后工作色与原因.
+    static void FinishHeightFog(const Detail::ForwardDevice &device, Detail::ForwardFrameData &data,
+                                const PreparedView &view)
+    {
+        if (!data.heightFogControls)
+        {
+            return;
+        }
+        const auto &programs = device.activeShaders->programs;
+        if (!programs.FindPipeline(HeightFogPipeline))
+        {
+            const auto issue = device.CheckSwitchShader(HeightFogPipeline);
+            assert(issue);
+            data.heightFogControls.reset();
+            data.heightFogState = issue->reason == ViewSettingReason::ShaderPending ?
+                HeightFogState::ShaderPending : HeightFogState::ShaderUnavailable;
+            return;
+        }
+        const auto identity = programs.ProgramContent(HeightFogPipeline.role);
+        // 普通前驱比较实际介质与程序摘要. 视线和预曝光随本帧相机保存, 透明前反射有自己的生产身份.
+        assert(view.scene.heightFog);
+        auto &production = data.heightFogProduction.emplace(HeightFogProduction{*view.scene.heightFog, {}});
+        assert(identity.size() == production.program.size());
+        std::ranges::copy(identity, production.program.begin());
+        data.heightFogState = HeightFogState::Analytic;
+    }
+
     std::optional<ForwardFailure> ForwardRenderer::FinishView(ForwardFrame &frame, const PreparedView &view,
         std::size_t index, const GraphBufferSupport &buffers)
     try
@@ -1537,9 +1622,12 @@ namespace Physara::Renderer
         const auto displayMode = Detail::IsShadowPreview(data.environment.program) ?
             PreviewMode::BaseColor : data.source.mode;
         const auto display = ResolveDisplaySettings(displayMode, view.requestedAa);
+        FinishHeightFog(*m_Resources, data, view);
+        const bool useFog = data.heightFogControls.has_value();
         if (!data.opaqueResourcesReady)
         {
-            if (const auto issue = CheckPreparedAttachmentBytes(data, view.layouts, data.needs, display))
+            if (const auto issue = CheckPreparedAttachmentBytes(data, view.layouts, data.needs, display,
+                                                                {.heightFog = useFog}))
             {
                 throw *issue;
             }
@@ -1550,7 +1638,8 @@ namespace Physara::Renderer
             const auto render = view.layouts.render.outputExtent;
             const auto output = view.layouts.display.outputExtent;
             return CheckAttachments(render, output, display, view.layouts.render != view.layouts.display, needs) ||
-                CheckPreparedAttachmentBytes(data, view.layouts, needs, display, false, ao, contact);
+                CheckPreparedAttachmentBytes(data, view.layouts, needs, display,
+                                             {.heightFog = useFog, .ambientOcclusion = ao, .contactShadows = contact});
         };
         // 合计额度先撤去接触, 仍过限再释放 AO. 普通颜色始终沿用本轮原图.
         if (data.contactPlan && effectsExceedCapacity(bool(data.aoPlan), true))
@@ -1581,7 +1670,9 @@ namespace Physara::Renderer
             const auto needs = NeedsWithScreenEffects(data, ao, contact, true);
             if (CheckAttachments(view.layouts.render.outputExtent, view.layouts.display.outputExtent, display,
                                  view.layouts.render != view.layouts.display, needs) ||
-                CheckPreparedAttachmentBytes(data, view.layouts, data.needs, display, false, ao, contact, true, true))
+                CheckPreparedAttachmentBytes(data, view.layouts, data.needs, display,
+                    {.heightFog = useFog, .ambientOcclusion = ao, .contactShadows = contact,
+                     .reflectionCapture = true, .reflectionTrace = true}))
             {
                 data.reflectionControls.reset();
                 data.reflectionReceipt = {.state = ReflectionState::Capacity, .capacity = AmbientOcclusionReason::AttachmentCapacity};
@@ -3235,9 +3326,20 @@ namespace Physara::Renderer
             declareHierarchy();
         }
         output.composite = AddRefractionAndSortedTransparency(graph, versions, frame, workingColor, output);
-        // source.layout 仍是合成对的渲染栅格. 从这里开始的显示阶段才按请求映射到输出画布.
+        // 正常显示从时域前颜色读取. 代表性深度和透明前反射仍由各自的生产者提供.
         const auto first = uploads.size();
-        output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.composite->hdrColor,
+        output.preTemporalHdr = output.composite->hdrColor;
+        output.heightFogState = frame.heightFogState;
+        if (frame.heightFogControls)
+        {
+            const auto pipeline = programs.FindPipeline(HeightFogPipeline);
+            assert(pipeline && frame.heightFogProduction);
+            output.preTemporalHdr = TakeGraph(PostProcess::DeclareHeightFog(graph, uploads,
+                output.composite->hdrColor, output.composite->depth, extent, *frame.heightFogControls, *pipeline));
+            output.heightFogPass = graph.Passes().back().id;
+            output.heightFogProduction = frame.heightFogProduction;
+        }
+        output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.preTemporalHdr,
                                                               frame.display.UsesLut() ? lut : TextureId{}));
         for (auto &entry : std::span(uploads).subspan(first))
         {

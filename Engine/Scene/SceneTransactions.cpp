@@ -55,7 +55,8 @@ namespace Physara::Scene
                     m_RenderChanged = true;
                 }
             }
-            if (change.before.empty() && change.after.empty() && !m_Environment)
+            PrepareHeightFog(change.heightFog);
+            if (change.before.empty() && change.after.empty() && !m_Environment && !m_HeightFog)
             {
                 return;
             }
@@ -142,6 +143,10 @@ namespace Physara::Scene
             {
                 m_State.environment = *m_Environment;
             }
+            if (m_HeightFog)
+            {
+                m_State.heightFog = *m_HeightFog;
+            }
             if (m_StructureChanged)
             {
                 // 新布局按完整记录发布. 各槽将从结构代识别这次更换, 旧源槽的明细到此失效.
@@ -157,6 +162,31 @@ namespace Physara::Scene
         }
 
     private:
+        /// @brief 介质与实体使用同一提交. 拒绝旧端点或非法值时尚未修改场景.
+        void PrepareHeightFog(const std::optional<HeightFogChange> &change)
+        {
+            if (!change)
+            {
+                return;
+            }
+            if (change->before != m_State.heightFog)
+            {
+                throw Core::BoundedText("Height fog history no longer matches the scene");
+            }
+            if (change->after)
+            {
+                if (const auto *error = HeightFogError(*change->after))
+                {
+                    throw Core::BoundedText(error);
+                }
+            }
+            if (change->before != change->after)
+            {
+                m_HeightFog = &change->after;
+                m_RenderChanged = true;
+            }
+        }
+
         /// @brief 本次事务对一个实体的替换, after 为空表示删除; 新槽尚未进入公开 ID 索引.
         struct Entry
         {
@@ -728,6 +758,7 @@ namespace Physara::Scene
         bool m_StructureChanged{};
         bool m_CameraChanged{};
         const std::optional<SceneEnvironment> *m_Environment{}; ///< 借用提交输入, 仅在同次 Prepare/Publish 使用.
+        const std::optional<HeightFogMedium> *m_HeightFog{}; ///< 仅借用当前事务的待发布端点.
         std::map<EntityId, Entry, std::less<>> m_Entries;
         std::vector<entt::entity> m_Created;
         std::map<EntityId, SceneNode *, std::less<>> m_NewEntries;

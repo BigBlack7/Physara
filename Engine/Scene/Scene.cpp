@@ -137,14 +137,50 @@ namespace Physara::Scene
         return std::nullopt;
     }
 
+    const char *HeightFogError(const HeightFogMedium &medium) noexcept
+    {
+        const auto positiveGpuValue = [](double value)
+        {
+            return value >= std::numeric_limits<float>::min() && value <= std::numeric_limits<float>::max();
+        };
+        if (!std::isfinite(medium.baseHeightMeters))
+        {
+            return "environment.heightFog.baseHeightMeters must be finite";
+        }
+        if (!std::isfinite(medium.densityPerMeter) || medium.densityPerMeter < 0)
+        {
+            return "environment.heightFog.densityPerMeter must be finite and nonnegative";
+        }
+        if (medium.heightFalloffPerMeter != 0 && !positiveGpuValue(medium.heightFalloffPerMeter))
+        {
+            return "environment.heightFog.heightFalloffPerMeter must be zero or a positive normal float";
+        }
+        if (!positiveGpuValue(medium.maxDistanceMeters))
+        {
+            return "environment.heightFog.maxDistanceMeters must be a positive normal float";
+        }
+        if (!std::ranges::all_of(medium.scatterRadiance, [](double channel) { return channel >= 0 && channel <= 65504; }))
+        {
+            return "environment.heightFog.scatterRadiance channels must be in [0, 65504]";
+        }
+        return nullptr;
+    }
+
     Scene::Creation Scene::Create(std::span<const EntityRecord> records, std::stop_token stop,
-                                  std::optional<SceneEnvironment> environment)
+                                  std::optional<SceneEnvironment> environment, std::optional<HeightFogMedium> heightFog)
     {
         if (environment)
         {
             if (const auto error = CheckEnvironment(*environment))
             {
                 return *error;
+            }
+        }
+        if (heightFog)
+        {
+            if (const auto *error = HeightFogError(*heightFog))
+            {
+                return Core::BoundedText(error);
             }
         }
         const auto id = AllocateSceneId();
@@ -158,12 +194,14 @@ namespace Physara::Scene
             return *error;
         }
         candidate->m_State->environment = std::move(environment);
+        candidate->m_State->heightFog = heightFog;
         return candidate;
     }
 
     SceneId Scene::Id() const noexcept { return m_State->id; }
     Revisions Scene::Versions() const noexcept { return m_State->revisions; }
     const std::optional<SceneEnvironment> &Scene::Environment() const noexcept { return m_State->environment; }
+    const std::optional<HeightFogMedium> &Scene::HeightFog() const noexcept { return m_State->heightFog; }
 
     bool RenderChange::operator<(const RenderChange &other) const noexcept
     {
@@ -526,6 +564,15 @@ namespace Physara::Scene
             }
         }
 
+        /// @brief 记录实际介质变更, 由提交统一校验端点及版号.
+        void Prepare(const SetHeightFog &command)
+        {
+            if (command.value != m_State.heightFog)
+            {
+                m_Change.heightFog = HeightFogChange{m_State.heightFog, command.value};
+            }
+        }
+
         const SceneState &m_State;
         std::uint64_t m_NextId;
         Change m_Change;
@@ -581,6 +628,10 @@ namespace Physara::Scene
         {
             // Commit 用 before 核对当前值. 交换两端后, 撤销与重做共用同一个校验和版本推进入口.
             reversed.environment = EnvironmentChange{change.environment->after, change.environment->before};
+        }
+        if (change.heightFog)
+        {
+            reversed.heightFog = HeightFogChange{change.heightFog->after, change.heightFog->before};
         }
         return m_State->Commit(reversed);
     }

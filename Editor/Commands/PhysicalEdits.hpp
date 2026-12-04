@@ -78,10 +78,19 @@ namespace Physara::Editor::Detail
                      SetField<Scene::EnvironmentSettings, double>, SetField<Scene::EnvironmentSettings, bool>> field;
     };
 
+    /// @brief 介质编辑沿场景身份提交. 可选全值用于添加或移除, 字段编辑从当前介质合并.
+    /// 散射三通道作为一个字段提交和撤销. 环境资产的异步加载由独立的源编辑维护.
+    struct HeightFogEdit
+    {
+        Scene::SceneId target;
+        std::variant<std::optional<Scene::HeightFogMedium>, SetField<Scene::HeightFogMedium, double>,
+                     SetField<Scene::HeightFogMedium, std::array<double, 3>>> field;
+    };
+
     /// @brief 本批次的离散创作意图. label 指向控件的静态文字, 在提交失败时定位输入.
     struct PhysicalEdit
     {
-        std::variant<MaterialEdit, TextureEdit, LightEdit, EnvironmentEdit> value;
+        std::variant<MaterialEdit, TextureEdit, LightEdit, EnvironmentEdit, HeightFogEdit> value;
         const char *label; ///< 固定控件名, 用于字段级诊断.
     };
 

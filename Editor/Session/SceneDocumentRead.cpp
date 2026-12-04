@@ -5,11 +5,14 @@
 /// 文件层检查字段形状和数值表示, View 校验物理值及派生曝光; 失败不发布部分候选.
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstring>
 #include <initializer_list>
 #include <limits>
+#include <optional>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -24,13 +27,84 @@ namespace Physara::Editor::Detail
         std::declval<const char *>(), std::declval<const char *>()));
     using SceneJsonDom = nlohmann::detail::json_sax_dom_callback_parser<Json, SceneJsonInput>;
 
-    /// @brief 保留既有建树回调, 在锁定的 nlohmann SAX 入口补足色散需要的数字原文信息.
-    /// 键事件设置的标记借用自 DecodeSceneDocument, 有效期覆盖本次同步解析.
+    static constexpr std::string_view ScatterRadianceField = "scatterRadiance";
+    static constexpr std::array<std::string_view, 5> HeightFogFields{
+        "baseHeightMeters", "densityPerMeter", "heightFalloffPerMeter", "maxDistanceMeters", ScatterRadianceField};
+    static constexpr std::string_view NumberRangeReason = "Number exceeds the field representation";
+
+    /// @brief 建树事件记录下一个数字的位置, 包括 v1 介质散射数组的当前通道.
+    /// 浮点词法转换发生在值事件之前, 数值上溢时仍能用此位置报告字段.
+    class SceneJsonNumberLocation final
+    {
+    public:
+        /// @brief 键事件定位随后一个成员值. 数组按直接元素的完成事件推进下标.
+        void Observe(int depth, Json::parse_event_t type, const Json &eventValue) noexcept
+        {
+            using enum Json::parse_event_t;
+            // 根的成员深度为 1. environment 和 heightFog 各占一层, 散射通道又多一层.
+            constexpr int FogFieldDepth = 3;
+            const bool beginsScatter = depth == FogFieldDepth && type == array_start &&
+                m_FogField == ScatterRadianceField;
+            m_FogField = {};
+            m_ReadingDispersion = false;
+            if (depth <= FogFieldDepth)
+            {
+                m_ScatterChannel.reset();
+            }
+            if (beginsScatter)
+            {
+                m_ScatterChannel = 0;
+                m_FogField = ScatterRadianceField;
+            }
+            else if (m_ScatterChannel && depth == FogFieldDepth + 1 &&
+                     (type == value || type == array_end || type == object_end))
+            {
+                ++*m_ScatterChannel;
+                m_FogField = ScatterRadianceField;
+            }
+            if (type == key)
+            {
+                const std::string_view name = eventValue.get_ref<const std::string &>();
+                m_ReadingDispersion = name == "dispersion";
+                if (depth == 1)
+                {
+                    m_Environment = name == "environment";
+                    m_HeightFog = false;
+                }
+                else if (depth == 2)
+                {
+                    m_HeightFog = m_Environment && name == "heightFog";
+                }
+                else if (depth == FogFieldDepth && m_HeightFog)
+                {
+                    if (const auto field = std::ranges::find(HeightFogFields, name); field != HeightFogFields.end())
+                    {
+                        // 下一次词法错误可能在键回调结束后才到达. 保存静态字段表中的名字供诊断使用.
+                        m_FogField = *field;
+                    }
+                }
+            }
+        }
+
+        [[nodiscard]] bool CheckUnderflow() const noexcept { return m_ReadingDispersion || !m_FogField.empty(); }
+        [[nodiscard]] std::string_view FogField() const noexcept { return m_FogField; }
+        [[nodiscard]] std::optional<std::size_t> ScatterChannel() const noexcept { return m_ScatterChannel; }
+
+    private:
+        std::string_view m_FogField;
+        std::optional<std::size_t> m_ScatterChannel;
+        bool m_Environment = false;
+        bool m_HeightFog = false;
+        bool m_ReadingDispersion = false;
+    };
+
+    /// @brief 保留既有建树回调, 补足有限数值解码所需的原文与错误位置.
+    /// 数字位置借用自 DecodeSceneDocument, 有效期覆盖本次同步解析.
     class SceneJsonSax final : public SceneJsonDom
     {
     public:
-        SceneJsonSax(Json &root, Json::parser_callback_t event, const bool &readingDispersion)
-            : SceneJsonDom(root, std::move(event)), m_ReadingDispersion(readingDispersion)
+        SceneJsonSax(Json &root, Json::parser_callback_t event, const SceneJsonNumberLocation &number)
+            : SceneJsonDom(root, std::move(event)), m_Number(number)
         {
         }
 
@@ -38,7 +112,7 @@ namespace Physara::Editor::Detail
         bool number_float(double value, const Json::string_t &token)
         {
             const std::string_view literal(token);
-            if (m_ReadingDispersion && value == 0.0 &&
+            if (m_Number.CheckUnderflow() && value == 0.0 &&
                 literal.substr(0, literal.find_first_of("eE")).find_first_of("123456789") != std::string_view::npos)
             {
                 // NaN 只在这棵候选树内表示失去的非零值; 字段解码会拒绝并带上完整路径.
@@ -47,8 +121,28 @@ namespace Physara::Editor::Detail
             return SceneJsonDom::number_float(value, token);
         }
 
+        /// @brief nlohmann 按固定名称 parse_error 分派错误, 406 表示在 number_float 前拒绝浮点上溢.
+        template <typename Exception>
+        bool parse_error(std::size_t position, const Json::string_t &token, const Exception &error)
+        {
+            if (error.id == 406 && !m_Number.FogField().empty())
+            {
+                Core::BoundedText reason("/environment/heightFog/");
+                reason.Append(m_Number.FogField());
+                if (const auto channel = m_Number.ScatterChannel())
+                {
+                    reason.Append("/");
+                    reason.Append(std::to_string(*channel));
+                }
+                reason.Append(": ");
+                reason.Append(NumberRangeReason);
+                throw reason;
+            }
+            return SceneJsonDom::parse_error(position, token, error);
+        }
+
     private:
-        const bool &m_ReadingDispersion;
+        const SceneJsonNumberLocation &m_Number;
     };
 
     // 先限定 Scenes 下的资源路径与文档后缀, 实际文件落点仍由受控 I/O 检查.
@@ -186,7 +280,7 @@ namespace Physara::Editor::Detail
             const auto value = m_Value.get<double>();
             if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<T>::max())
             {
-                Error("Number exceeds the field representation");
+                Error(NumberRangeReason);
             }
             return static_cast<T>(value);
         }
@@ -694,7 +788,7 @@ namespace Physara::Editor::Detail
         pose.Object({"translation", "rotation"});
         const auto requested = field.Required("requested");
         requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath", "dispersionQuality",
-                          "ambientOcclusion", "contactShadows", "screenSpaceReflections"});
+                          "ambientOcclusion", "contactShadows", "screenSpaceReflections", "heightFog"});
         const auto camera = field.Required("cameraEntityId");
         Renderer::ViewDocumentRequests view{.cameraPose = ReadPose(pose),
                                             .renderScale = requested.Required("renderScale").Number<float>()};
@@ -773,11 +867,63 @@ namespace Physara::Editor::Detail
             view.screenSpaceReflections = static_cast<Renderer::ReflectionQuality>(
                 quality - DocumentReflectionQualities.begin());
         }
+        if (const auto fog = requested.Optional("heightFog"))
+        {
+            const auto quality = fog->Text();
+            if (quality == "analytic")
+            {
+                view.heightFog = Renderer::HeightFogQuality::Analytic;
+            }
+            else if (quality != "off")
+            {
+                fog->Error("Expected off or analytic");
+            }
+        }
         if (auto error = Renderer::View::ValidateDocumentRequests(view))
         {
             field.Error(error->View());
         }
         return view;
+    }
+
+    /// @brief 解码可共存的雾介质和环境源字段. 纯介质文档可跳过源解析.
+    /// 此处取得介质的类型化数值, Scene::Create 在候选发布前检查其领域值域.
+    static void ReadEnvironment(const Field &field, ParsedSceneDocument &doc)
+    {
+        field.Object({"path", "rotation", "intensity", "lighting", "sky", "heightFog"});
+        if (const auto fog = field.Optional("heightFog"))
+        {
+            fog->Object(HeightFogFields);
+            doc.heightFog = Scene::HeightFogMedium{
+                fog->Required("baseHeightMeters").Number(),
+                fog->Required("densityPerMeter").Number(),
+                fog->Required("heightFalloffPerMeter").Number(),
+                fog->Required("maxDistanceMeters").Number(),
+                fog->Required(ScatterRadianceField).Vector<double, 3>()};
+        }
+        if (doc.heightFog && !field.Optional("path") && !field.Optional("rotation") &&
+            !field.Optional("intensity") && !field.Optional("lighting") && !field.Optional("sky"))
+        {
+            return;
+        }
+        const auto rotation = field.Required("rotation").Vector<double, 4>();
+        if (!Scene::IsValidPose(Scene::Pose{{}, rotation}))
+        {
+            field.Required("rotation").Error("Expected a unit xyzw rotation");
+        }
+        const auto intensity = field.Required("intensity").Number();
+        if (intensity < 0)
+        {
+            field.Required("intensity").Error("Expected nonnegative environment intensity");
+        }
+        const bool lighting = field.Required("lighting").Flag();
+        const bool sky = field.Required("sky").Flag();
+        if (!lighting && !sky)
+        {
+            field.Error("Enable at least one environment role");
+        }
+        doc.environment = EnvironmentFileReference{field.Required("path").Resource(L"Environments"),
+                                                   {rotation, intensity, lighting, sky}};
     }
 
     /// @brief 在资产准入之前检查文档自己的 ID、引用及环. GPU/Asset 状态无需参与这些判断.
@@ -858,7 +1004,7 @@ namespace Physara::Editor::Detail
         }
         std::vector<std::unordered_set<std::string>> keys;
         std::size_t nodes = 0;
-        bool readingDispersion = false;
+        SceneJsonNumberLocation number;
         // 在建树过程中拒绝重复键和超预算输入, 不能等 DOM 覆盖同名字段后再判重.
         auto event = [&](int depth, Json::parse_event_t type, Json &value)
         {
@@ -872,8 +1018,6 @@ namespace Physara::Editor::Detail
             {
                 throw Core::BoundedText("Scene document structure budget exceeded");
             }
-            // 只把标记交给此键后的直接值. 对象或数组的开始也会清除它.
-            readingDispersion = false;
             if (type == Json::parse_event_t::object_start)
             {
                 keys.emplace_back();
@@ -891,13 +1035,13 @@ namespace Physara::Editor::Detail
                     error.Append(key);
                     throw error;
                 }
-                readingDispersion = key == "dispersion";
             }
+            number.Observe(depth, type, value);
             return true;
         };
         const auto *first = reinterpret_cast<const char *>(bytes.data());
         Json json;
-        SceneJsonSax sax(json, event, readingDispersion);
+        SceneJsonSax sax(json, event, number);
         [[maybe_unused]] const bool parsed = Json::sax_parse(first, first + bytes.size(), &sax);
         assert(parsed); // SAX 回调不中途停止, 错误由异常交还文件事务.
         // JSON 结构通过后按 v1 类型解码, 再在资产请求之前检查跨实体引用与环.
@@ -911,25 +1055,7 @@ namespace Physara::Editor::Detail
         ParsedSceneDocument doc;
         if (const auto field = root.Optional("environment"))
         {
-            field->Object({"path", "rotation", "intensity", "lighting", "sky"});
-            const auto rotation = field->Required("rotation").Vector<double, 4>();
-            if (!Scene::IsValidPose(Scene::Pose{{}, rotation}))
-            {
-                field->Required("rotation").Error("Expected a unit xyzw rotation");
-            }
-            const auto intensity = field->Required("intensity").Number<double>();
-            if (intensity < 0)
-            {
-                field->Required("intensity").Error("Expected nonnegative environment intensity");
-            }
-            const bool lighting = field->Required("lighting").Flag();
-            const bool sky = field->Required("sky").Flag();
-            if (!lighting && !sky)
-            {
-                field->Error("Enable at least one environment role");
-            }
-            doc.environment = EnvironmentFileReference{field->Required("path").Resource(L"Environments"),
-                                                       {rotation, intensity, lighting, sky}};
+            ReadEnvironment(*field, doc);
         }
         const auto view = root.Required("mainView");
         doc.view = ReadView(view);

@@ -191,7 +191,7 @@ namespace Physara::Renderer
         std::uint32_t mipCount; ///< 包含基础级及末端的 1x1.
     };
 
-    /// @brief 同一 View 的显示前工作色与代表性 Reverse-Z 深度, 两者按 source 的渲染栅格配对.
+    /// @brief 同一 View 透明后, 高度雾前的工作色与代表性 Reverse-Z 深度, 两者按 source 的渲染栅格配对.
     /// 声明完成后, 消费者只在本图读取这两个版本. 折射表面通过测试的像素记录其入口深度,
     /// 其余像素保留透明前 D32. 整路没有折射 Draw 时直接复用最终不透明 D32.
     /// 普通 BLEND 只改 RGB, 配对深度和工作色中的几何覆盖仍由通过测试的表面决定.
@@ -203,7 +203,7 @@ namespace Physara::Renderer
     };
 
     /// @brief 一个 View 在本图的表面, 合成及显示出口. 所有 TextureId 仅在本图有效.
-    /// 显示处理和合成读回共用 composite 的工作色. opaqueDepth 供透明前表面读取.
+    /// 显示与显示前 HDR 读回都取 preTemporalHdr, 配对深度为 composite->depth. opaqueDepth 供透明前表面读取.
     /// 仅表面请求交付 coreGBuffer 及其配对 opaqueDepth, 此时无 composite 和显示色.
     struct ForwardOutput
     {
@@ -219,6 +219,10 @@ namespace Physara::Renderer
         std::uint32_t reflectionLevels{};
         std::optional<ReflectionHistory> reflectionCapture; ///< 图内冻结生产信息, 接受时填入两项保留出口.
         std::optional<CompositeOutput> composite;
+        TextureId preTemporalHdr; ///< 雾后的实际颜色, 中性时就是 composite 的工作色.
+        std::optional<HeightFogProduction> heightFogProduction;
+        HeightFogState heightFogState = HeightFogState::Off;
+        PassId heightFogPass; ///< 仅有实际雾生产时有效.
         TextureId displayColor;
         ForwardWorkingSource source;
         /// 显式背景请求或可绘的折射批次会声明此版本. 它与 source 共用本轮相机, 曝光和渲染矩形.
@@ -564,12 +568,23 @@ namespace Physara::Renderer
         void RecordShaderDiagnostic(const Core::BoundedText &reason) noexcept;
 
     private:
-        /// @brief 计量已校验布局和实际批次的附件, 可额外计入同画布的表面预览色.
-        /// 折射背景按源矩形逐级计费, 后段 D32 和预览色按完整渲染画布计费, useAo 时合并实际 AO 附件.
+        /// @brief 本次核算使用的屏幕效果和预览附件. 无需求的效果保持关闭.
+        struct AttachmentEffects
+        {
+            bool heightFog = false;
+            bool surfacePreview = false;
+            bool ambientOcclusion = false;
+            bool contactShadows = false;
+            bool reflectionCapture = false;
+            bool reflectionTrace = false;
+        };
+
+        /// @brief 基础布局通过 CheckAttachments 后, 按实际批次和本次启用的效果核算单 View 附件总量.
+        /// 折射背景按源矩形逐级计费, 后段 D32, 预览色和雾后色按完整渲染画布计费.
+        /// 仅在当前程序代和参数均可用于出图时计入雾目标. 表面预览与普通色共享同一笔额度.
         [[nodiscard]] static std::optional<ForwardFailure> CheckPreparedAttachmentBytes(
             const Detail::ForwardFrameData &data, const ViewLayouts &layouts, ViewResourceNeeds needs,
-            DisplaySettings display, bool surfacePreview = false, bool useAo = false,
-            bool useContact = false, bool capture = false, bool trace = false) noexcept;
+            DisplaySettings display, AttachmentEffects effects) noexcept;
 
         /// @brief 设备准备器首次接管前的当前请求与回执. 更新的修订撤销旧回执, 设备失败后仍可交接.
         struct InitialShaderPreparation

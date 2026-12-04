@@ -186,6 +186,20 @@ namespace Physara::Scene
         bool operator==(const SceneEnvironment &) const = default;
     };
 
+    /// @brief 以世界 +Y 为高度轴的指数介质. 高度和距离为米, 两个系数为每米.
+    /// 散射辐亮度为场景线性 Rec.709/D65 相对值, 由每个 View 应用自身曝光.
+    /// 零消光保留已配置的介质并直接传递颜色. 零高度衰减表示密度沿整段恒定.
+    struct HeightFogMedium
+    {
+        double baseHeightMeters{};
+        double densityPerMeter = 0.02;
+        double heightFalloffPerMeter = 0.1;
+        double maxDistanceMeters = 100;
+        std::array<double, 3> scatterRadiance{0.5, 0.5, 0.5};
+
+        bool operator==(const HeightFogMedium &) const = default;
+    };
+
     /// @brief 同步的只读借用, 有效至下一次场景编辑或替换.
     struct EntityView
     {
@@ -264,14 +278,27 @@ namespace Physara::Scene
         std::optional<SceneEnvironment> value;
     };
 
+    /// @brief 替换场景雾介质. 空值移除介质, 环境源及各 View 的档位独立.
+    struct SetHeightFog
+    {
+        std::optional<HeightFogMedium> value;
+    };
+
     using Command = std::variant<CreateEntity, Instantiate, EraseSubtree, Reparent, EditProperties, EditOverride,
-                                 SetEnvironment>;
+                                 SetEnvironment, SetHeightFog>;
 
     /// @brief 环境历史固定变更两端的 CPU 资源版本. 空端表示该端未配置环境, 两端都随历史项保活.
     struct EnvironmentChange
     {
         std::optional<SceneEnvironment> before;
         std::optional<SceneEnvironment> after;
+    };
+
+    /// @brief 固定介质两个端点, 供同一 Scene 校验归属并重放.
+    struct HeightFogChange
+    {
+        std::optional<HeightFogMedium> before;
+        std::optional<HeightFogMedium> after;
     };
 
     /// @brief 一次已接受的变更. 历史保有受影响记录及其版本, 重放解析同一 Scene 内的稳定 ID.
@@ -281,8 +308,9 @@ namespace Physara::Scene
         std::vector<EntityRecord> before;
         std::vector<EntityRecord> after;
         std::optional<EnvironmentChange> environment{};
+        std::optional<HeightFogChange> heightFog{};
 
-        [[nodiscard]] bool Empty() const noexcept { return before.empty() && after.empty() && !environment; }
+        [[nodiscard]] bool Empty() const noexcept { return before.empty() && after.empty() && !environment && !heightFog; }
     };
 
     struct SceneState;
@@ -297,8 +325,10 @@ namespace Physara::Scene
         /// @brief 校验并构造独立候选, 恢复记录的层级与 ID. 默认建立空 Scene.
         /// @return 成功值拥有新 Scene 身份; 拒绝或合作取消返回原因, 不交付部分候选.
         /// @note records 只在调用中借用. 模型, 图像和可选环境均使用已发布的 CPU 版本.
+        /// heightFog 是独立的创作值, 可在没有环境源时随候选一并提交.
         [[nodiscard]] static Creation Create(std::span<const EntityRecord> records = {}, std::stop_token stop = {},
-                                             std::optional<SceneEnvironment> environment = std::nullopt);
+                                             std::optional<SceneEnvironment> environment = std::nullopt,
+                                             std::optional<HeightFogMedium> heightFog = std::nullopt);
         ~Scene();
         Scene(const Scene &) = delete;
         Scene &operator=(const Scene &) = delete;
@@ -312,6 +342,8 @@ namespace Physara::Scene
         void AcknowledgeRenderChanges() noexcept;
         /// @brief 借用活动 Scene 固定的环境. 复制该值可使场景替换后的读者继续持有源.
         [[nodiscard]] const std::optional<SceneEnvironment> &Environment() const noexcept;
+        /// @brief 借用已提交介质至下一次场景编辑. 帧提取以值保存本轮状态.
+        [[nodiscard]] const std::optional<HeightFogMedium> &HeightFog() const noexcept;
         [[nodiscard]] std::optional<EntityHandle> Find(std::string_view id) const noexcept;
         [[nodiscard]] std::optional<EntityView> Get(EntityHandle entity) const noexcept;
         /// @brief 从本 Scene 解析相机资产实例或自建相机. 缺少实体或组件时返回空.

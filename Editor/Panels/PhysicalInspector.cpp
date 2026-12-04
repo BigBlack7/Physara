@@ -854,6 +854,53 @@ namespace Physara::Editor::Detail
         }
     }
 
+    /// @brief 介质独立于环境贴图. 完整确认字段草稿后按原始单位提交, RGB 每次提交完整颜色.
+    static void DrawHeightFogMedium(const Scene::Scene &scene, WorkspaceFrame &frame)
+    {
+        using Medium = Scene::HeightFogMedium;
+        ImGui::SeparatorText("Height fog medium");
+        const auto &current = scene.HeightFog();
+        if (!current)
+        {
+            if (ImGui::SmallButton("Add height fog medium"))
+            {
+                frame.physicalEdits.push_back({HeightFogEdit{scene.Id(), std::optional{Medium{}}}, "Height fog"});
+            }
+            return;
+        }
+        if (ImGui::SmallButton("Remove height fog medium"))
+        {
+            frame.physicalEdits.push_back({HeightFogEdit{scene.Id(), std::optional<Medium>{}}, "Height fog"});
+            return;
+        }
+        const auto draw = [&](const char *label, double Medium::*field)
+        {
+            const auto previous = (*current).*field;
+            if (const auto value = ConfirmNumber<double>(label, previous, frame); value && *value != previous)
+            {
+                frame.physicalEdits.push_back({HeightFogEdit{scene.Id(), SetField{field, *value}}, label});
+            }
+        };
+        draw("Base height (m)", &Medium::baseHeightMeters);
+        draw("Base extinction (1/m)", &Medium::densityPerMeter);
+        draw("Height falloff (1/m)", &Medium::heightFalloffPerMeter);
+        draw("Maximum fog distance (m)", &Medium::maxDistanceMeters);
+        constexpr std::array channels{"Scatter R", "Scatter G", "Scatter B"};
+        ImGui::TextUnformatted("Relative scatter radiance (linear Rec.709 RGB)");
+        for (std::size_t channel = 0; channel < channels.size(); ++channel)
+        {
+            const auto previous = current->scatterRadiance[channel];
+            const auto label = channels[channel];
+            if (const auto value = ConfirmNumber<double>(label, previous, frame); value && *value != previous)
+            {
+                auto scatter = current->scatterRadiance;
+                scatter[channel] = *value;
+                frame.physicalEdits.push_back({HeightFogEdit{scene.Id(), SetField{&Medium::scatterRadiance, scatter}},
+                                               label});
+            }
+        }
+    }
+
     /// @brief 请求状态属于当前会话, 即使用户已经查看其它实体也标出它的原目标.
     static void DrawResourceStatus(const Scene::Scene &scene, const PhysicalResourceStatus &resource,
                                    WorkspaceFrame &frame)
@@ -928,6 +975,7 @@ namespace Physara::Editor::Detail
             PopIdentity();
         }
         DrawEnvironment(scene, frame);
+        DrawHeightFogMedium(scene, frame);
         DrawResourceStatus(scene, resource, frame);
         ImGui::EndDisabled();
         PopIdentity();

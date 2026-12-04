@@ -12,6 +12,7 @@
 #include <DisplayPost/Data.hpp>
 #include <ForwardDisplay/Data.hpp>
 #include <ForwardSky/Data.hpp>
+#include <HeightFog/Data.hpp>
 #include <ScreenSpace/Data.hpp>
 #include <Shader/Package.hpp>
 #include <SurfacePreview/Data.hpp>
@@ -623,7 +624,7 @@ namespace Physara::Renderer::Detail
         }
         if (inputs.surface)
         {
-            names[size++] = "screenSurface";
+            names[size++] = role == ProductShader::HeightFog ? "screenColor" : "screenSurface";
         }
         if (inputs.flags)
         {
@@ -878,6 +879,10 @@ namespace Physara::Renderer::Detail
     static std::string_view ConsumerAbi(ProductShader role) noexcept
     {
         namespace Generated = Shader::Generated;
+        if (role == ProductShader::HeightFog)
+        {
+            return Generated::HeightFog::AbiHash;
+        }
         if (IsScreenImage(role))
         {
             return Generated::ScreenSpace::AbiHash;

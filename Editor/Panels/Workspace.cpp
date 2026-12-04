@@ -938,6 +938,61 @@ namespace Physara::Editor::Detail
         }
     }
 
+    /// @brief 雾控件只更新请求. 当前画面和最近一次匹配物理提交具有各自的状态.
+    static void DrawHeightFog(const Renderer::View &view, const Scene::Scene *scene, bool allowEdits,
+                              WorkspaceFrame &frame)
+    {
+        using namespace Renderer;
+        constexpr const char *names[]{"Off", "Analytic"};
+        const auto requested = view.DocumentRequests().heightFog;
+        int quality = static_cast<int>(requested);
+        ImGui::BeginDisabled(!allowEdits || !scene);
+        const bool changed = ImGui::Combo("Height fog", &quality, names, IM_ARRAYSIZE(names));
+        ImGui::EndDisabled();
+        if (!scene)
+        {
+            return;
+        }
+        if (changed)
+        {
+            frame.heightFog = HeightFogIntent{scene->Id(), view.Id(), static_cast<HeightFogQuality>(quality)};
+        }
+        constexpr const char *states[]{"Off", "Physical Lighting only", "No scene fog medium", "Zero extinction",
+            "Waiting for fog pipeline", "Fog program unavailable", "Fog inputs outside the supported numeric range",
+            "Analytic"};
+        static_assert(std::size(states) == std::size_t(HeightFogState::Analytic) + 1);
+        const char *status = "Awaiting current view";
+        // 当前状态要求画面与此刻的场景和请求相符. 下方的物理回执按 Scene 身份查询, 可跨诊断帧显示.
+        if (const auto *current = view.CurrentScenePreview(*scene))
+        {
+            status = current->display.profile == DisplayProfile::AcesSdr ?
+                states[std::size_t(current->heightFog)] : states[std::size_t(HeightFogState::Diagnostic)];
+        }
+        else if (const auto reason = view.Settings().reason; reason != ViewSettingReason::None)
+        {
+            status = ViewStatus(reason);
+        }
+        else if (view.HasAcceptedTestPattern())
+        {
+            status = "Test pattern has no fog consumer";
+        }
+        ImGui::Text("Current fog: %s", status);
+        if (const auto *last = view.LastHeightFog(scene->Id()))
+        {
+            const bool enabled = last->state == HeightFogState::Analytic;
+            ImGui::Text("Accepted fog: %s, ticket %llu", names[enabled],
+                        static_cast<unsigned long long>(last->submission));
+        }
+        else
+        {
+            ImGui::TextUnformatted("Accepted fog: no physical frame yet");
+        }
+        if (requested == HeightFogQuality::Analytic)
+        {
+            ImGui::TextWrapped("Sky uses a finite fog distance. Transparency uses one representative depth.");
+        }
+    }
+
     // 用 View 的请求比例初始化控件, 由 ImGui 的交互状态产生下一轮比例意图.
     static void DrawViewSettings(const Renderer::ViewSettings &view, bool allowEdits, WorkspaceFrame &frame)
     {
@@ -1486,6 +1541,7 @@ namespace Physara::Editor::Detail
                             ImGui::TextUnformatted("Last scene environment - unused");
                         }
                         DrawViewSettings(settings, allowEdits, frame);
+                        DrawHeightFog(*state.view, state.scene, allowEdits, frame);
                         DrawViewShadows(state, acceptedPreview, allowEdits, frame);
                         DrawContactShadows(*state.view, state.scene, allowEdits, frame);
                         drawEditError();

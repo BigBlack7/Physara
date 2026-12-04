@@ -345,6 +345,6 @@ namespace Physara::Renderer
         statistics.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         return SceneFrame{m_Scene, m_ContentRevision, m_Objects, m_Primitives, m_Lights, m_Models,
                           m_MaterialOverrides, m_Bounds.empty() ? std::nullopt : m_Bounds[1], scene.Environment(),
-                          m_StructureRevision, m_HasGeometry, statistics};
+                          scene.HeightFog(), m_StructureRevision, m_HasGeometry, statistics};
     }
 }

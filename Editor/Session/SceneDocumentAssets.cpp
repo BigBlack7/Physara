@@ -213,7 +213,7 @@ namespace Physara::Editor::Detail
                 std::get<Asset::EnvironmentVersion>(m_Dependencies[*m_EnvironmentIndex].resolved),
                 m_Document.environment->settings};
         }
-        auto result = Scene::Scene::Create(m_Document.entities, stop, std::move(environment));
+        auto result = Scene::Scene::Create(m_Document.entities, stop, std::move(environment), m_Document.heightFog);
         if (const auto *failure = std::get_if<Core::BoundedText>(&result))
         {
             throw *failure;

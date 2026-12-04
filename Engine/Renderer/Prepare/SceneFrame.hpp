@@ -81,6 +81,7 @@ namespace Physara::Renderer
         std::span<const Scene::EffectiveMaterial> materialOverrides;
         std::optional<Scene::Bounds> drawableBounds;
         std::optional<Scene::SceneEnvironment> environment; ///< 按值复制查询参数并持有源版本, 与上方的槽内 span 寿命独立.
+        std::optional<Scene::HeightFogMedium> heightFog; ///< 同一静态内容版本的介质, 供各 View 独立决定是否消费.
         std::uint64_t structureRevision{};
         bool hasGeometry{}; ///< 源几何范围存在, 包括隐藏或被当前相机剔除的图元.
         SceneExtractionStatistics extraction;
