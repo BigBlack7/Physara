@@ -12,7 +12,7 @@ namespace Physara::Shader
 {
     // 角色值也是包数组下标. Direct, DFG 和 IBL 按候选来源及是否读取阴影数组选择片元入口.
     // 三种诊断共用数组查询, 以入口决定配色. Hard/PCF 和级联数量均随本帧数据传入.
-    static constexpr std::array<ProductProgram, std::size_t(FirstAmbientOcclusionColor)> BasePrograms{{
+    static constexpr std::array<ProductProgram, std::size_t(FirstTaaMarker)> BasePrograms{{
         {{ProductShader::StaticForward}, "StaticForward", "StaticForward",
          "Passes/Forward/StaticForward.json", "Passes/Forward/Static.vert", "Passes/Forward/Color.frag"},
         {{ProductShader::StaticDepth}, "StaticDepth", "StaticForward",
@@ -421,12 +421,31 @@ namespace Physara::Shader
          "Passes/ScreenSpace/ScreenReflectionGaussian.json", "Passes/Forward/Display.vert", "Passes/ScreenSpace/ReflectionGaussian.frag"},
         {{ProductShader::HeightFog}, "HeightFog", "HeightFog",
          "PostProcess/HeightFog.json", "Passes/Forward/Display.vert", "PostProcess/HeightFog.frag"},
+        {{.role = ProductShader::TaaPrime}, "TaaPrime", "Taa",
+         "PostProcess/TaaPrime.json", "Passes/Forward/Display.vert", "PostProcess/Taa.frag"},
+        {{.role = ProductShader::TaaPrimeReactive, .taaMarker = 1}, "TaaPrimeReactive", "Taa",
+         "PostProcess/TaaPrime.json", "Passes/Forward/Display.vert", "PostProcess/Taa.frag"},
+        {{.role = ProductShader::TaaResolve, .taaHistory = 1}, "TaaResolve", "Taa",
+         "PostProcess/TaaPrime.json", "Passes/Forward/Display.vert", "PostProcess/Taa.frag"},
+        {{.role = ProductShader::TaaResolveReactive, .taaMarker = 1, .taaHistory = 1},
+         "TaaResolveReactive", "Taa", "PostProcess/TaaPrime.json", "Passes/Forward/Display.vert", "PostProcess/Taa.frag"},
     }};
 
     static constexpr auto Programs = []
     {
         std::array<ProductProgram, ProductShaderCount> programs{};
         std::ranges::copy(BasePrograms, programs.begin());
+        // 透明标记仅改变片元第二输出. 按白名单沿用源程序, 材质结构和作用域.
+#define PHYSARA_TAA_MARKED(Name)                                                             \
+        {                                                                                   \
+            auto program = BasePrograms[std::size_t(ProductShader::Name)];                    \
+            program.key.role = ProductShader::Name##TaaMarker;                               \
+            program.key.taaMarker = 1;                                                       \
+            program.name = #Name "TaaMarker";                                                \
+            programs[std::size_t(program.key.role)] = program;                               \
+        }
+#include "TaaMarkerPrograms.inc"
+#undef PHYSARA_TAA_MARKED
         // AO 只改变屏幕输入与间接光采样. 原配方继续拥有源入口和材质结构值.
 #define PHYSARA_AO_COLOR(Name, Pass)                                                           \
         {                                                                                     \
@@ -524,6 +543,8 @@ namespace Physara::Shader
             std::pair{AmbientOcclusionField, &VariantKey::ambientOcclusion},
             std::pair{ContactShadowField, &VariantKey::contactShadow},
             std::pair{ReflectionField, &VariantKey::screenReflection},
+            std::pair{TaaMarkerField, &VariantKey::taaMarker},
+            std::pair{TaaHistoryField, &VariantKey::taaHistory},
             std::pair{IorSpecularField, &VariantKey::iorSpecular},
             std::pair{ClearcoatField, &VariantKey::clearcoat},
             std::pair{SheenField, &VariantKey::sheen}, std::pair{AnisotropyField, &VariantKey::anisotropy},

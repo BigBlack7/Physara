@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <chrono>
 #include <map>
 #include <set>
@@ -234,13 +235,9 @@ namespace Physara::Shader
     };
 
     // 先核对产品入口的固定字段, 再保留目录返回的组合诊断. 同 ABI 不代表阶段源或结构值可互换.
-    static void CheckProductProgram(const Program &program, VariantKey requested, std::string_view origin)
+    static void CheckProductProgram(const Program &program, const ProductProgram &expected,
+                                    VariantKey requested, std::string_view origin)
     {
-        const auto *expected = FindProductProgram(requested.role);
-        if (!expected)
-        {
-            throw BuildError(ErrorCode::UnsupportedProfile, std::string(origin) + ": unknown requested product role.");
-        }
         const auto require = [&](std::string_view field, std::string_view actual, std::string_view approved)
         {
             if (actual != approved)
@@ -249,11 +246,11 @@ namespace Physara::Shader
                     " = '" + std::string(actual) + "' is not approved; expected '" + std::string(approved) + "'.");
             }
         };
-        require("/program/name", program.name, expected->name);
+        require("/program/name", program.name, expected.name);
         require("/program/profile", program.profile, GraphicsProfile);
-        require("/program/interface", program.interfaceName, expected->interfaceName);
-        require("/program/stages/vertex/source", program.stages[0].source, expected->vertex);
-        require("/program/stages/fragment/source", program.stages[1].source, expected->fragment);
+        require("/program/interface", program.interfaceName, expected.interfaceName);
+        require("/program/stages/vertex/source", program.stages[0].source, expected.vertex);
+        require("/program/stages/fragment/source", program.stages[1].source, expected.fragment);
 
         std::vector<VariantField> fields;
         for (const auto &[name, value] : program.defines)
@@ -288,6 +285,10 @@ namespace Physara::Shader
                     std::to_string(approved.contactShadow));
             require("requested PHYSARA_SCREEN_REFLECTION", std::to_string(requested.screenReflection),
                     std::to_string(approved.screenReflection));
+            require("requested PHYSARA_TAA_MARKER", std::to_string(requested.taaMarker),
+                    std::to_string(approved.taaMarker));
+            require("requested PHYSARA_TAA_HISTORY", std::to_string(requested.taaHistory),
+                    std::to_string(approved.taaHistory));
         }
     }
 
@@ -304,26 +305,43 @@ namespace Physara::Shader
                 auto program = ParseProgram(ParseJson(requestText, origin), origin);
                 if (request.variant)
                 {
-                    if (IsScreenColor(request.variant->role))
+                    const auto *product = FindProductProgram(request.variant->role);
+                    if (!product)
                     {
-                        // 正式构建和源码换代从同一批准输入派生, 外部 JSON 仍按原角色完整校验.
-                        const auto *base = FindProductProgram(BaseOpaqueColor(request.variant->role));
-                        CheckProductProgram(program, base->key, origin);
-                        program.name = FindProductProgram(request.variant->role)->name;
-                        if (IsAmbientOcclusionColor(request.variant->role))
+                        throw BuildError(ErrorCode::UnsupportedProfile,
+                                         origin + ": unknown requested product role.");
+                    }
+                    // 由批准目录选择基础清单. 公开请求的字段只用于校验, 不能触发未批准的派生.
+                    const auto &key = product->key;
+                    const auto baseRole = IsTaaResolve(key.role) ? ProductShader::TaaPrime : BaseOpaqueColor(key.role);
+                    if (baseRole != key.role)
+                    {
+                        const auto *base = FindProductProgram(baseRole);
+                        assert(base);
+                        CheckProductProgram(program, *base, base->key, origin);
+                        program.name = product->name;
+                        if (IsAmbientOcclusionColor(key.role))
                         {
                             program.defines.emplace(std::string(AmbientOcclusionField), 1u);
                         }
-                        if (IsReflectionColor(request.variant->role))
+                        if (IsReflectionColor(key.role))
                         {
                             program.defines.emplace(std::string(ReflectionField), 1u);
                         }
-                        if (IsContactShadowColor(request.variant->role))
+                        if (IsContactShadowColor(key.role))
                         {
                             program.defines.emplace(std::string(ContactShadowField), 1u);
                         }
+                        if (key.taaMarker)
+                        {
+                            program.defines.emplace(std::string(TaaMarkerField), 1u);
+                        }
+                        if (key.taaHistory)
+                        {
+                            program.defines.emplace(std::string(TaaHistoryField), 1u);
+                        }
                     }
-                    CheckProductProgram(program, *request.variant, origin);
+                    CheckProductProgram(program, *product, *request.variant, origin);
                 }
                 const auto interfaceInput = ReadInterface(interfaceRoot, program);
                 SourceGraph graph(request.sourceRoot, interfaceRoot);
@@ -509,10 +527,12 @@ namespace Physara::Shader
                                       return std::tie(left.includingPath, left.line, left.includedPath) <
                                              std::tie(right.includingPath, right.line, right.includedPath);
                                   });
-                // JSON 的字段/字符串长度编码避免简单串接歧义. 原始声明格式变化只使内容身份变化.
+                // 原清单与派生后的规范角色、宏都参与身份. 同一清单可形成多个实际编译配方.
                 package.contentHash = HashText(Json{
-                    {"version", 1},
+                    {"version", 2},
                     {"request", requestHash},
+                    {"product", package.productName},
+                    {"defines", program.defines},
                     {"interface", interfaceInput.identity},
                     {"sources", dependencies},
                     {"options", options},

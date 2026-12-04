@@ -21,6 +21,7 @@
 #include "../Lighting/FroxelGpu.hpp"
 #include "../PostProcess/Display.hpp"
 #include "../PostProcess/HeightFog.hpp"
+#include "../PostProcess/Taa.hpp"
 #include "../Prepare/VolumeGeometry.hpp"
 
 namespace Physara::Renderer::Detail
@@ -670,6 +671,10 @@ namespace Physara::Renderer::Detail
         // 收尾选中可用程序后才保存介质和程序身份. 中性色只携带本路未启用雾的原因.
         std::optional<HeightFogProduction> heightFogProduction;
         HeightFogState heightFogState = HeightFogState::Off;
+        std::optional<std::uint8_t> taaSample; ///< 非空表示本路正常颜色以 TAA 光栅采样.
+        ViewHistoryInputs taaInputs; ///< 有 taaSample 时冻结. 图重试沿用同一相机, 布局和静态内容版本.
+        DispersionQuality taaDispersion = DispersionQuality::Rgb;
+        std::optional<TaaHistory> taaHistory;
         // 反射请求在准备时冻结. 旧对和控制量供本次构图使用, 新对由 Runtime 收齐图出口后交给 View.
         ReflectionReceipt reflectionReceipt;
         ReflectionProfile reflectionProfile;

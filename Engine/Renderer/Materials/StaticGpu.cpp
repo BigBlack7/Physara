@@ -10,6 +10,7 @@
 #include <ForwardSky/Bindings.hpp>
 #include <GraphicsShaderBindings.hpp>
 #include <HeightFog/Bindings.hpp>
+#include <Taa/Bindings.hpp>
 #include <ScreenSpace/Bindings.hpp>
 #include <Shader/Package.hpp>
 #include <StaticForward/Bindings.hpp>
@@ -454,7 +455,11 @@ namespace Physara::Renderer::Detail
     // 各颜色程序有独立原生槽. 扩展角色沿同一光照种类复用 PerView/PerPass 绑定.
     static std::size_t LightingIndex(ProductShader role) noexcept
     {
-        constexpr auto endIridescence = ForwardColorPrograms - Shader::RefractionProgramCount;
+        constexpr auto endIridescence = UnmarkedColorPrograms - Shader::RefractionProgramCount;
+        if (Shader::IsTaaMarker(role))
+        {
+            return UnmarkedColorPrograms + std::size_t(role) - std::size_t(Shader::FirstTaaMarker);
+        }
         if (Shader::IsRefractionProgram(role))
         {
             return endIridescence + Shader::RefractionProgramIndex(role);
@@ -763,7 +768,8 @@ namespace Physara::Renderer::Detail
         if (!shaders.vertex)
         {
             const auto &paths = owner.packagePaths;
-            const auto path = screenColor ? ScreenPackage(paths, role) : LightingPackage(paths, role);
+            const auto path = screenColor || Shader::IsTaaMarker(role)
+                ? ScreenPackage(paths, role) : LightingPackage(paths, role);
             shaders = LoadProgram(owner.device, role, path, packages, StaticAbi::AbiHash);
         }
     }
@@ -1013,15 +1019,22 @@ namespace Physara::Renderer::Detail
         }
         namespace Abi = Shader::Generated::ScreenSpace;
         namespace FogAbi = Shader::Generated::HeightFog;
+        namespace TaaAbi = Shader::Generated::Taa;
         const bool fog = key.role == ProductShader::HeightFog;
+        const bool taa = Shader::IsTaaResolve(key.role);
         auto shaders = LoadProgram(owner.device, key.role, ScreenPackage(owner.packagePaths, key.role), packages,
-                                   fog ? FogAbi::AbiHash : Abi::AbiHash);
-        // 雾用独立接口, 与其它全屏角色共用程序准备及采样槽约定.
-        auto declarations = fog ? FogAbi::MakeBindingLayouts() : Abi::MakeBindingLayouts();
+                                   taa ? TaaAbi::AbiHash : fog ? FogAbi::AbiHash : Abi::AbiHash);
+        // 雾和 TAA 各有生成接口. TAA 按实际角色裁去空的历史与透明槽, 与构图时的采样声明对应.
+        auto declarations = taa ? TaaAbi::MakeBindingLayouts() :
+            fog ? FogAbi::MakeBindingLayouts() : Abi::MakeBindingLayouts();
         auto &bindings = declarations.front();
         const auto inputs = ScreenImageInputs(key.role);
-        std::erase_if(bindings.bindings, [inputs](const auto &item)
+        std::erase_if(bindings.bindings, [inputs, taa, role = key.role](const auto &item)
         {
+            if (taa)
+            {
+                return item.type == RHI::ResourceType::Texture_SRV && !TaaTextureActive(role, item.slot);
+            }
             if (item.type == RHI::ResourceType::ConstantBuffer)
             {
                 switch (item.slot)
@@ -1060,6 +1073,10 @@ namespace Physara::Renderer::Detail
         target.AddColorFormat(preview ? RHI::Format::SRGBA8_UNORM : ao ? RHI::Format::R16_FLOAT :
             contact ? RHI::Format::R8_UNORM : key.role >= ProductShader::ScreenReflectionTrace ?
                 RHI::Format::RGBA16_FLOAT : RHI::Format::R32_FLOAT);
+        if (taa)
+        {
+            target.AddColorFormat(PostProcess::TaaValidityFormat);
+        }
         auto ready = owner.device.CreateGraphicsPipeline(desc, target);
         if (!ready)
         {
@@ -1383,6 +1400,11 @@ namespace Physara::Renderer::Detail
         else if (!depthOnly)
         {
             target.AddColorFormat(WorkingFormat);
+        }
+        if (Shader::IsTaaMarker(key.role))
+        {
+            // 有效透明片元都写 1. 目的色的预乘混合只作用于首个附件.
+            target.AddColorFormat(PostProcess::TaaValidityFormat);
         }
         pipeline = device.CreateGraphicsPipeline(desc, target);
         if (!pipeline)

@@ -13,6 +13,7 @@
 #include <ForwardDisplay/Data.hpp>
 #include <ForwardSky/Data.hpp>
 #include <HeightFog/Data.hpp>
+#include <Taa/Data.hpp>
 #include <ScreenSpace/Data.hpp>
 #include <Shader/Package.hpp>
 #include <SurfacePreview/Data.hpp>
@@ -359,7 +360,8 @@ namespace Physara::Renderer::Detail
             if (fragment)
             {
                 // 活动输出按 location 排序且类型已由共享 ABI 核对. 角色决定从 0 开始实际绑定几个附件.
-                const std::size_t count = attachments.empty() ? (IsDepthRole(role) ? 0u : 1u) : attachments.size();
+                const std::size_t count = attachments.empty()
+                    ? (IsDepthRole(role) ? 0u : 1u + std::size_t(Shader::IsTaaMarker(colorRole))) : attachments.size();
                 if (module.outputs.size() != count)
                 {
                     return Shader::Failure{Shader::ErrorCode::InterfaceMismatch, {.description = Core::BoundedText(
@@ -605,12 +607,44 @@ namespace Physara::Renderer::Detail
         return std::nullopt;
     }
 
-    /// @brief 层级及其预览采用单目标全屏配方. 发布代前核对实际访问的浮点或整数图像类型.
+    /// @brief 按全屏角色核对活动资源及片元输出. TAA 要求稳定色和整数标记, 其余屏幕角色只写一个附件.
     static std::optional<Shader::Failure> CheckScreenImageResources(const Shader::ShaderPackage &package,
                                                                     ProductShader role) noexcept
     {
         using Stage = Shader::Stage;
         using Kind = Shader::ResourceKind;
+        if (Shader::IsTaaResolve(role))
+        {
+            constexpr std::array textures{"currentColor", "currentDepth", "currentReactive", "historyColor",
+                                          "historyDepth", "historyValidity"};
+            std::array<std::string_view, textures.size() + 1> resources{"taaControls"};
+            std::size_t count = 1;
+            for (std::uint32_t slot = 0; slot < textures.size(); ++slot)
+            {
+                if (TaaTextureActive(role, slot))
+                {
+                    resources[count++] = textures[slot];
+                }
+            }
+            const std::array expected{Shader::ExpectedActiveResources{Stage::Vertex, 0, {}},
+                Shader::ExpectedActiveResources{Stage::Fragment, 0, std::span(resources).first(count)}};
+            if (const auto failure = Shader::CheckActiveResources(package, expected))
+            {
+                return failure;
+            }
+            for (const auto &module : package.modules)
+            {
+                const bool fragment = module.stage == Stage::Fragment;
+                if (!module.inputs.empty() || (fragment ? (module.outputs.size() != 2 ||
+                    module.outputs[0].location != 0 || module.outputs[0].type != "float4" ||
+                    module.outputs[1].location != 1 || module.outputs[1].type != "uint32") : !module.outputs.empty()))
+                {
+                    return Shader::Failure{Shader::ErrorCode::InterfaceMismatch,
+                        {.description = Core::BoundedText("TAA requires fullscreen HDR and integer validity outputs")}};
+                }
+            }
+            return std::nullopt;
+        }
         const auto inputs = ScreenImageInputs(role);
         std::array<std::string_view, 10> names{};
         std::size_t size = 0;
@@ -882,6 +916,10 @@ namespace Physara::Renderer::Detail
         if (role == ProductShader::HeightFog)
         {
             return Generated::HeightFog::AbiHash;
+        }
+        if (Shader::IsTaaResolve(role))
+        {
+            return Generated::Taa::AbiHash;
         }
         if (IsScreenImage(role))
         {

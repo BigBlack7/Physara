@@ -132,7 +132,7 @@ namespace Physara::Renderer
         {
             return Core::BoundedText("Invalid mainView.requested.renderScale");
         }
-        if (requests.antiAliasing > AntiAliasing::Fxaa)
+        if (requests.antiAliasing > AntiAliasing::Taa)
         {
             return Core::BoundedText("Invalid mainView.requested.antiAliasing");
         }
@@ -1093,10 +1093,15 @@ namespace Physara::Renderer
         return std::get<GraphTextureWrite>(written).texture;
     }
 
+    std::uint8_t View::NextTaaSample() const noexcept
+    {
+        return m_TaaHistory ? static_cast<std::uint8_t>((m_TaaHistory->receipt.sample + 1) % TaaSampleCount) : 0;
+    }
+
     // 换入已接受的新代并释放旧代的 View 引用. 原有 UI 绑定由已提交的 RHI 包继续持有.
     bool View::Publish(PreparedViewOutput &&outputs, const RHI::TextureHandle &acceptedTexture,
                        const GraphRetainedResource &retained, std::uint64_t ticket, const ReflectionHistory *reflection,
-                       const CompositeDepthInfo *compositeDepth) noexcept
+                       const CompositeDepthInfo *compositeDepth, const TaaHistory *taa) noexcept
     {
         // 拒绝安全图旧快照和已被后继编辑取代的候选, 即使尺寸或比例碰巧相同也不重新确认.
         const auto *color = retained ? retained.Texture() : acceptedTexture.Get();
@@ -1140,6 +1145,21 @@ namespace Physara::Renderer
         {
             return false;
         }
+        // Runtime 已按图版本取齐三项出口. 此处在替换旧回执前核对共同票据及本路应接受的相位.
+        const bool expectsTaa = scene && scene->display.antiAliasing == AntiAliasing::Taa;
+        if (expectsTaa != bool(taa))
+        {
+            return false;
+        }
+        if (taa && (!outputs.m_OpaquePlan || taa->profile.inputs != outputs.m_OpaquePlan->inputs ||
+            taa->profile.path != scene->opaquePath || taa->camera != scene->camera ||
+            taa->shaderGeneration != scene->shaderGeneration || taa->receipt.sample != NextTaaSample() ||
+            (taa->receipt.predecessor != 0 && (!m_TaaHistory ||
+                taa->receipt.predecessor != m_TaaHistory->submission)) ||
+            !taa->color.Accepted(ticket) || !taa->depth.Accepted(ticket) || !taa->validity.Accepted(ticket)))
+        {
+            return false;
+        }
         if (scene)
         {
             if (outputs.m_OpaquePlan)
@@ -1164,6 +1184,16 @@ namespace Physara::Renderer
                 else
                 {
                     m_ReflectionHistory.reset();
+                }
+                if (taa)
+                {
+                    m_TaaHistory = *taa;
+                    m_TaaHistory->submission = ticket;
+                    scene->taa = taa->receipt;
+                }
+                else
+                {
+                    m_TaaHistory.reset();
                 }
                 // 正常受光接受时一起替换参绘和跳过记录. 同场诊断保留原集及其票据, 供 Inspector 回看.
                 m_LitLayerFrame = LitLayerFrame{scene->scene, scene->layerColors, ticket,

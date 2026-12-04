@@ -200,10 +200,11 @@ namespace Physara::Renderer
         TextureId hdrColor;
         TextureId depth;
         CompositeDepthInfo depthInfo; ///< 说明整路使用的 D32 来源及透明阶段. 单像素覆盖仍从有效矩形内的 hdrColor.a 读取.
+        TextureId reactive; ///< 有实际透明及 TAA 消费时交付同栅格的 R8_UINT 标记.
     };
 
     /// @brief 一个 View 在本图的表面, 合成及显示出口. 所有 TextureId 仅在本图有效.
-    /// 显示与显示前 HDR 读回都取 preTemporalHdr, 配对深度为 composite->depth. opaqueDepth 供透明前表面读取.
+    /// preTemporalHdr 与 composite->depth 属于采样栅格. displayHdr 是显示实际读取的 HDR 版本.
     /// 仅表面请求交付 coreGBuffer 及其配对 opaqueDepth, 此时无 composite 和显示色.
     struct ForwardOutput
     {
@@ -223,6 +224,10 @@ namespace Physara::Renderer
         std::optional<HeightFogProduction> heightFogProduction;
         HeightFogState heightFogState = HeightFogState::Off;
         PassId heightFogPass; ///< 仅有实际雾生产时有效.
+        TextureId displayHdr; ///< 有 TAA 时为稳定 TaaHdr, 空间 AA 时沿用 preTemporalHdr.
+        TextureId taaValidity; ///< 与 displayHdr 同次解析. raw 覆盖及透明位在深度坐标点取, 可靠位按稳定色足迹读取.
+        PassId taaPass;
+        std::optional<TaaHistory> taaCapture; ///< 当前 TAA 的元数据, Runtime 从三个匹配出口完成配对.
         TextureId displayColor;
         ForwardWorkingSource source;
         /// 显式背景请求或可绘的折射批次会声明此版本. 它与 source 共用本轮相机, 曝光和渲染矩形.

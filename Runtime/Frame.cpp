@@ -108,7 +108,7 @@ namespace Physara::Runtime
 
     EditorGraphProfile::EditorGraphProfile(const Platform::DeviceHost &host, std::size_t sceneViews,
                                             bool diagnostic, std::uint64_t shadowBytes, bool coreGBuffer,
-                                            bool depthHierarchy, bool ambientOcclusion, bool contactShadows)
+                                            bool depthHierarchy, bool ambientOcclusion, bool contactShadows, bool taa)
     {
         const bool scene = sceneViews != 0;
         const auto info = host.GetInfo();
@@ -177,6 +177,10 @@ namespace Physara::Runtime
         {
             addScreenTarget(RHI::Format::R8_UNORM);
         }
+        if (taa)
+        {
+            addScreenTarget(RHI::Format::R8_UINT);
+        }
         if (depthHierarchy)
         {
             const auto format = RHI::Format::R32_FLOAT;
@@ -223,7 +227,8 @@ namespace Physara::Runtime
         m_Options = {.textures = std::span(m_Textures).first(count),
             .buffers = FrameBufferSupport(info, scene, structuredUav),
             .textureBoundaryStates = std::span(m_States).first(scene || shadowBytes != 0 ? 3u : 2u),
-            .bufferBoundaryStates = std::span(m_States).first<2>(), .maxColorAttachments = coreGBuffer ? 4u : 1u,
+            .bufferBoundaryStates = std::span(m_States).first<2>(),
+            .maxColorAttachments = coreGBuffer ? 4u : (taa ? 2u : 1u),
             .transientByteBudget = sceneViews * ForwardAttachmentBudget + 32 * 1024 * 1024 + 4 +
                 shadowBytes + ((!scene || diagnostic) ? DiagnosticUploadBudget : 0),
             .transientObjectBudget = GraphResourcePool::DefaultLimit.objects};
@@ -537,6 +542,26 @@ namespace Physara::Runtime
                         return *error;
                     }
                 }
+                if (output && output->taaCapture)
+                {
+                    for (const auto color : {output->displayHdr, output->taaValidity})
+                    {
+                        if (auto error = graph.Export(color, ExportUsage::ShaderRead, TextureRange{}))
+                        {
+                            return *error;
+                        }
+                    }
+                    // 无折射时两个历史角色可用同一 D32 出口. 折射写入的后段深度需要单独导出.
+                    const auto raw = output->composite->depth;
+                    if (!output->reflectionCapture || raw != output->opaqueDepth)
+                    {
+                        if (auto error = graph.Export(raw, ExportUsage::ShaderRead,
+                                                      TextureRange{.aspect = TextureAspect::Depth}))
+                        {
+                            return *error;
+                        }
+                    }
+                }
                 if (!output || !output->shadowDepth.IsValid())
                 {
                     continue;
@@ -809,30 +834,49 @@ namespace Physara::Runtime
                 return false;
             }
             std::optional<ReflectionHistory> history;
+            const auto paired = [&](TextureId id, TextureRange range, RHI::Format format)
+                -> const GraphRetainedResource *
+            {
+                const auto *item = FindTextureExport(*execution, TextureExport{id, range, ExportUsage::ShaderRead});
+                if (!item || !item->retained)
+                {
+                    return nullptr;
+                }
+                const auto extent = produced->source.layout.outputExtent;
+                const auto &desc = item->retained.Texture()->GetDesc();
+                return desc.width == extent.width && desc.height == extent.height && desc.format == format &&
+                    desc.sampleCount == 1 ? &item->retained : nullptr;
+            };
             if (produced && produced->reflectionCapture)
             {
                 // 同一票据可同时含两路同尺寸 D32, 折射还会产生后段 D32. 此处只取本路透明前的图版本.
                 // depth aspect 和 ShaderRead 用途须与导出声明一致. 下方的尺寸和格式检查只核对附件布局.
-                const auto *hdr = FindTextureExport(*execution, TextureExport{produced->reflectionColor, {}, ExportUsage::ShaderRead});
-                const auto *raw = FindTextureExport(*execution, TextureExport{produced->opaqueDepth,
-                    {.aspect = TextureAspect::Depth}, ExportUsage::ShaderRead});
-                if (!hdr || !raw || !hdr->retained || !raw->retained)
-                {
-                    return false;
-                }
-                const auto extent = produced->source.layout.outputExtent;
-                const auto matches = [extent](const GraphRetainedResource &resource, RHI::Format format)
-                {
-                    const auto &desc = resource.Texture()->GetDesc();
-                    return desc.width == extent.width && desc.height == extent.height && desc.format == format && desc.sampleCount == 1;
-                };
-                if (!matches(hdr->retained, RHI::Format::RGBA16_FLOAT) || !matches(raw->retained, RHI::Format::D32))
+                const auto *hdr = paired(produced->reflectionColor, {}, RHI::Format::RGBA16_FLOAT);
+                const auto *raw = paired(produced->opaqueDepth, {.aspect = TextureAspect::Depth}, RHI::Format::D32);
+                if (!hdr || !raw)
                 {
                     return false;
                 }
                 history = *produced->reflectionCapture;
-                history->color = hdr->retained;
-                history->depth = raw->retained;
+                history->color = *hdr;
+                history->depth = *raw;
+            }
+            std::optional<TaaHistory> taa;
+            if (produced && produced->taaCapture)
+            {
+                // 同一提交可能有两路 TAA, 也可能有同尺寸的透明前 D32. 始终取本路实际合成的版本.
+                const auto *hdr = paired(produced->displayHdr, {}, RHI::Format::RGBA16_FLOAT);
+                const auto *raw = paired(produced->composite->depth, {.aspect = TextureAspect::Depth},
+                                         RHI::Format::D32);
+                const auto *validity = paired(produced->taaValidity, {}, RHI::Format::R8_UINT);
+                if (!hdr || !raw || !validity || !IsLivePass(plan, produced->taaPass))
+                {
+                    return false;
+                }
+                taa = *produced->taaCapture;
+                taa->color = *hdr;
+                taa->depth = *raw;
+                taa->validity = *validity;
             }
             if (output && planned && planned->scene)
             {
@@ -845,7 +889,7 @@ namespace Physara::Runtime
             }
             return output && owner.Publish(std::move(candidate), output->object, output->retained, receipt.ticket,
                 history ? &*history : nullptr,
-                produced && produced->composite ? &produced->composite->depthInfo : nullptr);
+                produced && produced->composite ? &produced->composite->depthInfo : nullptr, taa ? &*taa : nullptr);
         };
         const auto *mainScene = declared.scene && declared.scene->views[MainViewIndex] ?
             &*declared.scene->views[MainViewIndex] : nullptr;
@@ -1208,6 +1252,7 @@ namespace Physara::Runtime
             bool depthHierarchy = false;
             bool ambientOcclusion = false;
             bool contactShadows = false;
+            bool taa = false;
             if (declared.scene)
             {
                 for (const auto &source : declared.scene->views)
@@ -1219,11 +1264,12 @@ namespace Physara::Runtime
                         depthHierarchy |= source->depthHierarchy.has_value();
                         ambientOcclusion |= source->ambientOcclusion.has_value();
                         contactShadows |= source->contactShadows.IsValid();
+                        taa |= source->taaPass.IsValid();
                     }
                 }
             }
             EditorGraphProfile profile(host, static_cast<std::size_t>(sceneCount), declared.diagnosticUpload.IsValid(),
-                                        shadowBytes, coreGBuffer, depthHierarchy, ambientOcclusion, contactShadows);
+                                        shadowBytes, coreGBuffer, depthHierarchy, ambientOcclusion, contactShadows, taa);
             if (!errors.IsClear())
             {
                 return Failed(host, messages, preparationFailure, "Frame.Profile", "Cannot prepare graph capabilities");
@@ -1542,13 +1588,13 @@ namespace Physara::Runtime
             auto layoutReason = ViewSettingReason::InvalidViewRequest;
             if (layout.requestRevision == view.Settings().requestRevision)
             {
-                // 同一相机在同尺寸画布上的有效矩形相同. 用尺寸先核对必需附件, 再核对普通预览的 FXAA.
+                // 同一相机在同尺寸画布上的有效矩形相同. 用尺寸先核对必需附件, 再核对普通预览的 AA.
                 const bool resample = layout.renderExtent != layout.outputExtent;
                 const auto display = ResolveDisplaySettings(view.Preview(), view.DocumentRequests().antiAliasing);
-                const bool diagnosticCanAvoidFxaa = !std::holds_alternative<std::monostate>(
+                const bool diagnosticCanAvoidAa = !std::holds_alternative<std::monostate>(
                     view.RequestedShadowDiagnostic()) &&
-                    display.antiAliasing == AntiAliasing::Fxaa;
-                const auto requiredDisplay = diagnosticCanAvoidFxaa ? DisplaySettings{} : display;
+                    display.antiAliasing != AntiAliasing::None;
+                const auto requiredDisplay = diagnosticCanAvoidAa ? DisplaySettings{} : display;
                 const auto failure = forward.CheckAttachments(layout.renderExtent, layout.outputExtent,
                                                               requiredDisplay, resample);
                 layoutReason = failure ? failure->reason : ViewSettingReason::None;
@@ -1556,7 +1602,7 @@ namespace Physara::Runtime
                 {
                     candidate.error = failure->description;
                 }
-                else if (diagnosticCanAvoidFxaa)
+                else if (diagnosticCanAvoidAa)
                 {
                     // 线性路径已通过预检. 普通路径若超限, 先确认所选阴影组可供诊断消费.
                     ordinaryAttachmentFailure = forward.CheckAttachments(layout.renderExtent, layout.outputExtent,

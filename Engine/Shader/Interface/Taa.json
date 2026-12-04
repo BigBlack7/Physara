@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "name": "Taa",
+  "blocks": [
+    {
+      "name": "TaaControls",
+      "layout": "std140",
+      "fields": [
+        { "name": "renderRect", "type": "uint4" },
+        { "name": "weightsX", "type": "float4" },
+        { "name": "weightsY", "type": "float4" },
+        { "name": "previousFromUv", "type": "float4x4" },
+        { "name": "jitterDeltaAndExposure", "type": "float4" },
+        { "name": "finiteFar", "type": "uint32" },
+        { "name": "depthCancellation", "type": "float32" },
+        { "name": "orthographic", "type": "uint32" }
+      ]
+    }
+  ],
+  "resources": [
+    { "name": "taaControls", "kind": "constant-buffer", "set": 0, "slot": 0, "stages": ["fragment"], "block": "TaaControls" },
+    { "name": "currentColor", "kind": "texture2d", "set": 0, "slot": 0, "stages": ["fragment"] },
+    { "name": "currentDepth", "kind": "texture2d", "set": 0, "slot": 1, "stages": ["fragment"] },
+    { "name": "currentReactive", "kind": "texture2d-uint", "set": 0, "slot": 2, "stages": ["fragment"] },
+    { "name": "historyColor", "kind": "texture2d", "set": 0, "slot": 3, "stages": ["fragment"] },
+    { "name": "historyDepth", "kind": "texture2d", "set": 0, "slot": 4, "stages": ["fragment"] },
+    { "name": "historyValidity", "kind": "texture2d-uint", "set": 0, "slot": 5, "stages": ["fragment"] }
+  ],
+  "io": [
+    { "stage": "fragment", "direction": "out", "name": "outColor", "location": 0, "type": "float4" },
+    { "stage": "fragment", "direction": "out", "name": "outValidity", "location": 1, "type": "uint32" }
+  ]
+}

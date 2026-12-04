@@ -448,6 +448,19 @@ namespace Physara::Renderer
                                              view.m_ShadowRequestRevision, limits).statistics;
     }
 
+    // Halton(2,3) 用从 1 开始的索引. 返回以渲染像素中心为原点的光栅偏移.
+    static double HaltonOffset(std::uint32_t index, std::uint32_t base) noexcept
+    {
+        double offset = -0.5;
+        double place = 1.0;
+        for (; index != 0; index /= base)
+        {
+            place /= base;
+            offset += (index % base) * place;
+        }
+        return offset;
+    }
+
     PreparedView ViewWork::Prepare(SceneFramePreparation &shared, const View &view,
                                    const std::optional<ViewportRequest> &request, const CameraSampling &sampling,
                                    ViewportUse use, const ShadowPlanningLimits &shadowLimits,
@@ -535,7 +548,21 @@ namespace Physara::Renderer
             result.reason = ViewSettingReason::InvalidImageRect;
             return unavailable();
         }
-        const auto offsets = SampleOffsets(sampling, render->rect.extent);
+        auto activeSampling = sampling;
+        // 相位取自本 View 上次接受的颜色. 同一候选的多次准备共享相位, 裁剪上界覆盖整个采样环.
+        if (preview == PreviewMode::PhysicalLighting && document.antiAliasing == AntiAliasing::Taa &&
+            !requireShadowPreview)
+        {
+            result.taaSample = view.NextTaaSample();
+            const auto index = 1u + *result.taaSample;
+            activeSampling = {{HaltonOffset(index, 2), HaltonOffset(index, 3)}, {0.5, 0.5}};
+            const auto &history = view.LastTaaHistory();
+            if (history && history->profile.inputs.scene == scene.Id())
+            {
+                result.taaHistory = history;
+            }
+        }
+        const auto offsets = SampleOffsets(activeSampling, render->rect.extent);
         if (!offsets)
         {
             result.reason = ViewSettingReason::InvalidSampling;
@@ -550,7 +577,8 @@ namespace Physara::Renderer
             return unavailable();
         }
         const auto &frame = std::get<SceneFrame>(extracted);
-        const auto snapshot = BuildCamera(*camera, parameters, frame, scene.Versions().camera, sampling, *offsets, view);
+        const auto snapshot = BuildCamera(*camera, parameters, frame, scene.Versions().camera, activeSampling,
+                                          *offsets, view);
         if (!snapshot)
         {
             result.reason = ViewSettingReason::InvalidProjection;
@@ -642,6 +670,16 @@ namespace Physara::Renderer
         result.shadows = m_Shadows.get();
         result.previewShadow = hasDiagnosticReceivers ? shadows.diagnostic : nullptr;
         result.shadowStatistics = shadows.statistics;
+        if (result.previewShadow && result.taaSample)
+        {
+            // 诊断资格来自稳定拟合. 发布前将光栅恢复为去抖动的实际深度编码.
+            const auto unjittered = result.camera->UnjitteredRenderProjection();
+            result.camera->renderClipFromView = unjittered.clipFromView;
+            result.camera->viewFromRenderClip = unjittered.viewFromClip;
+            result.camera->jitterPixels = {};
+            result.taaSample.reset();
+            result.taaHistory.reset();
+        }
         if (automaticFroxels && (result.previewShadow || !hasVisibleGeometry))
         {
             // 有效诊断和纯背景无逐灯颜色. 诊断不可用但仍有普通受光候选时保留请求.

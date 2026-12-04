@@ -244,6 +244,8 @@ namespace Physara::Renderer
         view.heightFogControls.reset();
         view.heightFogProduction.reset();
         view.heightFogState = HeightFogState::Off;
+        view.taaSample.reset();
+        view.taaHistory.reset();
         view.reflectionReceipt = {};
         view.reflectionProfile = {};
         view.reflectionHistory.reset();
@@ -387,7 +389,7 @@ namespace Physara::Renderer
     // 按本路实际绘制的角色收集包摘要. View 在接受新颜色时用这些摘要判断能否接续上一笔提交.
     static OpaqueProduction CollectProduction(const Detail::ForwardFrameData &view,
         const Detail::ForwardPrograms &programs, bool useAo = false, bool useContact = false,
-        bool useReflection = false, ReflectionPrograms *producers = nullptr) noexcept
+        bool useReflection = false, ReflectionPrograms *producers = nullptr, bool includeTransparency = false) noexcept
     {
         const auto needs = NeedsWithScreenEffects(view, useAo, useContact, useReflection);
         const bool composed = needs.deferredLighting;
@@ -397,7 +399,7 @@ namespace Physara::Renderer
         bool beforeTransparency = true;
         const auto store = [&](std::array<char, 64> &digest, Shader::ProductShader role)
         {
-            if (producers && beforeTransparency)
+            if (producers && (beforeTransparency || includeTransparency))
             {
                 producers->set(std::size_t(role));
             }
@@ -521,7 +523,7 @@ namespace Physara::Renderer
             // blendColor 记录共享后段实际用的全灯程序, 即使前面的不透明颜色使用 Froxel 或屏幕光照.
             const auto key = Detail::GeometryRequest(0, false, false, Detail::SurfacePhase::AlphaBlend,
                 Detail::FullListProgram(view.environment.program));
-            store(production.blendColor, key.role);
+            store(production.blendColor, view.taaSample ? Shader::TaaMarkerProgram(key.role) : key.role);
         }
         for (const auto &batch : view.refraction.batches)
         {
@@ -533,7 +535,7 @@ namespace Physara::Renderer
             }
             const auto key = Detail::GeometryRequest(0, false, false, Detail::SurfacePhase::Combined,
                 Detail::FullListProgram(view.environment.program), color);
-            store(digest, key.role);
+            store(digest, view.taaSample ? Shader::TaaMarkerProgram(key.role) : key.role);
         }
         beforeTransparency = true;
         if (view.shadow && view.shadow->depth.variants.any())
@@ -696,6 +698,10 @@ namespace Physara::Renderer
             {
                 bytes += 2 * 1024; // 与显示阶段独立的全屏写入和参数上传.
             }
+            if (view.taaSample)
+            {
+                bytes += 3 * 1024; // HDR/标记出口, 解析常量及配对资源导入.
+            }
             if (view.needs.refractionBackground)
             {
                 bytes += 2 * 256; // 两个小型传输 Pass 的数据、回调和对齐, 沿用上传 Pass 的预留粒度.
@@ -742,6 +748,7 @@ namespace Physara::Renderer
             for (auto &view : m_Data->views)
             {
                 view.display.ReleasePayload();
+                view.taaHistory.reset();
             }
         }
     }
@@ -955,7 +962,7 @@ namespace Physara::Renderer
         DisplaySettings display, bool resample, ViewResourceNeeds needs, bool surfacePreview,
         std::optional<ViewExtent> refractionSource = std::nullopt, ViewExtent hierarchySource = {},
         std::optional<ViewExtent> aoWorkExtent = std::nullopt, bool useContact = false,
-        std::size_t reflectionBytes = 0, bool useFog = false) noexcept
+        std::size_t reflectionBytes = 0, bool useFog = false, bool reactiveTaa = false) noexcept
     {
         // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
         std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
@@ -964,6 +971,10 @@ namespace Physara::Renderer
         {
             const bool fxaa = display.antiAliasing == AntiAliasing::Fxaa;
             renderBytesPerPixel += 8 * (1 + std::size_t(fxaa) + std::size_t(resample));
+            if (display.antiAliasing == AntiAliasing::Taa)
+            {
+                renderBytesPerPixel += 9 + std::size_t(reactiveTaa); // RGBA16F, 历史标记及按需透明标记.
+            }
             renderBytesPerPixel += surfacePreview ? 4 : 0;
             if (!needs.deferredLighting && needs.coreGBuffer)
             {
@@ -972,7 +983,8 @@ namespace Physara::Renderer
         }
         if (render.height > ForwardAttachmentBudget / renderBytesPerPixel / render.width)
         {
-            const auto text = needs.NeedsCoreSurface() ? "GBuffer attachments exceed the view byte budget" :
+            const auto text = display.antiAliasing == AntiAliasing::Taa ? "TAA attachments exceed the view byte budget" :
+                needs.NeedsCoreSurface() ? "GBuffer attachments exceed the view byte budget" :
                 "Forward attachments exceed the view byte budget";
             return ForwardFailure{ViewSettingReason::SceneAttachmentLimit, Core::BoundedText(text)};
         }
@@ -1105,6 +1117,19 @@ namespace Physara::Renderer
                 return failure;
             }
         }
+        if (!needs.surfaceOnly && display.antiAliasing == AntiAliasing::Taa)
+        {
+            using RHI::FormatSupport;
+            const auto rgba = FormatSupport::Texture | FormatSupport::RenderTarget | FormatSupport::ShaderLoad;
+            const auto depth = FormatSupport::Texture | FormatSupport::DepthStencil | FormatSupport::ShaderLoad;
+            if ((m_Device.QueryFormatSupport(PostProcess::TaaHdrFormat) & rgba) != rgba ||
+                (m_Device.QueryFormatSupport(PostProcess::TaaValidityFormat) & rgba) != rgba ||
+                (m_Device.QueryFormatSupport(DepthFormat) & depth) != depth)
+            {
+                return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                    Core::BoundedText("TAA needs RGBA16F, R8_UINT and sampled D32 attachments")};
+            }
+        }
         if (needs.screen.NeedsSurface())
         {
             using RHI::FormatSupport;
@@ -1131,12 +1156,13 @@ namespace Physara::Renderer
             std::optional{data.source.layout.rect.extent};
         assert((!effects.ambientOcclusion || data.aoPlan) && (!effects.contactShadows || data.contactPlan));
         const auto aoWork = effects.ambientOcclusion ? std::optional{data.aoPlan->workExtent} : std::nullopt;
+        const bool reactiveTaa = data.taaSample && (!data.refraction.batches.empty() || !data.blend.batches.empty());
         needs = Detail::WithScreenEffects(needs,
             effects.ambientOcclusion ? std::optional{data.aoPlan->highestMip} : std::nullopt,
             effects.contactShadows || effects.reflectionTrace);
         needs.screen.ssrEligibility |= effects.reflectionTrace;
         if (!background && !effects.surfacePreview && !needs.screen.highestMip &&
-            !effects.reflectionCapture && !effects.heightFog)
+            !effects.reflectionCapture && !effects.heightFog && !reactiveTaa)
         {
             return std::nullopt;
         }
@@ -1158,7 +1184,7 @@ namespace Physara::Renderer
         }
         return CheckAttachmentBytes(layouts.render.outputExtent, layouts.display.outputExtent, display,
             layouts.render != layouts.display, needs, effects.surfacePreview, background, data.source.layout.rect.extent,
-            aoWork, effects.contactShadows, reflectionBytes, effects.heightFog);
+            aoWork, effects.contactShadows, reflectionBytes, effects.heightFog, reactiveTaa);
     }
 
     /// @brief 同一槽内有任一路为待写的共享 LUT 保留额度.
@@ -1200,6 +1226,11 @@ namespace Physara::Renderer
                 const bool sharedLut = lutReserved && lutBytes != 0;
                 frame.uploads.bytes += candidate.display.UploadBytes() - (sharedLut ? lutBytes : 0);
                 frame.uploads.writes += candidate.display.UploadCount() - std::size_t(sharedLut);
+                if (candidate.taaSample)
+                {
+                    frame.uploads.bytes += sizeof(PostProcess::TaaControls);
+                    ++frame.uploads.writes;
+                }
                 lutReserved |= lutBytes != 0;
             }
         }
@@ -1257,8 +1288,9 @@ namespace Physara::Renderer
         // 显示输入已就绪, 此后的批次超额由 View 准入报告. 重试可复用已登记的显示键和其它路共享的 LUT.
         const auto lutBytes = display.LutUploadBytes();
         const bool sharedLut = lutBytes != 0 && HasLutReservation(frame);
-        frame.uploads.ReserveWrites(display.UploadBytes() - (sharedLut ? lutBytes : 0),
-                                    display.UploadCount() - std::size_t(sharedLut));
+        const auto taaBytes = view.taaSample ? sizeof(PostProcess::TaaControls) : 0;
+        frame.uploads.ReserveWrites(display.UploadBytes() - (sharedLut ? lutBytes : 0) + taaBytes,
+                                    display.UploadCount() - std::size_t(sharedLut) + std::size_t(bool(view.taaSample)));
         view.displayReserved = true;
     }
 
@@ -1438,9 +1470,26 @@ namespace Physara::Renderer
             .mode = mode, .camera = *view.camera, .layout = view.layouts.render, .opaquePath = path};
         data.needs = needs;
         data.alternate = std::move(candidate);
+        if (!needs.surfaceOnly && display.antiAliasing == AntiAliasing::Taa)
+        {
+            if (!view.taaSample)
+            {
+                Detail::Reject(ViewSettingReason::InvalidSampling, "TAA requires a prepared camera sample");
+            }
+            data.taaSample = view.taaSample;
+            data.taaInputs = view.HistoryInputs();
+            data.taaDispersion = view.requestedDispersion;
+            data.taaHistory = view.taaHistory;
+        }
         m_Resources->BeginView(index, PendingEffectiveResidency(*frame.m_Data, index));
         data.preparationStamp = m_Resources->viewBudgets[index].stamp;
         Detail::PlanDraws(*m_Resources, data, view, mode, needs.surfaceOnly ? nullptr : view.previewShadow);
+        if (data.taaSample)
+        {
+            const bool reactive = !data.blend.batches.empty() || !data.refraction.batches.empty();
+            m_Resources->shaderDemand.Add({Detail::TaaProgram(false, reactive), 0});
+            m_Resources->shaderDemand.Add({Detail::TaaProgram(true, reactive), 0});
+        }
         if (!needs.surfaceOnly)
         {
             PlanDisplay(*m_Resources, *frame.m_Data, data, view.layouts, display);
@@ -1622,6 +1671,22 @@ namespace Physara::Renderer
         const auto displayMode = Detail::IsShadowPreview(data.environment.program) ?
             PreviewMode::BaseColor : data.source.mode;
         const auto display = ResolveDisplaySettings(displayMode, view.requestedAa);
+        if (data.taaSample)
+        {
+            const bool reactive = !data.blend.batches.empty() || !data.refraction.batches.empty();
+            const auto &programs = frame.m_Data->shaders->programs;
+            for (const bool history : {false, true})
+            {
+                const Detail::ShaderPipelineRequest key{Detail::TaaProgram(history, reactive), 0};
+                // 已冻结代能提供此配方时继续出图. 缺管线的候选才查询新源码的等待或拒绝原因.
+                if (!programs.FindPipeline(key))
+                {
+                    const auto issue = m_Resources->CheckSwitchShader(key);
+                    assert(issue);
+                    throw *issue;
+                }
+            }
+        }
         FinishHeightFog(*m_Resources, data, view);
         const bool useFog = data.heightFogControls.has_value();
         if (!data.opaqueResourcesReady)
@@ -3039,13 +3104,22 @@ namespace Physara::Renderer
                                                    {.load = LoadOp::Load});
                 composite.depth = builder.Write(composite.depth, GraphUsage::DepthStencilAttachment,
                                                 {.load = LoadOp::Load}, OpaqueDepthRange);
+                if (composite.reactive.IsValid())
+                {
+                    composite.reactive = builder.Write(composite.reactive, GraphUsage::ColorAttachment,
+                        {.load = LoadOp::Clear, .clearValue = std::uint32_t{0}});
+                    if (!composite.reactive.IsValid())
+                    {
+                        return false;
+                    }
+                }
                 return composite.hdrColor.IsValid() && composite.depth.IsValid();
             }, DrawScene, PrepareRasterBindings));
     }
 
     /// @brief 三条不透明路径共用透明后段. 固定混合加载目的色, 深度只作遮挡测试.
     static PassId AddSortedAlphaBlend(RenderGraph &graph, SceneGraphResources &versions,
-        const Detail::ForwardFrameData &frame, TextureId depth, TextureId &color, TextureId shadowDepth)
+        const Detail::ForwardFrameData &frame, CompositeOutput &composite, TextureId shadowDepth, bool refracted)
     {
         if (frame.blend.batches.empty())
         {
@@ -3058,12 +3132,24 @@ namespace Physara::Renderer
             {
                 data = std::move(raster);
                 if (!DeclareRasterReads(builder, reads) ||
-                    !builder.Read(depth, GraphUsage::DepthStencilRead, OpaqueDepthRange))
+                    !builder.Read(composite.depth, GraphUsage::DepthStencilRead, OpaqueDepthRange))
                 {
                     return false;
                 }
-                color = builder.Write(color, GraphUsage::ColorAttachment, {.load = LoadOp::Load});
-                return color.IsValid();
+                composite.hdrColor = builder.Write(composite.hdrColor, GraphUsage::ColorAttachment,
+                                                   {.load = LoadOp::Load});
+                if (composite.reactive.IsValid())
+                {
+                    // 折射已清过标记并可能写入 1. 只有 BLEND 首次使用这张附件时才清零.
+                    const auto ops = refracted ? TextureWriteOps{.load = LoadOp::Load} :
+                        TextureWriteOps{.load = LoadOp::Clear, .clearValue = std::uint32_t{0}};
+                    composite.reactive = builder.Write(composite.reactive, GraphUsage::ColorAttachment, ops);
+                    if (!composite.reactive.IsValid())
+                    {
+                        return false;
+                    }
+                }
+                return composite.hdrColor.IsValid();
             }, DrawScene, PrepareRasterBindings));
     }
 
@@ -3073,6 +3159,12 @@ namespace Physara::Renderer
         const Detail::ForwardFrameData &frame, TextureId workingColor, ForwardOutput &output)
     {
         CompositeOutput composite{workingColor, output.opaqueDepth};
+        if (frame.taaSample && (!frame.blend.batches.empty() || !frame.refraction.batches.empty()))
+        {
+            const auto extent = frame.source.layout.outputExtent;
+            composite.reactive = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
+                .format = PostProcess::TaaValidityFormat, .debugName = "Transparent TAA validity", .isRenderTarget = true}));
+        }
         if (frame.needs.refractionBackground)
         {
             // 用透明前工作色的版本建立独立背景. 图依赖将复制排在后续颜色覆盖之前.
@@ -3084,15 +3176,16 @@ namespace Physara::Renderer
             output.refractionPass = AddRefraction(graph, versions, frame, *output.refractionBackground,
                                                   output.shadowDepth, composite);
         }
-        output.blendPass = AddSortedAlphaBlend(graph, versions, frame, composite.depth, composite.hdrColor,
-                                              output.shadowDepth);
+        const bool refracted = output.refractionPass.IsValid();
+        output.blendPass = AddSortedAlphaBlend(graph, versions, frame, composite, output.shadowDepth, refracted);
         output.lastWorkingPass = output.blendPass.IsValid() ? output.blendPass :
             output.refractionPass.IsValid() ? output.refractionPass : output.lastOpaquePass;
         // 仅 BLEND 时仍交付不透明 D32, 但 RGB 可能含其它深度的贡献. 两项信息须分别提供给时域读者.
-        const bool refracted = output.refractionPass.IsValid();
+        const bool marked = composite.reactive.IsValid();
         return {composite.hdrColor.AsReadOnly(), composite.depth.AsReadOnly(),
             {refracted ? CompositeDepthSource::Refraction : CompositeDepthSource::Opaque,
-             refracted || output.blendPass.IsValid()}};
+             !marked && (refracted || output.blendPass.IsValid()), marked},
+            marked ? composite.reactive.AsReadOnly() : TextureId{}};
     }
 
     /// @brief 普通读者需要紧凑表面时写主 D32. 专属诊断重画只在末版主 D32 上等深测试.
@@ -3215,7 +3308,89 @@ namespace Physara::Renderer
         output.reflectionLevels = levels;
     }
 
-    /// @brief 声明一个 View 的表面与显示目标, 私有输出不进入共享驻留映射.
+    // 先匹配同一 View 的输入和阴影前驱, 再查两次生产涉及的角色自旧票据以来是否换过程序.
+    static bool CanUseTaaHistory(const Detail::ForwardFrameData &frame, const TaaHistory &next,
+                                 const Detail::ForwardShaderGeneration &shaders) noexcept
+    {
+        if (!frame.taaHistory)
+        {
+            return false;
+        }
+        const auto &old = *frame.taaHistory;
+        const auto &a = old.profile;
+        const auto &b = next.profile;
+        // Scene 内容代已包含环境源和创作设置. 活动 IBL 会随受光 Draw 进出可见集, 逐像素处理该变化.
+        if (frame.shadowHistory.compatiblePredecessor != old.submission || a.inputs != b.inputs || a.path != b.path ||
+            a.ao != b.ao || a.contact != b.contact ||
+            a.reflection != b.reflection || a.fog != b.fog ||
+            ((a.usesDispersion || b.usesDispersion) && a.dispersion != b.dispersion))
+        {
+            return false;
+        }
+        if (old.shaderGeneration != shaders.generation)
+        {
+            const auto producers = old.producers | next.producers;
+            for (std::size_t index = 0; index < shaders.changedAt.size(); ++index)
+            {
+                if (producers[index] && shaders.changedAt[index] > old.shaderGeneration)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // 用组合图真正存活的颜色配方选择前驱, 在同一解析 Pass 冻结新稳定色和逐像素有效性.
+    static void AddTaa(RenderGraph &graph, std::vector<GraphUpload> &uploads, ForwardOutput &output,
+        const Detail::ForwardFrameData &frame, const Detail::ForwardShaderGeneration &shaders,
+        bool useAo, bool useContact, bool trace)
+    {
+        const auto &composite = *output.composite;
+        const bool reactive = composite.reactive.IsValid();
+        auto &next = output.taaCapture.emplace();
+        next.profile = {.inputs = frame.taaInputs, .path = frame.source.opaquePath,
+            .ao = useAo ? frame.aoReceipt.settings : std::nullopt,
+            .contact = useContact ? std::optional{frame.contactReceipt.work->selection} : std::nullopt,
+            .reflection = trace ? output.reflections.quality : ReflectionQuality::Off,
+            .fog = output.heightFogProduction,
+            .dispersion = frame.taaDispersion,
+            .usesDispersion = frame.layerDraws && frame.layerDraws->dispersionQuality.has_value()};
+        next.camera = frame.source.camera;
+        next.shaderGeneration = shaders.generation;
+        next.receipt.sample = *frame.taaSample;
+        static_cast<void>(CollectProduction(frame, shaders.programs, useAo, useContact, trace, &next.producers, true));
+        if (output.heightFogPass.IsValid())
+        {
+            next.producers.set(std::size_t(Shader::ProductShader::HeightFog));
+        }
+        // 核对本轮若累积所需的程序. 首帧与累积变体属于同一解析合同, 下一相容帧可直接用历史.
+        const auto resolve = Detail::TaaProgram(true, reactive);
+        next.producers.set(std::size_t(resolve));
+        auto controls = PostProcess::PrepareTaaControls(frame.source.camera, frame.source.layout.rect);
+        const auto *history = CanUseTaaHistory(frame, next, shaders) &&
+            PostProcess::AddTaaReprojection(controls, frame.source.camera, frame.taaHistory->camera)
+            ? &*frame.taaHistory : nullptr;
+        const auto role = Detail::TaaProgram(history != nullptr, reactive);
+        if (!history)
+        {
+            next.producers.reset(std::size_t(resolve));
+            next.producers.set(std::size_t(role));
+        }
+        else
+        {
+            next.receipt.predecessor = history->submission;
+        }
+        const auto pipeline = shaders.programs.FindPipeline({role, 0});
+        assert(pipeline);
+        const auto result = TakeGraph(PostProcess::DeclareTaa(graph, uploads, frame.source.layout.outputExtent,
+            output.preTemporalHdr, composite.depth, composite.reactive, history, controls, *pipeline));
+        output.displayHdr = result.color;
+        output.taaValidity = result.validity;
+        output.taaPass = result.pass;
+    }
+
+    /// @brief 声明本 View 的表面与颜色链. 透明前的反射与显示前的 TAA 各自记录生产出口.
     static ForwardOutput DeclareView(RenderGraph &graph, SceneGraphResources &versions,
                                      std::vector<GraphUpload> &uploads, const Detail::ForwardFrameData &frame,
         TextureId lut, const Detail::FroxelGraphInputs *froxels, const Detail::ForwardShaderGeneration &shaders,
@@ -3326,7 +3501,7 @@ namespace Physara::Renderer
             declareHierarchy();
         }
         output.composite = AddRefractionAndSortedTransparency(graph, versions, frame, workingColor, output);
-        // 正常显示从时域前颜色读取. 代表性深度和透明前反射仍由各自的生产者提供.
+        // 先完成同一次采样栅格上的雾. 时域解析之后才将实际 HDR 出口交给显示变换.
         const auto first = uploads.size();
         output.preTemporalHdr = output.composite->hdrColor;
         output.heightFogState = frame.heightFogState;
@@ -3339,7 +3514,12 @@ namespace Physara::Renderer
             output.heightFogPass = graph.Passes().back().id;
             output.heightFogProduction = frame.heightFogProduction;
         }
-        output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.preTemporalHdr,
+        output.displayHdr = output.preTemporalHdr;
+        if (frame.taaSample)
+        {
+            AddTaa(graph, uploads, output, frame, shaders, useAo, useContact, trace);
+        }
+        output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.displayHdr,
                                                               frame.display.UsesLut() ? lut : TextureId{}));
         for (auto &entry : std::span(uploads).subspan(first))
         {

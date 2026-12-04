@@ -66,6 +66,9 @@ namespace Physara::Editor::Detail
         CommandItem{ActionId::Redo, "Redo", "Ctrl+Y", Platform::Key::Y, Control},
         CommandItem{ActionId::DeleteSelection, "Delete", "Delete", Platform::Key::Delete, 0}};
 
+    // 顺序对应 AntiAliasing. 选择器用请求取名, 诊断面板和帧统计用已提交场景的实际值取名.
+    static constexpr const char *AaNames[]{"None", "FXAA", "TAA"};
+
     const char *ViewStatus(Renderer::ViewSettingReason reason) noexcept
     {
         using enum Renderer::ViewSettingReason;
@@ -695,7 +698,7 @@ namespace Physara::Editor::Detail
                     source.directionalCascades ? "Directional CSM" :
                     PreviewNames[static_cast<std::size_t>(source.preview)],
                     source.display.profile == Renderer::DisplayProfile::AcesSdr ? "Filament ACES SDR" : "Linear clamp",
-                    source.display.antiAliasing == Renderer::AntiAliasing::Fxaa ? "FXAA" : "None");
+                    AaNames[static_cast<std::size_t>(source.display.antiAliasing)]);
         ImGui::Text("Render %u x %u / Output %u x %u", source.render.outputExtent.width,
                     source.render.outputExtent.height, source.displayLayout.outputExtent.width,
                     source.displayLayout.outputExtent.height);
@@ -1468,20 +1471,19 @@ namespace Physara::Editor::Detail
                         DrawDispersionQuality(*state.view, state.scene, allowEdits, frame);
                         DrawAmbientOcclusion(*state.view, state.scene, allowEdits, frame);
                         DrawReflections(*state.view, state.scene, allowEdits, frame);
-                        constexpr const char *aaNames[]{"None", "FXAA"};
                         int antiAliasing = static_cast<int>(settings.requestedAa);
                         ImGui::BeginDisabled(!allowEdits);
-                        const bool aaChanged = ImGui::Combo("Anti-aliasing", &antiAliasing, aaNames,
-                                                           IM_ARRAYSIZE(aaNames));
+                        const bool aaChanged = ImGui::Combo("Anti-aliasing", &antiAliasing, AaNames,
+                                                           IM_ARRAYSIZE(AaNames));
                         ImGui::EndDisabled();
                         if (aaChanged)
                         {
                             frame.antiAliasing = static_cast<Renderer::AntiAliasing>(antiAliasing);
                         }
-                        if (antiAliasing == static_cast<int>(Renderer::AntiAliasing::Fxaa) &&
+                        if (antiAliasing != static_cast<int>(Renderer::AntiAliasing::None) &&
                             preview != static_cast<int>(Renderer::PreviewMode::PhysicalLighting))
                         {
-                            ImGui::TextUnformatted("FXAA applies in Physical Lighting.");
+                            ImGui::TextUnformatted("Anti-aliasing applies in Physical Lighting.");
                         }
                         const auto &rendered = state.view->LastRenderedScene();
                         const auto *lastScene = rendered && state.scene && rendered->scene == state.scene->Id() ?
@@ -1504,7 +1506,12 @@ namespace Physara::Editor::Detail
                             ImGui::Text("Last scene display - %s, AA %s",
                                         display.profile == Renderer::DisplayProfile::AcesSdr ?
                                             "Filament ACES SDR" : "Linear clamp",
-                                        aaNames[static_cast<std::size_t>(display.antiAliasing)]);
+                                        AaNames[static_cast<std::size_t>(display.antiAliasing)]);
+                            if (antiAliasing != static_cast<int>(Renderer::AntiAliasing::None) &&
+                                (lastScene->directionalCascades || lastScene->localShadow))
+                            {
+                                ImGui::TextUnformatted("The shadow preview uses None.");
+                            }
                             ImGui::Text("Last scene render %u x %u", render.width, render.height);
                             ImGui::Text("Last scene output %u x %u", output.width, output.height);
                         }

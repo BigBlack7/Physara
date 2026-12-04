@@ -156,6 +156,13 @@ namespace Physara::Shader
         ScreenReflectionTraceGBuffer,
         ScreenReflectionGaussian,
         HeightFog,
+        TaaPrime,
+        TaaPrimeReactive,
+        TaaResolve,
+        TaaResolveReactive,
+#define PHYSARA_TAA_MARKED(Name) Name##TaaMarker,
+#include "TaaMarkerPrograms.inc"
+#undef PHYSARA_TAA_MARKED
 #define PHYSARA_AO_COLOR(Name, Pass) Name##Ao,
 #include "AmbientOcclusionPrograms.inc"
 #undef PHYSARA_AO_COLOR
@@ -249,9 +256,42 @@ namespace Physara::Shader
         return role >= FirstAmbientOcclusionColor && role < FirstContactShadowColor;
     }
 
-    /// @brief 按 SSR, 接触, AO 的顺序移除派生层, 取得拥有源程序清单和材质接口的基础角色.
+    /// @brief 共用 TAA 接口的重建/积累程序. 每种按当前透明输入选择活动绑定.
+    [[nodiscard]] constexpr bool IsTaaResolve(ProductShader role) noexcept
+    {
+        return role >= ProductShader::TaaPrime && role <= ProductShader::TaaResolveReactive;
+    }
+
+    inline constexpr auto FirstTaaMarker = ProductShader::StaticForwardPhysicalTaaMarker;
+    inline constexpr std::array TaaMarkerBasePrograms{
+#define PHYSARA_TAA_MARKED(Name) ProductShader::Name,
+#include "TaaMarkerPrograms.inc"
+#undef PHYSARA_TAA_MARKED
+    };
+    static_assert(std::size_t(FirstAmbientOcclusionColor) - std::size_t(FirstTaaMarker) ==
+                  TaaMarkerBasePrograms.size());
+
+    [[nodiscard]] constexpr bool IsTaaMarker(ProductShader role) noexcept
+    {
+        return role >= FirstTaaMarker && role < FirstAmbientOcclusionColor;
+    }
+
+    /// @brief 为活跃透明 Draw 找到有整数失效输出的同一光照配方.
+    [[nodiscard]] constexpr ProductShader TaaMarkerProgram(ProductShader base) noexcept
+    {
+        const auto found = std::ranges::find(TaaMarkerBasePrograms, base);
+        return found == TaaMarkerBasePrograms.end() ? ProductShader::Count :
+            static_cast<ProductShader>(std::size_t(FirstTaaMarker) +
+                                       std::size_t(found - TaaMarkerBasePrograms.begin()));
+    }
+
+    /// @brief 移除屏幕读项或透明标记派生层, 取得拥有源程序清单和材质接口的基础角色.
     [[nodiscard]] constexpr ProductShader BaseOpaqueColor(ProductShader role) noexcept
     {
+        if (IsTaaMarker(role))
+        {
+            return TaaMarkerBasePrograms[std::size_t(role) - std::size_t(FirstTaaMarker)];
+        }
         role = BaseContactShadowColor(role);
         return IsAmbientOcclusionColor(role) ? AmbientOcclusionBasePrograms[ScreenColorIndex(role)] : role;
     }
@@ -286,6 +326,8 @@ namespace Physara::Shader
     inline constexpr std::string_view AmbientOcclusionField = "PHYSARA_SCREEN_AO";
     inline constexpr std::string_view ContactShadowField = "PHYSARA_SCREEN_CONTACT";
     inline constexpr std::string_view ReflectionField = "PHYSARA_SCREEN_REFLECTION";
+    inline constexpr std::string_view TaaMarkerField = "PHYSARA_TAA_MARKER";
+    inline constexpr std::string_view TaaHistoryField = "PHYSARA_TAA_HISTORY";
     inline constexpr std::string_view IorSpecularField = "PHYSARA_IOR_SPECULAR";
     inline constexpr std::string_view ClearcoatField = "PHYSARA_CLEARCOAT";
     inline constexpr std::string_view SheenField = "PHYSARA_SHEEN";
@@ -425,6 +467,8 @@ namespace Physara::Shader
         std::uint32_t ambientOcclusion = 0;
         std::uint32_t contactShadow = 0;
         std::uint32_t screenReflection = 0;
+        std::uint32_t taaMarker = 0;
+        std::uint32_t taaHistory = 0;
         bool operator==(const VariantKey &) const noexcept = default;
     };
 

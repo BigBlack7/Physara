@@ -29,10 +29,11 @@ namespace Physara::Renderer::Detail
     // IOR/specular 另占颜色 Pipeline 槽, 光照绑定仍由相同的灯表, 环境和阴影组合决定.
     inline constexpr std::size_t ForwardPerPassLayouts = 9;
     inline constexpr std::size_t BaseForwardColorPrograms = ForwardPerPassLayouts + 6;
-    inline constexpr std::size_t ForwardColorPrograms =
+    inline constexpr std::size_t UnmarkedColorPrograms =
         BaseForwardColorPrograms + Shader::IorSpecularProgramCount + Shader::ClearcoatProgramCount +
         Shader::SheenProgramCount + Shader::AnisotropyProgramCount + Shader::IridescenceProgramCount +
         Shader::RefractionProgramCount;
+    inline constexpr std::size_t ForwardColorPrograms = UnmarkedColorPrograms + Shader::TaaMarkerBasePrograms.size();
     inline constexpr std::size_t CorePipelineBase = GeometryPipelineSlots * ForwardColorPrograms;
     inline constexpr std::size_t SurfaceAuxPipelineBase = CorePipelineBase + GeometryPhaseSlots;
     inline constexpr std::size_t ScreenGeometryRoleCount = 5;
@@ -46,7 +47,7 @@ namespace Physara::Renderer::Detail
     inline constexpr std::size_t SurfacePreviewPipelineBase = DeferredPipelineBase + DeferredLightingCount;
     inline constexpr std::size_t SurfacePreviewRoleCount = 2;
     inline constexpr std::size_t ScreenImagePipelineBase = SurfacePreviewPipelineBase + SurfacePreviewRoleCount;
-    inline constexpr std::size_t ScreenImageRoleCount = 13;
+    inline constexpr std::size_t ScreenImageRoleCount = 17;
     inline constexpr std::uint32_t ScreenAoControlSlot = 1;
     inline constexpr std::uint32_t ScreenContactControlSlot = 2;
     inline constexpr std::uint32_t ScreenReflectionControlSlot = 3;
@@ -130,14 +131,32 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] constexpr bool IsScreenImage(Shader::ProductShader role) noexcept
     {
         return role >= Shader::ProductShader::ScreenDepthBase &&
-            role <= Shader::ProductShader::HeightFog;
+            role <= Shader::ProductShader::TaaResolveReactive;
     }
 
     [[nodiscard]] constexpr std::size_t ScreenImageIndex(Shader::ProductShader role) noexcept
     {
         return std::size_t(role) - std::size_t(Shader::ProductShader::ScreenDepthBase);
     }
-    static_assert(ScreenImageIndex(Shader::ProductShader::HeightFog) + 1 == ScreenImageRoleCount);
+    static_assert(ScreenImageIndex(Shader::ProductShader::TaaResolveReactive) + 1 == ScreenImageRoleCount);
+
+    /// @brief TAA 按前驱及透明读项选择活动布局. 冷帧不存在旧色或深度绑定.
+    [[nodiscard]] constexpr Shader::ProductShader TaaProgram(bool history, bool reactive) noexcept
+    {
+        using Shader::ProductShader;
+        return history ? (reactive ? ProductShader::TaaResolveReactive : ProductShader::TaaResolve) :
+            (reactive ? ProductShader::TaaPrimeReactive : ProductShader::TaaPrime);
+    }
+
+    /// @brief 从 Taa 接口的纹理槽选出本角色需要的项. 槽 0 总是当前色, 槽 2 随透明标记启用.
+    /// @pre role 是四个全屏 TAA 程序之一, slot 来自该接口的纹理声明.
+    [[nodiscard]] constexpr bool TaaTextureActive(Shader::ProductShader role, std::uint32_t slot) noexcept
+    {
+        using Shader::ProductShader;
+        const bool history = role >= ProductShader::TaaResolve;
+        const bool reactive = role == ProductShader::TaaPrimeReactive || role == ProductShader::TaaResolveReactive;
+        return slot == 0 || (slot == 2 ? reactive : history);
+    }
 
     [[nodiscard]] constexpr Shader::ProductShader HierarchyBaseRole(bool gbuffer) noexcept
     {

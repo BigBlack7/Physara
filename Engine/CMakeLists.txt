@@ -36,6 +36,7 @@ physara_add_shader_interface(ForwardDisplay Shader/Interface/ForwardDisplay.json
 physara_add_shader_interface(ForwardSky Shader/Interface/ForwardSky.json)
 physara_add_shader_interface(DisplayPost Shader/Interface/DisplayPost.json)
 physara_add_shader_interface(HeightFog Shader/Interface/HeightFog.json)
+physara_add_shader_interface(Taa Shader/Interface/Taa.json)
 physara_add_shader_interface(SurfacePreview Shader/Interface/SurfacePreview.json)
 physara_add_shader_program(StaticForward StaticForward ../Shaders/Passes/Forward/StaticForward.json ../Shaders PRODUCT)
 # 核心表面共用现有顶点和材质 ABI, 片元入口写四个固定类型附件.
@@ -134,6 +135,25 @@ foreach(program DisplayColorGrading DisplayFxaa DisplayScale)
 endforeach()
 # 高度雾独立生成 ABI, 只在物理颜色需要时准备原生程序.
 physara_add_shader_program(HeightFog HeightFog ../Shaders/PostProcess/HeightFog.json ../Shaders PRODUCT)
+# TAA 冷帧不绑定历史. 活跃透明通过基础材质包派生的整数第二输出来报失效.
+set(taaPrograms TaaPrime TaaPrimeReactive TaaResolve TaaResolveReactive)
+foreach(program IN LISTS taaPrograms)
+    physara_add_shader_program(${program} Taa ../Shaders/PostProcess/TaaPrime.json ../Shaders PRODUCT)
+endforeach()
+set(taaMarkerSource "${CMAKE_CURRENT_SOURCE_DIR}/Shader/TaaMarkerPrograms.inc")
+# 枚举与包 target 共用这份透明角色清单. 清单增删会重新配置, 随后由各包规则追踪自己的 Shader 依赖.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${taaMarkerSource}")
+file(STRINGS "${taaMarkerSource}" taaMarkerRows REGEX "^PHYSARA_TAA_MARKED")
+foreach(row IN LISTS taaMarkerRows)
+    string(REGEX MATCH "^PHYSARA_TAA_MARKED[(]([A-Za-z]+)[)]$" entry "${row}")
+    if(NOT entry)
+        message(FATAL_ERROR "Invalid TAA transparent product entry: ${row}")
+    endif()
+    set(baseProgram "${CMAKE_MATCH_1}")
+    set(program "${baseProgram}TaaMarker")
+    physara_add_shader_program(${program} StaticForward ../Shaders/Passes/Forward/${baseProgram}.json ../Shaders PRODUCT)
+    list(APPEND taaPrograms ${program})
+endforeach()
 # 表面诊断按深度或混合颜色类型准备原生配方, 共用一张普通 UI 颜色目标.
 set(surfacePreviewPrograms SurfaceDepthPreview SurfaceGBufferPreview)
 foreach(program IN LISTS surfacePreviewPrograms)
@@ -224,6 +244,7 @@ add_library(PhysaraRenderer STATIC
     Renderer/PostProcess/ColorLut.hpp Renderer/PostProcess/ColorLut.cpp
     Renderer/PostProcess/Display.hpp Renderer/PostProcess/Display.cpp
     Renderer/PostProcess/HeightFog.hpp Renderer/PostProcess/HeightFog.cpp
+    Renderer/PostProcess/Taa.hpp Renderer/PostProcess/Taa.cpp
     Renderer/Paths/Forward.hpp Renderer/Paths/Forward.cpp
     Renderer/Paths/ForwardShaderKeys.hpp Renderer/Paths/ForwardShaderPreparation.cpp
     Renderer/Paths/SurfacePreview.cpp
@@ -234,7 +255,7 @@ target_link_libraries(PhysaraRenderer PUBLIC PhysaraCore PhysaraScene PhysaraRHI
 target_include_directories(PhysaraRenderer PRIVATE "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>")
 add_dependencies(PhysaraRenderer PhysaraShaderInterfaceStaticForward PhysaraShaderInterfaceForwardDisplay
     PhysaraShaderInterfaceForwardSky PhysaraShaderInterfaceDisplayPost PhysaraShaderInterfaceSurfacePreview
-    PhysaraShaderInterfaceScreenSpace PhysaraShaderInterfaceHeightFog)
+    PhysaraShaderInterfaceScreenSpace PhysaraShaderInterfaceHeightFog PhysaraShaderInterfaceTaa)
 target_compile_features(PhysaraRenderer PUBLIC cxx_std_20)
 set_target_properties(PhysaraRenderer PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(PhysaraRenderer PRIVATE /W4 /WX /utf-8 /permissive-)
@@ -247,7 +268,7 @@ set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_ANISOTROPY_PROGRAMS "${anis
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_IRIDESCENCE_PROGRAMS "${iridescencePrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_REFRACTION_PROGRAMS "${refractionPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SCREEN_PROGRAMS
-    "${screenSurfacePrograms};${screenImagePrograms};HeightFog;${aoColorPrograms};${contactColorPrograms};${reflectionColorPrograms}")
+    "${screenSurfacePrograms};${screenImagePrograms};HeightFog;${aoColorPrograms};${contactColorPrograms};${reflectionColorPrograms};${taaPrograms}")
 foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth ForwardDisplay StaticForwardPhysical StaticForwardIbl ForwardSky
         DisplayColorGrading DisplayFxaa DisplayScale StaticShadowDepth StaticCascadePreview
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
@@ -255,7 +276,7 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
         ${surfacePreviewPrograms} ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
          ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms} ${aoColorPrograms}
-         ${contactColorPrograms} ${reflectionColorPrograms} HeightFog)
+         ${contactColorPrograms} ${reflectionColorPrograms} HeightFog ${taaPrograms})
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_PACKAGE" "${${program}Package}")
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_TARGET" "${${program}PackageTarget}")
 endforeach()

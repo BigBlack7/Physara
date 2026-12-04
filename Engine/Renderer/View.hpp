@@ -68,7 +68,17 @@ namespace Physara::Renderer
     enum class AntiAliasing : std::uint8_t
     {
         None,
-        Fxaa
+        Fxaa,
+        Taa
+    };
+
+    inline constexpr std::uint8_t TaaSampleCount = 16;
+
+    /// @brief 成功 TAA 帧采用的环内相位及前驱票据. 相位 0 对应 Halton(2,3) 的第 1 个样本.
+    struct TaaReceipt
+    {
+        std::uint8_t sample{};
+        std::uint64_t predecessor{}; ///< 零表示仅重建当前采样.
     };
 
     /// @brief 体积透射质量请求. RGB 在合格的体积 Draw 内使用有限的三波段近似.
@@ -662,11 +672,12 @@ namespace Physara::Renderer
     enum class CompositeDepthSource : std::uint8_t { Opaque, Refraction };
 
     /// @brief 和合成 HDR、代表性 raw D32 同次生产的深度解释.
-    /// 几何覆盖来自该 HDR 的 alpha 和有效矩形. 活跃透明阶段只提供图级不确定性.
+    /// 几何覆盖来自该 HDR 的 alpha 和有效矩形. TAA 计划同时声明同一栅格的透明失效.
     struct CompositeDepthInfo
     {
         CompositeDepthSource source = CompositeDepthSource::Opaque;
         bool transparentReprojectionUnknown{}; ///< 有透明绘制且缺少逐像素标记时为真, 不指示具体像素是否被覆盖.
+        bool hasReactiveMask{}; ///< 实际透明贡献由本轮附属整数颜色版本解释.
     };
 
     /// @brief 一代场景预览的身份, 相机与模式. 候选携带准备值, View 接受后才成为已渲染记录.
@@ -696,6 +707,7 @@ namespace Physara::Renderer
         ReflectionReceipt reflections;
         std::optional<CompositeDepthInfo> compositeDepth; ///< 合成实际生产的深度解释, 随匹配的颜色确认.
         HeightFogState heightFog = HeightFogState::Off;
+        std::optional<TaaReceipt> taa; ///< 仅在同笔 TAA 颜色与历史对发布后有值.
     };
 
     /// @brief 最近正常物理结果的雾状态与其成功票据, 独立于当前画面和请求.
@@ -713,6 +725,31 @@ namespace Physara::Renderer
         Scene::HeightFogMedium medium;
         std::array<char, 64> program;
         bool operator==(const HeightFogProduction &) const = default;
+    };
+
+    /// @brief 稳定 HDR 解析所需的本路生产配方. 各屏幕效果取存活图的实际配置.
+    struct TaaProfile
+    {
+        ViewHistoryInputs inputs; ///< 静态内容代含环境源和创作设置. 受光 Draw 的可见性由逐像素历史判定处理.
+        OpaquePath path{};
+        std::optional<AmbientOcclusionSettings> ao;
+        std::optional<ContactShadowSelection> contact;
+        ReflectionQuality reflection = ReflectionQuality::Off;
+        std::optional<HeightFogProduction> fog;
+        DispersionQuality dispersion = DispersionQuality::Rgb;
+        bool usesDispersion{};
+    };
+
+    /// @brief 同笔成功 TAA 的稳定 HDR, jittered 代表性 D32 及两种坐标的可靠性标记.
+    /// 槽内图声明先封存配方和相机, 接受时才填入保留引用和非零票据.
+    struct TaaHistory
+    {
+        TaaProfile profile;
+        CameraSnapshot camera;
+        std::bitset<Shader::ProductShaderCount> producers;
+        std::uint64_t shaderGeneration{}, submission{};
+        TaaReceipt receipt;
+        GraphRetainedResource color, depth, validity;
     };
 
     /// @brief 最近一次成功诊断的身份. 普通画面替换颜色后仍可显示这次诊断的记录.
@@ -884,6 +921,10 @@ namespace Physara::Renderer
         /// @brief 最近接受的完整反射对. 切换文档后仍可能来自先前 Scene, 可按其身份和票据追溯.
         /// 本轮能否读取还取决于冻结的场景, 栅格和实际生产配方.
         [[nodiscard]] const std::optional<ReflectionHistory> &LastReflectionHistory() const noexcept { return m_ReflectionHistory; }
+        /// @brief 最近的完整稳定 HDR 配对. 消费者须按本图实际生产输入核对取样资格.
+        [[nodiscard]] const std::optional<TaaHistory> &LastTaaHistory() const noexcept { return m_TaaHistory; }
+        /// @brief 根据本 View 上次成功 TAA 得到本次候选相位. 失败重试使用同一相位.
+        [[nodiscard]] std::uint8_t NextTaaSample() const noexcept;
         /// @brief 按生产 Scene 查询最近一次普通提交的反射回执. 文档切换与诊断保留此记录.
         /// 借用持续到下一次普通计划获接受. 查询回执不授予当前 Scene 取样资格.
         /// @param ticket 仅找到回执时写入其生产票据. 追踪读取的前驱另存于回执内.
@@ -1032,12 +1073,14 @@ namespace Physara::Renderer
         /// @param reflection 建史或追踪时传入本路透明前的成对出口. Runtime 按图版本和读范围取对,
         /// View 再核对候选身份与两项生产票据, 随普通显示色一同发布.
         /// @param compositeDepth Runtime 传入同一合成颜色的深度解释. 测试图和无合成出口的调用为空.
+        /// @param taa 实际 TAA 解析的同笔颜色、深度、有效性出口与相机. 随实际显示色一起发布.
         /// @note 比例、相机或场景候选携带的持久请求代过期时保留原状态. 旧代由原 RHI 包保活.
         /// @return true 表示输出和有效设置已发布, false 表示候选无资格且原状态保留.
         [[nodiscard]] bool Publish(PreparedViewOutput &&outputs, const RHI::TextureHandle &acceptedTexture,
                                    const GraphRetainedResource &retained = {}, std::uint64_t ticket = 0,
                                    const ReflectionHistory *reflection = nullptr,
-                                   const CompositeDepthInfo *compositeDepth = nullptr) noexcept;
+                                   const CompositeDepthInfo *compositeDepth = nullptr,
+                                   const TaaHistory *taa = nullptr) noexcept;
 
     private:
         friend class ViewWork;
@@ -1100,6 +1143,7 @@ namespace Physara::Renderer
         std::optional<ViewOutput> m_Accepted;
         std::optional<RenderedScene> m_RenderedScene;
         std::optional<ReflectionHistory> m_ReflectionHistory;
+        std::optional<TaaHistory> m_TaaHistory;
         std::optional<RenderedHeightFog> m_RenderedHeightFog;
         struct LitLayerFrame
         {

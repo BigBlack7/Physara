@@ -7,7 +7,16 @@
 // 输入 RGB 已完成当前预览或受光求值. BLEND 在输出处预乘一次, 源 A 供混合器计算目的 RGB 的权重.
 vec4 EncodeColor(vec3 color, float coverage)
 {
-    if (PHYSARA_FORWARD_MATERIAL.alphaMode == AlphaModeBlend)
+    bool blend = PHYSARA_FORWARD_MATERIAL.alphaMode == AlphaModeBlend;
+#ifdef PHYSARA_TAA_MARKER
+    // 零覆盖的 BLEND 无颜色贡献, 也不能覆盖前序透明片元已写入的整数标记.
+    if (blend && !(coverage > 0.0))
+    {
+        discard;
+    }
+    outFlags = 1u;
+#endif
+    if (blend)
     {
         return vec4(color * coverage, coverage);
     }

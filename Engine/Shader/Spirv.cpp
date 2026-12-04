@@ -681,7 +681,9 @@ namespace Physara::Shader
         auto inputs = ReflectIo(compiler, active.stage_inputs, schema, module.stage, true);
         auto outputs = ReflectIo(compiler, active.stage_outputs, schema, module.stage, false);
         const auto *program = FindProductProgram(product);
-        auto bufferMemberReads = module.stage == Stage::Fragment && program && IsVolumeProgram(program->key.role) ?
+        // 透明标记派生仍采用同一体积路径, 其色散成员也必须经过片元输出依赖检查.
+        auto bufferMemberReads = module.stage == Stage::Fragment && program &&
+            IsVolumeProgram(BaseOpaqueColor(program->key.role)) ?
             compiler.ReadBufferMembers(module.words, active) : std::vector<BufferMemberRead>{};
         // 合并分析会生成临时变量, 因此在采集原始 IO 和资源后执行. 配对由实际入口的 IR 决定.
         std::vector<SampledPair> sampledPairs;

@@ -1,0 +1,15 @@
+// 仅普通 Physical Lighting 的排序 BLEND 和折射有逐像素标记消费者.
+PHYSARA_TAA_MARKED(StaticForwardPhysical)
+PHYSARA_TAA_MARKED(StaticForwardIbl)
+PHYSARA_TAA_MARKED(StaticForwardPhysicalShadows)
+PHYSARA_TAA_MARKED(StaticForwardIblShadows)
+PHYSARA_TAA_MARKED(StaticForwardRefractivePhysical)
+PHYSARA_TAA_MARKED(StaticForwardRefractiveIbl)
+PHYSARA_TAA_MARKED(StaticForwardRefractivePhysicalShadows)
+PHYSARA_TAA_MARKED(StaticForwardRefractiveIblShadows)
+PHYSARA_TAA_MARKED(StaticForwardVolumePhysical)
+PHYSARA_TAA_MARKED(StaticForwardVolumeIbl)
+PHYSARA_TAA_MARKED(StaticForwardVolumePhysicalShadows)
+PHYSARA_TAA_MARKED(StaticForwardVolumeIblShadows)
+// 只有 Unlit Draw 的物理预览复用无灯表的基础材质程序.
+PHYSARA_TAA_MARKED(StaticForward)

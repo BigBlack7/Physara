@@ -24,7 +24,7 @@
 
 v1 `mainView.requested.physicalCamera` SHALL 为可省略的物理请求对象。缺少对象时 SHALL 使用与新建主 View 相同的物理缺省值。对象存在时 SHALL 要求完整的有限数值字段 `fNumber`、`shutterSeconds`、`iso`、`exposureCompensationEv`、`sensorHeightMeters`、`navigationFocalLengthMeters` 和 `focusDistanceMeters`，且通过 View 的物理请求校验。保存 SHALL 写入已接受的完整请求。派生 FOV、EV100、预曝光和最后渲染值 SHALL 从其所属运行期状态获得。
 
-v1 `mainView.requested.antiAliasing` SHALL 是可省略的字符串，支持 `none` 和 `fxaa`，缺省为新建主 View 的 None。保存 SHALL 捕获有效请求的值，允许省略缺省的 `none`。显式未知值、`null` 或类型不符 SHALL 定位到该字段并拒绝整个 Open 候选。显示 profile、实际 AA 和渲染及输出像素布局 SHALL 从当前准备与成功接受的帧获得。
+v1 `mainView.requested.antiAliasing` SHALL 是可省略的字符串，支持 `none`、`fxaa` 和 `taa`，缺省为新建主 View 的 None。保存 SHALL 捕获有效请求的值，允许省略缺省的 `none`。显式未知值、`null` 或类型不符 SHALL 定位到该字段并拒绝整个 Open 候选。显示 profile、实际 AA 和渲染及输出像素布局 SHALL 从当前准备与成功接受的帧获得。
 
 v1 `mainView.requested.opaquePath` SHALL 是可省略的字符串，支持 `forward`、`forward-plus` 和 `deferred`，缺省为新建主 View 的 Forward。保存 SHALL 捕获已接受的路径请求，允许省略缺省的 `forward`。显式未知值、`null` 或类型不符 SHALL 定位到该字段并拒绝整个 Open 候选。打开成功时 SHALL 随完整文档恢复请求，实际有效路径由随后匹配的正常受光输出确认。
 
@@ -84,6 +84,11 @@ v1 `mainView.requested.dispersionQuality` SHALL 是可省略的字符串，支�
 
 - **WHEN** 用户打开省略色散质量字段的旧 v1 文档，选择 Single IOR 后在新帧仍待确认时保存并重开，另有文件以未知质量值或 null 恢复 View
 - **THEN** 首次打开恢复 RGB 缺省，重开恢复已捕获的 Single IOR 请求，匹配的正常帧随后确认有效质量。非法文件在该字段报告原因，活动 Scene、文档路径、View 请求和既有接受记录继续有效
+
+#### Scenario: Restore the TAA request independently of its accepted history
+
+- **WHEN** 主 View 在实际 TAA 尚未确认时保存合法的 TAA 请求，随后关闭并打开该 v1 文件
+- **THEN** `mainView.requested.antiAliasing` 恢复为 `taa`，运行期有效值与历史从新场景的匹配正常结果取得，首个 TAA 提交重建当前色并建立自己的配对。
 
 ### Requirement: Validate the document format before restoration
 

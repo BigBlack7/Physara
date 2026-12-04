@@ -157,9 +157,9 @@ View SHALL 持有独立的会话诊断选择，初始使用普通画面。选择
 
 ### Requirement: Resolve the supported configuration for each opaque strategy
 
-View 准备 SHALL 依据当前路径、预览、单样本 profile 及实际图资源用途解析可运行配置。Forward、Forward+ 和 Deferred 的 Physical Lighting SHALL 在满足设备及布局条件时提供单样本 None 和 FXAA，经同一显示合同交付。Direct Lighting SHALL 在三路径沿用 LinearClamp/None，保留合法 AA 请求。材质预览、测试图及实际阴影诊断 SHALL 保留各自的输出语义和适用提示，受光策略的请求继续有效。显式组合 Deferred 受光与有效阴影诊断的单个输出请求 SHALL 按现有不兼容合同拒绝。
+View 准备 SHALL 依据当前路径、预览、单样本 profile 及实际图资源用途解析可运行配置。Forward、Forward+ 和 Deferred 的 Physical Lighting SHALL 在满足设备及布局条件时提供单样本 None、FXAA 和 1:1 TAA，经同一显示合同交付。Direct Lighting SHALL 在三路径沿用 LinearClamp/None，保留合法 AA 请求。材质预览、测试图及实际阴影诊断 SHALL 保留各自的输出语义和适用提示，受光策略的请求继续有效。显式组合 Deferred 受光与有效阴影诊断的单个输出请求 SHALL 按现有不兼容合同拒绝。
 
-当前基线 SHALL 只承诺单样本。Deferred+MSAA 的能力 SHALL 为 false，TAA SHALL 保持未启用。屏幕 AO 和反射各自关闭时 SHALL 分别提供单位可见性与零反射权重；获准的透视 Physical Lighting 可独立于 None/FXAA 消费其反射输入。材质 AO 和已有环境照明仍按受光合同消费。设备格式、深度读取、附件范围或预算等无法满足候选的实际需求时 SHALL 报告被拒的配置及原因，保留合法请求。路径切换 SHALL 保留兼容的 AA 设置，无法支持的组合 SHALL 有明确失败结果。
+当前基线 SHALL 只承诺单样本。Deferred+MSAA 的能力 SHALL 为 false。有限和无限远透视及正交的常规物理渲染 SHALL 依据各自的投影合同准入 TAA。屏幕 AO 和反射各自关闭时 SHALL 分别提供单位可见性与零反射权重；获准的透视 Physical Lighting 可独立于 AA 消费其反射输入。材质 AO 和已有环境照明仍按受光合同消费。设备格式、深度读取、附件范围或预算等无法满足候选的实际需求时 SHALL 报告被拒的配置及原因，保留合法请求。路径切换 SHALL 保留兼容的 AA 设置，无法支持的组合 SHALL 有明确失败结果。
 
 #### Scenario: Resolve the actual AA for the selected lighting preview
 
@@ -169,7 +169,7 @@ View 准备 SHALL 依据当前路径、预览、单样本 profile 及实际图�
 #### Scenario: Expose the single-sample profile and a concrete compatibility failure
 
 - **WHEN** 检查当前策略的能力，同时一个带合法 None 或 FXAA 请求的 View 的 Deferred 候选超出附件能力而同输入的 Forward 仍可执行
-- **THEN** 当前基线显示 Deferred+MSAA 不支持且 TAA 未启用。Deferred 候选报告对应的附件限制，合法路径与 AA 请求可读取，已接受的 Forward 状态和真实画质可从自己的正常帧确认
+- **THEN** 当前基线显示 Deferred+MSAA 不支持。Deferred 候选报告对应的附件限制，合法路径与 AA 请求可读取，已接受的 Forward 状态和真实画质可从自己的正常帧确认
 
 ### Requirement: Assemble one complete opaque subgraph from live demand
 
@@ -272,7 +272,7 @@ BLEND 所需准备未就绪时 SHALL 按现有计划状态报告原因。可执�
 
 历史资格 SHALL 根据该 View 最近一次有效普通场景提交以及本轮实际生产合同按角色确定。共用的比较 SHALL 覆盖 View 和 Scene 身份、静态内容版本、相机身份和明确的 cut、实际投影、渲染与输出布局、路径、格式／样本、相关 ABI 及语义输入版本。连续相机位姿、曝光、逐帧抖动、物理池槽轮转及未参与本角色生产的 Shader 换代在生产合同兼容时 SHALL 保持历史资格。有效历史辐亮度 SHALL 以当前预曝光除以前次生产时的预曝光换算一次。
 
-每个角色 SHALL 只按到达其导出点的实际生产设置与输入决定资格。AO、接触阴影、阴影或 SSR 的有效配置改变角色的生产内容时，系统 SHALL 为受影响的角色重新建立历史。下游专用设置或程序变化 SHALL 保留仍然兼容的上游历史。当前 None／FXAA 配置在有实际 SSR 消费者时 SHALL 使用本 View 的成对透明前 `ReflectionHdr`。无时域需求的配置继续以已接受的场景记录表达生产身份。
+每个角色 SHALL 只按到达其导出点的实际生产设置与输入决定资格。AO、接触阴影、阴影或 SSR 的有效配置改变角色的生产内容时，系统 SHALL 为受影响的角色重新建立历史。有效的透明、雾和 TAA 解析配方共同决定 `TaaHdr` 的生产身份。下游专用设置或程序变化 SHALL 保留仍然兼容的上游历史。活跃的 SSR 消费者 SHALL 使用本 View 的成对透明前 `ReflectionHdr`，其历史资格独立于 TAA 开关与解析。无时域需求的配置继续以已接受的场景记录表达生产身份。
 
 不兼容的候选 SHALL 从没有该角色历史输入的状态开始。新 Scene 的请求只可访问其自身的历史资格。各已启用角色的颜色、配对 raw 深度、实际图像栅格与覆盖、生产相机、抖动、曝光、配置及非零票据 SHALL 随匹配的普通场景结果一起确认。需要导出的成员全部匹配本次颜色的 View、角色、场景、生产图版本和票据时，才可发布相应历史。成功接受关闭该角色的普通计划时 SHALL 解除旧角色的后续取样资格。
 
@@ -427,7 +427,7 @@ Forward、Forward+ 与 Deferred SHALL 在匹配的单样本受光配置下，对
 
 折射背景、独立后段深度和实际采样输入 SHALL 随当轮活跃消费者准入。无折射的合成深度 SHALL 直接使用已有 D32 版本。独占的背景需求仅由实际声明的消费者驱动，原有显式采样请求仍可独立使用背景。编译、准备、执行或提交未满足当前计划时，候选 SHALL 沿用现有失败原因和回退逻辑，上一可读输出保持其原身份。已发工作与受保留资源 SHALL 由实际图引用和票据保护至安全退休。
 
-当前 None/FXAA 的接受记录 SHALL 表达合成的实际生产身份及相应的现有历史兼容性。按同一实际生产合同接受的连续相机位姿或曝光变化 SHALL 保持相应兼容性。已接受的静态内容或不兼容生产变化 SHALL 按受影响 View 的新记录重新结算。后续时域图资源 SHALL 由其实际消费者请求。
+各正常单样本配置的接受记录 SHALL 表达合成的实际生产身份及对应角色的历史兼容性。按同一实际生产合同接受的连续相机位姿或曝光变化 SHALL 保持相应兼容性。已接受的静态内容或不兼容生产变化 SHALL 按受影响 View 的新记录重新结算。TAA 解析从实际时域前 HDR 及其代表性深度交付独立的稳定颜色角色。时域图资源 SHALL 由其实际消费者请求。
 
 #### Scenario: Preserve a peer and an old output while composite resources change
 
@@ -561,3 +561,24 @@ View SHALL 独立持有 Off、Low 或 High 的合法请求，新 View 缺省 Off
 
 - **WHEN** 同一已打开 Scene 的雾消光或高度参数经有效领域编辑后，两个 View 再次分别接受正常物理帧
 - **THEN** 两路的静态内容身份采用新版本，依该 Scene 的保守规则重新取得普通与反射的历史资格。介质与请求各自依所属 owner 保留。
+
+### Requirement: Admit and publish a per-view TAA sample and history
+
+实际采用 TAA 的普通颜色候选 SHALL 使用本 View 的 Halton(2,3) 16 样本环。序列起于首次启用的成功采样，只在本 View 接受匹配的 TAA 场景提交时推进。稳定裁剪、阴影拟合和图像交互使用各自的稳定投影，当前场景采样使用带本次偏移的生产投影。普通 None、FXAA 及诊断输出 SHALL 使用零时域抖动。设备、Shader、当前图资源及预算须满足本次 TAA 计划。准备失败 SHALL 保留合法请求和最后确认的输出身份，报告具体原因。获接受的输出 SHALL 标明实际采用的 AA 计划。只在实际有效的 TAA 计划中分配、声明或保留新的 TAA 专用图资源。
+
+每笔成功 TAA SHALL 在同一 View 与场景票据下交付稳定 `TaaHdr`、当前合成 raw D32、历史覆盖与透明可靠性、实际生产相机、两种栅格、jitter 和预曝光。View SHALL 原子检查各图版本与接受身份，发布同笔配对并区别只重建当前颜色与有相容前驱这两种状态。普通输出确认关闭 TAA 时，旧角色 SHALL 解除取样资格。没有本 View 的普通接受结果时保持既有回执，资源释放遵循图保留引用和实际完成票据。`ReflectionHdr` SHALL 继续在透明前独立确认，符合相同 raw 深度版本时双方可共享只读 D32。
+
+#### Scenario: Consume the corresponding accepted sample from each view
+
+- **WHEN** 两个 View 在同一提交获接受但相机和栅格不同，随后主 View 遇到图失败或仅有安全 UI，离屏 View 独自提交，再恢复主 View
+- **THEN** 离屏 View 仅推进自己的序列和历史，主 View 恢复使用它自己的下一样本，失败尝试未推进或拼接其他 View 的成员。成功恢复只读自己的相容前驱并发布同笔的下一组出口。
+
+#### Scenario: Prime when the temporal producer changes and preserve independent reflection
+
+- **WHEN** 已有两种历史的 View 保持合法配置连续移动及调整曝光，然后先切换有效雾或 TAA 解析程序，再切换实际路径或明确 camera cut，最后正常接受关闭 TAA
+- **THEN** 连续相机与曝光变化可接续。每次不兼容生产只从对应角色新建历史。雾与 TAA 专有变化保持兼容的反射历史。关闭后的新图只保留其余实际读者所需的出口，从关闭恢复的首个 TAA 提交重新建史。
+
+#### Scenario: Preserve accepted quality when a temporal candidate cannot be prepared
+
+- **WHEN** 当前已有正常输出，用户请求 TAA，匹配的管线未就绪或本轮所需的附件和图存储超限，而另一路仍可提交
+- **THEN** 本路显示其最新请求、实际等待或拒绝原因以及先前确认的配置，另一 View 独立提交。条件满足后只有实际执行 TAA 且匹配当前请求的普通提交才确认 TAA、当前样本及配对历史。

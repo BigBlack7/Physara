@@ -86,7 +86,7 @@
 <a id="dev-d15"></a>
 ## D15 · 完成时域、镜头和显示链
 
-**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 和 [D15-T02](#d15-t02) 已验收并归档，当前工作包为 [D15-T03](#d15-t03)。
+**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01)、[D15-T02](#d15-t02) 和 [D15-T03](#d15-t03) 已验收并归档，当前工作包为 [D15-T04](#d15-t04)。
 
 **阶段目标：** 把 HDR 合成、基础高度雾、TAA、物理 DoF、Bloom 和完整显示设置组织为唯一后处理链。
 
@@ -127,10 +127,12 @@
 
 **职责位置：** Renderer/PostProcess、Shaders/PostProcess、View。**前置：** [D15-T01](#d15-t01)、[D15-T02](#d15-t02)。**架构依据：** [9.2](../Architecture.md#taa)、[9.1](../Architecture.md#temporal-contract)、[6.1](../Architecture.md#paths)。
 
-- [ ] 实现 jitter 序列与投影、重建/重投影、深度 disocclusion、neighborhood clamp 和历史权重。
-- [ ] 建立独立的 TaaHdr 及成对历史深度，相机/曝光/jitter 与颜色来自同次成功提交；静态内容改变时失效历史，纯相机移动保留重投影资格，历史在 DoF/Bloom 前导出。
-- [ ] 接入当前透明的代表性深度与 reactive/invalidity、曝光重标定及无效退路，不增加逐对象 motion/前态；多层透明无法精确对应单层深度时保守降低历史权重。
-- [ ] 以静态细节、camera cut、相机移动/透明、曝光和路径切换序列检查 ghosting、抖动与收敛，给出允许误差。
+2026-12-04 已验收并归档。 [add-hdr-taa](../../openspec/changes/archive/2026-12-04-add-hdr-taa/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-04-add-hdr-taa/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-04-add-hdr-taa/tasks.md#archive-closeout)
+
+- [x] 实现 jitter 序列与投影、重建/重投影、深度 disocclusion、neighborhood clamp 和历史权重。
+- [x] 建立独立的 TaaHdr 及成对历史深度，相机/曝光/jitter 与颜色来自同次成功提交；静态内容改变时失效历史，纯相机移动保留重投影资格，历史在 DoF/Bloom 前导出。
+- [x] 接入当前透明的代表性深度与 reactive/invalidity、曝光重标定及无效退路，不增加逐对象 motion/前态；多层透明无法精确对应单层深度时保守降低历史权重。
+- [x] 以静态细节、camera cut、相机移动/透明、曝光和路径切换序列检查 ghosting、抖动与收敛，给出允许误差。
 
 **完成条件：** TAA 是三路径共同后处理，ReflectionHdr 与 TaaHdr 保持各自固定生产点。
 

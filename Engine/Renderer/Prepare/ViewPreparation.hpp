@@ -83,6 +83,8 @@ namespace Physara::Renderer
         HeightFogQuality requestedHeightFog = HeightFogQuality::Off; ///< 选择从同一冻结场景取雾介质.
         ViewLayouts layouts; ///< 同一相机的两次像素适配. 裁剪和抖动使用 render, 场景显示与命中使用 display.
         std::optional<ReflectionHistory> reflectionHistory; ///< 本次准备持有同 View 同 Scene 的旧出口, 绘制规划决定能否读取.
+        std::optional<std::uint8_t> taaSample; ///< 此候选的 Halton 相位. 诊断及空间 AA 为空.
+        std::optional<TaaHistory> taaHistory; ///< 暂持本 View 同场景的旧出口. 最终图选定上游效果后再判定能否读取.
         bool previousColorUsedAo{}, previousColorUsedContact{}; ///< 同场景上次颜色的组合, 用于无历史时预备 SSR 程序.
         SceneFrame scene;
         std::span<const std::uint32_t> primitives;

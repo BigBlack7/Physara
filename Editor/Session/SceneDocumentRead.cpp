@@ -809,9 +809,13 @@ namespace Physara::Editor::Detail
             {
                 view.antiAliasing = Renderer::AntiAliasing::Fxaa;
             }
+            else if (value == "taa")
+            {
+                view.antiAliasing = Renderer::AntiAliasing::Taa;
+            }
             else if (value != "none")
             {
-                aa->Error("Expected none or fxaa");
+                aa->Error("Expected none, fxaa or taa");
             }
         }
         // 旧 v1 的缺省值来自 ViewDocumentRequests. 显式字段的类型和值在原 JSON 路径上报错.

@@ -1343,18 +1343,30 @@ namespace Physara::Renderer::Detail
                                draw.color);
     }
 
-    /// @brief 透明后段在三条路径上使用同一全灯程序与独立的混合状态.
+    /// @brief 三条路径共用排序混合的全灯配方. 采用 TAA 时选择同时写整数标记的片元程序.
     static ShaderPipelineRequest BlendShader(const ForwardFrameData &frame, const DrawRecord &draw) noexcept
     {
-        return GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, SurfacePhase::AlphaBlend,
-                               FullListProgram(frame.environment.program), draw.color);
+        auto key = GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, SurfacePhase::AlphaBlend,
+                                   FullListProgram(frame.environment.program), draw.color);
+        if (frame.taaSample)
+        {
+            key.role = Shader::TaaMarkerProgram(key.role);
+            assert(key.role != Shader::ProductShader::Count);
+        }
+        return key;
     }
 
     /// @brief 根据批首 Draw 的实际薄壁或体积角色选择全灯程序. 两类批次共享可写的后段 D32.
     static ShaderPipelineRequest RefractionShader(const ForwardFrameData &frame, const DrawRecord &draw) noexcept
     {
-        return GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, SurfacePhase::Combined,
-                               FullListProgram(frame.environment.program), draw.color);
+        auto key = GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided, SurfacePhase::Combined,
+                                   FullListProgram(frame.environment.program), draw.color);
+        if (frame.taaSample)
+        {
+            key.role = Shader::TaaMarkerProgram(key.role);
+            assert(key.role != Shader::ProductShader::Count);
+        }
+        return key;
     }
 
     /// @brief 按批首材质选择表面写入角色. 取余保留布局, 绕序及剔面, 去掉颜色阶段的等深只读状态.

@@ -296,6 +296,10 @@ namespace Physara::Editor::Detail
         {
             mainView["requested"]["antiAliasing"] = "fxaa";
         }
+        else if (view.antiAliasing == Renderer::AntiAliasing::Taa)
+        {
+            mainView["requested"]["antiAliasing"] = "taa";
+        }
         if (view.opaquePath == Renderer::OpaquePath::ForwardPlus)
         {
             mainView["requested"]["opaquePath"] = "forward-plus";
