@@ -488,6 +488,7 @@ namespace Physara::Renderer
                             .requestedContactShadows = document.contactShadows,
                             .requestedReflections = document.screenSpaceReflections,
                             .requestedHeightFog = document.heightFog,
+                            .requestedDepthOfField = document.depthOfField,
                             .shadowSource = {.policy = {view.RequestedShadows(), shadowLimits}},
                             .shadowDiagnostic = view.RequestedShadowDiagnostic(),
                             .froxelStatus = listsRequest ? FroxelStatus::ViewUnavailable : FroxelStatus::NotRequested};

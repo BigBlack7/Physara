@@ -86,7 +86,7 @@
 <a id="dev-d15"></a>
 ## D15 · 完成时域、镜头和显示链
 
-**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01)、[D15-T02](#d15-t02) 和 [D15-T03](#d15-t03) 已验收并归档，当前工作包为 [D15-T04](#d15-t04)。
+**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 至 [D15-T04](#d15-t04) 已验收并归档，当前工作包为 [D15-T05](#d15-t05)。
 
 **阶段目标：** 把 HDR 合成、基础高度雾、TAA、物理 DoF、Bloom 和完整显示设置组织为唯一后处理链。
 
@@ -141,9 +141,11 @@
 
 **职责位置：** Renderer/PostProcess、Shaders/PostProcess、Editor/Panels。**前置：** [D15-T03](#d15-t03)。**架构依据：** [9.3](../Architecture.md#lens-effects)、[4.3](../Architecture.md#camera)。
 
-- [ ] 由传感器、焦距、光圈和对焦距离生成 CoC，统一米/镜头单位、像素尺度与符号。
-- [ ] 实现 CoC/tile、近远景分离、gather/blur/compose 的有限质量方案，资源和用途由图声明。
-- [ ] 验证焦平面、近/远遮挡、亮点和 render scale；基线只对透视相机提供薄透镜 DoF，正交请求显示不支持并保持有效配置可见，参数编辑不改变场景灯光。
+2026-12-06 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-06-add-physical-depth-of-field/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-06-add-physical-depth-of-field/tasks.md#archive-closeout)
+
+- [x] 由传感器、焦距、光圈和对焦距离生成 CoC，统一米/镜头单位、像素尺度与符号。
+- [x] 实现 CoC/tile、近远景分离、gather/blur/compose 的有限质量方案，资源和用途由图声明。
+- [x] 验证焦平面、近/远遮挡、亮点和 render scale；基线只对透视相机提供薄透镜 DoF，正交请求显示不支持并保持有效配置可见，参数编辑不改变场景灯光。
 
 **完成条件：** DoF 位于 TAA 后且不写入 TaaHdr/ReflectionHdr，物理参数对可观察景深有一致影响。
 
@@ -151,6 +153,8 @@
 ### D15-T05 · 实现 HDR Bloom 与亮度语义
 
 **职责位置：** Renderer/PostProcess、Shaders/PostProcess、Editor/Panels。**前置：** [D15-T03](#d15-t03)。**架构依据：** [9.3](../Architecture.md#lens-effects)、[9.4](../Architecture.md#display-output)。
+
+当前工作包，待 OpenSpec 提案。
 
 - [ ] 实现多尺度 downsample/upsample/compose 与质量等级，明确 threshold 的绝对/预曝光域及强度含义。
 - [ ] 把 Bloom 放在正确镜头链位置，不创建 Light、不重复影响表面光照，不把发光材质自动当面积光源。

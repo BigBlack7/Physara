@@ -114,6 +114,14 @@ namespace Physara::Editor::Detail
         Renderer::HeightFogQuality quality;
     };
 
+    /// @brief 在场景与主 View 仍匹配时提交景深请求.
+    struct DepthOfFieldIntent
+    {
+        Scene::SceneId scene;
+        Renderer::ViewId view;
+        Renderer::DepthOfFieldQuality quality;
+    };
+
     /// @brief 接触档位与当前 View 的持久化请求一起提交.
     struct ContactShadowIntent
     {
@@ -147,6 +155,7 @@ namespace Physara::Editor::Detail
         std::optional<ContactShadowIntent> contactShadows;
         std::optional<ReflectionIntent> reflections;
         std::optional<HeightFogIntent> heightFog;
+        std::optional<DepthOfFieldIntent> depthOfField;
         std::optional<Renderer::PreviewMode> preview; ///< 会话内显示意图, 不进入持久化文档或撤销历史.
         std::optional<ShadowSettingsIntent> shadowSettings;
         std::optional<ShadowDiagnosticIntent> shadowDiagnostic;

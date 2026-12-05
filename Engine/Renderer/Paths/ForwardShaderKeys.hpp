@@ -47,7 +47,10 @@ namespace Physara::Renderer::Detail
     inline constexpr std::size_t SurfacePreviewPipelineBase = DeferredPipelineBase + DeferredLightingCount;
     inline constexpr std::size_t SurfacePreviewRoleCount = 2;
     inline constexpr std::size_t ScreenImagePipelineBase = SurfacePreviewPipelineBase + SurfacePreviewRoleCount;
-    inline constexpr std::size_t ScreenImageRoleCount = 17;
+    // 从深度层级到景深合成的全屏角色按产品枚举连续占槽, 后续透明标记角色使用几何配方.
+    inline constexpr auto LastScreenImageRole = Shader::ProductShader::DepthOfFieldComposite;
+    inline constexpr std::size_t ScreenImageRoleCount =
+        std::size_t(LastScreenImageRole) - std::size_t(Shader::ProductShader::ScreenDepthBase) + 1;
     inline constexpr std::uint32_t ScreenAoControlSlot = 1;
     inline constexpr std::uint32_t ScreenContactControlSlot = 2;
     inline constexpr std::uint32_t ScreenReflectionControlSlot = 3;
@@ -131,15 +134,13 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] constexpr bool IsScreenImage(Shader::ProductShader role) noexcept
     {
         return role >= Shader::ProductShader::ScreenDepthBase &&
-            role <= Shader::ProductShader::TaaResolveReactive;
+            role <= LastScreenImageRole;
     }
 
     [[nodiscard]] constexpr std::size_t ScreenImageIndex(Shader::ProductShader role) noexcept
     {
         return std::size_t(role) - std::size_t(Shader::ProductShader::ScreenDepthBase);
     }
-    static_assert(ScreenImageIndex(Shader::ProductShader::TaaResolveReactive) + 1 == ScreenImageRoleCount);
-
     /// @brief TAA 按前驱及透明读项选择活动布局. 冷帧不存在旧色或深度绑定.
     [[nodiscard]] constexpr Shader::ProductShader TaaProgram(bool history, bool reactive) noexcept
     {

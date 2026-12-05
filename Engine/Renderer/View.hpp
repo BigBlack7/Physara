@@ -47,7 +47,7 @@ namespace Physara::Renderer
 
     /// @brief View 拥有的物理相机请求, 供新 View 和省略该对象的 v1 场景共用缺省.
     /// 除补偿为有限档数外, 各字段须有限且为正; View 另检查导航 FOV 和派生 FP32 倍率.
-    /// 三项长度均为米. 对焦距离目前只保存输入, 尚不据此计算景深或限制薄透镜关系.
+    /// 三项长度均为米. 薄透镜关系在实际透视相机确定后, 由景深准备阶段核对.
     struct PhysicalCameraRequest
     {
         static constexpr double DefaultSensorHeightMeters = 0.024;
@@ -102,6 +102,16 @@ namespace Physara::Renderer
         Off, Diagnostic, NoMedium, ZeroDensity, ShaderPending, ShaderUnavailable, InputRange, Analytic
     };
 
+    /// @brief 每 View 的薄透镜景深请求, 由主 View 保存到场景文档.
+    enum class DepthOfFieldQuality : std::uint8_t { Off, Physical };
+
+    /// @brief 已接受图的镜头状态. 只有 Physical 表示显示颜色实际消费景深合成.
+    enum class DepthOfFieldState : std::uint8_t
+    {
+        Off, Diagnostic, Orthographic, InvalidLens, InputRange, FormatUnavailable, AttachmentCapacity,
+        ShaderPending, ShaderUnavailable, Physical
+    };
+
     /// @brief 区分普通颜色未使用反射的原因与实际完成的历史建立或追踪.
     enum class ReflectionState : std::uint8_t
     {
@@ -153,6 +163,7 @@ namespace Physara::Renderer
         ContactShadowQuality contactShadows = ContactShadowQuality::Off;
         ReflectionQuality screenSpaceReflections = ReflectionQuality::Off;
         HeightFogQuality heightFog = HeightFogQuality::Off;
+        DepthOfFieldQuality depthOfField = DepthOfFieldQuality::Off;
 
         bool operator==(const ViewDocumentRequests &) const = default;
     };
@@ -708,6 +719,7 @@ namespace Physara::Renderer
         std::optional<CompositeDepthInfo> compositeDepth; ///< 合成实际生产的深度解释, 随匹配的颜色确认.
         HeightFogState heightFog = HeightFogState::Off;
         std::optional<TaaReceipt> taa; ///< 仅在同笔 TAA 颜色与历史对发布后有值.
+        DepthOfFieldState depthOfField = DepthOfFieldState::Off; ///< 随实际显示色确认, 不参与时域历史.
     };
 
     /// @brief 最近正常物理结果的雾状态与其成功票据, 独立于当前画面和请求.
@@ -1063,6 +1075,8 @@ namespace Physara::Renderer
         /// @pre candidate 持有本 View 的新场景输出. Analytic 须提供已核对存活的雾生产身份.
         void SetPreparedHeightFog(PreparedViewOutput &candidate, HeightFogState state,
                                   const std::optional<HeightFogProduction> &production) const noexcept;
+        /// @brief 在核对本图显示生产后记录镜头状态, 由 Publish 与该 View 的颜色一起确认.
+        void SetPreparedDepthOfField(PreparedViewOutput &candidate, DepthOfFieldState state) const noexcept;
         /// @brief 为本轮缺失的可绘输出记录同一原因, 供设置快照与 UI 占位读取.
         /// @note 已接受的显示色和有效设置仍归 View 持有.
         [[nodiscard]] PreparedViewOutput Unavailable(ViewSettingReason reason) noexcept;

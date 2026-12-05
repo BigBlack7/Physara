@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "DepthOfFieldGather",
+  "interface": "DepthOfField",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    {
+      "stage": "vertex",
+      "source": "Passes/Forward/Display.vert",
+      "entry": "main"
+    },
+    {
+      "stage": "fragment",
+      "source": "PostProcess/DepthOfFieldGather.frag",
+      "entry": "main"
+    }
+  ],
+  "defines": []
+}

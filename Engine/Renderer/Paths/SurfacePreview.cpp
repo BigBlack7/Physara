@@ -118,6 +118,7 @@ namespace Physara::Renderer
         const bool useContact = prepared.contactPlan && !skipContact;
         const bool capture = !skipReflection && frame.RequestsReflectionCapture(0);
         const bool trace = capture && frame.TracesReflections(0, useAo, useContact);
+        const bool dof = frame.DepthOfFieldForGraph(prepared, useAo, useContact, capture, trace) == DepthOfFieldState::Physical;
         if (ao && !useAo)
         {
             const auto reason = aoFallback == AmbientOcclusionReason::None ? prepared.aoReceipt.reason : aoFallback;
@@ -152,7 +153,7 @@ namespace Physara::Renderer
         {
             needs.screen.highestMip = std::max(needs.screen.highestMip.value_or(0), request.mip);
         }
-        // 单路限额计入已选普通颜色, 实际折射, 雾及此预览色. 图池仍按含实际 UI 读者的计划准入.
+        // 预览与主图共用单路额度. 折射, 雾和景深仍按主图的消费计费, 预览按自身读端取得表面.
         const auto display = ResolveDisplaySettings(prepared.source.mode, view.requestedAa);
         if (common)
         {
@@ -165,7 +166,8 @@ namespace Physara::Renderer
         if (const auto failure = CheckPreparedAttachmentBytes(prepared, view.layouts, needs, display,
             {.heightFog = prepared.heightFogControls.has_value(), .surfacePreview = true,
              .ambientOcclusion = useAo, .contactShadows = useContact,
-             .reflectionCapture = capture, .reflectionTrace = trace}))
+             .reflectionCapture = capture, .reflectionTrace = trace,
+             .depthOfField = dof}))
         {
             return ForwardFailure{failure->reason, Core::BoundedText("Surface preview exceeds the View attachment budget")};
         }

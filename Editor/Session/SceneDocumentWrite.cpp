@@ -333,6 +333,10 @@ namespace Physara::Editor::Detail
         {
             mainView["requested"]["heightFog"] = "analytic";
         }
+        if (view.depthOfField == Renderer::DepthOfFieldQuality::Physical)
+        {
+            mainView["requested"]["depthOfField"] = "physical";
+        }
         CountValues(mainView, remaining);
         append("\n],\"mainView\":");
         append(mainView.dump());

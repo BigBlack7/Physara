@@ -156,6 +156,10 @@ namespace Physara::Renderer
         {
             return Core::BoundedText("Invalid mainView.requested.heightFog");
         }
+        if (requests.depthOfField > DepthOfFieldQuality::Physical)
+        {
+            return Core::BoundedText("Invalid mainView.requested.depthOfField");
+        }
         const auto &ao = requests.ambientOcclusion;
         if (ao.quality > AmbientOcclusionQuality::High)
         {
@@ -706,7 +710,8 @@ namespace Physara::Renderer
                 m_Document.ambientOcclusion != update.m_Value.ambientOcclusion ||
                 m_Document.contactShadows != update.m_Value.contactShadows ||
                 m_Document.screenSpaceReflections != update.m_Value.screenSpaceReflections ||
-                m_Document.heightFog != update.m_Value.heightFog)
+                m_Document.heightFog != update.m_Value.heightFog ||
+                m_Document.depthOfField != update.m_Value.depthOfField)
             {
                 m_Reason = ViewSettingReason::SubmissionPending;
             }
@@ -1025,6 +1030,12 @@ namespace Physara::Renderer
         {
             candidate.m_OpaquePlan->heightFog = production;
         }
+    }
+
+    void View::SetPreparedDepthOfField(PreparedViewOutput &candidate, DepthOfFieldState state) const noexcept
+    {
+        assert(candidate.m_Output && candidate.m_Output->scene && !candidate.m_Retained);
+        candidate.m_Output->scene->depthOfField = state;
     }
 
     // 一次填充当前新代的紧密像素. 声明图只借用该区段, 不转移 arena 所有权.

@@ -719,6 +719,13 @@ namespace Physara::Editor
                 requests.heightFog = intent.quality;
                 state.editError = EditMainView(intent.scene, *view, std::move(requests));
             }
+            if (view && workspace.depthOfField && workspace.depthOfField->view == view->Id())
+            {
+                const auto &intent = *workspace.depthOfField;
+                auto requests = view->DocumentRequests();
+                requests.depthOfField = intent.quality;
+                state.editError = EditMainView(intent.scene, *view, std::move(requests));
+            }
             if (view && workspace.contactShadows && workspace.contactShadows->view == view->Id())
             {
                 const auto &intent = *workspace.contactShadows;

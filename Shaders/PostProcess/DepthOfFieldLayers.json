@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "DepthOfFieldLayers",
+  "interface": "DepthOfField",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    {
+      "stage": "vertex",
+      "source": "Passes/Forward/Display.vert",
+      "entry": "main"
+    },
+    {
+      "stage": "fragment",
+      "source": "PostProcess/DepthOfFieldLayers.frag",
+      "entry": "main"
+    }
+  ],
+  "defines": []
+}

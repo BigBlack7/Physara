@@ -788,7 +788,7 @@ namespace Physara::Editor::Detail
         pose.Object({"translation", "rotation"});
         const auto requested = field.Required("requested");
         requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath", "dispersionQuality",
-                          "ambientOcclusion", "contactShadows", "screenSpaceReflections", "heightFog"});
+                          "ambientOcclusion", "contactShadows", "screenSpaceReflections", "heightFog", "depthOfField"});
         const auto camera = field.Required("cameraEntityId");
         Renderer::ViewDocumentRequests view{.cameraPose = ReadPose(pose),
                                             .renderScale = requested.Required("renderScale").Number<float>()};
@@ -881,6 +881,18 @@ namespace Physara::Editor::Detail
             else if (quality != "off")
             {
                 fog->Error("Expected off or analytic");
+            }
+        }
+        if (const auto dof = requested.Optional("depthOfField"))
+        {
+            const auto value = dof->Text();
+            if (value == "physical")
+            {
+                view.depthOfField = Renderer::DepthOfFieldQuality::Physical;
+            }
+            else if (value != "off")
+            {
+                dof->Error("Expected off or physical");
             }
         }
         if (auto error = Renderer::View::ValidateDocumentRequests(view))

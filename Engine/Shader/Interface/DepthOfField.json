@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "name": "DepthOfField",
+  "uintConstants": { "DofTileSize": 8, "DofMaxRadiusPixels": 16 },
+  "blocks": [
+    {
+      "name": "DepthOfFieldControls",
+      "layout": "std140",
+      "fields": [
+        { "name": "renderRect", "type": "uint4" },
+        { "name": "jitterPixels", "type": "float2" },
+        { "name": "focusRaw", "type": "float2" },
+        { "name": "radiusPerRaw", "type": "float32" },
+        { "name": "skyRadius", "type": "float32" },
+        { "name": "maxRadius", "type": "float2" },
+        { "name": "finiteFar", "type": "uint32" }
+      ]
+    }
+  ],
+  "resources": [
+    { "name": "dofControls", "kind": "constant-buffer", "set": 0, "slot": 0, "stages": ["fragment"], "block": "DepthOfFieldControls" },
+    { "name": "sourceHdr", "kind": "texture2d", "set": 0, "slot": 0, "stages": ["fragment"] },
+    { "name": "sourceDepth", "kind": "texture2d", "set": 0, "slot": 1, "stages": ["fragment"] },
+    { "name": "coverageHdr", "kind": "texture2d", "set": 0, "slot": 2, "stages": ["fragment"] },
+    { "name": "cocDepth", "kind": "texture2d", "set": 0, "slot": 3, "stages": ["fragment"] },
+    { "name": "nearColor", "kind": "texture2d", "set": 0, "slot": 4, "stages": ["fragment"] },
+    { "name": "farColor", "kind": "texture2d", "set": 0, "slot": 5, "stages": ["fragment"] },
+    { "name": "layerData", "kind": "texture2d", "set": 0, "slot": 6, "stages": ["fragment"] },
+    { "name": "tileRanges", "kind": "texture2d", "set": 0, "slot": 7, "stages": ["fragment"] },
+    { "name": "gatherDepth", "kind": "texture2d", "set": 0, "slot": 8, "stages": ["fragment"] }
+  ],
+  "io": [
+    { "stage": "fragment", "direction": "out", "name": "outColor", "location": 0, "type": "float4" },
+    { "stage": "fragment", "direction": "out", "name": "outFar", "location": 1, "type": "float4" },
+    { "stage": "fragment", "direction": "out", "name": "outLayers", "location": 2, "type": "float4" }
+  ]
+}

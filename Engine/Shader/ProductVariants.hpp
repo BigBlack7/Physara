@@ -160,6 +160,12 @@ namespace Physara::Shader
         TaaPrimeReactive,
         TaaResolve,
         TaaResolveReactive,
+        DepthOfFieldCoc,
+        DepthOfFieldLayers,
+        DepthOfFieldTiles,
+        DepthOfFieldDilate,
+        DepthOfFieldGather,
+        DepthOfFieldComposite,
 #define PHYSARA_TAA_MARKED(Name) Name##TaaMarker,
 #include "TaaMarkerPrograms.inc"
 #undef PHYSARA_TAA_MARKED
@@ -260,6 +266,12 @@ namespace Physara::Shader
     [[nodiscard]] constexpr bool IsTaaResolve(ProductShader role) noexcept
     {
         return role >= ProductShader::TaaPrime && role <= ProductShader::TaaResolveReactive;
+    }
+
+    /// @brief 物理景深共享 ABI 的固定全屏阶段, 镜头参数不进入变体键.
+    [[nodiscard]] constexpr bool IsDepthOfField(ProductShader role) noexcept
+    {
+        return role >= ProductShader::DepthOfFieldCoc && role <= ProductShader::DepthOfFieldComposite;
     }
 
     inline constexpr auto FirstTaaMarker = ProductShader::StaticForwardPhysicalTaaMarker;

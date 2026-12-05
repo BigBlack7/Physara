@@ -996,6 +996,54 @@ namespace Physara::Editor::Detail
         }
     }
 
+    /// @brief 显示当前请求及实际接受的镜头状态, 请求变化期间标出仍在显示的上一图.
+    static void DrawDepthOfField(const Renderer::View &view, const Scene::Scene *scene, bool allowEdits,
+                                 WorkspaceFrame &frame)
+    {
+        using namespace Renderer;
+        constexpr const char *names[]{"Off", "Physical"};
+        int quality = static_cast<int>(view.DocumentRequests().depthOfField);
+        ImGui::BeginDisabled(!allowEdits || !scene);
+        const bool changed = ImGui::Combo("Depth of field", &quality, names, IM_ARRAYSIZE(names));
+        ImGui::EndDisabled();
+        if (!scene)
+        {
+            return;
+        }
+        if (changed)
+        {
+            frame.depthOfField = DepthOfFieldIntent{scene->Id(), view.Id(), static_cast<DepthOfFieldQuality>(quality)};
+        }
+        constexpr const char *status[]{"Off", "Physical Lighting only", "Unsupported on orthographic cameras",
+            "Focus distance must exceed a valid focal length", "Lens coefficients outside the supported range",
+            "Depth or intermediate formats unavailable", "View attachment budget exceeded",
+            "Waiting for lens pipelines", "Lens program unavailable", "Physical"};
+        static_assert(std::size(status) == std::size_t(DepthOfFieldState::Physical) + 1);
+        if (const auto *current = view.CurrentScenePreview(*scene))
+        {
+            ImGui::TextWrapped("Effective depth of field: %s", status[std::size_t(current->depthOfField)]);
+            return;
+        }
+        const auto reason = view.Settings().reason;
+        // 只有当前就绪的测试图能确认诊断旁路. 新请求等待期间, 上笔场景票据单列为先前结果.
+        if (view.HasAcceptedTestPattern() && reason == ViewSettingReason::None)
+        {
+            ImGui::TextUnformatted("Effective depth of field: test pattern bypass");
+            return;
+        }
+        ImGui::TextWrapped("Current depth of field: %s", reason == ViewSettingReason::None ?
+            "Awaiting matching view output" : ViewStatus(reason));
+        if (const auto *previous = view.AcceptedScenePreview(); previous && previous->scene == scene->Id())
+        {
+            ImGui::TextWrapped("Previous accepted depth of field: %s (ticket %llu)",
+                status[std::size_t(previous->depthOfField)], static_cast<unsigned long long>(previous->submission));
+        }
+        else
+        {
+            ImGui::TextUnformatted("Effective depth of field: awaiting first scene output");
+        }
+    }
+
     // 用 View 的请求比例初始化控件, 由 ImGui 的交互状态产生下一轮比例意图.
     static void DrawViewSettings(const Renderer::ViewSettings &view, bool allowEdits, WorkspaceFrame &frame)
     {
@@ -1549,6 +1597,7 @@ namespace Physara::Editor::Detail
                         }
                         DrawViewSettings(settings, allowEdits, frame);
                         DrawHeightFog(*state.view, state.scene, allowEdits, frame);
+                        DrawDepthOfField(*state.view, state.scene, allowEdits, frame);
                         DrawViewShadows(state, acceptedPreview, allowEdits, frame);
                         DrawContactShadows(*state.view, state.scene, allowEdits, frame);
                         drawEditError();

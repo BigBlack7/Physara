@@ -429,6 +429,18 @@ namespace Physara::Shader
          "PostProcess/TaaPrime.json", "Passes/Forward/Display.vert", "PostProcess/Taa.frag"},
         {{.role = ProductShader::TaaResolveReactive, .taaMarker = 1, .taaHistory = 1},
          "TaaResolveReactive", "Taa", "PostProcess/TaaPrime.json", "Passes/Forward/Display.vert", "PostProcess/Taa.frag"},
+        {{ProductShader::DepthOfFieldCoc}, "DepthOfFieldCoc", "DepthOfField",
+         "PostProcess/DepthOfFieldCoc.json", "Passes/Forward/Display.vert", "PostProcess/DepthOfFieldCoc.frag"},
+        {{ProductShader::DepthOfFieldLayers}, "DepthOfFieldLayers", "DepthOfField",
+         "PostProcess/DepthOfFieldLayers.json", "Passes/Forward/Display.vert", "PostProcess/DepthOfFieldLayers.frag"},
+        {{ProductShader::DepthOfFieldTiles}, "DepthOfFieldTiles", "DepthOfField",
+         "PostProcess/DepthOfFieldTiles.json", "Passes/Forward/Display.vert", "PostProcess/DepthOfFieldTiles.frag"},
+        {{ProductShader::DepthOfFieldDilate}, "DepthOfFieldDilate", "DepthOfField",
+         "PostProcess/DepthOfFieldDilate.json", "Passes/Forward/Display.vert", "PostProcess/DepthOfFieldDilate.frag"},
+        {{ProductShader::DepthOfFieldGather}, "DepthOfFieldGather", "DepthOfField",
+         "PostProcess/DepthOfFieldGather.json", "Passes/Forward/Display.vert", "PostProcess/DepthOfFieldGather.frag"},
+        {{ProductShader::DepthOfFieldComposite}, "DepthOfFieldComposite", "DepthOfField",
+         "PostProcess/DepthOfFieldComposite.json", "Passes/Forward/Display.vert", "PostProcess/DepthOfFieldComposite.frag"},
     }};
 
     static constexpr auto Programs = []

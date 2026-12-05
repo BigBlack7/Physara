@@ -10,6 +10,7 @@
 #include <ImmediateGraphics.hpp>
 
 #include "../Materials/StaticGpu.hpp"
+#include "../PostProcess/DepthOfField.hpp"
 #include "../PostProcess/HeightFog.hpp"
 #include "../RenderGraph/GraphRanges.hpp"
 
@@ -19,7 +20,7 @@
 /// 显式表面请求先写核心 MRT, 再按辅助覆盖更新 G1, G3 和 D32. Deferred 从这些最终版本着色,
 /// 与 Forward+ 共用本 View 的 Froxel 上传. 薄壁与体积读取天空后的独立背景, 体积另读透明前 D32.
 /// 两类折射 Draw 按入口几何写入同一后段深度. 排序混合用它测试遮挡, 高度雾用它定位代表面.
-/// 显示从时域前 HDR 取色. 关雾时该版本直接指向透明后工作色.
+/// 透明后工作色依次经过所需的雾, TAA 和景深. TAA 历史与显示变换读取各自阶段的 HDR.
 /// SSR 在天空完成处截取历史. 其追踪和 Gaussian 使用当前图的局部栅格, 受光在透明合成前读取结果.
 
 namespace Physara::Renderer
@@ -244,6 +245,8 @@ namespace Physara::Renderer
         view.heightFogControls.reset();
         view.heightFogProduction.reset();
         view.heightFogState = HeightFogState::Off;
+        view.depthOfFieldControls.reset();
+        view.depthOfFieldState = DepthOfFieldState::Off;
         view.taaSample.reset();
         view.taaHistory.reset();
         view.reflectionReceipt = {};
@@ -276,6 +279,7 @@ namespace Physara::Renderer
         view.effectiveOpaqueResidency.reset();
         view.environment = {};
         view.display = {};
+        view.displaySettings = {};
         view.displayReserved = false;
         view.production = {};
         view.layerDraws.reset();
@@ -702,6 +706,10 @@ namespace Physara::Renderer
             {
                 bytes += 3 * 1024; // HDR/标记出口, 解析常量及配对资源导入.
             }
+            if (DepthOfFieldForGraph(view, useAo, useContact, reflection, trace) == DepthOfFieldState::Physical)
+            {
+                bytes += PostProcess::DepthOfFieldPhases.size() * 2048 + 1024; // 有界多附件 Pass 和一次常量上传.
+            }
             if (view.needs.refractionBackground)
             {
                 bytes += 2 * 256; // 两个小型传输 Pass 的数据、回调和对齐, 沿用上传 Pass 的预留粒度.
@@ -962,7 +970,7 @@ namespace Physara::Renderer
         DisplaySettings display, bool resample, ViewResourceNeeds needs, bool surfacePreview,
         std::optional<ViewExtent> refractionSource = std::nullopt, ViewExtent hierarchySource = {},
         std::optional<ViewExtent> aoWorkExtent = std::nullopt, bool useContact = false,
-        std::size_t reflectionBytes = 0, bool useFog = false, bool reactiveTaa = false) noexcept
+        std::size_t reflectionBytes = 0, bool useFog = false, bool reactiveTaa = false, std::uint64_t dofBytes = 0) noexcept
     {
         // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
         std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
@@ -1059,10 +1067,20 @@ namespace Physara::Renderer
             remaining -= extraBytes;
         }
         // 雾写入整张渲染画布, 包括从合成色原样复制的留边.
-        if (useFog && renderPixels > remaining / RHI::GetFormatInfo(PostProcess::HeightFogFormat).bytesPerBlock)
+        if (useFog)
+        {
+            const auto fogBytes = renderPixels * RHI::GetFormatInfo(PostProcess::HeightFogFormat).bytesPerBlock;
+            if (fogBytes > remaining)
+            {
+                return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                    Core::BoundedText("Height fog exceeds the view attachment byte budget")};
+            }
+            remaining -= fogBytes;
+        }
+        if (dofBytes > remaining)
         {
             return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
-                Core::BoundedText("Height fog exceeds the view attachment byte budget")};
+                Core::BoundedText("Depth of field exceeds the view attachment byte budget")};
         }
         return std::nullopt;
     }
@@ -1162,7 +1180,7 @@ namespace Physara::Renderer
             effects.contactShadows || effects.reflectionTrace);
         needs.screen.ssrEligibility |= effects.reflectionTrace;
         if (!background && !effects.surfacePreview && !needs.screen.highestMip &&
-            !effects.reflectionCapture && !effects.heightFog && !reactiveTaa)
+            !effects.reflectionCapture && !effects.heightFog && !reactiveTaa && !effects.depthOfField)
         {
             return std::nullopt;
         }
@@ -1184,7 +1202,24 @@ namespace Physara::Renderer
         }
         return CheckAttachmentBytes(layouts.render.outputExtent, layouts.display.outputExtent, display,
             layouts.render != layouts.display, needs, effects.surfacePreview, background, data.source.layout.rect.extent,
-            aoWork, effects.contactShadows, reflectionBytes, effects.heightFog, reactiveTaa);
+            aoWork, effects.contactShadows, reflectionBytes, effects.heightFog, reactiveTaa,
+            effects.depthOfField ? PostProcess::DepthOfFieldAttachmentBytes(layouts.render) : 0);
+    }
+
+    DepthOfFieldState ForwardFrame::DepthOfFieldForGraph(const Detail::ForwardFrameData &view,
+        bool ao, bool contact, bool reflectionCapture, bool reflectionTrace) noexcept
+    {
+        if (!view.depthOfFieldControls)
+        {
+            return view.depthOfFieldState;
+        }
+        assert(view.depthOfFieldState == DepthOfFieldState::Physical);
+        // 每次尝试使用实际 AO、接触阴影、SSR 捕获和追踪组合. 单路重试可用释放的容量接回已就绪镜头.
+        const auto issue = ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(), view.needs,
+            view.displaySettings, {.heightFog = view.heightFogControls.has_value(), .ambientOcclusion = ao,
+                .contactShadows = contact, .reflectionCapture = reflectionCapture, .reflectionTrace = reflectionTrace,
+                .depthOfField = true});
+        return issue ? DepthOfFieldState::AttachmentCapacity : DepthOfFieldState::Physical;
     }
 
     /// @brief 同一槽内有任一路为待写的共享 LUT 保留额度.
@@ -1364,6 +1399,53 @@ namespace Physara::Renderer
         return ShaderPending;
     }
 
+    /// @brief 只为可生产镜头图的 View 登记可选程序. 不可用时仍可准备原显示计划.
+    static DepthOfFieldState PlanDepthOfField(Detail::ForwardDevice &device, Detail::ForwardFrameData &data,
+                                              const PreparedView &view, DisplaySettings display)
+    {
+        using enum DepthOfFieldState;
+        if (view.requestedDepthOfField == DepthOfFieldQuality::Off)
+        {
+            return Off;
+        }
+        if (display.profile != DisplayProfile::AcesSdr || data.needs.surfaceOnly)
+        {
+            return Diagnostic;
+        }
+        const auto &camera = data.source.camera;
+        if (camera.orthographic)
+        {
+            return Orthographic;
+        }
+        if (!camera.lens.focalLengthMeters || !(camera.lens.focusDistanceMeters > *camera.lens.focalLengthMeters))
+        {
+            return InvalidLens;
+        }
+        auto controls = PostProcess::PrepareDepthOfFieldControls(camera, view.layouts, data.taaSample.has_value());
+        if (!controls)
+        {
+            return InputRange;
+        }
+        using RHI::FormatSupport;
+        const auto supports = [&](RHI::Format format, FormatSupport use)
+        {
+            return (device.device.QueryFormatSupport(format) & use) == use;
+        };
+        const auto color = FormatSupport::Texture | FormatSupport::RenderTarget | FormatSupport::ShaderLoad;
+        if (!supports(Detail::DepthFormat, FormatSupport::Texture | FormatSupport::DepthStencil | FormatSupport::ShaderLoad) ||
+            !supports(RHI::Format::RGBA16_FLOAT, color) || !supports(RHI::Format::RG32_FLOAT, color) ||
+            !supports(RHI::Format::RGBA32_FLOAT, color))
+        {
+            return FormatUnavailable;
+        }
+        data.depthOfFieldControls = std::move(controls);
+        for (const auto &phase : PostProcess::DepthOfFieldPhases)
+        {
+            device.shaderDemand.Add({phase.role, 0}, false);
+        }
+        return ShaderPending;
+    }
+
     std::optional<ForwardFailure> ForwardRenderer::PlanView(ForwardFrame &frame, const PreparedView &view,
         PreviewMode mode, ViewResourceNeeds needs, std::size_t index, std::optional<OpaquePath> alternate,
         bool protectEffectiveResources)
@@ -1495,6 +1577,7 @@ namespace Physara::Renderer
             PlanDisplay(*m_Resources, *frame.m_Data, data, view.layouts, display);
         }
         data.heightFogState = PlanHeightFog(*m_Resources, data, view, display);
+        data.depthOfFieldState = PlanDepthOfField(*m_Resources, data, view, display);
         if (protectEffectiveResources)
         {
             const auto demand = Detail::OpaqueRequirements(*m_Resources, data, view,
@@ -1655,6 +1738,24 @@ namespace Physara::Renderer
         data.heightFogState = HeightFogState::Analytic;
     }
 
+    /// @brief 接受同一冻结代的完整镜头链. 未就绪时把准备原因带入正常旁路输出.
+    static DepthOfFieldState FinishDepthOfField(const Detail::ForwardDevice &device) noexcept
+    {
+        using enum DepthOfFieldState;
+        const auto &programs = device.activeShaders->programs;
+        for (const auto &phase : PostProcess::DepthOfFieldPhases)
+        {
+            const Detail::ShaderPipelineRequest key{phase.role, 0};
+            if (!programs.FindPipeline(key))
+            {
+                const auto issue = device.CheckSwitchShader(key);
+                assert(issue);
+                return issue->reason == ViewSettingReason::ShaderPending ? ShaderPending : ShaderUnavailable;
+            }
+        }
+        return Physical;
+    }
+
     std::optional<ForwardFailure> ForwardRenderer::FinishView(ForwardFrame &frame, const PreparedView &view,
         std::size_t index, const GraphBufferSupport &buffers)
     try
@@ -1743,9 +1844,18 @@ namespace Physara::Renderer
                 data.reflectionReceipt = {.state = ReflectionState::Capacity, .capacity = AmbientOcclusionReason::AttachmentCapacity};
             }
         }
+        if (data.depthOfFieldControls)
+        {
+            data.depthOfFieldState = FinishDepthOfField(*m_Resources);
+            if (data.depthOfFieldState != DepthOfFieldState::Physical)
+            {
+                data.depthOfFieldControls.reset();
+            }
+        }
         if (!data.needs.surfaceOnly)
         {
             m_Resources->display.BindStages(data.display, frame.m_Data->shaders->display, display);
+            data.displaySettings = display;
         }
         assert(Detail::UsesFroxels(data.environment.program) == bool(data.froxelViewLayout));
         assert(Detail::UsesFroxels(data.environment.program) == data.froxelUpload.has_value());
@@ -3385,16 +3495,17 @@ namespace Physara::Renderer
         assert(pipeline);
         const auto result = TakeGraph(PostProcess::DeclareTaa(graph, uploads, frame.source.layout.outputExtent,
             output.preTemporalHdr, composite.depth, composite.reactive, history, controls, *pipeline));
-        output.displayHdr = result.color;
+        output.taaHdr = result.color;
         output.taaValidity = result.validity;
         output.taaPass = result.pass;
     }
 
-    /// @brief 声明本 View 的表面与颜色链. 透明前的反射与显示前的 TAA 各自记录生产出口.
+    /// @brief 声明本 View 的表面与颜色链. 反射在透明前取色, TAA 在镜头处理前交付稳定历史.
     static ForwardOutput DeclareView(RenderGraph &graph, SceneGraphResources &versions,
                                      std::vector<GraphUpload> &uploads, const Detail::ForwardFrameData &frame,
         TextureId lut, const Detail::FroxelGraphInputs *froxels, const Detail::ForwardShaderGeneration &shaders,
-        const PreparedSurfacePreview *preview, bool useAo, bool useContact, bool skipReflection)
+        const PreparedSurfacePreview *preview, bool useAo, bool useContact, bool skipReflection, bool trace,
+        DepthOfFieldState depthOfField)
     {
         const auto extent = frame.source.layout.outputExtent;
         const auto firstPass = graph.Passes().size();
@@ -3407,19 +3518,16 @@ namespace Physara::Renderer
             output.reflections = {ReflectionState::Capacity};
         }
         const bool capture = output.reflections.state == ReflectionState::Primed;
-        bool trace = false;
         if (capture)
         {
             auto &next = output.reflectionCapture.emplace();
             next.profile = CurrentReflectionProfile(frame, useAo, useContact);
             next.camera = frame.source.camera;
             next.shaderGeneration = shaders.generation;
-            const auto &old = frame.reflectionHistory;
-            trace = CanTraceReflection(frame, shaders, next.profile);
             if (trace)
             {
                 output.reflections.state = ReflectionState::Traced;
-                output.reflections.predecessor = old->submission;
+                output.reflections.predecessor = frame.reflectionHistory->submission;
             }
             static_cast<void>(CollectProduction(frame, programs, useAo, useContact, trace, &next.producers));
         }
@@ -3518,6 +3626,23 @@ namespace Physara::Renderer
         if (frame.taaSample)
         {
             AddTaa(graph, uploads, output, frame, shaders, useAo, useContact, trace);
+            output.displayHdr = output.taaHdr;
+        }
+        // 景深只替换显示输入. 代表性 D32 和覆盖仍取同笔透明合成, 两份已选历史保留原来的图版本.
+        output.depthOfFieldState = depthOfField;
+        if (depthOfField == DepthOfFieldState::Physical)
+        {
+            PostProcess::DepthOfFieldPipelines pipelines{};
+            for (std::size_t index = 0; index < pipelines.size(); ++index)
+            {
+                pipelines[index] = programs.FindPipeline({PostProcess::DepthOfFieldPhases[index].role, 0}).Get();
+                assert(pipelines[index]);
+            }
+            const auto dof = TakeGraph(PostProcess::DeclareDepthOfField(graph, uploads, output.displayHdr,
+                output.composite->depth, output.composite->hdrColor, frame.source.layout,
+                *frame.depthOfFieldControls, pipelines));
+            output.displayHdr = dof.color;
+            output.depthOfFieldPass = dof.pass;
         }
         output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.displayHdr,
                                                               frame.display.UsesLut() ? lut : TextureId{}));
@@ -3567,9 +3692,14 @@ namespace Physara::Renderer
                 const auto &view = m_Data->views[index];
                 const auto froxels = view.froxelUpload
                     ? std::optional{TakeGraph(view.froxelUpload->Resolve(m_Data->uploads, versions.buffers))} : std::nullopt;
+                const bool ao = view.aoPlan && !skipAo[index];
+                const bool contact = view.contactPlan && !skipContact[index];
+                const bool capture = !skipReflection[index] && RequestsReflectionCapture(index);
+                const bool trace = capture && TracesReflections(index, ao, contact);
+                const auto depthOfField = DepthOfFieldForGraph(view, ao, contact, capture, trace);
                 output.views[index] = DeclareView(graph, versions, uploads, view, lut, froxels ? &*froxels : nullptr,
-                    *m_Data->shaders, index == 0 ? preview : nullptr, view.aoPlan && !skipAo[index],
-                    view.contactPlan && !skipContact[index], skipReflection[index]);
+                    *m_Data->shaders, index == 0 ? preview : nullptr, ao, contact, skipReflection[index], trace,
+                    depthOfField);
             }
         }
         return output;

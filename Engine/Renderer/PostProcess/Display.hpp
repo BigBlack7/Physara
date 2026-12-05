@@ -55,6 +55,9 @@ namespace Physara::Renderer::PostProcess
         /// @brief 本候选仍持有的 atlas 上传字节数. Forward 用它扣除另一 View 已预留的同一笔写入.
         [[nodiscard]] std::size_t LutUploadBytes() const noexcept;
         [[nodiscard]] bool UsesLut() const noexcept { return bool(m_Lut); }
+        /// @brief 借用本帧显示链的渲染与显示布局, 各次构图据此核算同一 View 的附件.
+        /// @pre 此帧已完成 BindStages.
+        [[nodiscard]] const ViewLayouts &Layouts() const noexcept { return m_Layouts; }
         /// @brief 在本帧缓冲写入前声明 LUT 上传或导入. 诊断模式返回空纹理代.
         /// @note 上传 Pass 借用本帧的不可变像素. 首次接受后准备的新帧直接导入 atlas.
         [[nodiscard]] GraphResult<TextureId> DeclareLut(RenderGraph &graph, std::vector<GraphUpload> &uploads) const;

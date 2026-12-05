@@ -21,6 +21,7 @@
 #include "../Lighting/FroxelGpu.hpp"
 #include "../PostProcess/Display.hpp"
 #include "../PostProcess/HeightFog.hpp"
+#include "../PostProcess/DepthOfField.hpp"
 #include "../PostProcess/Taa.hpp"
 #include "../Prepare/VolumeGeometry.hpp"
 
@@ -671,6 +672,11 @@ namespace Physara::Renderer::Detail
         // 收尾选中可用程序后才保存介质和程序身份. 中性色只携带本路未启用雾的原因.
         std::optional<HeightFogProduction> heightFogProduction;
         HeightFogState heightFogState = HeightFogState::Off;
+        // 规划时冻结镜头常量. 收尾确认程序齐备, 各次构图按实际效果组合核算附件.
+        // 准入图的上传回调借用该槽直至录制结束.
+        std::optional<PostProcess::DepthOfFieldControls> depthOfFieldControls;
+        DepthOfFieldState depthOfFieldState = DepthOfFieldState::Off;
+        DisplaySettings displaySettings; ///< 已绑定的显示设置, 供本槽各次构图核算实际附件.
         std::optional<std::uint8_t> taaSample; ///< 非空表示本路正常颜色以 TAA 光栅采样.
         ViewHistoryInputs taaInputs; ///< 有 taaSample 时冻结. 图重试沿用同一相机, 布局和静态内容版本.
         DispersionQuality taaDispersion = DispersionQuality::Rgb;
@@ -783,7 +789,7 @@ namespace Physara::Renderer::Detail
         /// @brief 按独立预览接口建立固定单样本颜色 Pipeline. 结果沿普通 Shader 代保活.
         void PrepareSurfacePreview(ForwardDevice &owner, ShaderPipelineRequest key,
                                    const Shader::ProductPackages &packages);
-        /// @brief 按精确采样类型准备深度层级或其诊断角色, 不读取任何当前帧的纹理句柄.
+        /// @brief 按全屏角色的活动纹理槽和附件格式准备 Pipeline. 具体图版本在帧内绑定.
         void PrepareScreenImage(ForwardDevice &owner, ShaderPipelineRequest key,
                                 const Shader::ProductPackages &packages);
         /// @brief 准备只写工作色 RGB 的天空 Pipeline, 成功后保存其包摘要供下次换代比较.

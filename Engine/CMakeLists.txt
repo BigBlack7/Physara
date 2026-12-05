@@ -37,6 +37,7 @@ physara_add_shader_interface(ForwardSky Shader/Interface/ForwardSky.json)
 physara_add_shader_interface(DisplayPost Shader/Interface/DisplayPost.json)
 physara_add_shader_interface(HeightFog Shader/Interface/HeightFog.json)
 physara_add_shader_interface(Taa Shader/Interface/Taa.json)
+physara_add_shader_interface(DepthOfField Shader/Interface/DepthOfField.json)
 physara_add_shader_interface(SurfacePreview Shader/Interface/SurfacePreview.json)
 physara_add_shader_program(StaticForward StaticForward ../Shaders/Passes/Forward/StaticForward.json ../Shaders PRODUCT)
 # 核心表面共用现有顶点和材质 ABI, 片元入口写四个固定类型附件.
@@ -139,6 +140,13 @@ physara_add_shader_program(HeightFog HeightFog ../Shaders/PostProcess/HeightFog.
 set(taaPrograms TaaPrime TaaPrimeReactive TaaResolve TaaResolveReactive)
 foreach(program IN LISTS taaPrograms)
     physara_add_shader_program(${program} Taa ../Shaders/PostProcess/TaaPrime.json ../Shaders PRODUCT)
+endforeach()
+
+# 景深的完整空间链作为固定产品程序交付. 运行期按活跃透视 View 准备.
+set(depthOfFieldPrograms DepthOfFieldCoc DepthOfFieldLayers DepthOfFieldTiles
+    DepthOfFieldDilate DepthOfFieldGather DepthOfFieldComposite)
+foreach(program IN LISTS depthOfFieldPrograms)
+    physara_add_shader_program(${program} DepthOfField ../Shaders/PostProcess/${program}.json ../Shaders PRODUCT)
 endforeach()
 set(taaMarkerSource "${CMAKE_CURRENT_SOURCE_DIR}/Shader/TaaMarkerPrograms.inc")
 # 枚举与包 target 共用这份透明角色清单. 清单增删会重新配置, 随后由各包规则追踪自己的 Shader 依赖.
@@ -245,6 +253,7 @@ add_library(PhysaraRenderer STATIC
     Renderer/PostProcess/Display.hpp Renderer/PostProcess/Display.cpp
     Renderer/PostProcess/HeightFog.hpp Renderer/PostProcess/HeightFog.cpp
     Renderer/PostProcess/Taa.hpp Renderer/PostProcess/Taa.cpp
+    Renderer/PostProcess/DepthOfField.hpp Renderer/PostProcess/DepthOfField.cpp
     Renderer/Paths/Forward.hpp Renderer/Paths/Forward.cpp
     Renderer/Paths/ForwardShaderKeys.hpp Renderer/Paths/ForwardShaderPreparation.cpp
     Renderer/Paths/SurfacePreview.cpp
@@ -255,7 +264,8 @@ target_link_libraries(PhysaraRenderer PUBLIC PhysaraCore PhysaraScene PhysaraRHI
 target_include_directories(PhysaraRenderer PRIVATE "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>")
 add_dependencies(PhysaraRenderer PhysaraShaderInterfaceStaticForward PhysaraShaderInterfaceForwardDisplay
     PhysaraShaderInterfaceForwardSky PhysaraShaderInterfaceDisplayPost PhysaraShaderInterfaceSurfacePreview
-    PhysaraShaderInterfaceScreenSpace PhysaraShaderInterfaceHeightFog PhysaraShaderInterfaceTaa)
+    PhysaraShaderInterfaceScreenSpace PhysaraShaderInterfaceHeightFog PhysaraShaderInterfaceTaa
+    PhysaraShaderInterfaceDepthOfField)
 target_compile_features(PhysaraRenderer PUBLIC cxx_std_20)
 set_target_properties(PhysaraRenderer PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(PhysaraRenderer PRIVATE /W4 /WX /utf-8 /permissive-)
@@ -268,7 +278,7 @@ set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_ANISOTROPY_PROGRAMS "${anis
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_IRIDESCENCE_PROGRAMS "${iridescencePrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_REFRACTION_PROGRAMS "${refractionPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SCREEN_PROGRAMS
-    "${screenSurfacePrograms};${screenImagePrograms};HeightFog;${aoColorPrograms};${contactColorPrograms};${reflectionColorPrograms};${taaPrograms}")
+    "${screenSurfacePrograms};${screenImagePrograms};HeightFog;${aoColorPrograms};${contactColorPrograms};${reflectionColorPrograms};${taaPrograms};${depthOfFieldPrograms}")
 foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth ForwardDisplay StaticForwardPhysical StaticForwardIbl ForwardSky
         DisplayColorGrading DisplayFxaa DisplayScale StaticShadowDepth StaticCascadePreview
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
@@ -276,7 +286,7 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
         ${surfacePreviewPrograms} ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
          ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms} ${aoColorPrograms}
-         ${contactColorPrograms} ${reflectionColorPrograms} HeightFog ${taaPrograms})
+         ${contactColorPrograms} ${reflectionColorPrograms} HeightFog ${taaPrograms} ${depthOfFieldPrograms})
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_PACKAGE" "${${program}Package}")
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_TARGET" "${${program}PackageTarget}")
 endforeach()

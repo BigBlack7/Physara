@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "DepthOfFieldComposite",
+  "interface": "DepthOfField",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    {
+      "stage": "vertex",
+      "source": "Passes/Forward/Display.vert",
+      "entry": "main"
+    },
+    {
+      "stage": "fragment",
+      "source": "PostProcess/DepthOfFieldComposite.frag",
+      "entry": "main"
+    }
+  ],
+  "defines": []
+}

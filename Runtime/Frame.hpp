@@ -34,9 +34,11 @@ namespace Physara::Runtime
         /// @param ambientOcclusion 任一选中 View 声明了 SAO 时, 为求值与过滤登记 R16F 附件能力.
         /// @param contactShadows 任一选中 View 声明了短射线追踪时, 登记 R8 可见性附件能力.
         /// @param taa 任一选中 View 声明了稳定颜色解析时, 登记双颜色输出及整数标记能力.
+        /// @param depthOfField 任一选中 View 声明了景深合成时, 登记两个二维 FP32 格式和三路颜色写入能力.
         EditorGraphProfile(const Platform::DeviceHost &host, std::size_t sceneViews, bool diagnostic,
                            std::uint64_t shadowBytes = 0, bool coreGBuffer = false, bool depthHierarchy = false,
-                           bool ambientOcclusion = false, bool contactShadows = false, bool taa = false);
+                           bool ambientOcclusion = false, bool contactShadows = false, bool taa = false,
+                           bool depthOfField = false);
         EditorGraphProfile(const EditorGraphProfile &) = delete;
         EditorGraphProfile &operator=(const EditorGraphProfile &) = delete;
 
@@ -44,7 +46,7 @@ namespace Physara::Runtime
 
     private:
         // 核心附件、影图和 R32F 层级按需要登记. R32F 2D 可与 storage 用途共用能力行.
-        std::array<Renderer::GraphTextureSupport, 17> m_Textures{};
+        std::array<Renderer::GraphTextureSupport, 19> m_Textures{};
         std::array<RHI::ResourceStates, 3> m_States{RHI::ResourceStates::Common, RHI::ResourceStates::ShaderResource};
         Renderer::GraphCompileOptions m_Options;
     };

@@ -607,12 +607,60 @@ namespace Physara::Renderer::Detail
         return std::nullopt;
     }
 
-    /// @brief 按全屏角色核对活动资源及片元输出. TAA 要求稳定色和整数标记, 其余屏幕角色只写一个附件.
+    /// @brief 景深的冷包和热重载均核对空间阶段实际使用的输入和颜色附件.
+    static std::optional<Shader::Failure> CheckDepthOfFieldResources(const Shader::ShaderPackage &package,
+                                                                    ProductShader role) noexcept
+    {
+        using Shader::Stage;
+        const auto &phase = PostProcess::DepthOfFieldPhaseFor(role);
+        constexpr auto &textures = PostProcess::DepthOfFieldTextureNames;
+        std::array<std::string_view, textures.size() + 1> resources{"dofControls"};
+        std::size_t count = 1;
+        for (std::uint32_t slot = 0; slot < textures.size(); ++slot)
+        {
+            if (phase.Reads(slot))
+            {
+                resources[count++] = textures[slot];
+            }
+        }
+        const std::array expected{Shader::ExpectedActiveResources{Stage::Vertex, 0, {}},
+            Shader::ExpectedActiveResources{Stage::Fragment, 0, std::span(resources).first(count)}};
+        if (const auto failure = Shader::CheckActiveResources(package, expected))
+        {
+            return failure;
+        }
+        const auto targets = std::ranges::count_if(phase.targets,
+            [](auto target) { return target.format != RHI::Format::UNKNOWN; });
+        for (const auto &module : package.modules)
+        {
+            const auto outputCount = module.stage == Stage::Fragment ? std::size_t(targets) : 0;
+            if (!module.inputs.empty() || module.outputs.size() != outputCount)
+            {
+                return Shader::Failure{Shader::ErrorCode::InterfaceMismatch,
+                    {.description = Core::BoundedText("DoF fullscreen attachment count does not match the role")}};
+            }
+            for (std::size_t index = 0; index < outputCount; ++index)
+            {
+                if (module.outputs[index].location != index || module.outputs[index].type != "float4")
+                {
+                    return Shader::Failure{Shader::ErrorCode::InterfaceMismatch,
+                        {.description = Core::BoundedText("DoF requires consecutive float4 fragment outputs")}};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    /// @brief 按全屏角色核对活动资源及片元输出.
     static std::optional<Shader::Failure> CheckScreenImageResources(const Shader::ShaderPackage &package,
                                                                     ProductShader role) noexcept
     {
         using Stage = Shader::Stage;
         using Kind = Shader::ResourceKind;
+        if (Shader::IsDepthOfField(role))
+        {
+            return CheckDepthOfFieldResources(package, role);
+        }
         if (Shader::IsTaaResolve(role))
         {
             constexpr std::array textures{"currentColor", "currentDepth", "currentReactive", "historyColor",
@@ -920,6 +968,10 @@ namespace Physara::Renderer::Detail
         if (Shader::IsTaaResolve(role))
         {
             return Generated::Taa::AbiHash;
+        }
+        if (Shader::IsDepthOfField(role))
+        {
+            return Generated::DepthOfField::AbiHash;
         }
         if (IsScreenImage(role))
         {

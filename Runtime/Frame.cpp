@@ -108,7 +108,8 @@ namespace Physara::Runtime
 
     EditorGraphProfile::EditorGraphProfile(const Platform::DeviceHost &host, std::size_t sceneViews,
                                             bool diagnostic, std::uint64_t shadowBytes, bool coreGBuffer,
-                                            bool depthHierarchy, bool ambientOcclusion, bool contactShadows, bool taa)
+                                            bool depthHierarchy, bool ambientOcclusion, bool contactShadows, bool taa,
+                                            bool depthOfField)
     {
         const bool scene = sceneViews != 0;
         const auto info = host.GetInfo();
@@ -181,6 +182,12 @@ namespace Physara::Runtime
         {
             addScreenTarget(RHI::Format::R8_UINT);
         }
+        if (depthOfField)
+        {
+            // 景深用二维 FP32 附件保存半径和 Reverse-Z 顺序. 环境 cube 的能力行独立.
+            addScreenTarget(RHI::Format::RG32_FLOAT);
+            addScreenTarget(RHI::Format::RGBA32_FLOAT);
+        }
         if (depthHierarchy)
         {
             const auto format = RHI::Format::R32_FLOAT;
@@ -228,7 +235,7 @@ namespace Physara::Runtime
             .buffers = FrameBufferSupport(info, scene, structuredUav),
             .textureBoundaryStates = std::span(m_States).first(scene || shadowBytes != 0 ? 3u : 2u),
             .bufferBoundaryStates = std::span(m_States).first<2>(),
-            .maxColorAttachments = coreGBuffer ? 4u : (taa ? 2u : 1u),
+            .maxColorAttachments = coreGBuffer ? 4u : depthOfField ? 3u : taa ? 2u : 1u,
             .transientByteBudget = sceneViews * ForwardAttachmentBudget + 32 * 1024 * 1024 + 4 +
                 shadowBytes + ((!scene || diagnostic) ? DiagnosticUploadBudget : 0),
             .transientObjectBudget = GraphResourcePool::DefaultLimit.objects};
@@ -544,7 +551,7 @@ namespace Physara::Runtime
                 }
                 if (output && output->taaCapture)
                 {
-                    for (const auto color : {output->displayHdr, output->taaValidity})
+                    for (const auto color : {output->taaHdr, output->taaValidity})
                     {
                         if (auto error = graph.Export(color, ExportUsage::ShaderRead, TextureRange{}))
                         {
@@ -865,7 +872,7 @@ namespace Physara::Runtime
             if (produced && produced->taaCapture)
             {
                 // 同一提交可能有两路 TAA, 也可能有同尺寸的透明前 D32. 始终取本路实际合成的版本.
-                const auto *hdr = paired(produced->displayHdr, {}, RHI::Format::RGBA16_FLOAT);
+                const auto *hdr = paired(produced->taaHdr, {}, RHI::Format::RGBA16_FLOAT);
                 const auto *raw = paired(produced->composite->depth, {.aspect = TextureAspect::Depth},
                                          RHI::Format::D32);
                 const auto *validity = paired(produced->taaValidity, {}, RHI::Format::R8_UINT);
@@ -886,6 +893,13 @@ namespace Physara::Runtime
                     return false;
                 }
                 owner.SetPreparedHeightFog(candidate, produced->heightFogState, produced->heightFogProduction);
+                // 镜头状态随本路显示候选发布. 上面配对的 TAA 颜色来自更早的解析 Pass.
+                const bool dof = produced->depthOfFieldState == DepthOfFieldState::Physical;
+                if (dof != produced->depthOfFieldPass.IsValid() || (dof && !IsLivePass(plan, produced->depthOfFieldPass)))
+                {
+                    return false;
+                }
+                owner.SetPreparedDepthOfField(candidate, produced->depthOfFieldState);
             }
             return output && owner.Publish(std::move(candidate), output->object, output->retained, receipt.ticket,
                 history ? &*history : nullptr,
@@ -1253,6 +1267,7 @@ namespace Physara::Runtime
             bool ambientOcclusion = false;
             bool contactShadows = false;
             bool taa = false;
+            bool depthOfField = false;
             if (declared.scene)
             {
                 for (const auto &source : declared.scene->views)
@@ -1265,11 +1280,13 @@ namespace Physara::Runtime
                         ambientOcclusion |= source->ambientOcclusion.has_value();
                         contactShadows |= source->contactShadows.IsValid();
                         taa |= source->taaPass.IsValid();
+                        depthOfField |= source->depthOfFieldPass.IsValid();
                     }
                 }
             }
             EditorGraphProfile profile(host, static_cast<std::size_t>(sceneCount), declared.diagnosticUpload.IsValid(),
-                                        shadowBytes, coreGBuffer, depthHierarchy, ambientOcclusion, contactShadows, taa);
+                                        shadowBytes, coreGBuffer, depthHierarchy, ambientOcclusion, contactShadows, taa,
+                                        depthOfField);
             if (!errors.IsClear())
             {
                 return Failed(host, messages, preparationFailure, "Frame.Profile", "Cannot prepare graph capabilities");

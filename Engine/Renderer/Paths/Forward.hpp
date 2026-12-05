@@ -224,10 +224,13 @@ namespace Physara::Renderer
         std::optional<HeightFogProduction> heightFogProduction;
         HeightFogState heightFogState = HeightFogState::Off;
         PassId heightFogPass; ///< 仅有实际雾生产时有效.
-        TextureId displayHdr; ///< 有 TAA 时为稳定 TaaHdr, 空间 AA 时沿用 preTemporalHdr.
-        TextureId taaValidity; ///< 与 displayHdr 同次解析. raw 覆盖及透明位在深度坐标点取, 可靠位按稳定色足迹读取.
+        TextureId taaHdr; ///< 稳定历史只从 TAA 解析导出, 与当笔 raw 深度及标记成对.
+        TextureId taaValidity; ///< 与 taaHdr 同次解析. raw 覆盖及透明位在深度坐标点取, 可靠位按稳定色足迹读取.
         PassId taaPass;
         std::optional<TaaHistory> taaCapture; ///< 当前 TAA 的元数据, Runtime 从三个匹配出口完成配对.
+        DepthOfFieldState depthOfFieldState = DepthOfFieldState::Off;
+        PassId depthOfFieldPass; ///< 有效时写出显示实际读取的镜头 HDR.
+        TextureId displayHdr; ///< 显示变换的实际只读输入, 景深旁路时取 taaHdr 或 preTemporalHdr.
         TextureId displayColor;
         ForwardWorkingSource source;
         /// 显式背景请求或可绘的折射批次会声明此版本. 它与 source 共用本轮相机, 曝光和渲染矩形.
@@ -470,6 +473,10 @@ namespace Physara::Renderer
 
     private:
         friend class ForwardRenderer;
+        /// @brief 用本次图尝试实际保留的效果核算镜头附件, 不修改已冻结的参数和程序.
+        /// @return AttachmentCapacity 仅对这次效果组合有效. 撤去 SSR 等效果后, 下次声明可重新启用同一套镜头参数.
+        [[nodiscard]] static DepthOfFieldState DepthOfFieldForGraph(const Detail::ForwardFrameData &view,
+            bool ao, bool contact, bool reflectionCapture, bool reflectionTrace) noexcept;
         std::unique_ptr<Detail::ForwardFrameStorage> m_Data;
     };
 
@@ -573,6 +580,7 @@ namespace Physara::Renderer
         void RecordShaderDiagnostic(const Core::BoundedText &reason) noexcept;
 
     private:
+        friend class ForwardFrame;
         /// @brief 本次核算使用的屏幕效果和预览附件. 无需求的效果保持关闭.
         struct AttachmentEffects
         {
@@ -582,10 +590,11 @@ namespace Physara::Renderer
             bool contactShadows = false;
             bool reflectionCapture = false;
             bool reflectionTrace = false;
+            bool depthOfField = false;
         };
 
         /// @brief 基础布局通过 CheckAttachments 后, 按实际批次和本次启用的效果核算单 View 附件总量.
-        /// 折射背景按源矩形逐级计费, 后段 D32, 预览色和雾后色按完整渲染画布计费.
+        /// 折射背景按源矩形逐级计费. 景深中间级按有效矩形派生, 最终镜头色和雾后色占完整渲染画布.
         /// 仅在当前程序代和参数均可用于出图时计入雾目标. 表面预览与普通色共享同一笔额度.
         [[nodiscard]] static std::optional<ForwardFailure> CheckPreparedAttachmentBytes(
             const Detail::ForwardFrameData &data, const ViewLayouts &layouts, ViewResourceNeeds needs,

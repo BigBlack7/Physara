@@ -7,6 +7,7 @@
 #include <new>
 #include <utility>
 
+#include <DepthOfField/Bindings.hpp>
 #include <ForwardSky/Bindings.hpp>
 #include <GraphicsShaderBindings.hpp>
 #include <HeightFog/Bindings.hpp>
@@ -1020,17 +1021,23 @@ namespace Physara::Renderer::Detail
         namespace Abi = Shader::Generated::ScreenSpace;
         namespace FogAbi = Shader::Generated::HeightFog;
         namespace TaaAbi = Shader::Generated::Taa;
+        namespace DofAbi = Shader::Generated::DepthOfField;
         const bool fog = key.role == ProductShader::HeightFog;
         const bool taa = Shader::IsTaaResolve(key.role);
+        const auto *dof = Shader::IsDepthOfField(key.role) ? &PostProcess::DepthOfFieldPhaseFor(key.role) : nullptr;
         auto shaders = LoadProgram(owner.device, key.role, ScreenPackage(owner.packagePaths, key.role), packages,
-                                   taa ? TaaAbi::AbiHash : fog ? FogAbi::AbiHash : Abi::AbiHash);
-        // 雾和 TAA 各有生成接口. TAA 按实际角色裁去空的历史与透明槽, 与构图时的采样声明对应.
-        auto declarations = taa ? TaaAbi::MakeBindingLayouts() :
+                                   dof ? DofAbi::AbiHash : taa ? TaaAbi::AbiHash : fog ? FogAbi::AbiHash : Abi::AbiHash);
+        // 各效果从自己的生成接口取布局. TAA 按历史和透明角色选槽, 景深按本级配方选槽和输出格式.
+        auto declarations = dof ? DofAbi::MakeBindingLayouts() : taa ? TaaAbi::MakeBindingLayouts() :
             fog ? FogAbi::MakeBindingLayouts() : Abi::MakeBindingLayouts();
         auto &bindings = declarations.front();
         const auto inputs = ScreenImageInputs(key.role);
-        std::erase_if(bindings.bindings, [inputs, taa, role = key.role](const auto &item)
+        std::erase_if(bindings.bindings, [inputs, dof, taa, role = key.role](const auto &item)
         {
+            if (dof)
+            {
+                return item.type == RHI::ResourceType::Texture_SRV && !dof->Reads(item.slot);
+            }
             if (taa)
             {
                 return item.type == RHI::ResourceType::Texture_SRV && !TaaTextureActive(role, item.slot);
@@ -1070,12 +1077,25 @@ namespace Physara::Renderer::Detail
             key.role == ProductShader::ScreenAmbientOcclusionFilter;
         RHI::FramebufferInfo target;
         const bool contact = key.role == ProductShader::ScreenContactShadow;
-        target.AddColorFormat(preview ? RHI::Format::SRGBA8_UNORM : ao ? RHI::Format::R16_FLOAT :
-            contact ? RHI::Format::R8_UNORM : key.role >= ProductShader::ScreenReflectionTrace ?
-                RHI::Format::RGBA16_FLOAT : RHI::Format::R32_FLOAT);
-        if (taa)
+        if (dof)
         {
-            target.AddColorFormat(PostProcess::TaaValidityFormat);
+            for (const auto attachment : dof->targets)
+            {
+                if (attachment.format != RHI::Format::UNKNOWN)
+                {
+                    target.AddColorFormat(attachment.format);
+                }
+            }
+        }
+        else
+        {
+            target.AddColorFormat(preview ? RHI::Format::SRGBA8_UNORM : ao ? RHI::Format::R16_FLOAT :
+                contact ? RHI::Format::R8_UNORM : key.role >= ProductShader::ScreenReflectionTrace ?
+                    RHI::Format::RGBA16_FLOAT : RHI::Format::R32_FLOAT);
+            if (taa)
+            {
+                target.AddColorFormat(PostProcess::TaaValidityFormat);
+            }
         }
         auto ready = owner.device.CreateGraphicsPipeline(desc, target);
         if (!ready)
