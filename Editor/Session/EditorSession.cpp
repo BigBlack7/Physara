@@ -99,6 +99,7 @@ namespace Physara::Editor
         std::optional<FrameDiagnostic> frameDiagnostic;
         // 逻辑布局与 DrawData 同轮封存. 像素请求在编辑应用后生成, 供准备时核对输出.
         Detail::ViewportLayout viewportLayout;
+        Detail::ViewportImage displayStatus; ///< 封存面板位置, 文字由每次图尝试按其采样选择生成.
         Detail::ViewportImage surfacePreviewImage;
         std::optional<Detail::ViewportRegion> viewportRegion;
         std::optional<Renderer::ViewportRequest> viewportRequest;
@@ -515,6 +516,7 @@ namespace Physara::Editor
         }
         state.drawData = nullptr;
         state.viewportLayout = {};
+        state.displayStatus = {};
         state.surfacePreviewImage = {};
         state.viewportRegion.reset();
         state.viewportRequest.reset();
@@ -565,6 +567,7 @@ namespace Physara::Editor
             state.drawData = ImGui::GetDrawData();
             state.extentPixels = input.window.framebufferSizePixels;
             state.viewportLayout = workspace.viewport;
+            state.displayStatus = workspace.displayStatus;
             state.surfacePreviewImage = workspace.surfacePreviewImage;
             frame.surfacePreview = workspace.surfacePreview;
             frame.screenTiming = workspace.screenTiming;
@@ -731,6 +734,13 @@ namespace Physara::Editor
                 const auto &intent = *workspace.bloom;
                 auto requests = view->DocumentRequests();
                 requests.bloom = intent.settings;
+                state.editError = EditMainView(intent.scene, *view, std::move(requests));
+            }
+            if (view && workspace.colorGrading && workspace.colorGrading->view == view->Id())
+            {
+                const auto &intent = *workspace.colorGrading;
+                auto requests = view->DocumentRequests();
+                requests.colorGrading = intent.settings;
                 state.editError = EditMainView(intent.scene, *view, std::move(requests));
             }
             if (view && workspace.contactShadows && workspace.contactShadows->view == view->Id())
@@ -956,7 +966,8 @@ namespace Physara::Editor
             {
                 return Core::BoundedText("Safe UI requires this View's retained output snapshot");
             }
-            return state.renderer->Prepare(*state.drawData, extentPixels, arena, outputs, layout.image, mode,
+            return state.renderer->Prepare(*state.drawData, extentPixels, arena, outputs, layout.image,
+                                           state.displayStatus, mode,
                                            state.surfacePreviewImage, {{}, "Surface preview unavailable in safe UI"});
         }
         if (outputs.IsRetained() || (color &&
@@ -966,10 +977,12 @@ namespace Physara::Editor
         {
             // 生产来源失配时在图内采样前改用占位并撤销命中, 尺寸相同的旧场景也适用.
             state.imageInput.reset();
-            return state.renderer->Prepare(*state.drawData, extentPixels, arena, {}, layout.image, mode,
+            return state.renderer->Prepare(*state.drawData, extentPixels, arena, {}, layout.image,
+                                           state.displayStatus, mode,
                                            state.surfacePreviewImage, {});
         }
-        return state.renderer->Prepare(*state.drawData, extentPixels, arena, outputs, layout.image, mode,
+        return state.renderer->Prepare(*state.drawData, extentPixels, arena, outputs, layout.image,
+                                       state.displayStatus, mode,
                                        state.surfacePreviewImage, surface);
     }
 

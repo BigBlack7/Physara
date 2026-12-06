@@ -257,7 +257,7 @@ add_library(PhysaraRenderer STATIC
     Renderer/Materials/StaticGpu.hpp Renderer/Materials/StaticGpu.cpp Renderer/Materials/StaticTextures.cpp
     Renderer/Draw/StaticDraw.cpp
     Renderer/PostProcess/ColorLut.hpp Renderer/PostProcess/ColorLut.cpp
-    Renderer/PostProcess/Display.hpp Renderer/PostProcess/Display.cpp
+    Renderer/PostProcess/Display.hpp Renderer/PostProcess/Display.cpp Renderer/PostProcess/DisplayOutput.hpp
     Renderer/PostProcess/HeightFog.hpp Renderer/PostProcess/HeightFog.cpp
     Renderer/PostProcess/Taa.hpp Renderer/PostProcess/Taa.cpp
     Renderer/PostProcess/DepthOfField.hpp Renderer/PostProcess/DepthOfField.cpp

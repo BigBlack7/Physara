@@ -52,8 +52,6 @@ namespace Physara::Editor::Detail
         unsigned modifiers;
     };
 
-    static constexpr std::array OpaquePathNames{"Forward", "Forward+", "Deferred"};
-    static_assert(OpaquePathNames.size() == std::size_t(Renderer::OpaquePath::Deferred) + 1);
 
     static constexpr std::array FileItems{
         CommandItem{ActionId::NewScene, "New Scene", "Ctrl+N", Platform::Key::N, Control},
@@ -66,9 +64,6 @@ namespace Physara::Editor::Detail
         CommandItem{ActionId::Undo, "Undo", "Ctrl+Z", Platform::Key::Z, Control},
         CommandItem{ActionId::Redo, "Redo", "Ctrl+Y", Platform::Key::Y, Control},
         CommandItem{ActionId::DeleteSelection, "Delete", "Delete", Platform::Key::Delete, 0}};
-
-    // 顺序对应 AntiAliasing. 选择器用请求取名, 诊断面板和帧统计用已提交场景的实际值取名.
-    static constexpr const char *AaNames[]{"None", "FXAA", "TAA"};
 
     const char *ViewStatus(Renderer::ViewSettingReason reason) noexcept
     {
@@ -1129,6 +1124,45 @@ namespace Physara::Editor::Detail
         }
     }
 
+    /// @brief 从当前合法请求起草整组调色. Enter 解析失败时只返回字段诊断, 合法数值再由 View 校验值域.
+    static void DrawColorGrading(const Renderer::View &view, const Scene::Scene *scene, bool allowEdits,
+                                 WorkspaceFrame &frame)
+    {
+        const auto &previous = view.DocumentRequests().colorGrading;
+        auto grade = previous;
+        const auto sceneId = scene ? scene->Id() : Scene::SceneId{};
+        ImGui::PushID(static_cast<int>(sceneId.generation));
+        ImGui::PushID(static_cast<int>(sceneId.generation >> 32));
+        ImGui::BeginDisabled(!allowEdits || !scene);
+        std::optional<Core::BoundedText> error;
+        const auto edit = [&](const char *label, double &value)
+        {
+            if (const auto confirmed = ConfirmNumber<double>(label, value, error))
+            {
+                value = *confirmed;
+            }
+        };
+        edit("Color temperature", grade.temperature);
+        edit("Color tint", grade.tint);
+        edit("Color contrast", grade.contrast);
+        edit("Color saturation", grade.saturation);
+        if (ImGui::Button("Reset color grading"))
+        {
+            grade = {};
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+        ImGui::PopID();
+        if (error)
+        {
+            frame.physicalInputError = std::move(error);
+        }
+        else if (scene && grade != previous)
+        {
+            frame.colorGrading = ColorGradingIntent{sceneId, view.Id(), grade};
+        }
+    }
+
     // 用 View 的请求比例初始化控件, 由 ImGui 的交互状态产生下一轮比例意图.
     static void DrawViewSettings(const Renderer::ViewSettings &view, bool allowEdits, WorkspaceFrame &frame)
     {
@@ -1618,43 +1652,14 @@ namespace Physara::Editor::Detail
                         {
                             ImGui::TextUnformatted("Anti-aliasing applies in Physical Lighting.");
                         }
+                        DrawColorGrading(*state.view, state.scene, allowEdits, frame);
+                        frame.displayStatus = ViewportImage::ReserveDisplayStatus();
                         const auto &rendered = state.view->LastRenderedScene();
                         const auto *lastScene = rendered && state.scene && rendered->scene == state.scene->Id() ?
                             &*rendered : nullptr;
-                        if (lastScene)
+                        if (lastScene && lastScene->directionalCascades)
                         {
-                            // 同一文档换到测试图时仍显示最后一次场景实绩, 两个尺寸来自同一个场景记录.
-                            if (lastScene->directionalCascades)
-                            {
-                                ImGui::Text("Last scene preview - %s (%u cascades)", ScenePreviewName(*lastScene),
-                                            lastScene->directionalCascades);
-                            }
-                            else
-                            {
-                                ImGui::Text("Last scene preview - %s", ScenePreviewName(*lastScene));
-                            }
-                            const auto display = lastScene->display;
-                            const auto render = lastScene->renderLayout.outputExtent;
-                            const auto output = lastScene->outputExtent;
-                            ImGui::Text("Last scene display - %s, AA %s",
-                                        display.profile == Renderer::DisplayProfile::AcesSdr ?
-                                            "Filament ACES SDR" : "Linear clamp",
-                                        AaNames[static_cast<std::size_t>(display.antiAliasing)]);
-                            if (antiAliasing != static_cast<int>(Renderer::AntiAliasing::None) &&
-                                (lastScene->directionalCascades || lastScene->localShadow))
-                            {
-                                ImGui::TextUnformatted("The shadow preview uses None.");
-                            }
-                            ImGui::Text("Last scene render %u x %u", render.width, render.height);
-                            ImGui::Text("Last scene output %u x %u", output.width, output.height);
-                        }
-                        else
-                        {
-                            ImGui::TextUnformatted("Last scene preview - awaiting scene output");
-                        }
-                        if (settings.effective && !acceptedPreview)
-                        {
-                            ImGui::TextUnformatted("Current accepted output - test image");
+                            ImGui::Text("Last directional CSM: %u cascades", lastScene->directionalCascades);
                         }
                         if (preview == static_cast<int>(Renderer::PreviewMode::DirectLighting))
                         {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 #include <imgui_internal.h>
@@ -43,7 +44,7 @@ namespace Physara::Editor::Detail
         case UiFallback::EnvironmentRejected: return "HDR environment unavailable";
         case UiFallback::DisplayUnavailable: return "Display processing unavailable";
         case UiFallback::RetainedOutput: return "Frame failed";
-        case UiFallback::FrameFailed: return "Frame failed - no accepted output";
+        case UiFallback::FrameFailed: return "Frame failed";
         case UiFallback::None: return "";
         }
         return "";
@@ -155,6 +156,87 @@ namespace Physara::Editor::Detail
                              IM_COL32(30, 24, 32, 255));
         status.AddText(font, fontSize, ImVec2(min.x + Inset, min.y + Inset), IM_COL32_WHITE,
                        label.data(), label.data() + label.size(), wrapWidth);
+        status.PopTexture();
+        status.PopClipRect();
+    }
+
+    void ViewportImage::DrawDisplayStatus(ImDrawList &status, const Renderer::ViewOutput *output,
+                                          bool retained, UiFallback reason) const
+    {
+        using namespace Renderer;
+        const ImVec2 min(std::max(origin.x, clip.x), std::max(origin.y, clip.y));
+        const ImVec2 max(std::min(origin.x + size.x, clip.z), std::min(origin.y + size.y, clip.w));
+        if (min.x >= max.x || min.y >= max.y)
+        {
+            return;
+        }
+
+        Core::BoundedText label;
+        char line[128];
+        if (output)
+        {
+            const auto *scene = output->scene ? &*output->scene : nullptr;
+            if (retained && scene)
+            {
+                std::snprintf(line, sizeof(line), "Previous accepted / ticket %llu",
+                              static_cast<unsigned long long>(scene->submission));
+            }
+            else
+            {
+                std::snprintf(line, sizeof(line), "%s / View frame %llu",
+                              retained ? "Previous accepted" : "Pending acceptance",
+                              static_cast<unsigned long long>(output->generation));
+            }
+            label.Assign(line);
+            const bool physical = scene && scene->display.profile == DisplayProfile::AcesSdr;
+            if (scene)
+            {
+                const char *mode = IsLitPreview(scene->mode) && !scene->directionalCascades && !scene->localShadow ?
+                    OpaquePathNames[std::size_t(scene->opaquePath)] : ScenePreviewName(*scene);
+                std::snprintf(line, sizeof(line), "\n%s / %s / AA %s", mode,
+                              physical ? "Filament ACES" : "Linear clamp",
+                              AaNames[std::size_t(scene->display.antiAliasing)]);
+                label.Append(line);
+            }
+            else
+            {
+                label.Append("\nTest image / AA None");
+            }
+            const auto display = output->layout.outputExtent;
+            const auto render = scene ? scene->renderLayout.outputExtent : display;
+            std::snprintf(line, sizeof(line), "\nRender %u x %u / Output %u x %u",
+                          render.width, render.height, display.width, display.height);
+            label.Append(line);
+            if (physical)
+            {
+                const auto &grade = scene->display.colorGrading;
+                std::snprintf(line, sizeof(line), "\nTemperature %.6g / Tint %.6g\nContrast %.6g / Saturation %.6g",
+                              grade.temperature, grade.tint, grade.contrast, grade.saturation);
+                label.Append("\nSDR sRGB / 1 sample");
+                label.Append(line);
+            }
+            else
+            {
+                label.Append("\nColor grading bypassed for this preview");
+            }
+        }
+        else
+        {
+            label.Assign(reason == UiFallback::None ? "Viewport is not sampled" : "Viewport output unconfirmed");
+        }
+        if (reason != UiFallback::None)
+        {
+            label.Append("\n");
+            label.Append(StatusText(reason));
+        }
+
+        // 保持文字的原始滚动位置. 列表插入原窗口之后, 仍被更高层窗口的绘制覆盖.
+        const auto body = label.View();
+        status._ResetForNewFrame();
+        status.PushClipRect(min, max);
+        status.PushTexture(font->OwnerAtlas->TexRef);
+        status.AddText(font, fontSize, origin, ImGui::GetColorU32(ImGuiCol_Text),
+                       body.data(), body.data() + body.size(), size.x);
         status.PopTexture();
         status.PopClipRect();
     }
@@ -274,5 +356,16 @@ namespace Physara::Editor::Detail
         auto image = CaptureCanvas(token, size);
         ImGui::Dummy(size);
         return image;
+    }
+
+    ViewportImage ViewportImage::ReserveDisplayStatus()
+    {
+        const float width = std::max(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize());
+        // 同一封存位置可显示旧图或新候选. 按各行宽引用完整格式的最长常见标签, 预留窄面板的换行空间.
+        constexpr const char *example = "Previous accepted / ticket 18446744073709551615\n"
+            "Directional CSM / Filament ACES / AA None\nRender 16384 x 16384 / Output 16384 x 16384\n"
+            "SDR sRGB / 1 sample\nTemperature -0.123456 / Tint -0.123456\n"
+            "Contrast 0.123456 / Saturation 0.123456\nForward attachment limit exceeded";
+        return Reserve(ImTextureID_Invalid, {width, ImGui::CalcTextSize(example, nullptr, false, width).y});
     }
 }

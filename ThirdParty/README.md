@@ -7,7 +7,7 @@
 | 目录 | 固定版本 / 源码 commit | 许可 | 保留范围与用途 |
 |---|---|---|---|
 | entt | v4.0.0 / [85c6bba014049b5de8fad49d25424df2f1f6a8c1](https://github.com/skypjack/entt/tree/85c6bba014049b5de8fad49d25424df2f1f6a8c1) | MIT，见 LICENSE | single_include 头文件 |
-| filament-display | 固定快照 / [b4dfdb073d5543d8569d37e0ee26f79cf794db14](https://github.com/google/filament/tree/b4dfdb073d5543d8569d37e0ee26f79cf794db14) | Apache-2.0；色域映射含嵌入 MIT 声明 | 标量 ACESToneMapper、所需颜色矩阵及 Rec.709 色域映射；Renderer 私有链接 |
+| filament-display | 固定快照 / [b4dfdb073d5543d8569d37e0ee26f79cf794db14](https://github.com/google/filament/tree/b4dfdb073d5543d8569d37e0ee26f79cf794db14) | Apache-2.0，色域映射含嵌入 MIT 声明 | 标量 ACESToneMapper、白平衡与创作调整、颜色矩阵及 Rec.709 色域映射。Renderer 私有链接 |
 | glad | v2.0.8 / [73db193f853e2ee079bf3ca8a64aa2eaf6459043](https://github.com/Dav1dde/glad/tree/73db193f853e2ee079bf3ca8a64aa2eaf6459043) | 生成器 MIT；生成代码见头部 SPDX 与 LICENSE | GL 4.6 Core loader 的 include/src，无可选扩展 |
 | glfw | 3.5.1 / [d9d6f0f1f967807ffade6598ea9a631ebaf37a56](https://github.com/glfw/glfw/tree/d9d6f0f1f967807ffade6598ea9a631ebaf37a56) | Zlib，见 LICENSE.md | 公共头、Windows 后端及其公共/null 实现 |
 | glslang | 16.6.0 / [e1b562a8bed273a02f30b59b66a5d499793cede5](https://github.com/KhronosGroup/glslang/tree/e1b562a8bed273a02f30b59b66a5d499793cede5) | 多许可, 见 LICENSE.txt、LICENSES 及各源文件声明 | GLSL/SPIR-V 编译、Windows 适配、默认资源限制及其传递头, 固定 build_info.h; 无 C 包装、StandAlone、上游工程、HLSL、测试或外部依赖副本 |
@@ -44,7 +44,9 @@
 
 ### D07-T05 显示算法适配
 
-`filament-display` 保留固定快照 `filament/src/ToneMapper.cpp` 的标量 ACESToneMapper 和 `ColorSpaceUtils.h/.cpp` 的必要矩阵、Oklab 变换和目标色域求交. 向量和矩阵运算由现有 GLM 提供. 适配入口固定单位亮度倍率、中性设置和线性 Rec.709 输出, 由 Renderer 生成查表数据. 保留 Apache-2.0 许可及色域映射的 MIT 声明. [ACESToneMapper](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ToneMapper.cpp#L377) · [色域映射](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ColorSpaceUtils.cpp#L263)
+`filament-display` 保留固定快照 `filament/src/ToneMapper.cpp` 的标量 ACESToneMapper 和 `ColorSpaceUtils.h/.cpp` 的必要矩阵、Oklab 变换和目标色域求交. `filament/src/details/ColorGrading.cpp` 提供 CAT16 白平衡、LogC 对比度与线性 Rec.2020 饱和度的计算与顺序. 适配器使用现有 GLM、单位亮度倍率和线性 Rec.709 输出. Renderer 烘焙固定尺寸的 RGBA16F 表, 根据限幅、色域边缘和单元内部插值比较标记需要复算的区域. 中性操作沿用 D07 响应. 零饱和度端点在标量和 GLSL 求值中均保留映射后的 Rec.709 亮度并统一通道. 同一快照的 GLSL 适配只用于已标记取样的直接求值, 使用表冻结的白平衡矩阵和创作参数, 保留 Apache-2.0 与嵌入的 MIT 声明. [ACESToneMapper](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ToneMapper.cpp#L377) · [调色](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/details/ColorGrading.cpp#L1018) · [色域映射](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ColorSpaceUtils.cpp#L263) · [GLSL 适配](../Shaders/PostProcess/FilamentSdrGrade.glsl)
+
+色域边界附近的直接求值按标量路径的顺序执行固定算子。Physara 的 FP32 余量算法还原创作调整进入 ACES 时的舍入，并校正曲线和色度换算中的商及暗环绕幂。 [本地精度实现](../Shaders/PostProcess/DisplayGradePrecision.glsl) · [色域判定](../Shaders/PostProcess/FilamentSdrGrade.glsl)
 
 屏幕反射采用该快照引用的 McGuire 与 Mara (2014) 齐次屏幕空间步进。Physara 按当前 Reverse-Z 深度求交，用前一张配对 D32 核对重投影，并对预乘反射图执行可分离 Gaussian 过滤。追踪 Shader 保留完整 BSD 二条款版权与许可声明。 [Physara 实现与许可](../Shaders/ScreenSpace/ReflectionTrace.glsl) · [固定的上游实现](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/shaders/src/surface_light_reflections.fs)
 

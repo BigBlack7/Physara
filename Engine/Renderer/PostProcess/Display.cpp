@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <limits>
 #include <new>
 #include <utility>
 
@@ -123,28 +124,51 @@ namespace Physara::Renderer::PostProcess
         }
     }
 
-    // 单一固定表的候选可在原字节上重试. 共享纹理以同一 Graphics 序列进出 Common.
-    void DisplayDevice::PrepareLut()
+    // 中性表有独立缓存位. 非中性表命中时移到首位, 未命中时先完整创建, 再换下最久未使用的表.
+    // 即使表被换下, 已准备的帧仍持有原纹理和录制所需的像素.
+    std::shared_ptr<ResidentLut> DisplayDevice::PrepareLut(const ColorGradingSettings &settings)
     {
-        if (m_Lut)
+        if (settings == ColorGradingSettings{})
         {
-            return;
+            if (!m_NeutralLut)
+            {
+                m_NeutralLut = CreateLut(settings);
+            }
+            return m_NeutralLut;
         }
+        for (auto &entry : m_RecentLuts)
+        {
+            if (entry && entry->settings == settings)
+            {
+                std::swap(entry, m_RecentLuts.front());
+                return m_RecentLuts.front();
+            }
+        }
+        auto entry = CreateLut(settings);
+        m_RecentLuts.back() = std::move(m_RecentLuts.front());
+        m_RecentLuts.front() = entry;
+        return entry;
+    }
+
+    std::shared_ptr<ResidentLut> DisplayDevice::CreateLut(const ColorGradingSettings &settings)
+    {
         auto entry = std::make_shared<ResidentLut>();
+        entry->settings = settings;
         entry->texture = m_Device.CreateTexture({.width = LutAtlasEdge, .height = LutAtlasEdge,
-            .format = LinearFormat, .debugName = "Fixed ACES SDR LUT",
+            .format = LinearFormat, .debugName = "ACES SDR color grading LUT",
             .initialState = LutBoundary, .keepInitialState = true});
         if (!entry->texture)
         {
-            throw Core::BoundedText("Device rejected the fixed ACES LUT texture");
+            throw Core::BoundedText("Device rejected the ACES color grading LUT texture");
         }
-        auto pixels = BakeColorLut();
-        if (pixels.empty())
+        auto baked = BakeColorLut(settings);
+        if (baked.pixels.empty())
         {
-            throw Core::BoundedText("Fixed ACES LUT produced non-finite color");
+            throw Core::BoundedText("ACES color grading LUT produced non-finite color");
         }
-        entry->pendingPixels = std::make_shared<const std::vector<LutTexel>>(std::move(pixels));
-        m_Lut = std::move(entry);
+        entry->inputTransform = baked.inputTransform;
+        entry->pendingPixels = std::make_shared<const std::vector<LutTexel>>(std::move(baked.pixels));
+        return entry;
     }
 
     std::optional<Core::BoundedText> DisplayDevice::PrepareInputs(DisplayFrame &frame, const ViewLayouts &layouts,
@@ -177,9 +201,24 @@ namespace Physara::Renderer::PostProcess
         }
         if (physical)
         {
-            PrepareLut();
-            candidate.m_Lut = m_Lut;
-            candidate.m_LutPixels = m_Lut->pendingPixels;
+            // 图上传回调借用像素. 即使另一个槽先确认了同一张表, 本槽的回调仍须能读到原字节.
+            candidate.m_Lut = PrepareLut(settings.colorGrading);
+            candidate.m_LutPixels = candidate.m_Lut->pendingPixels;
+            const auto &table = *candidate.m_Lut;
+            for (std::size_t column = 0; column < table.inputTransform.value.size(); ++column)
+            {
+                candidate.m_Rects.gradeInput[column].value = table.inputTransform.value[column];
+                candidate.m_Rects.gradeInputResidual[column].value = table.inputTransform.residual[column];
+            }
+            candidate.m_Rects.gradeContrast = static_cast<float>(table.settings.contrast);
+            // 零饱和度有专用灰阶端点. 正请求收窄时保留正正规值, 使 Shader 与烘焙选择同一端点语义.
+            const auto saturation = table.settings.saturation;
+            candidate.m_Rects.gradeSaturation = saturation == 0.0 ? 0.0f :
+                std::max(static_cast<float>(saturation), std::numeric_limits<float>::min());
+            candidate.m_Rects.gradeContrastResidual = static_cast<float>(
+                table.settings.contrast - candidate.m_Rects.gradeContrast);
+            candidate.m_Rects.gradeSaturationResidual = static_cast<float>(
+                saturation - candidate.m_Rects.gradeSaturation);
         }
         frame = std::move(candidate);
         return std::nullopt;
@@ -203,7 +242,7 @@ namespace Physara::Renderer::PostProcess
             const auto index = ProgramIndex(key.role);
             const auto &pipeline = programs[index].variants[key.variant];
             assert(pipeline && m_Layouts[index]);
-            frame.m_Stages[frame.m_StageCount++] = {DisplayNames[index], m_Layouts[index], pipeline};
+            frame.m_Stages[frame.m_StageCount++] = {key.role, DisplayNames[index], m_Layouts[index], pipeline};
         }
     }
 
@@ -214,12 +253,12 @@ namespace Physara::Renderer::PostProcess
 
     std::size_t DisplayFrame::UploadCount() const noexcept
     {
-        return std::size_t(bool(m_LutPixels)) + std::size_t(bool(m_Sampler));
+        return std::size_t(LutUploadBytes() != 0) + std::size_t(bool(m_Sampler));
     }
 
     std::size_t DisplayFrame::LutUploadBytes() const noexcept
     {
-        return m_LutPixels ? m_LutPixels->size() * sizeof(LutTexel) : 0;
+        return m_LutPixels && m_Lut->pendingPixels ? m_LutPixels->size() * sizeof(LutTexel) : 0;
     }
 
     /// @brief 在候选声明内传递首个图错误, 调用者放弃部分声明的图.
@@ -240,12 +279,14 @@ namespace Physara::Renderer::PostProcess
         {
             return TextureId{};
         }
-        // 本候选持有待写字节时, 两路都读取下面这一笔写出的图版本. 新帧在确认后可直接导入.
-        const auto version = TakeGraph(graph.ImportTexture(m_Lut->texture, {LutBoundary, LutBoundary, !m_LutPixels}));
-        if (!m_LutPixels)
+        // 若别的完整图已确认同一表, 当前候选可直接导入, 保留所借字节直至其回调都已结束.
+        const bool needsWrite = bool(m_Lut->pendingPixels);
+        const auto version = TakeGraph(graph.ImportTexture(m_Lut->texture, {LutBoundary, LutBoundary, !needsWrite}));
+        if (!needsWrite)
         {
             return version;
         }
+        assert(m_LutPixels);
         return TakeGraph(AddTextureUpload(graph, version, std::as_bytes(std::span(*m_LutPixels)),
             LutAtlasEdge * sizeof(LutTexel), uploads)).texture;
     }
@@ -266,10 +307,11 @@ namespace Physara::Renderer::PostProcess
     };
 
     /// @brief 在同一图内为实际阶段绑定已定义的输入范围, 并完整写入目标画布.
-    static TextureId AddDisplayPass(RenderGraph &graph, const DisplayStage &stage, PassData data, TextureId target)
+    static DisplayPassOutput AddDisplayPass(RenderGraph &graph, const DisplayStage &stage,
+                                            PassData data, TextureId target)
     {
         TextureId written;
-        static_cast<void>(TakeGraph(graph.AddPass<PassData>(stage.name,
+        const auto passId = TakeGraph(graph.AddPass<PassData>(stage.name,
             [&](PassBuilder &builder, PassData &pass)
             {
                 pass = data;
@@ -318,23 +360,24 @@ namespace Physara::Renderer::PostProcess
                 }
                 static_cast<void>(preparation.CreateBindingSet(*pass.layout, std::span(items.data(), count)));
                 return std::nullopt;
-            })));
-        return written;
+            }));
+        return {passId, written};
     }
 
-    GraphResult<TextureId> DisplayFrame::Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
-                                                 TextureId working, TextureId lut) const
+    GraphResult<DisplayOutput> DisplayFrame::Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
+                                                    TextureId working, TextureId lut) const
     try
     {
-        assert(m_StageCount != 0);
+        assert(m_StageCount != 0 && lut.IsValid() == bool(m_Lut));
         BufferId rects;
         if (m_Sampler)
         {
             const auto target = TakeGraph(graph.CreateBuffer({.byteSize = sizeof(m_Rects),
-                .debugName = "Display rectangles", .isConstantBuffer = true}));
+                .debugName = "Display rectangles and grading", .isConstantBuffer = true}));
             rects = TakeGraph(AddBufferUpload(graph, target, std::as_bytes(std::span(&m_Rects, 1)), uploads));
         }
         // 前一阶段的写版本是后一阶段唯一的颜色输入. 只有末级改用显示画布和 sRGB 附件.
+        DisplayOutput output{.lut = lut};
         TextureId current = working;
         for (std::size_t index = 0; index < m_StageCount; ++index)
         {
@@ -347,10 +390,17 @@ namespace Physara::Renderer::PostProcess
                 .initialState = final ? RHI::ResourceStates::ShaderResource : RHI::ResourceStates::Unknown,
                 .keepInitialState = final}));
             const bool clamp = index == 0 && !m_Lut;
-            current = AddDisplayPass(graph, stage, {current, index == 0 ? lut : TextureId{},
+            const auto drawn = AddDisplayPass(graph, stage, {current, index == 0 ? lut : TextureId{},
                 clamp ? BufferId{} : rects, m_Sampler.Get(), stage.layout.Get(), stage.pipeline.Get()}, target);
+            switch (stage.role)
+            {
+            case ProductShader::DisplayFxaa: output.fxaa = drawn; break;
+            case ProductShader::DisplayScale: output.scale = drawn; break;
+            default: output.transform = drawn; break;
+            }
+            current = drawn.color;
         }
-        return current;
+        return output;
     }
     catch (const GraphError &failure)
     {

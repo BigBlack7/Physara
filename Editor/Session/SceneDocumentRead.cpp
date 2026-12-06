@@ -31,9 +31,10 @@ namespace Physara::Editor::Detail
     static constexpr std::array<std::string_view, 5> HeightFogFields{
         "baseHeightMeters", "densityPerMeter", "heightFalloffPerMeter", "maxDistanceMeters", ScatterRadianceField};
     static constexpr std::string_view BloomPath = "/mainView/requested/bloom";
+    static constexpr std::string_view ColorGradingPath = "/mainView/requested/colorGrading";
     static constexpr std::string_view NumberRangeReason = "Number exceeds the field representation";
 
-    /// @brief 建树事件记录介质、散射通道及 Bloom 请求的下一个数值路径.
+    /// @brief 建树事件记录介质、散射通道及 View 可选对象的下一个数值路径.
     /// 浮点词法转换发生在值事件之前, 数值上溢时仍能用此位置报告字段.
     class SceneJsonNumberLocation final
     {
@@ -44,20 +45,21 @@ namespace Physara::Editor::Detail
             using enum Json::parse_event_t;
             // 根的成员深度为 1. environment 和 heightFog 各占一层, 散射通道又多一层.
             constexpr int FogFieldDepth = 3;
-            constexpr int BloomDepth = 3;
+            constexpr int ViewOptionDepth = 3;
             const bool beginsScatter = depth == FogFieldDepth && type == array_start &&
                 m_FogField == ScatterRadianceField;
             m_FogField = {};
             m_ReadingDispersion = false;
-            if (depth == BloomDepth)
+            if (depth == ViewOptionDepth)
             {
                 if (type == object_start)
                 {
-                    m_BloomObject = m_Bloom;
+                    m_ViewOptionObject = !m_ViewOptionPath.empty();
                 }
                 else if (type == value || type == object_end || type == array_end)
                 {
-                    m_Bloom = m_BloomObject = false;
+                    m_ViewOptionPath = {};
+                    m_ViewOptionObject = false;
                 }
             }
             if (depth <= FogFieldDepth)
@@ -84,22 +86,32 @@ namespace Physara::Editor::Detail
                     m_Environment = name == "environment";
                     m_HeightFog = false;
                     m_MainView = name == "mainView";
-                    m_ViewRequested = m_Bloom = m_BloomObject = false;
+                    m_ViewRequested = m_ViewOptionObject = false;
+                    m_ViewOptionPath = {};
                 }
                 else if (depth == 2)
                 {
                     m_HeightFog = m_Environment && name == "heightFog";
                     m_ViewRequested = m_MainView && name == "requested";
-                    m_Bloom = m_BloomObject = false;
+                    m_ViewOptionPath = {};
+                    m_ViewOptionObject = false;
                 }
-                else if (depth == BloomDepth)
+                else if (depth == ViewOptionDepth)
                 {
-                    m_Bloom = m_ViewRequested && name == "bloom";
-                    m_BloomObject = false;
-                    if (m_Bloom)
+                    m_ViewOptionPath = {};
+                    if (m_ViewRequested)
                     {
-                        m_BloomField = {};
+                        if (name == "bloom")
+                        {
+                            m_ViewOptionPath = BloomPath;
+                        }
+                        else if (name == "colorGrading")
+                        {
+                            m_ViewOptionPath = ColorGradingPath;
+                        }
                     }
+                    m_ViewOptionObject = false;
+                    m_ViewOptionField.reset();
                     if (m_HeightFog)
                     {
                         if (const auto field = std::ranges::find(HeightFogFields, name); field != HeightFogFields.end())
@@ -109,35 +121,39 @@ namespace Physara::Editor::Detail
                         }
                     }
                 }
-                else if (depth == BloomDepth + 1 && m_BloomObject)
+                else if (depth == ViewOptionDepth + 1 && m_ViewOptionObject)
                 {
                     // 持有直接成员名, 即使非法容器的内部值在 DOM 校验前上溢也能定位外层字段.
-                    m_BloomField.emplace(name);
+                    m_ViewOptionField.emplace(name);
                 }
             }
         }
 
+        /// @brief 当前字段需要辨别零与下溢为零的非零原文时返回 true, 供 SAX 在 DOM 丢弃词法信息前使用.
         [[nodiscard]] bool CheckUnderflow() const noexcept
         {
-            const auto bloom = BloomField();
-            return m_ReadingDispersion || !m_FogField.empty() || bloom == "threshold" || bloom == "intensity";
+            const auto &field = ViewOptionField();
+            const auto name = field ? field->View() : std::string_view{};
+            return m_ReadingDispersion || !m_FogField.empty() ||
+                (m_ViewOptionPath == BloomPath && (name == "threshold" || name == "intensity")) ||
+                (m_ViewOptionPath == ColorGradingPath && field.has_value());
         }
         [[nodiscard]] std::string_view FogField() const noexcept { return m_FogField; }
-        [[nodiscard]] bool ReadingBloom() const noexcept { return m_Bloom; }
-        [[nodiscard]] std::string_view BloomField() const noexcept
+        [[nodiscard]] std::string_view ViewOptionPath() const noexcept { return m_ViewOptionPath; }
+        [[nodiscard]] const std::optional<Core::BoundedText> &ViewOptionField() const noexcept
         {
-            return m_Bloom && m_BloomField ? m_BloomField->View() : std::string_view{};
+            return m_ViewOptionField;
         }
-        [[nodiscard]] bool HasBloomField() const noexcept { return m_BloomField.has_value(); }
         [[nodiscard]] std::optional<std::size_t> ScatterChannel() const noexcept { return m_ScatterChannel; }
 
     private:
         std::string_view m_FogField;
-        std::optional<Core::BoundedText> m_BloomField;
+        std::string_view m_ViewOptionPath;
+        std::optional<Core::BoundedText> m_ViewOptionField;
         std::optional<std::size_t> m_ScatterChannel;
         bool m_Environment = false;
         bool m_HeightFog = false;
-        bool m_MainView = false, m_ViewRequested = false, m_Bloom = false, m_BloomObject = false;
+        bool m_MainView = false, m_ViewRequested = false, m_ViewOptionObject = false;
         bool m_ReadingDispersion = false;
     };
 
@@ -168,13 +184,13 @@ namespace Physara::Editor::Detail
         template <typename Exception>
         bool parse_error(std::size_t position, const Json::string_t &token, const Exception &error)
         {
-            if (error.id == 406 && m_Number.ReadingBloom())
+            if (const auto path = m_Number.ViewOptionPath(); error.id == 406 && !path.empty())
             {
-                Core::BoundedText reason(BloomPath);
-                if (m_Number.HasBloomField())
+                Core::BoundedText reason(path);
+                if (const auto &field = m_Number.ViewOptionField())
                 {
                     reason.Append("/");
-                    reason.Append(m_Number.BloomField());
+                    reason.Append(field->View());
                 }
                 reason.Append(": ");
                 reason.Append(NumberRangeReason);
@@ -861,6 +877,22 @@ namespace Physara::Editor::Detail
                 .threshold = thresholdValue, .intensity = intensityValue};
     }
 
+    /// @brief 解码完整 SDR 调色请求, 领域值域使用 View 的同一校验.
+    static Renderer::ColorGradingSettings ReadColorGrading(const Field &field)
+    {
+        field.Object({"temperature", "tint", "contrast", "saturation"});
+        const Renderer::ColorGradingSettings settings{
+            .temperature = field.Required("temperature").Number(),
+            .tint = field.Required("tint").Number(),
+            .contrast = field.Required("contrast").Number(),
+            .saturation = field.Required("saturation").Number()};
+        if (const auto invalid = Renderer::InvalidColorGradingField(settings); !invalid.empty())
+        {
+            field.Required(invalid).Error("Outside the supported color grading range");
+        }
+        return settings;
+    }
+
     /// @brief 恢复主 View 的持久请求并复用值域校验, 实体相机的存在性稍后统一检查.
     static Renderer::ViewDocumentRequests ReadView(const Field &field)
     {
@@ -870,7 +902,7 @@ namespace Physara::Editor::Detail
         const auto requested = field.Required("requested");
         requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath", "dispersionQuality",
                           "ambientOcclusion", "contactShadows", "screenSpaceReflections", "heightFog", "depthOfField",
-                          "bloom"});
+                          "bloom", "colorGrading"});
         const auto camera = field.Required("cameraEntityId");
         Renderer::ViewDocumentRequests view{.cameraPose = ReadPose(pose),
                                             .renderScale = requested.Required("renderScale").Number<float>()};
@@ -980,6 +1012,10 @@ namespace Physara::Editor::Detail
         if (const auto bloom = requested.Optional("bloom"))
         {
             view.bloom = ReadBloom(*bloom);
+        }
+        if (const auto grading = requested.Optional("colorGrading"))
+        {
+            view.colorGrading = ReadColorGrading(*grading);
         }
         if (auto error = Renderer::View::ValidateDocumentRequests(view))
         {

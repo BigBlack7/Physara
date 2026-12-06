@@ -9,7 +9,13 @@
         { "name": "renderRect", "type": "uint4" },
         { "name": "outputRect", "type": "uint4" },
         { "name": "renderExtent", "type": "uint2" },
-        { "name": "encodeLuma", "type": "uint32" }
+        { "name": "encodeLuma", "type": "uint32" },
+        { "name": "gradeContrast", "type": "float32" },
+        { "name": "gradeSaturation", "type": "float32" },
+        { "name": "gradeContrastResidual", "type": "float32" },
+        { "name": "gradeSaturationResidual", "type": "float32" },
+        { "name": "gradeInput", "type": "float3x3" },
+        { "name": "gradeInputResidual", "type": "float3x3" }
       ]
     }
   ],

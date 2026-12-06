@@ -344,6 +344,13 @@ namespace Physara::Editor::Detail
             mainView["requested"]["bloom"] = Json{{"quality", DocumentBloomQualities[std::size_t(bloom.quality)]},
                 {"threshold", bloom.threshold}, {"intensity", bloom.intensity}};
         }
+        // 保存的是文档快照中的请求, 即使对应 LUT 还在等待上传也能在重开后恢复.
+        const auto &grading = view.colorGrading;
+        if (grading != Renderer::ColorGradingSettings{})
+        {
+            mainView["requested"]["colorGrading"] = Json{{"temperature", grading.temperature},
+                {"tint", grading.tint}, {"contrast", grading.contrast}, {"saturation", grading.saturation}};
+        }
         CountValues(mainView, remaining);
         append("\n],\"mainView\":");
         append(mainView.dump());

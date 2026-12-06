@@ -86,7 +86,7 @@
 <a id="dev-d15"></a>
 ## D15 · 完成时域、镜头和显示链
 
-**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 至 [D15-T05](#d15-t05) 已验收并归档，当前工作包为 [D15-T06](#d15-t06)。
+**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 至 [D15-T06](#d15-t06) 已验收并归档，当前工作包为 [D15-T07](#d15-t07)。
 
 **阶段目标：** 把 HDR 合成、基础高度雾、TAA、物理 DoF、Bloom 和完整显示设置组织为唯一后处理链。
 
@@ -167,9 +167,11 @@
 
 **职责位置：** Renderer/PostProcess、View、Editor/Panels、Shaders/PostProcess。**前置：** [D15-T03](#d15-t03)、[D15-T04](#d15-t04)、[D15-T05](#d15-t05)。**架构依据：** [9.4](../Architecture.md#display-output)、[5.7](../Architecture.md#plan-readiness)、[conventions](../Architecture.md#conventions)。
 
-- [ ] 完善设置变化驱动的 LUT、白平衡、创作调整和 gamut mapping，继续使用 D07 固定 ToneMapper profile。
-- [ ] 完成 HDR→时域/镜头→ToneMap/ColorGrading→可选 FXAA/空间缩放→display-linear ViewOutput 的组装和中间输出。
-- [ ] 正式启用三路径 None/FXAA/TAA 兼容矩阵，验证不同渲染/显示分辨率，明确 SDR sRGB 之外未承诺的输出 profile。
+已于 2026-12-06 验收并归档。 [变更提案](../../openspec/changes/archive/2026-12-06-complete-color-grading-and-display-output/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-06-complete-color-grading-and-display-output/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-06-complete-color-grading-and-display-output/tasks.md#archive-closeout)
+
+- [x] 完善设置变化驱动的 LUT、白平衡、创作调整和 gamut mapping，继续使用 D07 固定 ToneMapper profile。
+- [x] 完成 HDR→时域/镜头→ToneMap/ColorGrading→可选 FXAA/空间缩放→display-linear ViewOutput 的组装和中间输出。
+- [x] 正式启用三路径 None/FXAA/TAA 兼容矩阵，验证不同渲染/显示分辨率，明确 SDR sRGB 之外未承诺的输出 profile。
 
 **完成条件：** 完整后处理只有一条权威顺序，AA/路径切换的 effective 配置真实可见。
 

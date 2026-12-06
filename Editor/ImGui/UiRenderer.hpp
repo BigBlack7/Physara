@@ -50,11 +50,12 @@ namespace Physara::Editor::Detail
         /// @note 构图后才按存活上传核算 GPU 容量, 本入口只校验 CPU/驻留预算及固定几何资源.
         /// @pre drawData 及纹理请求来自当前封存帧. arena 及其区段存活到确认或取消.
         /// @note 上一准备值尚有效时拒绝新准备. 构建失败时撤回临时纹理身份和本次分配的尾部范围.
-        /// SafeUi 为旧图像追加恢复标签, 不生成新的 View 像素或改变封存布局.
+        /// View Settings 和视口标签随本批的图像采样来源生成. SafeUi 沿用旧图像及其接受身份.
         [[nodiscard]] PrepareUiResult Prepare(const ImDrawData &drawData,
                                               Platform::WindowExtent extent, Core::FrameArena &arena,
                                               const Renderer::PreparedViewOutput &outputs, const ViewportImage &viewport,
-                                              UiFrameMode mode, const ViewportImage &surfaceImage,
+                                              const ViewportImage &displayStatus, UiFrameMode mode,
+                                              const ViewportImage &surfaceImage,
                                               SurfacePreviewInput surface);
 
         /// @brief 基础 atlas 曾由有效 UI 回执确认. 后续取消不撤销这一会话启动事实.

@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 每个 View 持有相机, 不透明路径, 比例, AA, 会话预览和阴影请求, 以及最近接受的显示色.
+/// @brief 每个 View 持有相机, 不透明路径, 比例, AA, 调色, 会话预览和阴影请求, 以及最近接受的显示色.
 /// 主视口按编辑器布局请求像素, 附加离屏 View 由调用方提供布局. Runtime 按各自的图出口确认颜色.
 /// Prepare 取得当前镜头和曝光, 匹配场景颜色获接受时才同时确认渲染相机与曝光.
 
@@ -14,6 +14,7 @@
 #include <numbers>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -128,6 +129,20 @@ namespace Physara::Renderer
         bool operator==(const BloomSettings &) const = default;
     };
 
+    /// @brief 本 View 的 SDR 调色请求. 默认值对应固定 ACES profile 的中性映射.
+    struct ColorGradingSettings
+    {
+        double temperature = 0.0; ///< 归一化冷暖轴, 范围 [-1, 1].
+        double tint = 0.0; ///< 归一化绿到品红轴, 范围 [-1, 1].
+        double contrast = 1.0; ///< LogC 中灰枢轴的对比度, 范围 [0.5, 1.5].
+        double saturation = 1.0; ///< 线性 Rec.2020 饱和度, 范围 [0, 2].
+
+        bool operator==(const ColorGradingSettings &) const = default;
+    };
+
+    /// @brief 返回首个不满足调色请求值域的字段名, 合法时为空.
+    [[nodiscard]] std::string_view InvalidColorGradingField(const ColorGradingSettings &settings) noexcept;
+
     /// @brief 实际颜色的 Bloom 准备及旁路原因. Applied 需有本图的有效合成出口.
     enum class BloomState : std::uint8_t
     {
@@ -198,6 +213,7 @@ namespace Physara::Renderer
         HeightFogQuality heightFog = HeightFogQuality::Off;
         DepthOfFieldQuality depthOfField = DepthOfFieldQuality::Off;
         BloomSettings bloom;
+        ColorGradingSettings colorGrading;
 
         bool operator==(const ViewDocumentRequests &) const = default;
     };
@@ -350,12 +366,16 @@ namespace Physara::Renderer
     {
         DisplayProfile profile = DisplayProfile::LinearClamp;
         AntiAliasing antiAliasing = AntiAliasing::None;
+        ColorGradingSettings colorGrading;
+
+        bool operator==(const DisplaySettings &) const = default;
     };
 
-    /// @brief 物理预览消费 AA 请求; 诊断预览使用可比较的线性限幅.
-    [[nodiscard]] constexpr DisplaySettings ResolveDisplaySettings(PreviewMode mode, AntiAliasing requested) noexcept
+    /// @brief 物理预览使用请求的 AA 和调色. 诊断预览返回线性限幅及默认参数, View 仍保存原请求.
+    [[nodiscard]] constexpr DisplaySettings ResolveDisplaySettings(PreviewMode mode, AntiAliasing requested,
+        ColorGradingSettings grading = {}) noexcept
     {
-        return mode == PreviewMode::PhysicalLighting ? DisplaySettings{DisplayProfile::AcesSdr, requested}
+        return mode == PreviewMode::PhysicalLighting ? DisplaySettings{DisplayProfile::AcesSdr, requested, grading}
                                                      : DisplaySettings{};
     }
 

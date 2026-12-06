@@ -20,6 +20,9 @@ namespace Physara::Editor::Detail
     /// @brief 按 Renderer::PreviewMode 顺序排列的基础预览名, 也是选择框的请求选项.
     inline constexpr const char *PreviewNames[] = {
         "Base Color", "World Normal", "Material Channels", "Emissive", "Direct Lighting", "Physical Lighting"};
+    inline constexpr std::array OpaquePathNames{"Forward", "Forward+", "Deferred"};
+    static_assert(OpaquePathNames.size() == std::size_t(Renderer::OpaquePath::Deferred) + 1);
+    inline constexpr const char *AaNames[]{"None", "FXAA", "TAA"};
 
     /// @brief 以实际诊断光源类型命名当前视口颜色.
     [[nodiscard]] inline const char *LocalShadowPreviewName(Asset::ModelLightKind kind) noexcept
@@ -66,6 +69,8 @@ namespace Physara::Editor::Detail
         [[nodiscard]] static ViewportImage Draw(ImTextureID token, ImVec2 size);
         /// @brief 封存诊断画布, 实际拟合图像及原因由同轮 UI 准备产生.
         [[nodiscard]] static ViewportImage Reserve(ImTextureID token, ImVec2 size);
+        /// @brief 为 View Settings 保留文字范围, 色图和接受身份由同轮 UI 准备解析.
+        [[nodiscard]] static ViewportImage ReserveDisplayStatus();
         /// @brief 在参与合成的列表中按索引定位图像命令. 无对应列表或索引范围时为空.
         [[nodiscard]] const ImDrawCmd *FindDraw(const ImDrawData &data) const noexcept;
         /// @brief 用封存字体绘制输出来源, 实际预览模式或失败原因, 裁剪在本图像命令内.
@@ -75,6 +80,11 @@ namespace Physara::Editor::Detail
                         const Renderer::ViewOutput *output, bool retained) const;
         /// @brief 向已初始化的列表追加同帧状态文字. 文字按图像和调用方的裁剪交集绘制.
         void DrawLabel(ImDrawList &status, ImVec4 clipRect, std::string_view label, bool wrap = true) const;
+        /// @brief 为同图采样的颜色叠加设置说明. 候选只显示颜色代, 旧颜色沿用自己的已接受身份.
+        /// @param output 主视口本轮实际采样的匹配颜色, 空值表示未确认的占位或无可见视口.
+        /// @param reason 和视口图像共用的等待或拒绝原因. 普通匹配颜色为 None.
+        void DrawDisplayStatus(ImDrawList &status, const Renderer::ViewOutput *output,
+                               bool retained, UiFallback reason) const;
         /// @brief 从同轮实际图像命令取得非空逻辑画布与裁剪, 不依赖颜色资源是否已经发布.
         [[nodiscard]] std::optional<ViewportRegion> Region(const ImDrawData &data) const noexcept;
     };

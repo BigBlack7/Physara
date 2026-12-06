@@ -52,9 +52,11 @@ View Settings 的 `Screen space reflections` 控制主 View 的屏幕空间反�
 
 主 View 的物理请求保存在 v1 `mainView.requested.physicalCamera`. 保存使用秒、米和曝光档数。读取缺少整个对象的旧 v1 文件时采用 f/16、1/125 秒、ISO 100、0 EV 补偿、24 mm 传感器、60° 导航视场对应的焦距以及 10 m 对焦距离。 [物理相机合同](Architecture.md#camera)
 
-v1 的 `mainView.requested.antiAliasing` 可写 `none` 或 `fxaa`. 省略字段使用 None, 保存 None 时省略. 文档保存的是请求, 有效 AA 和显示尺寸由正常帧接受后确认.
+v1 的 `mainView.requested.antiAliasing` 可写 `none`、`fxaa` 或 `taa`。省略字段使用 None。文档保存请求，有效 AA 和显示尺寸由匹配的正常帧确认。
 
-v1 的 `mainView.requested.opaquePath` 可写 `forward`、`forward-plus` 或 `deferred`。省略时使用 Forward。保存捕获主 View 请求，有效路径由匹配的受光帧确认。View Settings 与离屏 View 都可以请求三条路径。单样本 Physical Lighting 消费 None 或 FXAA，Direct Lighting 使用 LinearClamp/None。Deferred+MSAA 能力为 false。 [路径准备](Architecture.md#plan-readiness)
+v1 的 `mainView.requested.opaquePath` 可写 `forward`、`forward-plus` 或 `deferred`。省略时使用 Forward。有效路径由匹配的受光帧确认。View Settings 与离屏 View 都可请求三条路径，每条路径的单样本 Physical Lighting 均支持 None、FXAA 和 1:1 HDR TAA。Direct Lighting 使用 LinearClamp/None。Deferred+MSAA 能力为 false。 [路径准备](Architecture.md#plan-readiness)
+
+主 View 的 `mainView.requested.colorGrading` 可省略。存在时需要完整的 `temperature`、`tint`、`contrast` 和 `saturation`。色温与色偏的范围均为 −1 到 1，对比度为 0.5 到 1.5，饱和度为 0 到 2。默认值依次为 0、0、1、1，对应中性 Filament ACES SDR。保存中性组时省略该对象，离屏 View 的请求属于运行期。 [显示合同](Architecture.md#display-output)
 
 v1 可省略顶层 `environment`. 环境源配置使用 `path`、环境到世界的 xyzw 单位四元数 `rotation`、有限非负 `intensity` 和布尔用途 `lighting`、`sky`. 配置源时至少选择一个用途, 路径相对 exe 资源根并位于 `Assets/Environments`. Open 取得当前 CPU 版本后才整体恢复 Scene/View, Save 保留请求字段. [场景文档合同](Architecture.md#asset-persistence)
 
@@ -137,7 +139,8 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 - 在 `Inspector` 展开实例的源 Primitive 可设置线性材质因子和项目纹理路径，数值及路径输入按 Enter 提交。字段或纹理槽的重置恢复继承值。选中灯可编辑线性颜色、lux／candela 强度及适用的 range 和锥角。Inspector 的环境和主 View 曝光区独立于实体选择，资源状态区显示 Pending、已应用或失败，最后正常出图的参数单独可查。纹理路径从 `Assets/Textures` 读取，环境路径从 `Assets/Environments` 读取。
 - `Preview > Direct Lighting` 用场景中的方向灯、点光、聚光及材质自发光显示受光表面。直接光和自发光使用当帧预曝光，当前视口在线性工作色上限幅显示。Unlit 用标准基色。初始模式为 `Base Color`。在 View Settings 可对照请求模式与 `Last accepted preview`。灯表拒绝时，设置面板和视口显示灯表原因，Frame status 保留更具体的诊断。 [D07 直接光](Developments/D06-D07-SceneAndForward.md#d07-t03)
 - `Preview > Physical Lighting` 使用同一场景灯表和匹配 DFG, 按场景 `environment` 的用途加入间接光和天空. `Assets/Environments` 下的 EXR 可从 v1 场景恢复或通过 Inspector 设置. View Settings 显示请求及最后实际接受的环境、用途和标定. 初次准备在 CPU 冷路径进行, 等待或失败时可使用已接受的旧视口或带原因的占位. 该模式使用固定 Filament ACES SDR 显示 profile. [D07 环境光](Developments/D06-D07-SceneAndForward.md#d07-t04)
-- 在 `View Settings > Anti-aliasing` 选择 None 或 FXAA. FXAA 只在 Physical Lighting 生效, 诊断预览保留线性限幅和实际 None. 面板显示当前文档上次接受的场景 AA、显示 profile 和成对尺寸. 无场景测试图使用自己的有效尺寸并有独立标识. `Render scale` 调整场景渲染栅格, 正常场景按面板物理像素输出, 低分辨率结果在线性显示域放大. [D07 显示工作包](Developments/D06-D07-SceneAndForward.md#d07-t05)
+- 在 `View Settings > Anti-aliasing` 选择 None、FXAA 或 TAA。TAA 以场景渲染像素解析 HDR，FXAA 对已调色的线性颜色作空间过滤。两种 AA 用于 Physical Lighting，诊断预览沿自己的线性显示配置使用实际 None。`Render scale` 调整场景栅格，视口显示仍按面板物理像素输出。 [显示工作包](Developments/D14-D15-ImagePipeline.md#d15-t06)
+- 在 View Settings 修改调色值，按 Enter 确认，或用 `Reset color grading` 恢复中性。面板的画面状态随本次视口读取的颜色显示实际路径、AA、调色和两套尺寸。新颜色以 `Pending acceptance` 和本轮 View 帧号标记，回退时显示旧画面的原提交票据及原因。测试图与诊断画面标示调色旁路。物理输出为 SDR sRGB，HDR10、HLG、Display P3 和 ICC 输出属于独立 profile。 [颜色和编码约定](Architecture.md#conventions)
 - 在 `Renderer` 开启 `Shadows` 后，Direct Lighting 和 Physical Lighting 使用当前 View 已准入的阴影。可在同一面板切换 Hard／PCF、分辨率和每 View 逻辑预算。
 - `Shadow diagnostic` 可显示主方向光级联或一盏局部灯。色相表示级联权重或所查点光面，明暗表示与普通光照共用的可见性。统计面板分别显示当前规划和最近接受帧的实际生产与复用。结束诊断后恢复原预览模式。
 - 在 `View > Surface Preview` 打开当前主视口的表面诊断。三条受光路径都可查看 Reverse-Z 深度、世界着色法线、感知粗糙度及深度层级。深度近端为 1。选择 `Reverse-Z hierarchy` 后可输入 mip，接受的预览显示该级和像素尺寸，有效零深度为黑色，空白为灰色。Deferred 另提供基色、材质 AO、金属度、预曝光自发光和路由，自发光以 `x / (1 + x)` 映射。主视口需要同时可见并交付匹配的受光帧。所选级或预览资源不可用时，预览显示当前原因。

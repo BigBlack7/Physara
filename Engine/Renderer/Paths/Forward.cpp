@@ -639,6 +639,23 @@ namespace Physara::Renderer
         return false;
     }
 
+    /// @brief 找到同一表在本次选路中的首个读者. 顺序也用于上传预留和重新构图.
+    static std::size_t FirstLutReader(const Detail::ForwardFrameStorage &frame,
+        const std::array<bool, ForwardViewCount> &selected, std::size_t index) noexcept
+    {
+        if (const auto *lut = frame.views[index].display.Lut())
+        {
+            for (std::size_t peer = 0; peer < index; ++peer)
+            {
+                if (selected[peer] && frame.views[peer].display.Lut() == lut)
+                {
+                    return peer;
+                }
+            }
+        }
+        return index;
+    }
+
     std::size_t ForwardFrame::GraphStorageBytes(const std::array<bool, ForwardViewCount> &selected,
         const PreparedSurfacePreview *preview, const std::array<bool, ForwardViewCount> &skipAo,
         const std::array<bool, ForwardViewCount> &skipContact,
@@ -668,7 +685,6 @@ namespace Physara::Renderer
             }
         }
         std::size_t bytes = 4096 * m_Data->views.size() + writes * 256;
-        bool hasLutWrite = false;
         for (std::size_t index = 0; index < selected.size(); ++index)
         {
             if (!selected[index])
@@ -676,9 +692,9 @@ namespace Physara::Renderer
                 continue;
             }
             const auto &view = m_Data->views[index];
-            const bool writesLut = view.display.LutUploadBytes() != 0;
-            bytes += (view.display.UploadCount() - std::size_t(writesLut && hasLutWrite)) * 256;
-            hasLutWrite |= writesLut;
+            const bool sharedWrite = view.display.LutUploadBytes() != 0 &&
+                FirstLutReader(*m_Data, selected, index) != index;
+            bytes += (view.display.UploadCount() - std::size_t(sharedWrite)) * 256;
             const bool useAo = view.aoPlan && !skipAo[index];
             const bool useContact = view.contactPlan && !skipContact[index];
             const bool reflection = !skipReflection[index] && RequestsReflectionCapture(index);
@@ -856,7 +872,6 @@ namespace Physara::Renderer
         if (m_Resources)
         {
             m_Resources->shaderDemand = {};
-            m_Resources->displayFailure.reset();
         }
     }
 
@@ -1282,15 +1297,6 @@ namespace Physara::Renderer
         return {depthOfField, view.bloom};
     }
 
-    /// @brief 同一槽内有任一路为待写的共享 LUT 保留额度.
-    static bool HasLutReservation(const Detail::ForwardFrameStorage &frame) noexcept
-    {
-        return std::ranges::any_of(frame.views, [](const auto &view)
-        {
-            return view.displayReserved && view.display.LutUploadBytes() != 0;
-        });
-    }
-
     /// @brief 拒绝或取消一路后, 以仍在准备中的 View 或已就绪的 View 重算上传额度.
     static void DiscardViewUploads(Detail::ForwardFrameStorage &frame, std::size_t index) noexcept
     {
@@ -1308,17 +1314,19 @@ namespace Physara::Renderer
         view.displayReserved = false;
         view.display.ReleasePayload();
         // DiscardView 已按实际载荷重算额度. 仍在等待收尾的不透明写入预留各补计一次,
-        // 显示常量按路补计, 共享 LUT 只补一份.
-        bool lutReserved = false;
-        for (const auto &candidate : frame.views)
+        // 显示常量按路补计, LUT 由仍持有预留的首个读者补计.
+        std::array<bool, ForwardViewCount> reserved{};
+        std::ranges::transform(frame.views, reserved.begin(), &Detail::ForwardFrameData::displayReserved);
+        for (std::size_t peer = 0; peer < frame.views.size(); ++peer)
         {
+            const auto &candidate = frame.views[peer];
             const auto [bytes, writes] = candidate.opaqueUploadReservation;
             frame.uploads.bytes += bytes;
             frame.uploads.writes += writes;
             if (candidate.displayReserved)
             {
                 const auto lutBytes = candidate.display.LutUploadBytes();
-                const bool sharedLut = lutReserved && lutBytes != 0;
+                const bool sharedLut = lutBytes != 0 && FirstLutReader(frame, reserved, peer) != peer;
                 frame.uploads.bytes += candidate.display.UploadBytes() - (sharedLut ? lutBytes : 0);
                 frame.uploads.writes += candidate.display.UploadCount() - std::size_t(sharedLut);
                 if (candidate.taaSample)
@@ -1326,7 +1334,6 @@ namespace Physara::Renderer
                     frame.uploads.bytes += sizeof(PostProcess::TaaControls);
                     ++frame.uploads.writes;
                 }
-                lutReserved |= lutBytes != 0;
             }
         }
         assert(frame.uploads.bytes <= Detail::ForwardUploadBudget && frame.uploads.writes <= Detail::ForwardUploadItems);
@@ -1352,41 +1359,29 @@ namespace Physara::Renderer
         }
     }
 
-    // 选代前取得显示输入并预留写入额度. 两路共享的 LUT 只计一次, 实际上传由使用它的图声明.
+    /// @brief 取得本路的显示输入并预留写入额度. 内容资源失败只归属这一路, 不拦截其它路的 Shader 代.
     static void PlanDisplay(Detail::ForwardDevice &device, Detail::ForwardFrameStorage &frame,
                             Detail::ForwardFrameData &view, const ViewLayouts &layouts, DisplaySettings settings)
     {
         auto &display = view.display;
+        if (const auto failure = device.display.PrepareInputs(display, layouts, settings))
+        {
+            Detail::Reject(ViewSettingReason::DisplayUnavailable, failure->View());
+        }
+        const auto lutBytes = display.LutUploadBytes();
+        const bool sharedLut = lutBytes != 0 && std::ranges::any_of(frame.views, [&](const auto &peer)
+        {
+            return peer.displayReserved && peer.display.Lut() == display.Lut();
+        });
+        const auto taaBytes = view.taaSample ? sizeof(PostProcess::TaaControls) : 0;
+        frame.uploads.ReserveWrites(display.UploadBytes() - (sharedLut ? lutBytes : 0) + taaBytes,
+                                    display.UploadCount() - std::size_t(sharedLut) + std::size_t(bool(view.taaSample)));
+        view.displayReserved = true;
         const auto requests = PostProcess::DisplayDevice::SelectStages(layouts, settings);
         for (const auto key : requests.Stages())
         {
             device.shaderDemand.Add(key);
         }
-        try
-        {
-            if (const auto failure = device.display.PrepareInputs(display, layouts, settings))
-            {
-                Detail::Reject(ViewSettingReason::DisplayUnavailable, failure->View());
-            }
-        }
-        catch (const ForwardFailure &failure)
-        {
-            // 一路所需的分级或重采样输入未就绪时, 其它路可消费旧代, 本帧的候选切换继续等待.
-            if (!device.displayFailure)
-            {
-                const auto key = settings.profile == DisplayProfile::AcesSdr
-                    ? requests.Stages().front() : requests.Stages().back();
-                device.displayFailure = Detail::ShaderPreparationFailure{key.role, failure.description, key.variant};
-            }
-            throw;
-        }
-        // 显示输入已就绪, 此后的批次超额由 View 准入报告. 重试可复用已登记的显示键和其它路共享的 LUT.
-        const auto lutBytes = display.LutUploadBytes();
-        const bool sharedLut = lutBytes != 0 && HasLutReservation(frame);
-        const auto taaBytes = view.taaSample ? sizeof(PostProcess::TaaControls) : 0;
-        frame.uploads.ReserveWrites(display.UploadBytes() - (sharedLut ? lutBytes : 0) + taaBytes,
-                                    display.UploadCount() - std::size_t(sharedLut) + std::size_t(bool(view.taaSample)));
-        view.displayReserved = true;
     }
 
     std::optional<ForwardFailure> ForwardRenderer::Prepare(ForwardFrame &frame, const PreparedView &view,
@@ -1580,7 +1575,7 @@ namespace Physara::Renderer
                 Core::BoundedText("DeferredLighting needs a lit view with no alternate opaque path request")};
         }
         const auto display = ResolveDisplaySettings(view.previewShadow ? PreviewMode::BaseColor : mode,
-                                                    view.requestedAa);
+                                                    view.requestedAa, view.requestedColorGrading);
         const bool lit = IsLitPreview(mode) && !view.previewShadow;
         auto path = needs.deferredLighting ? OpaquePath::Deferred :
             lit && !needs.surfaceOnly ? view.opaquePath : OpaquePath::Forward;
@@ -1761,7 +1756,7 @@ namespace Physara::Renderer
                 report(issue->reason, &issue->description);
                 return std::nullopt;
             }
-            const auto display = ResolveDisplaySettings(view.preview, view.requestedAa);
+            const auto display = ResolveDisplaySettings(view.preview, view.requestedAa, view.requestedColorGrading);
             const bool useFog = data.heightFogControls &&
                 m_Resources->activeShaders->programs.FindPipeline(HeightFogPipeline);
             if (const auto issue = CheckPreparedAttachmentBytes(data, view.layouts, candidate.needs, display,
@@ -1885,7 +1880,7 @@ namespace Physara::Renderer
         assert(frame.m_Data->shaders == m_Resources->activeShaders);
         const auto displayMode = Detail::IsShadowPreview(data.environment.program) ?
             PreviewMode::BaseColor : data.source.mode;
-        const auto display = ResolveDisplaySettings(displayMode, view.requestedAa);
+        const auto display = ResolveDisplaySettings(displayMode, view.requestedAa, view.requestedColorGrading);
         if (data.taaSample)
         {
             const bool reactive = !data.blend.batches.empty() || !data.refraction.batches.empty();
@@ -3780,8 +3775,13 @@ namespace Physara::Renderer
             output.displayHdr = result.color;
             output.bloomPass = result.pass;
         }
-        output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.displayHdr,
-                                                              frame.display.UsesLut() ? lut : TextureId{}));
+        output.display = TakeGraph(frame.display.Declare(graph, uploads, output.displayHdr, lut));
+        output.displaySettings = frame.displaySettings;
+        if (const auto *table = frame.display.Lut())
+        {
+            // 用实际绑定表的内容身份填写回执, Runtime 随后与 View 的冻结请求核对.
+            output.displaySettings.colorGrading = table->settings;
+        }
         for (auto &entry : std::span(uploads).subspan(first))
         {
             if (entry.source == GraphUploadSource::Other)
@@ -3803,22 +3803,37 @@ namespace Physara::Renderer
         assert(m_Data && !m_Data->uploads.sealed);
         m_Data->uploads.sealed = true;
         ForwardGraph output;
-        TextureId lut;
+        std::array<TextureId, ForwardViewCount> luts{};
+        std::array<bool, ForwardViewCount> sharedLuts{};
         for (std::size_t index = 0; index < selected.size(); ++index)
         {
             const auto &display = m_Data->views[index].display;
-            if (selected[index] && display.UsesLut())
+            if (!selected[index] || !display.Lut())
             {
-                // 两个物理 View 的同一 atlas 只导入一次. 纹理写必须排在场景缓冲之前.
-                const auto first = uploads.size();
-                lut = TakeGraph(display.DeclareLut(graph, uploads));
-                if (uploads.size() != first)
-                {
-                    uploads.back().source = GraphUploadSource::ForwardStatic;
-                    output.m_LutWrite = uploads.back().pass;
-                    output.m_LutView = index;
-                }
-                break;
+                continue;
+            }
+            const auto owner = FirstLutReader(*m_Data, selected, index);
+            if (owner != index)
+            {
+                luts[index] = luts[owner];
+                sharedLuts[owner] = true;
+                continue;
+            }
+            // 每份表只导入一次, 纹理写先于场景缓冲. 首个声明者被裁剪时, 任一存活读者仍可保留该写入.
+            const auto first = uploads.size();
+            luts[index] = TakeGraph(display.DeclareLut(graph, uploads));
+            if (uploads.size() != first)
+            {
+                uploads.back().source = GraphUploadSource::ForwardStatic;
+                output.m_LutWrites[index] = uploads.back().pass;
+            }
+        }
+        // 写入确认按首个声明者找载荷. 失败归属仅记录本图中只有一路消费的写入.
+        for (std::size_t index = 0; index < luts.size(); ++index)
+        {
+            if (output.m_LutWrites[index].IsValid() && !sharedLuts[index])
+            {
+                output.m_ViewUploadPasses[index].push_back(output.m_LutWrites[index]);
             }
         }
         // 生产版本只建立一次. 逐路声明读取时沿用同一映射, 因而存活的任一路都能保住共享上传.
@@ -3837,7 +3852,7 @@ namespace Physara::Renderer
                 const bool trace = capture && TracesReflections(index, ao, contact);
                 const auto lens = LensEffectsForGraph(view, ao, contact, capture, trace,
                                                        index == 0 ? preview : nullptr, bloomFallback[index]);
-                output.views[index] = DeclareView(graph, versions, uploads, view, lut, froxels ? &*froxels : nullptr,
+                output.views[index] = DeclareView(graph, versions, uploads, view, luts[index], froxels ? &*froxels : nullptr,
                     *m_Data->shaders, index == 0 ? preview : nullptr, ao, contact, skipReflection[index], trace,
                     lens.depthOfField, lens.bloom);
                 output.views[index]->bloomExceedsBudgetWithBackground = lens.bloomExceedsBudgetWithBackground;
@@ -3893,9 +3908,13 @@ namespace Physara::Renderer
     void ForwardFrame::Confirm(const ForwardGraph &output, const CompiledGraphPlan &plan) noexcept
     {
         assert(m_Data);
-        if (IsLivePass(plan, output.m_LutWrite))
+        // 表的首个声明者持有待写字节. 同表的任一读者均可使写入存活, 裁剪掉的写入留给下次构图.
+        for (std::size_t index = 0; index < output.m_LutWrites.size(); ++index)
         {
-            m_Data->views[output.m_LutView].display.Confirm();
+            if (IsLivePass(plan, output.m_LutWrites[index]))
+            {
+                m_Data->views[index].display.Confirm();
+            }
         }
         for (const auto &[page, write] : output.m_TableWrites)
         {

@@ -14,6 +14,7 @@
 
 #include <Shader/Reload.hpp>
 
+#include "../PostProcess/DisplayOutput.hpp"
 #include "../Prepare/ViewPreparation.hpp"
 
 namespace Physara::Renderer
@@ -240,7 +241,8 @@ namespace Physara::Renderer
         PassId bloomPass; ///< 本路实际写出 Bloom 合成色的末级. 旁路时为空.
         bool bloomExceedsBudgetWithBackground = false; ///< 无折射 Draw 时, 附件余额取决于显式背景是否存活.
         TextureId displayHdr; ///< 显示变换实际读取的只读 HDR, 取最后生效的时域或镜头阶段.
-        TextureId displayColor;
+        PostProcess::DisplayOutput display;
+        DisplaySettings displaySettings; ///< 本图绑定的配置, 包括表的实际调色值.
         ForwardWorkingSource source;
         /// 显式背景请求或可绘的折射批次会声明此版本. 它与 source 共用本轮相机, 曝光和渲染矩形.
         std::optional<RefractionBackgroundOutput> refractionBackground;
@@ -332,8 +334,7 @@ namespace Physara::Renderer
         std::map<Detail::Allocation *, std::vector<PassId>> m_StorageWrites;
         std::vector<std::pair<Detail::BufferPage *, PassId>> m_TableWrites;
         std::array<std::vector<PassId>, ForwardViewCount> m_ViewUploadPasses;
-        PassId m_LutWrite;
-        std::size_t m_LutView{};
+        std::array<PassId, ForwardViewCount> m_LutWrites{}; ///< 以图内首个引用该表的 View 槽索引记录写入.
     };
 
     /// @brief 一个存活几何 Pass 发出的批次数与它们消费的间接参数记录数.

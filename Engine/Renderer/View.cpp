@@ -125,7 +125,28 @@ namespace Physara::Renderer
         return path <= OpaquePath::Deferred;
     }
 
-    /// @brief 校验主 View 的持久请求, 包括米制 bias 与半径的联合范围. 组合方核对 Scene 的具体相机引用.
+    std::string_view InvalidColorGradingField(const ColorGradingSettings &settings) noexcept
+    {
+        if (!(settings.temperature >= -1.0 && settings.temperature <= 1.0))
+        {
+            return "temperature";
+        }
+        if (!(settings.tint >= -1.0 && settings.tint <= 1.0))
+        {
+            return "tint";
+        }
+        if (!(settings.contrast >= 0.5 && settings.contrast <= 1.5))
+        {
+            return "contrast";
+        }
+        if (!(settings.saturation >= 0.0 && settings.saturation <= 2.0))
+        {
+            return "saturation";
+        }
+        return {};
+    }
+
+    /// @brief 校验 View 的持久请求, 包括米制 bias 与半径的联合范围. 组合方核对 Scene 的具体相机引用.
     static std::optional<Core::BoundedText> ValidateDocumentFields(const ViewDocumentRequests &requests) noexcept
     {
         if (!(requests.renderScale >= MinRenderScale && requests.renderScale <= MaxRenderScale))
@@ -172,6 +193,12 @@ namespace Physara::Renderer
         if (!(bloom.intensity >= 0.0 && bloom.intensity <= 1.0))
         {
             return Core::BoundedText("mainView.requested.bloom.intensity requires a finite value in [0, 1]");
+        }
+        if (const auto field = InvalidColorGradingField(requests.colorGrading); !field.empty())
+        {
+            Core::BoundedText error("Invalid mainView.requested.colorGrading.");
+            error.Append(field);
+            return error;
         }
         const auto &ao = requests.ambientOcclusion;
         if (ao.quality > AmbientOcclusionQuality::High)
@@ -686,6 +713,11 @@ namespace Physara::Renderer
         {
             return *failure;
         }
+        // 规范化可为零的字段, 使持久快照和 LUT 查找共享同一组语义值.
+        auto &grading = requests.colorGrading;
+        grading.temperature += 0.0;
+        grading.tint += 0.0;
+        grading.saturation += 0.0;
         auto physical = m_Physical;
         if (requests.physicalCamera != m_Document.physicalCamera)
         {
@@ -730,7 +762,8 @@ namespace Physara::Renderer
                 m_Document.screenSpaceReflections != update.m_Value.screenSpaceReflections ||
                 m_Document.heightFog != update.m_Value.heightFog ||
                 m_Document.depthOfField != update.m_Value.depthOfField ||
-                m_Document.bloom != update.m_Value.bloom)
+                m_Document.bloom != update.m_Value.bloom ||
+                m_Document.colorGrading != update.m_Value.colorGrading)
             {
                 m_Reason = ViewSettingReason::SubmissionPending;
             }
@@ -938,7 +971,8 @@ namespace Physara::Renderer
         outputs.m_Output = ViewOutput{m_Id, ViewOutputRole::DisplayColor, m_LastGeneration, prepared.layouts.display, {},
             RenderedScene{prepared.scene.scene, prepared.scene.contentRevision, *prepared.camera, prepared.preview,
                           std::move(degradation), prepared.documentRevision, std::move(environment),
-                          ResolveDisplaySettings(displayMode, prepared.requestedAa), prepared.layouts.render,
+                          ResolveDisplaySettings(displayMode, prepared.requestedAa, prepared.requestedColorGrading),
+                          prepared.layouts.render,
                           prepared.layouts.display.outputExtent, shaderGeneration, cascades,
                           prepared.shadowStatistics.requestRevision, local ? std::optional{*local} : std::nullopt,
                           0, shadowWork, prepared.opaquePath, 0,

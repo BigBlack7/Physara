@@ -83,6 +83,7 @@ namespace Physara::Renderer
         HeightFogQuality requestedHeightFog = HeightFogQuality::Off; ///< 选择从同一冻结场景取雾介质.
         DepthOfFieldQuality requestedDepthOfField = DepthOfFieldQuality::Off; ///< 仅冻结请求. 本路相机和显示计划确定后才判定有效状态.
         BloomSettings requestedBloom; ///< 和当前文档代一起冻结. 实际档位取决于本路显示计划与资源准入.
+        ColorGradingSettings requestedColorGrading; ///< 随文档代按值冻结. 显示 LUT 消费它, 上游历史键独立.
         ViewLayouts layouts; ///< 同一相机的两次像素适配. 裁剪和抖动使用 render, 场景显示与命中使用 display.
         std::optional<ReflectionHistory> reflectionHistory; ///< 本次准备持有同 View 同 Scene 的旧出口, 绘制规划决定能否读取.
         std::optional<std::uint8_t> taaSample; ///< 此候选的 Halton 相位. 诊断及空间 AA 为空.

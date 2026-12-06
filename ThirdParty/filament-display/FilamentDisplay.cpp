@@ -16,7 +16,9 @@
 //
 // Physara adaptation of the scalar ACES, color transforms, and gamut mapping from
 // Filament b4dfdb073d5543d8569d37e0ee26f79cf794db14. The original vector/matrix
-// operations use GLM here, and the wrapper fixes neutral grading and linear Rec.709 output.
+// operations use GLM here. The adapter uses selected white balance and creative controls
+// from filament/src/details/ColorGrading.cpp (Copyright (C) 2020 The Android Open Source
+// Project), the fixed ACES operator, and linear Rec.709 output.
 
 #include "FilamentDisplay.hpp"
 
@@ -28,6 +30,7 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/mat3x3.hpp>
+#include <glm/matrix.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vector_relational.hpp>
 
@@ -53,10 +56,10 @@ static constexpr mat3f XYZ_to_sRGB{
     -0.4985314f,  0.0415560f,  1.0572252f
 };
 
-static constexpr mat3f sRGB_to_XYZ{
-     0.4124560f,  0.2126730f,  0.0193339f,
-     0.3575760f,  0.7151520f,  0.1191920f,
-     0.1804380f,  0.0721750f,  0.9503040f
+static constexpr glm::dmat3 sRGB_to_XYZ{
+     0.4124560,  0.2126730,  0.0193339,
+     0.3575760,  0.7151520,  0.1191920,
+     0.1804380,  0.0721750,  0.9503040
 };
 
 static constexpr mat3f Rec2020_to_XYZ{
@@ -65,10 +68,16 @@ static constexpr mat3f Rec2020_to_XYZ{
      0.1688558f,  0.0592929f,  1.0608272f
 };
 
-static constexpr mat3f XYZ_to_Rec2020{
-    1.7166634f,  -0.6666738f,  0.0176425f,
-    -0.3556733f,  1.6164557f, -0.0427770f,
-    -0.2533681f,  0.0157683f,  0.9422433f
+static constexpr glm::dmat3 XYZ_to_Rec2020{
+    1.7166634,  -0.6666738,  0.0176425,
+    -0.3556733,  1.6164557, -0.0427770,
+    -0.2533681,  0.0157683,  0.9422433
+};
+
+static constexpr glm::dmat3 XYZ_to_CIECAT16{
+     0.401288, -0.250268, -0.002079,
+     0.650173,  1.204414,  0.048952,
+    -0.051461,  0.045854,  0.953127
 };
 
 static constexpr mat3f AP1_to_XYZ{
@@ -119,10 +128,10 @@ static constexpr mat3f OkLab_LMS_to_sRGB{
      0.2309699292f, -0.3413193965f,  1.7076147010f
 };
 
-static const mat3f sRGB_to_Rec2020 = XYZ_to_Rec2020 * sRGB_to_XYZ;
+static const mat3f sRGB_to_Rec2020 = mat3f(XYZ_to_Rec2020) * mat3f(sRGB_to_XYZ);
 static const mat3f Rec2020_to_sRGB = XYZ_to_sRGB * Rec2020_to_XYZ;
 static const mat3f Rec2020_to_AP0 = AP1_to_AP0 * XYZ_to_AP1 * Rec2020_to_XYZ;
-static const mat3f AP1_to_Rec2020 = XYZ_to_Rec2020 * AP1_to_XYZ;
+static const mat3f AP1_to_Rec2020 = mat3f(XYZ_to_Rec2020) * AP1_to_XYZ;
 static constexpr float3 LUMINANCE_AP1{0.272229f, 0.674082f, 0.0536895f};
 
 static float MinComponent(float3 rgb) noexcept {
@@ -561,10 +570,66 @@ static float3 gamutMapping_sRGB(float3 const rgb) noexcept {
  */
 
 
-glm::vec3 GradeSdr(glm::vec3 rec709) noexcept {
-    // 项目入口接收已预曝光的线性 Rec.709. ACES 在 Rec.2020 中取单位倍率, 回到目标原色后才做色域映射.
-    const auto rec2020 = sRGB_to_Rec2020 * rec709;
-    const auto mapped = Rec2020_to_sRGB * ACES(rec2020, 1.0f);
-    return clamp(gamutMapping_sRGB(mapped), float3(0.0f), float3(1.0f));
+/// @brief 合成 Rec.709 到白平衡 Rec.2020 的矩阵. CAT16 适配与逆矩阵使用同一组系数.
+static glm::dmat3 GradeInputTransform(double temperature, double tint) noexcept
+{
+    if (temperature == 0.0 && tint == 0.0)
+    {
+        return XYZ_to_Rec2020 * sRGB_to_XYZ;
+    }
+    const double x = 0.31271 - temperature * (temperature < 0.0 ? 0.0214 : 0.066);
+    const double y = 2.87 * x - 3.0 * x * x - 0.275 + tint * 0.066;
+    const auto white = XYZ_to_CIECAT16 * glm::dvec3(x / y, 1.0, (1.0 - x - y) / y);
+    const auto scale = glm::dvec3{0.975533, 1.016483, 1.084837} / white;
+    const glm::dmat3 adapt{{scale.x, 0.0, 0.0}, {0.0, scale.y, 0.0}, {0.0, 0.0, scale.z}};
+    return (XYZ_to_Rec2020 * glm::inverse(XYZ_to_CIECAT16)) * adapt * (XYZ_to_CIECAT16 * sRGB_to_XYZ);
+}
+
+SdrGrade::SdrGrade(double temperature, double tint, double contrast, double saturation) noexcept
+    : m_InputTransform(GradeInputTransform(temperature, tint)), m_Contrast(contrast), m_Saturation(saturation),
+      m_Neutral(temperature == 0.0 && tint == 0.0 && contrast == 1.0 && saturation == 1.0)
+{}
+
+/// @brief 在固定 LogC 中灰附近调整对比度, 然后还原到线性 Rec.2020.
+static double LogContrast(double linear, double contrast) noexcept
+{
+    constexpr double A = 5.555556;
+    constexpr double B = 0.047996;
+    constexpr double C = 0.244161;
+    constexpr double D = 0.386036;
+    constexpr double Pivot = 0.4135884;
+    const double logC = C * std::log10(A * linear + B) + D;
+    const double adjusted = Pivot + contrast * (logC - Pivot);
+    return (std::pow(10.0, (adjusted - D) / C) - B) / A;
+}
+
+SdrSample SdrGrade::Evaluate(glm::vec3 rec709) const noexcept
+{
+    // D07 中性输入使用原 float 原色转换. 创作设置保留请求精度, 直到交给固定的 float ACES.
+    const auto balanced = m_Neutral ? glm::dvec3(sRGB_to_Rec2020 * rec709) : m_InputTransform * glm::dvec3(rec709);
+    auto rec2020 = glm::max(balanced, glm::dvec3(0.0));
+    if (m_Contrast != 1.0)
+    {
+        rec2020 = {LogContrast(rec2020.r, m_Contrast), LogContrast(rec2020.g, m_Contrast),
+                   LogContrast(rec2020.b, m_Contrast)};
+    }
+    if (m_Saturation != 1.0)
+    {
+        const glm::dvec3 luminance(dot(rec2020, glm::dvec3{0.2627002, 0.6779981, 0.0593017}));
+        rec2020 = luminance + m_Saturation * (rec2020 - luminance);
+    }
+    // HDR 已含预曝光. ACES 使用单位倍率, 回到目标原色后执行感知色域映射.
+    const auto display = Rec2020_to_sRGB * ACES(float3(glm::max(rec2020, glm::dvec3(0.0))), 1.0f);
+    const auto mapped = clamp(gamutMapping_sRGB(display), float3(0.0f), float3(1.0f));
+    // 以目标色域边缘而非上游 0.03 阈值标记节点. 让阈值边上的取样也能请求直接求值.
+    const bool refine = glm::any(lessThan(balanced, glm::dvec3(0.0))) ||
+                        glm::any(lessThan(rec2020, glm::dvec3(0.0))) ||
+                        MinComponent(display) < 0.0f || MaxComponent(display) > 1.0f;
+    if (m_Saturation == 0.0)
+    {
+        // 固定 ACES 的中性轴也可能含残余色度. 零饱和度端点保留其显示亮度并交付等值通道.
+        return {float3(dot(mapped, float3{0.2126f, 0.7152f, 0.0722f})), refine};
+    }
+    return {mapped, refine};
 }
 }

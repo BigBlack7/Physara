@@ -658,7 +658,8 @@ namespace Physara::Editor::Detail
     PrepareUiResult UiRenderer::Prepare(const ImDrawData &drawData,
                                         Platform::WindowExtent extent, Core::FrameArena &arena,
                                         const Renderer::PreparedViewOutput &outputs, const ViewportImage &viewport,
-                                        UiFrameMode mode, const ViewportImage &surfaceImage, SurfacePreviewInput surface)
+                                        const ViewportImage &displayStatus, UiFrameMode mode,
+                                        const ViewportImage &surfaceImage, SurfacePreviewInput surface)
     {
         if (m_Host.HasFatalGraphicsError())
         {
@@ -719,6 +720,7 @@ namespace Physara::Editor::Detail
             std::span<ImDrawList *const> lists(drawData.CmdLists.Data, drawData.CmdLists.Size);
             // 字形已在布局时请求. 准备期把状态文字放入独立列表, 保持原布局命令的顺序.
             std::optional<ImDrawList> status;
+            std::optional<ImDrawList> display;
             std::optional<std::vector<ImDrawList *>> composed;
             PreviewLists previews;
             const auto insertAfter = [&](const ImDrawList *owner, ImDrawList &overlay)
@@ -758,6 +760,24 @@ namespace Physara::Editor::Detail
             if (!addStatus())
             {
                 return Core::BoundedText("Editor UI geometry budget exceeded with the viewport status");
+            }
+            if (displayStatus.list && std::ranges::find(lists, displayStatus.list) != lists.end())
+            {
+                // 设置面板可在主视口完全裁掉时仍然可见. 先核对本批的图像命令,
+                // 再从它绑定的候选或保留色取配置, 避免把 View 上一笔回执写到新画面旁.
+                const auto *draw = bindings.viewportDraw;
+                const auto clip = draw ? ClipRect(draw->ClipRect, drawData, extent) : std::nullopt;
+                const bool visible = clip && HasVisibleIndices(*draw, *clip);
+                const bool retained = visible && bindings.viewportFallback == UiFallback::RetainedOutput;
+                const auto reason = visible ? (retained ? bindings.missingView : bindings.viewportFallback) :
+                                              UiFallback::None;
+                const auto *shown = visible && (retained || reason == UiFallback::None) ? bindings.output : nullptr;
+                display.emplace(ImGui::GetDrawListSharedData());
+                displayStatus.DrawDisplayStatus(*display, shown, retained, reason);
+                if (!insertAfter(displayStatus.list, *display))
+                {
+                    return Core::BoundedText("Editor UI geometry budget exceeded with the display status");
+                }
             }
             if (const auto fitted = FitSurfacePreview(surfaceImage, drawData, extent, surface.raster))
             {

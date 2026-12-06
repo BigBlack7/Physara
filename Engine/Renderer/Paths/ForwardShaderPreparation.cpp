@@ -1331,7 +1331,6 @@ namespace Physara::Renderer::Detail
             statistics.active = device.activeShaders->generation;
         }
         const auto *failure = device.sourceFailure ? &*device.sourceFailure :
-            device.displayFailure ? &*device.displayFailure :
             device.activeFailures.empty() ? nullptr : &device.activeFailures.back();
         if (failure)
         {
@@ -1544,7 +1543,7 @@ namespace Physara::Renderer::Detail
 
     bool ForwardDevice::ShaderCandidateReady() const noexcept
     {
-        return candidateShaders && !displayFailure && shaderDemand.Count() != 0 &&
+        return candidateShaders && shaderDemand.Count() != 0 &&
                retiredShaders.size() <= shaderLimits.frames && !NextMissing(shaderDemand, *candidateShaders);
     }
 

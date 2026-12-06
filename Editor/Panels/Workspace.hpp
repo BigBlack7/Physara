@@ -130,6 +130,14 @@ namespace Physara::Editor::Detail
         Renderer::BloomSettings settings;
     };
 
+    /// @brief 当前主 View 的整组调色编辑, 由活动文档事务确认场景和 View 身份.
+    struct ColorGradingIntent
+    {
+        Scene::SceneId scene;
+        Renderer::ViewId view;
+        Renderer::ColorGradingSettings settings;
+    };
+
     /// @brief 接触档位与当前 View 的持久化请求一起提交.
     struct ContactShadowIntent
     {
@@ -146,6 +154,7 @@ namespace Physara::Editor::Detail
     {
         std::optional<bool> screenTiming; ///< 用户本轮确认的分项采集请求.
         ViewportLayout viewport;
+        ViewportImage displayStatus; ///< View Settings 的封存文字区域, 准备时随实际视口颜色绘制.
         std::optional<Renderer::SurfacePreviewRequest> surfacePreview;
         ViewportImage surfacePreviewImage; ///< 封存诊断画布, 当前颜色和状态由 UI 准备解析.
         FieldGestures gestures;
@@ -165,6 +174,7 @@ namespace Physara::Editor::Detail
         std::optional<HeightFogIntent> heightFog;
         std::optional<DepthOfFieldIntent> depthOfField;
         std::optional<BloomIntent> bloom;
+        std::optional<ColorGradingIntent> colorGrading;
         std::optional<Renderer::PreviewMode> preview; ///< 会话内显示意图, 不进入持久化文档或撤销历史.
         std::optional<ShadowSettingsIntent> shadowSettings;
         std::optional<ShadowDiagnosticIntent> shadowDiagnostic;

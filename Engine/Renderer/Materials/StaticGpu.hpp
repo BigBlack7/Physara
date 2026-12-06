@@ -345,7 +345,7 @@ namespace Physara::Renderer::Detail
         /// @brief 撤回本次 View 使用, 只保留还有准备代引用的写入并据此重算批次额度.
         /// @pre 批次未封存. retained 的每项是该路仍有效的准备代, 零表示无候选.
         /// 返回时 bytes/writes 只含保留下来的载荷与冷表页预留. 调用方再补计各路尚未物化的不透明写入预留,
-        /// 存活的显示常量及共用的一份 LUT.
+        /// 每路的显示和 TAA 常量, 以及按纹理身份去重后仍需上传的 LUT.
         void DiscardView(std::size_t index, std::uint64_t stamp,
                          const std::array<std::uint64_t, ForwardViewCount> &retained) noexcept;
         /// @brief 材质纹理已接受, 或本批持有定义全部可采样层的载荷.
@@ -865,7 +865,8 @@ namespace Physara::Renderer::Detail
         /// @brief 仅在帧前 owner 阶段尝试接纳当前包并推进一次有界的原生工作.
         void AdvanceShaders(std::uint64_t request, std::optional<Shader::ReloadResult> result,
                             bool continueActive = false) noexcept;
-        /// @brief 候选表及本帧显示资源就绪, 且切换后仍有空间记录旧表.
+        /// @brief 候选程序代已满足本帧登记的管线需求, 且退休队列能容纳旧代.
+        /// LUT 及矩形常量由各 View 单独准入.
         [[nodiscard]] bool ShaderCandidateReady() const noexcept;
         /// @brief 构图前核对最新源修订, 只在已准备的候选仍具备资格时切换.
         void PublishShaders(std::uint64_t request, std::optional<Shader::ReloadResult> result) noexcept;
@@ -921,7 +922,7 @@ namespace Physara::Renderer::Detail
         bool sourcePending{};
         bool shaderCacheDirty{};
         bool retryOnReselection{}; ///< 已观察到候选的原生失败键退出计划, 同一键再出现时重试.
-        std::optional<ShaderPreparationFailure> sourceFailure, displayFailure;
+        std::optional<ShaderPreparationFailure> sourceFailure;
         std::vector<ShaderPreparationFailure> activeFailures; ///< 保留活动代仍在需求中的失败角色或单键及首因.
         std::optional<ShaderPreparationPhase> lastShaderFailure; ///< 记录本次推进失败的诊断归属.
         PostProcess::DisplayDevice display;

@@ -7,7 +7,9 @@
 <a id="current-stage"></a>
 ## 当前阶段
 
-当前阶段为 [D15 · 完成时域、镜头和显示链](D14-D15-ImagePipeline.md#dev-d15)。当前工作包为 [D15-T06 · 完善 ColorGrading、输出与 AA 兼容](D14-D15-ImagePipeline.md#d15-t06)，前置已满足，待提案。 [当前问题单](../CodeReview.md) · [D15 开发档位建议](D14-D15-ImagePipeline.md#d15-development-tier)
+当前阶段为 [D15 · 完成时域、镜头和显示链](D14-D15-ImagePipeline.md#dev-d15)。当前工作包为 [D15-T07 · 建立时域序列、镜头和颜色门槛](D14-D15-ImagePipeline.md#d15-t07)，D15-T01 至 D15-T06 的前置已验收归档，待创建 D15-T07 的 OpenSpec change。 [D15 开发档位建议](D14-D15-ImagePipeline.md#d15-development-tier)
+
+[D15-T06 · 完善 ColorGrading、输出与 AA 兼容](D14-D15-ImagePipeline.md#d15-t06) 已于 2026-12-06 验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-06-complete-color-grading-and-display-output/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-06-complete-color-grading-and-display-output/tasks.md#archive-closeout)
 
 [D15-T05 · 实现 HDR Bloom 与亮度语义](D14-D15-ImagePipeline.md#d15-t05) 已于 2026-12-06 验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-06-add-hdr-bloom/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-06-add-hdr-bloom/tasks.md#archive-closeout)
 

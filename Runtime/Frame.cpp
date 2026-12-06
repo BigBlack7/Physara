@@ -480,7 +480,7 @@ namespace Physara::Runtime
             if (main)
             {
                 const auto &source = *declared.scene->views[MainViewIndex];
-                declared.viewport = source.displayColor;
+                declared.viewport = source.display.Color();
                 // 普通视口已有实际绘制, 预览还须有自己的读者. 只把本图结果交给下方的 UI 绑定表.
                 if (preview)
                 {
@@ -502,7 +502,7 @@ namespace Physara::Runtime
             }
             if (offscreen)
             {
-                const auto color = declared.scene->views[OffscreenViewIndex]->displayColor;
+                const auto color = declared.scene->views[OffscreenViewIndex]->display.Color();
                 if (auto error = graph.Export(color, ExportUsage::ShaderRead))
                 {
                     return *error;
@@ -667,7 +667,47 @@ namespace Physara::Runtime
         statistics.graph = {slot.graphArena.Capacity(), slot.graphArena.HighWater(), slot.graphArena.GrowthCount()};
     }
 
-    /// @brief 验证同一 View 的 Bloom 合成确实写入实际显示 HDR, 且本路下游存活的显示阶段读取该版本.
+    /// @brief 校验存活 Pass 的完整纹理版本及其采样或附件用途.
+    static bool UsesDisplayTexture(const PlannedGraphPass &pass, TextureId version, GraphUsage usage) noexcept
+    {
+        return std::ranges::any_of(pass.uses, [&](const PlannedGraphUse &use)
+        {
+            const auto *texture = std::get_if<TextureUse>(&use.declaration);
+            return texture && texture->access.resource == version && texture->access.usage == usage &&
+                texture->write.has_value() == (usage == GraphUsage::ColorAttachment);
+        });
+    }
+
+    /// @brief 核对本图显示路径与冻结候选. 每级须存活并使用本 View 的确切前驱版本.
+    /// 两路可有相同尺寸和提交票据, 需逐级配对 Pass 和纹理版本才能识别自己的终端色.
+    static bool MatchesDisplay(const CompiledGraphPlan &plan, const ForwardOutput &output,
+                               const RenderedScene &scene, const ViewImageLayout &displayLayout) noexcept
+    {
+        const auto &display = output.display;
+        const bool fxaa = scene.display.antiAliasing == AntiAliasing::Fxaa;
+        const bool taa = scene.display.antiAliasing == AntiAliasing::Taa;
+        const bool scale = output.source.layout != displayLayout;
+        if (output.displaySettings != scene.display ||
+            (scene.display.profile == DisplayProfile::AcesSdr) != display.lut.IsValid() ||
+            fxaa != display.fxaa.pass.IsValid() || taa != output.taaCapture.has_value() ||
+            scale != display.scale.pass.IsValid())
+        {
+            return false;
+        }
+        const auto matches = [&](const PostProcess::DisplayPassOutput &stage, TextureId source, TextureId lut = {})
+        {
+            const auto pass = std::ranges::find(plan.passes, stage.pass, &PlannedGraphPass::id);
+            return output.OwnsPass(stage.pass) && pass != plan.passes.end() &&
+                UsesDisplayTexture(*pass, source, GraphUsage::Sampled) &&
+                UsesDisplayTexture(*pass, stage.color, GraphUsage::ColorAttachment) &&
+                (!lut.IsValid() || UsesDisplayTexture(*pass, lut, GraphUsage::Sampled));
+        };
+        return matches(display.transform, output.displayHdr, display.lut) &&
+            (!fxaa || matches(display.fxaa, display.transform.color)) &&
+            (!scale || matches(display.scale, fxaa ? display.fxaa.color : display.transform.color));
+    }
+
+    /// @brief 活跃 Bloom 必须写出同一 View 的显示 HDR. MatchesDisplay 另核对其确切显示读端.
     static bool MatchesBloom(const CompiledGraphPlan &plan, const ForwardOutput &output) noexcept
     {
         if (!output.bloom.Applied())
@@ -678,23 +718,9 @@ namespace Physara::Runtime
         {
             return false;
         }
-        const auto usesHdr = [&](const PlannedGraphPass &pass, bool writing, GraphUsage usage)
-        {
-            return std::ranges::any_of(pass.uses, [&](const PlannedGraphUse &use)
-            {
-                const auto *texture = std::get_if<TextureUse>(&use.declaration);
-                return texture && texture->access.resource == output.displayHdr && texture->access.usage == usage &&
-                    texture->write.has_value() == writing;
-            });
-        };
-        // 同一票据可以含两路同尺寸 HDR. 用编译后存活的 Pass 和完整纹理版本匹配本路的写端与读端.
         const auto producer = std::ranges::find(plan.passes, output.bloomPass, &PlannedGraphPass::id);
-        return producer != plan.passes.end() && usesHdr(*producer, true, GraphUsage::ColorAttachment) &&
-            std::any_of(producer + 1, plan.passes.end(), [&](const PlannedGraphPass &pass)
-            {
-                return output.OwnsPass(pass.id) && pass.id.index > output.bloomPass.index &&
-                    usesHdr(pass, false, GraphUsage::Sampled);
-            });
+        return producer != plan.passes.end() && UsesDisplayTexture(*producer, output.displayHdr,
+                                                                  GraphUsage::ColorAttachment);
     }
 
     // Open 后所有失败留在原录制, 依次完成图执行, Close, 提交, 发布资格核对和取得消费.
@@ -864,13 +890,14 @@ namespace Physara::Runtime
             const auto *output = FindTextureExport(*execution, color);
             const auto *planned = candidate.Color();
             if (planned && planned->scene &&
-                (!produced || produced->displayColor != color ||
+                (!produced || produced->display.Color() != color ||
                  produced->source.view != owner.Id() || produced->source.scene != planned->scene->scene ||
                  produced->source.contentRevision != planned->scene->contentRevision ||
                  produced->source.layout != planned->scene->renderLayout ||
                  produced->source.camera != planned->scene->camera ||
                  produced->source.opaquePath != planned->scene->opaquePath ||
-                 planned->scene->shaderGeneration != slot.forward.ShaderGeneration()))
+                 planned->scene->shaderGeneration != slot.forward.ShaderGeneration() ||
+                 !MatchesDisplay(plan, *produced, *planned->scene, planned->layout)))
             {
                 return false;
             }
@@ -973,7 +1000,7 @@ namespace Physara::Runtime
             {
                 auto &request = *offscreen->request;
                 const auto &produced = *declared.scene->views[OffscreenViewIndex];
-                if (publishView(request.view, offscreen->outputs, produced.displayColor, &produced))
+                if (publishView(request.view, offscreen->outputs, produced.display.Color(), &produced))
                 {
                     confirmDepth(request.view, OffscreenViewIndex);
                     measurements.statistics.PublishAcceptedShadows(OffscreenViewIndex, request.view);
