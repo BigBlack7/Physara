@@ -3661,7 +3661,7 @@ namespace Physara::Renderer
                 const auto first = graph.Passes().size();
                 output.depthHierarchy = TakeGraph(Detail::AddDepthHierarchy(graph, uploads, *output.surface,
                     frame.source.layout.rect, *highestMip, viewMip, programs));
-                output.screenPasses[ForwardOutput::DepthHierarchy] = {first, graph.Passes().size()};
+                output.timedPasses[ForwardOutput::DepthHierarchy] = {first, graph.Passes().size()};
             }
         };
         if (output.surface)
@@ -3674,7 +3674,7 @@ namespace Physara::Renderer
             const auto first = graph.Passes().size();
             output.ambientOcclusion = TakeGraph(Detail::AddAmbientOcclusion(graph, uploads, *output.surface,
                 *output.depthHierarchy, *frame.aoPlan, programs));
-            output.screenPasses[ForwardOutput::Sao] = {first, graph.Passes().size()};
+            output.timedPasses[ForwardOutput::Sao] = {first, graph.Passes().size()};
         }
         if (useContact)
         {
@@ -3682,13 +3682,13 @@ namespace Physara::Renderer
             const auto first = graph.Passes().size();
             output.contactShadows = TakeGraph(Detail::AddContactShadows(graph, uploads, *output.depthHierarchy,
                                                                        *frame.contactPlan, programs));
-            output.screenPasses[ForwardOutput::Contact] = {first, graph.Passes().size()};
+            output.timedPasses[ForwardOutput::Contact] = {first, graph.Passes().size()};
         }
         if (trace)
         {
             const auto first = graph.Passes().size();
             AddReflectionMips(graph, uploads, output, frame, programs);
-            output.screenPasses[ForwardOutput::Reflection] = {first, graph.Passes().size()};
+            output.timedPasses[ForwardOutput::Reflection] = {first, graph.Passes().size()};
         }
         if (frame.needs.surfaceOnly)
         {
@@ -3714,7 +3714,7 @@ namespace Physara::Renderer
             const auto first = graph.Passes().size();
             output.reflectionColor = frame.refraction.batches.empty() && frame.blend.batches.empty() ? workingColor.AsReadOnly() :
                 CopyOpaqueAttachment(graph, workingColor, extent, {}, WorkingFormat, "Capture pre-transparency reflection").AsReadOnly();
-            output.screenPasses[ForwardOutput::HistoryCopy] = {first, graph.Passes().size()};
+            output.timedPasses[ForwardOutput::HistoryCopy] = {first, graph.Passes().size()};
         }
         if (previewSurface && !output.surface)
         {
@@ -3737,15 +3737,20 @@ namespace Physara::Renderer
             output.heightFogProduction = frame.heightFogProduction;
         }
         output.displayHdr = output.preTemporalHdr;
+        // 三个分项各从本阶段的首个声明起算, 包含本阶段独占的常量上传. 旁路保留空区间和上游 HDR.
+        // 图前共用的页上传已在 DeclareUploads 声明. 末尾的调色和缩放由显示阶段单独声明.
         if (frame.taaSample)
         {
+            const auto firstTaaPass = graph.Passes().size();
             AddTaa(graph, uploads, output, frame, shaders, useAo, useContact, trace);
             output.displayHdr = output.taaHdr;
+            output.timedPasses[ForwardOutput::Taa] = {firstTaaPass, graph.Passes().size()};
         }
         // 景深只替换显示输入. 代表性 D32 和覆盖仍取同笔透明合成, 两份已选历史保留原来的图版本.
         output.depthOfFieldState = depthOfField;
         if (depthOfField == DepthOfFieldState::Physical)
         {
+            const auto firstDofPass = graph.Passes().size();
             PostProcess::DepthOfFieldPipelines pipelines{};
             for (std::size_t index = 0; index < pipelines.size(); ++index)
             {
@@ -3757,9 +3762,11 @@ namespace Physara::Renderer
                 *frame.depthOfFieldControls, pipelines));
             output.displayHdr = dof.color;
             output.depthOfFieldPass = dof.pass;
+            output.timedPasses[ForwardOutput::DepthOfField] = {firstDofPass, graph.Passes().size()};
         }
         if (bloom.Applied())
         {
+            const auto firstBloomPass = graph.Passes().size();
             // 上游镜头和历史仍保有自己的版本. 只有显示端沿用本次 Bloom 合成.
             PostProcess::BloomPipelines pipelines{};
             for (std::size_t index = 0; index < pipelines.size(); ++index)
@@ -3774,8 +3781,10 @@ namespace Physara::Renderer
                                                                    *frame.bloomPlan, pipelines));
             output.displayHdr = result.color;
             output.bloomPass = result.pass;
+            output.timedPasses[ForwardOutput::Bloom] = {firstBloomPass, graph.Passes().size()};
         }
         output.display = TakeGraph(frame.display.Declare(graph, uploads, output.displayHdr, lut));
+        output.displayLayout = frame.display.Layouts().display;
         output.displaySettings = frame.displaySettings;
         if (const auto *table = frame.display.Lut())
         {

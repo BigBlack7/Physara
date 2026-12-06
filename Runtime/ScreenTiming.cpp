@@ -9,9 +9,9 @@
 
 namespace Physara::Runtime
 {
-    // CSV 分项名按 ForwardOutput::ScreenGroup 的顺序映射. 历史复制可以与 SSR 追踪独立发生.
-    static constexpr const char *GroupNames[]{"depth", "sao", "contact", "ssr", "history-copy"};
-    static_assert(std::size(GroupNames) == Renderer::ForwardOutput::ScreenGroupCount);
+    // 按 ForwardOutput::TimingGroup 的顺序映射. 后处理使用独立行名, 屏幕效果消费者可沿用原格式.
+    static constexpr const char *GroupNames[]{"depth", "sao", "contact", "ssr", "history-copy", "taa", "dof", "bloom"};
+    static_assert(std::size(GroupNames) == Renderer::ForwardOutput::TimingGroupCount);
 
     ScreenTiming::ScreenTiming(RHI::Device &device, std::FILE &output) : m_Output(output)
     {
@@ -33,10 +33,21 @@ namespace Physara::Runtime
         {
             if (slot.ticket && slot.accepted)
             {
-                std::fprintf(&m_Output, "screen-pass,%llu,%u,%llu,%s,%u,closed,\n", slot.ticket, slot.view.index,
-                             slot.view.generation, GroupNames[slot.group], slot.pass.index);
+                WriteInterval(slot, "closed");
             }
         }
+    }
+
+    void ScreenTiming::WriteInterval(const Interval &interval, const char *state, std::optional<double> seconds)
+    {
+        const char *row = interval.group < Output::Taa ? "screen-pass" : "post-pass";
+        std::fprintf(&m_Output, "%s,%llu,%u,%llu,%s,%u,%s,", row, interval.ticket, interval.view.index,
+                     interval.view.generation, GroupNames[interval.group], interval.pass.index, state);
+        if (seconds)
+        {
+            std::fprintf(&m_Output, "%.12g", *seconds);
+        }
+        std::fputc('\n', &m_Output);
     }
 
     void ScreenTiming::Prepare(const Renderer::ForwardGraph &scene, const Renderer::CompiledGraphPlan &plan) noexcept
@@ -82,7 +93,7 @@ namespace Physara::Runtime
             }
             for (std::size_t group = 0; group < view.groups.size(); ++group)
             {
-                const auto range = view.source->screenPasses[group];
+                const auto range = view.source->timedPasses[group];
                 if (pass.index < range.first || pass.index >= range.end)
                 {
                     continue;
@@ -128,6 +139,28 @@ namespace Physara::Runtime
         return nullptr;
     }
 
+    // 用已接受颜色的 TAA 前驱区分建史与解析, 样本下标在相位绕回时也可以为零.
+    // 渲染布局来自该颜色的相机栅格, 显示布局来自同图实际声明的出口, 两者可以有不同留边.
+    static void WritePostView(std::FILE &stream, const Renderer::ForwardOutput &source,
+                              const Renderer::RenderedScene &color, std::uint64_t ticket)
+    {
+        const auto &view = source.source.view;
+        const auto &render = color.renderLayout;
+        const auto &display = source.displayLayout;
+        const auto &taa = color.taa;
+        const char *phase = !taa ? "off" : taa->predecessor ? "resolve" : "prime";
+        std::fprintf(&stream, "post-view,%llu,%u,%llu,%u,%u,%s,%u,%llu,%u,%u,%u,%u"
+                             ",%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
+            ticket, view.index, view.generation, unsigned(color.opaquePath), unsigned(color.display.antiAliasing),
+            phase, taa ? unsigned(taa->sample) : 0u, taa ? taa->predecessor : 0,
+            unsigned(color.depthOfField), unsigned(color.bloom.state), unsigned(color.bloom.quality),
+            unsigned(color.bloom.levels),
+            render.outputExtent.width, render.outputExtent.height, render.rect.x, render.rect.y,
+            render.rect.extent.width, render.rect.extent.height,
+            display.outputExtent.width, display.outputExtent.height, display.rect.x, display.rect.y,
+            display.rect.extent.width, display.rect.extent.height);
+    }
+
     void ScreenTiming::Finish(std::uint64_t ticket, const std::array<const Renderer::RenderedScene *,
                               Renderer::ForwardViewCount> &accepted)
     {
@@ -153,15 +186,19 @@ namespace Physara::Runtime
                     src->depthHierarchy ? src->depthHierarchy->mipCount : 0u, src->reflectionLevels,
                     ao.workExtent.width, ao.workExtent.height, src->reflectionCapture ? 2u : 0u,
                     src->source.layout.outputExtent.width, src->source.layout.outputExtent.height);
+                WritePostView(m_Output, *src, *color, ticket);
             }
             for (std::size_t group = 0; group < m_Views[i].groups.size(); ++group)
             {
                 const auto work = m_Views[i].groups[group];
+                // 部分 Pass 借到查询时整组记为 skipped. 已借区间仍逐笔结算, 只有全部存活 Pass 就绪才能求总时长.
                 const char *state = !color ? "discarded" : !work.passes ? "culled" :
                     work.queries == work.passes ? "pending" : m_Usable ? "skipped" :
                     m_QueryFailed ? "failed" : "unavailable";
-                std::fprintf(&m_Output, "screen-work,%llu,%u,%llu,%s,%u,%u,%s,%llu,%llu\n", ticket, src->source.view.index,
-                    src->source.view.generation, GroupNames[group], work.passes, work.queries, state, work.textureBytes, work.bufferBytes);
+                const char *row = group < Output::Taa ? "screen-work" : "post-work";
+                std::fprintf(&m_Output, "%s,%llu,%u,%llu,%s,%u,%u,%s,%llu,%llu\n", row, ticket,
+                    src->source.view.index, src->source.view.generation, GroupNames[group], work.passes, work.queries,
+                    state, work.textureBytes, work.bufferBytes);
             }
         }
         // 两路可共用 ticket. 将录制时保存的 owner 对到各自颜色的发布结果, 再释放对声明的借用.
@@ -201,13 +238,7 @@ namespace Physara::Runtime
             const bool valid = ready && errors.IsClear() && std::isfinite(seconds) && seconds >= 0;
             if (slot.accepted)
             {
-                std::fprintf(&m_Output, "screen-pass,%llu,%u,%llu,%s,%u,%s,", slot.ticket, slot.view.index,
-                    slot.view.generation, GroupNames[slot.group], slot.pass.index, valid ? "ready" : "failed");
-                if (valid)
-                {
-                    std::fprintf(&m_Output, "%.12g", seconds);
-                }
-                std::fputc('\n', &m_Output);
+                WriteInterval(slot, valid ? "ready" : "failed", valid ? std::optional(seconds) : std::nullopt);
             }
             if (!valid)
             {

@@ -5,9 +5,13 @@
 <a id="dev-d16"></a>
 ## D16 · 完成编辑、持久化、读回与诊断闭环
 
-**性质：** 基线。**入口：** [D15](D14-D15-ImagePipeline.md#dev-d15) 的阶段出口通过。
+**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。当前工作包为 [D16-T01](#d16-t01)，待规划。
 
 **阶段目标：** 在已接入的编辑器基础上补齐日常创作/调试流程，闭合资产变更、场景保存、GPU 结果消费和资源卸载。
+
+<a id="d16-development-tier"></a>
+
+**A 开发档位建议 M（GPT-6.2 Astra，high）。** T01 的资产版本切换及 GPU 就绪状态直接约束 T02 的持久化一致性。T04、T05 的异步读回要按实际完成与请求身份消费，T07 还需贯通文档事务、GPU 在途资源及宿主关闭的验证。实际调度由维护者确定。 [档位依据](AgentModels.md#development-tier) · [资产持久化](../Architecture.md#asset-persistence) · [异步结果消费](../Architecture.md#readbacks)
 
 <a id="d16-t01"></a>
 ### D16-T01 · 完成资产浏览、重导入与卸载

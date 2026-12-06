@@ -86,7 +86,7 @@
 <a id="dev-d15"></a>
 ## D15 · 完成时域、镜头和显示链
 
-**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 至 [D15-T06](#d15-t06) 已验收并归档，当前工作包为 [D15-T07](#d15-t07)。
+**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 至 [D15-T07](#d15-t07) 均已验收并归档。
 
 **阶段目标：** 把 HDR 合成、基础高度雾、TAA、物理 DoF、Bloom 和完整显示设置组织为唯一后处理链。
 
@@ -180,10 +180,14 @@
 
 **职责位置：** Renderer、Editor。**前置：** [D15-T01](#d15-t01)、[D15-T02](#d15-t02)、[D15-T03](#d15-t03)、[D15-T04](#d15-t04)、[D15-T05](#d15-t05)、[D15-T06](#d15-t06)。**架构依据：** [12.1](../Architecture.md#tests)、[9.2](../Architecture.md#taa)、[9.3](../Architecture.md#lens-effects)、[conventions](../Architecture.md#conventions)。
 
-- [ ] 以多帧序列验证相机移动、静态内容编辑、透明、SSR、曝光、camera cut、路径/AA 切换和隐藏恢复，既检查 HDR 也检查最终显示。
-- [ ] 验证灰阶/高亮/gamut、DoF/Bloom 开关与 UI 线性合成，保证颜色转换和窗口编码只在定义位置发生。
-- [ ] 压力测试历史/镜头资源在途 resize、取消、热重载和关闭，记录质量档位及独立 CPU/GPU 成本。
+2026-12-06 验收并归档。 [verify-temporal-lens-and-display-pipeline](../../openspec/changes/archive/2026-12-06-verify-temporal-lens-and-display-pipeline/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-06-verify-temporal-lens-and-display-pipeline/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-06-verify-temporal-lens-and-display-pipeline/tasks.md#archive-closeout)
+
+- [x] 以多帧序列验证相机移动、静态内容编辑、透明、SSR、曝光、camera cut、路径/AA 切换和隐藏恢复，既检查 HDR 也检查最终显示。
+- [x] 验证灰阶/高亮/gamut、DoF/Bloom 开关与 UI 线性合成，保证颜色转换和窗口编码只在定义位置发生。
+- [x] 压力测试历史/镜头资源在途 resize、取消、热重载和关闭，记录质量档位及独立 CPU/GPU 成本。
 
 **完成条件：** 完整物理渲染到显示链可复现，三路径共享效果的等价性与时间连续性有证据。
 
-**D15 阶段出口：** 三路径均支持 None/FXAA/TAA 的基础单样本 profile；曝光/相机重投影/历史正确，镜头与显示效果不进入错误历史角色或 UI 能量链。
+<a id="d15-exit"></a>
+
+**D15 阶段出口已通过（2026-12-06）。** 三条路径已验证 None、FXAA、TAA 的基础单样本 profile。已核对曝光、相机重投影及实际配对历史，以及镜头、显示与 UI 各自的生产顺序和颜色边界。下一工作包为 [D16-T01](D16-D17-EditorAndDelivery.md#d16-t01)。

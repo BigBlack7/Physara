@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 在宿主线程采集普通 View 的屏幕 Pass 时间戳. 查询的寿命跨越录制, 提交及非阻塞解析.
+/// @brief 在宿主线程采集普通 View 的屏幕效果与后处理时间戳. 录制所得查询随实际提交非阻塞结算.
 
 #include <array>
 #include <cstdio>
@@ -20,11 +20,12 @@ namespace Physara::Runtime
 
         /// @brief 将最后一轮轮询仍未就绪的已接受 Pass 记作关闭缺样.
         ~ScreenTiming();
-        /// @brief 借用本图的声明范围至 Finish. 当前图范围以外的工作没有分项查询.
+        /// @brief 借用本图的声明范围至 Finish. plan 来自同一次构图, 其首用位置决定逻辑字节的归属.
         void Prepare(const Renderer::ForwardGraph &scene, const Renderer::CompiledGraphPlan &plan) noexcept;
-        /// @brief 执行器进入存活 Pass 时调用一次. 属于屏幕分项即登记工作量, 成功发出起点才借出查询.
+        /// @brief 执行器进入存活 Pass 时调用一次. 属于已声明分项即登记工作量, 成功发出起点才借出查询.
         [[nodiscard]] RHI::TimerQuery *Begin(Renderer::PassId pass, RHI::GraphRecording &recording);
-        /// @brief 只有成功发布普通颜色的 View 可以入样. 其它已发时间戳仍按原包退休.
+        /// @brief 按非零提交票据结算. accepted 与 Prepare 的 View 槽位一一对应, 空指针表示该路未发布颜色.
+        /// 本次借出的查询都进入待回收集合. 只有接受的 View 会输出带原身份的区间终态.
         void Finish(std::uint64_t ticket, const std::array<const Renderer::RenderedScene *,
                     Renderer::ForwardViewCount> &accepted);
         /// @brief 在宿主持有 context 时回收已有票据的区间. 仅为已发布颜色写结果, 失败的查询退出池.
@@ -44,7 +45,7 @@ namespace Physara::Runtime
         struct ViewWork
         {
             const Output *source{};
-            std::array<Work, Output::ScreenGroupCount> groups{};
+            std::array<Work, Output::TimingGroupCount> groups{};
         };
         /// @brief pass 有效表示槽已借出. Finish 写入提交票据后才可轮询, accepted 决定是否发布结果.
         struct Interval
@@ -65,6 +66,8 @@ namespace Physara::Runtime
 
         /// @brief 用 Renderer 声明的区间对照已编译 Pass. 其它场景工作和 UI 没有归属.
         [[nodiscard]] std::optional<Owner> FindOwner(Renderer::PassId pass) const noexcept;
+        /// @brief 按原票据和 Pass 写入区间终态. 只有就绪区间带有效秒数.
+        void WriteInterval(const Interval &interval, const char *state, std::optional<double> seconds = {});
 
         // 单列表内每个区间独占一个查询. 池满只跳过观测, 不等待当前或在途图.
         static constexpr std::size_t Capacity = 64 * Platform::MaxPresentationSlots;

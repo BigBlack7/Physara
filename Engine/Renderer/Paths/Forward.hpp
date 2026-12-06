@@ -212,6 +212,7 @@ namespace Physara::Renderer
 
     /// @brief 一个 View 在本图的表面, 合成及显示出口. 所有 TextureId 仅在本图有效.
     /// preTemporalHdr 与 composite->depth 属于采样栅格. displayHdr 是显示实际读取的 HDR 版本.
+    /// displayLayout 描述显示输出的画布和有效矩形. 对照场景样点时还须使用 source.layout 的渲染栅格.
     /// 仅表面请求交付 coreGBuffer 及其配对 opaqueDepth, 此时无 composite 和显示色.
     struct ForwardOutput
     {
@@ -242,6 +243,7 @@ namespace Physara::Renderer
         bool bloomExceedsBudgetWithBackground = false; ///< 无折射 Draw 时, 附件余额取决于显式背景是否存活.
         TextureId displayHdr; ///< 显示变换实际读取的只读 HDR, 取最后生效的时域或镜头阶段.
         PostProcess::DisplayOutput display;
+        ViewImageLayout displayLayout; ///< 本次显示出口的画布与有效矩形, 与 source 中的渲染布局各自记录.
         DisplaySettings displaySettings; ///< 本图绑定的配置, 包括表的实际调色值.
         ForwardWorkingSource source;
         /// 显式背景请求或可绘的折射批次会声明此版本. 它与 source 共用本轮相机, 曝光和渲染矩形.
@@ -254,14 +256,18 @@ namespace Physara::Renderer
         PassId lastWorkingPass; ///< 实际合成色的最后阶段, 早于显示及诊断消费.
         TextureId shadowDepth; ///< 本图用于受光或诊断的分层常规深度.
         std::uint64_t shadowBytes{}; ///< 这路消费的紧凑数组字节, 用于图准入.
-        /// 依次覆盖深度层级, SAO, 接触, SSR 追踪与过滤及单独的历史复制. 区间为本图声明下标的半开范围.
-        enum ScreenGroup : std::size_t { DepthHierarchy, Sao, Contact, Reflection, HistoryCopy, ScreenGroupCount };
+        /// @brief 供按需计时的本 View 独占 Pass 分项. Taa 起为后处理组, 此前为屏幕效果组.
+        enum TimingGroup : std::size_t
+        {
+            DepthHierarchy, Sao, Contact, Reflection, HistoryCopy, Taa, DepthOfField, Bloom, TimingGroupCount
+        };
         /// @brief 当前图的声明下标范围 [first, end). 两端相等时此项没有独立声明的 Pass.
         struct PassRange
         {
             std::size_t first{}, end{};
         };
-        std::array<PassRange, ScreenGroupCount> screenPasses{};
+        /// @brief 先用 OwnsPass 匹配图代和 View, 再按本表归属已执行的 Pass. 声明区间长度可包含被裁剪的工作.
+        std::array<PassRange, TimingGroupCount> timedPasses{};
         PassId firstPass, lastPass; ///< 本 View 私有子图的声明范围, 不含共享上传和 UI.
 
         /// @brief 根据存活的背景与 Bloom 生产者结算附件余量. 超限时以 AttachmentCapacity 重组该路.
