@@ -174,12 +174,15 @@ namespace Physara::Renderer
 
     /// @brief 最后一个 Pass 之后的外部消费用途.
     /// @note 纹理 ShaderRead 需要所选范围的同格式采样视图, packed depth/stencil 的 Readback 使用两个 aspect.
-    /// Presentation 使用导入的颜色目标, 其 final 须符合宿主交接要求.
+    /// Presentation 使用导入的颜色目标. VertexBuffer/IndexBuffer 仅交接外部拥有的几何区间.
+    /// @note 几何出口保留声明的字节范围. 图尾状态由导入者提供.
     enum class ExportUsage : std::uint8_t
     {
         ShaderRead,
         Readback,
-        Presentation
+        Presentation,
+        VertexBuffer,
+        IndexBuffer
     };
 
     /// @brief 由图尾交接保留的物理资源, 连同其精确出口和生成录制一并持有.

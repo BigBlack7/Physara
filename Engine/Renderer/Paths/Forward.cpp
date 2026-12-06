@@ -303,6 +303,7 @@ namespace Physara::Renderer
             m_Data->hasPreparedView = false;
             m_Data->planned.reset();
             m_Data->shaders.reset();
+            m_Data->modelAssets.reset();
         }
     }
 
@@ -659,12 +660,18 @@ namespace Physara::Renderer
     std::size_t ForwardFrame::GraphStorageBytes(const std::array<bool, ForwardViewCount> &selected,
         const PreparedSurfacePreview *preview, const std::array<bool, ForwardViewCount> &skipAo,
         const std::array<bool, ForwardViewCount> &skipContact,
-        const std::array<bool, ForwardViewCount> &skipReflection, const BloomFallbacks &bloomFallback) const noexcept
+        const std::array<bool, ForwardViewCount> &skipReflection, const BloomFallbacks &bloomFallback,
+        bool includeModel) const noexcept
     {
         assert(m_Data);
         // 只给本图的上传回调和 Pass 描述预留. 合并页的写入不会多于所选行数, 载荷字节另由帧槽持有.
         const auto &batch = m_Data->uploads;
-        const auto used = [&](const auto &upload) { return UsesSharedUpload(*m_Data, selected, *upload.revision); };
+        const auto *model = includeModel ? m_Data->modelAssets.get() : nullptr;
+        const auto used = [&](const auto &upload)
+        {
+            return (model && model->required.contains(upload.revision.get())) ||
+                UsesSharedUpload(*m_Data, selected, *upload.revision);
+        };
         auto writes = static_cast<std::size_t>(std::ranges::count_if(batch.buffers, [&](const auto &upload)
         {
             return upload.view ? selected[*upload.view] : used(upload);
@@ -685,6 +692,10 @@ namespace Physara::Renderer
             }
         }
         std::size_t bytes = 4096 * m_Data->views.size() + writes * 256;
+        if (model)
+        {
+            bytes += 128 * (2 * model->geometry.size() + model->materials.size() + model->textures.size());
+        }
         for (std::size_t index = 0; index < selected.size(); ++index)
         {
             if (!selected[index])
@@ -952,6 +963,92 @@ namespace Physara::Renderer
     {
         return ForwardFailure{ViewSettingReason::ScenePreparationFailed,
                               Core::BoundedText("Forward model table observation allocation failed")};
+    }
+
+    std::variant<bool, ForwardFailure> ForwardRenderer::PrepareModelCandidate(ForwardFrame &frame,
+        std::uint64_t request, const Scene::Scene &scene, const Scene::Change &change, const Asset::ModelRecord &model)
+    {
+        if (!m_Resources && !InitializeResources())
+        {
+            return *m_InitialShaders->deviceFailure;
+        }
+        auto &device = *m_Resources;
+        // 同一请求的已接受存储由设备侧候选持有, 可跨安全槽复用.
+        if (device.modelCandidate && device.modelCandidate->request == request && device.modelCandidate->Ready())
+        {
+            return true;
+        }
+        if (!device.activeShaders->programs.layouts[2])
+        {
+            return ForwardFailure{ViewSettingReason::ShaderPending,
+                                  Core::BoundedText("Waiting for the static material layout")};
+        }
+        if (device.modelCandidate)
+        {
+            // 未接受的写入由原槽继续保有. 同一请求允许从缓存重用其中已接受的依赖.
+            device.modelCandidate.reset();
+        }
+        if (!frame.m_Data)
+        {
+            frame.m_Data = std::make_unique<Detail::ForwardFrameStorage>();
+        }
+        auto &storage = *frame.m_Data;
+        auto &batch = storage.uploads;
+        const auto buffers = batch.buffers.size();
+        const auto textures = batch.textures.size();
+        const auto tables = batch.coldTables.size();
+        const auto writes = batch.writes;
+        const auto bytes = batch.bytes;
+        const auto version = Detail::Version(model.asset, model.revision);
+        ForwardFailure failure{ViewSettingReason::ScenePreparationFailed, Core::BoundedText{}};
+        try
+        {
+            if (!storage.begun)
+            {
+                device.Begin();
+                storage.begun = true;
+            }
+            device.BeginView(Detail::ModelPreparation, {});
+            auto prepared = std::make_shared<Detail::PreparedModelAssets>();
+            prepared->request = request;
+            prepared->version = version;
+            Detail::PrepareModelAssets(device, batch, storage.encodings, scene, change, model, *prepared);
+            storage.modelAssets = device.modelCandidate = std::move(prepared);
+            return storage.modelAssets->Ready();
+        }
+        catch (const ForwardFailure &error)
+        {
+            failure = error;
+        }
+        catch (const std::exception &error)
+        {
+            failure.description.Assign(error.what());
+        }
+        // 只撤销本轮追加的载荷. 已完成的正常 View 仍能使用自己的共享生产记录.
+        batch.buffers.erase(batch.buffers.begin() + buffers, batch.buffers.end());
+        batch.textures.erase(batch.textures.begin() + textures, batch.textures.end());
+        batch.coldTables.resize(tables);
+        batch.writes = writes;
+        batch.bytes = bytes;
+        device.RetireModel(version);
+        return failure;
+    }
+
+    void ForwardRenderer::ReleaseModelCandidate(std::uint64_t request, bool keepModel) noexcept
+    {
+        if (m_Resources && m_Resources->modelCandidate && m_Resources->modelCandidate->request == request)
+        {
+            const auto version = m_Resources->modelCandidate->version;
+            m_Resources->modelCandidate.reset();
+            if (keepModel)
+            {
+                m_Resources->modelOwnershipChanged = true;
+            }
+            else
+            {
+                m_Resources->RetireModel(version);
+            }
+        }
     }
 
     ForwardResidencyCounts ForwardRenderer::ResidencyCounts() const noexcept
@@ -2052,6 +2149,7 @@ namespace Physara::Renderer
     /// 各行关联实际写 Pass, 供正常提交后对照编译计划确认.
     static void DeclarePageUploads(RenderGraph &graph, SceneGraphResources &resources,
         Detail::ForwardFrameStorage &frame, const std::array<bool, ForwardViewCount> &selected,
+        const Detail::PreparedModelAssets *model,
         std::vector<GraphUpload> &uploads, std::map<Detail::Allocation *, std::vector<PassId>> &storageWrites,
         std::vector<std::pair<Detail::BufferPage *, PassId>> &tableWrites)
     {
@@ -2081,6 +2179,14 @@ namespace Physara::Renderer
                 {
                     collect(level);
                 }
+            }
+        }
+        // 用独立消费者位保留候选写入, 避免与仅服务某一路 View 的邻接区间合并.
+        if (model)
+        {
+            for (const auto *entry : model->required)
+            {
+                consumers[entry] |= 1u << Detail::ModelPreparation;
             }
         }
 
@@ -2169,6 +2275,7 @@ namespace Physara::Renderer
     /// @brief 按资源接续待写版本, 保留已有有效页区间与新写入的不同来源.
     static SceneGraphResources DeclareUploads(RenderGraph &graph, Detail::ForwardFrameStorage &frame,
                                                const std::array<bool, ForwardViewCount> &selected,
+                                               const Detail::PreparedModelAssets *model,
                                                std::vector<GraphUpload> &uploads,
                                                std::map<Detail::Allocation *, std::vector<PassId>> &storageWrites,
                                                std::vector<std::pair<Detail::BufferPage *, PassId>> &tableWrites,
@@ -2177,7 +2284,11 @@ namespace Physara::Renderer
         const auto &batch = frame.uploads;
         SceneGraphResources resources;
         // 选择针对本图. 共享上传可由任一选中准备代保住, 未选路的原始载荷留给后继尝试.
-        const auto used = [&](const auto &upload) { return UsesSharedUpload(frame, selected, *upload.revision); };
+        const auto used = [&](const auto &upload)
+        {
+            return (model && model->required.contains(upload.revision.get())) ||
+                UsesSharedUpload(frame, selected, *upload.revision);
+        };
         // 一代几何可有两块缓冲, 一个 cube 可有多个面和 mip. 确认时须能逐笔找到同一代的写入.
         const auto record = [&](Detail::Allocation *storage, std::size_t first, GraphUploadSource source,
                                 std::optional<std::size_t> view = {})
@@ -2264,8 +2375,55 @@ namespace Physara::Renderer
             version = TakeGraph(AddBufferUpload(graph, version, upload.payload, uploads, upload.offset, recorded));
             record(upload.revision.get(), first, upload.source, upload.view);
         }
-        DeclarePageUploads(graph, resources, frame, selected, uploads, storageWrites, tableWrites);
+        DeclarePageUploads(graph, resources, frame, selected, model, uploads, storageWrites, tableWrites);
         return resources;
+    }
+
+    /// @brief 为候选登记后继用途. 已接受范围可直接重用, 待生产范围必须从本图获得完整出口.
+    static void DeclareModelOutputs(RenderGraph &graph, SceneGraphResources &resources,
+                                    const Detail::PreparedModelAssets &model)
+    {
+        const auto exportSlice = [&](const Detail::PageSlice &slice, ExportUsage usage)
+        {
+            const auto version = resources.BufferVersion(graph, slice.page->buffer, slice.page.get(), false);
+            if (auto error = graph.Export(version, usage, slice.range))
+            {
+                throw *error;
+            }
+        };
+        for (const auto &geometry : model.geometry)
+        {
+            if (!geometry->accepted)
+            {
+                exportSlice(geometry->vertices, ExportUsage::VertexBuffer);
+                exportSlice(geometry->indices, ExportUsage::IndexBuffer);
+            }
+        }
+        std::set<const Detail::BufferPage *> materialPages;
+        for (const auto &material : model.materials)
+        {
+            const auto *page = material->storage.page.get();
+            if (!material->accepted && materialPages.insert(page).second)
+            {
+                // 正常材质绑定以整页为 SSBO, 图尾沿用相同的设备对齐和绑定范围.
+                const auto version = resources.BufferVersion(graph, page->buffer, page, false);
+                if (auto error = graph.Export(version, ExportUsage::ShaderRead))
+                {
+                    throw *error;
+                }
+            }
+        }
+        for (const auto &texture : model.textures)
+        {
+            if (!texture->accepted)
+            {
+                const auto version = resources.ReadTexture(graph, *texture);
+                if (auto error = graph.Export(version, ExportUsage::ShaderRead))
+                {
+                    throw *error;
+                }
+            }
+        }
     }
 
     /// @brief 本 Pass 的共享页, 原生批次状态及精确参数区间. 借用的集合由 ForwardFrame 保活.
@@ -3806,7 +3964,7 @@ namespace Physara::Renderer
     GraphResult<ForwardGraph> ForwardFrame::Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
         const std::array<bool, ForwardViewCount> &selected, const PreparedSurfacePreview *preview,
         const std::array<bool, ForwardViewCount> &skipAo, const std::array<bool, ForwardViewCount> &skipContact,
-        const std::array<bool, ForwardViewCount> &skipReflection, const BloomFallbacks &bloomFallback)
+        const std::array<bool, ForwardViewCount> &skipReflection, const BloomFallbacks &bloomFallback, bool includeModel)
     try
     {
         assert(m_Data && !m_Data->uploads.sealed);
@@ -3846,8 +4004,15 @@ namespace Physara::Renderer
             }
         }
         // 生产版本只建立一次. 逐路声明读取时沿用同一映射, 因而存活的任一路都能保住共享上传.
-        auto versions = DeclareUploads(graph, *m_Data, selected, uploads, output.m_StorageWrites,
+        const auto *model = includeModel ? m_Data->modelAssets.get() : nullptr;
+        auto versions = DeclareUploads(graph, *m_Data, selected, model, uploads, output.m_StorageWrites,
                                        output.m_TableWrites, output.m_ViewUploadPasses);
+        // 额外出口只交付后继绘制所需的新存储, 活动 View 仍消费原有工作集.
+        if (model)
+        {
+            DeclareModelOutputs(graph, versions, *model);
+            output.modelRequest = model->request;
+        }
         for (std::size_t index = 0; index < selected.size(); ++index)
         {
             if (selected[index])
@@ -3957,5 +4122,11 @@ namespace Physara::Renderer
                 }
             }
         }
+    }
+
+    bool ForwardFrame::ModelAssetsReady(std::uint64_t request) const noexcept
+    {
+        return request && m_Data && m_Data->modelAssets && m_Data->modelAssets->request == request &&
+            m_Data->modelAssets->Ready();
     }
 }

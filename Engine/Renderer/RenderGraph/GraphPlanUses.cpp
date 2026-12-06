@@ -537,12 +537,15 @@ namespace Physara::Renderer::Detail
             }
             return CompileError(GraphErrorCode::UnsupportedCapability, "Unsupported texture export use: Readback",
                                 location);
+        case ExportUsage::VertexBuffer:
+        case ExportUsage::IndexBuffer:
+            break;
         }
         assert(false);
         return CompileError(GraphErrorCode::InvalidUsage, "Invalid texture export use", location);
     }
 
-    // 纹理按图尾用途核对采样视图, 传输范围或呈现状态. Buffer 的 ShaderRead 核对结构化读视图.
+    // 纹理按图尾角色核对视图和呈现条件. Buffer 用出口的字节范围核对设备支持的后继读取用途.
     static GraphFailure ValidateExportUses(const RenderGraph &graph, const GraphCompileOptions &options,
                                            std::span<const GraphTextureSupport *const> textureSupport)
     {
@@ -561,8 +564,10 @@ namespace Physara::Renderer::Detail
             {
                 const auto &buffer = std::get<BufferExport>(output);
                 const auto &desc = graph.Buffers()[buffer.resource.Identity().index].desc;
-                if (buffer.usage == ExportUsage::ShaderRead &&
-                    !SupportsBufferUse(desc, buffer.range, GraphUsage::ShaderRead, options.buffers))
+                const auto use = buffer.usage == ExportUsage::VertexBuffer ? GraphUsage::VertexBuffer :
+                    buffer.usage == ExportUsage::IndexBuffer ? GraphUsage::IndexBuffer :
+                    buffer.usage == ExportUsage::ShaderRead ? GraphUsage::ShaderRead : GraphUsage::CopySource;
+                if (use != GraphUsage::CopySource && !SupportsBufferUse(desc, buffer.range, use, options.buffers))
                 {
                     return CompileError(GraphErrorCode::UnsupportedCapability, "Unsupported buffer export view",
                                         LocateResource(buffer.resource, desc.debugName));

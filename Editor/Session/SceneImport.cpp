@@ -12,9 +12,9 @@
 
 namespace Physara::Editor::Detail
 {
-    // 先分配会话操作号, 再请求共享模型. path/detail 只用于展示, 实例资格由 Pending 保存的身份决定.
+    // 先固定浏览器来源及会话操作号, 再请求共享模型. 实例资格由 Pending 保存的身份决定.
     std::optional<Core::BoundedText> SceneImport::Begin(Asset::AssetManager &assets, Scene::SceneId scene,
-        const std::filesystem::path &path, Asset::ModelImportOptions options)
+        const std::filesystem::path &path, Asset::ModelImportOptions options, Origin origin)
     {
         if (m_Pending)
         {
@@ -29,13 +29,15 @@ namespace Physara::Editor::Detail
             const auto text = path.generic_u8string();
             m_Status.path.Assign({reinterpret_cast<const char *>(text.data()), text.size()});
             m_Status.detail = {};
+            m_Status.modelSource.reset();
+            auto catalogSource = origin == Origin::AssetBrowser ? std::optional(path) : std::nullopt;
             const auto submitted = assets.RequestModel(path, options);
             if (const auto *error = std::get_if<Asset::AssetFailure>(&submitted))
             {
                 Fail(error->description);
                 return error->description;
             }
-            m_Pending = Pending{scene, std::get<Asset::AssetRequest>(submitted)};
+            m_Pending = Pending{scene, std::get<Asset::AssetRequest>(submitted), std::move(catalogSource), {}};
             m_Status.phase = SceneImportPhase::Loading;
             return std::nullopt;
         }
@@ -59,6 +61,22 @@ namespace Physara::Editor::Detail
         {
             Retire();
             return;
+        }
+        if (m_Pending->catalogSource)
+        {
+            const auto catalog = assets.Catalog().published;
+            if (catalog && catalog != m_Pending->checkedCatalog)
+            {
+                // 使用本轮已发布的目录, 在请求就绪或历史手势结束前先撤销缺失来源的写入资格.
+                if (catalog->Missing(*m_Pending->catalogSource, Asset::CatalogKind::Model))
+                {
+                    Retire();
+                    m_Status.detail.Assign("Model source is missing from the refreshed catalog");
+                    return;
+                }
+                // 同一份不可变快照已核对. 等待手势期间只在新快照发布后重查缺失结论.
+                m_Pending->checkedCatalog = catalog;
+            }
         }
         const auto outcome = assets.StatusModel(m_Pending->request.asset);
         if (outcome.request != m_Pending->request.request)
@@ -86,6 +104,8 @@ namespace Physara::Editor::Detail
         try
         {
             const auto stem = model->source.stem().u8string();
+            // 即使领域事务因同源冲突拒绝实例化, 仍能定位本次实际解析的模型场景.
+            m_Status.modelSource = ModelSource{model->source, model->sourceScene};
             std::string name(reinterpret_cast<const char *>(stem.data()), stem.size());
             if (const auto error = history.ApplyScene(scene, view, Scene::Instantiate{{}, model, std::move(name)}))
             {

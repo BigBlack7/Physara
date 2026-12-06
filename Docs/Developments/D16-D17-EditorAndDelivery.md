@@ -5,7 +5,7 @@
 <a id="dev-d16"></a>
 ## D16 · 完成编辑、持久化、读回与诊断闭环
 
-**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。当前工作包为 [D16-T01](#d16-t01)，待规划。
+**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。下一工作包为 [D16-T02](#d16-t02)，待提案。
 
 **阶段目标：** 在已接入的编辑器基础上补齐日常创作/调试流程，闭合资产变更、场景保存、GPU 结果消费和资源卸载。
 
@@ -18,9 +18,11 @@
 
 **职责位置：** Engine/Asset、Renderer caches、Editor/Panels/Session。**前置：** 本阶段入口满足。**架构依据：** [3.1](../Architecture.md#asset-types)、[3.4](../Architecture.md#asset-persistence)、[5.5](../Architecture.md#gpu-residency)。
 
-- [ ] 完成资源浏览/过滤、加载状态、缩略图有界缓存及关联源诊断，面板不重复解析资产。
-- [ ] 实例固定当前有效 CPU 版本，候选重导入先校验 SourceRef、节点/Primitive/材质槽映射，再准备 GPU 新代并显式激活；无法证明兼容时保留旧实例并报告，不能按旧索引自动跟随最新 AssetId。
-- [ ] 检查同源多实例、快速修改/取消/卸载、已选资产删除和在途旧代；磁盘源已变化而实例版本冲突未解决时阻止普通保存，提供重新绑定/重新实例化，不建立资产历史仓库。
+**状态：** 2026-12-07 已验收并归档。 [Change 归档](../../openspec/changes/archive/2026-12-07-complete-editor-asset-lifecycle/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-07-complete-editor-asset-lifecycle/tasks.md#a-final-verify) · [签收问题单](../../openspec/changes/archive/2026-12-07-complete-editor-asset-lifecycle/review-signed.md)
+
+- [x] 完成资源浏览/过滤、加载状态、缩略图有界缓存及关联源诊断，面板不重复解析资产。
+- [x] 实例固定当前有效 CPU 版本，候选重导入先校验 SourceRef、节点/Primitive/材质槽映射，再准备 GPU 新代并显式激活；无法证明兼容时保留旧实例并报告，不能按旧索引自动跟随最新 AssetId。
+- [x] 检查同源多实例、快速修改/取消/卸载、已选资产删除和在途旧代；磁盘源已变化而实例版本冲突未解决时阻止普通保存，提供重新绑定/重新实例化，不建立资产历史仓库。
 
 **完成条件：** 重新导入不是原地覆盖活资源，CPU/GPU readiness 与实际可用版本可追踪。
 

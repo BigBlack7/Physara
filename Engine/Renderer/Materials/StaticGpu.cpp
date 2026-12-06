@@ -60,6 +60,11 @@ namespace Physara::Renderer::Detail
         return std::ranges::any_of(lastUse, [preparation](auto use) { return use >= preparation; });
     }
 
+    bool PreparedModelAssets::Ready() const noexcept
+    {
+        return std::ranges::all_of(required, [](const Allocation *entry) { return entry->accepted; });
+    }
+
     BufferPage::BufferPage(std::shared_ptr<ResidencyCapacity> quota, RHI::BufferHandle storage, GraphUsage use,
                            std::uint8_t layoutKey, std::uint64_t sequence)
         : capacity(std::move(quota)), buffer(std::move(storage)), usage(use), layout(layoutKey), ordinal(sequence),
@@ -1485,51 +1490,72 @@ namespace Physara::Renderer::Detail
         std::erase_if(materialBindings, [](const auto &entry) { return entry.second.expired(); });
     }
 
+    /// @brief 结束模型专属的命中资格. 帧槽持有的旧 Draw 或上传仍沿对应提交退休.
+    template<typename Removed>
+    static void EraseModelStorage(ForwardDevice &device, const Removed &removed) noexcept
+    {
+        std::erase_if(device.geometry, [&](const auto &entry)
+        {
+            if (!removed(std::get<0>(entry.first)))
+            {
+                return false;
+            }
+            entry.second->Retire();
+            return true;
+        });
+        std::erase_if(device.materials, [&](const auto &entry)
+        {
+            if (!removed(std::get<0>(entry.first)))
+            {
+                return false;
+            }
+            entry.second.resident->storage.Retire();
+            return true;
+        });
+        std::erase_if(device.textures, [&](const auto &entry)
+        {
+            return !std::get<0>(entry.first) && removed(std::get<1>(entry.first));
+        });
+    }
+
     void ForwardDevice::ObserveGeometry(const SceneFrame &scene)
     {
         if (geometryScene == scene.scene && geometryStructure == scene.structureRevision &&
-            geometryContent == scene.contentRevision)
+            geometryContent == scene.contentRevision && !modelOwnershipChanged)
         {
             return;
         }
-        if (scene.models.empty())
+        // 即使本次没有可绘 Primitive, 提取成功的模型表仍可撤销已退出的版本.
+        std::vector<AssetVersionKey> active(0);
+        active.reserve(scene.models.size());
+        for (const auto &model : scene.models)
         {
-            // 先登记每代的待退休字节, 再清除目录. 此时仍有 Draw 持有的区间在相应槽安全释放后归还.
-            for (const auto &entry : geometry)
-            {
-                entry.second->Retire();
-            }
-            geometry.clear();
-            geometryVersions.clear();
+            active.push_back(Version(model->asset, model->revision));
         }
-        else
+        std::ranges::sort(active);
+        if (active != geometryVersions || modelOwnershipChanged)
         {
-            // 使用整个 SceneFrame 的固定资产, 与当前相机剔除无关. 同一源的多个固定代可以同时有效.
-            std::vector<AssetVersionKey> active(0);
-            active.reserve(scene.models.size());
-            for (const auto &model : scene.models)
+            EraseModelStorage(*this, [&](const AssetVersionKey &version)
             {
-                active.push_back(Version(model->asset, model->revision));
-            }
-            std::ranges::sort(active);
-            // 变换或材质编辑可以推进内容代, 固定版本集合不变时沿用原几何目录.
-            if (active != geometryVersions)
-            {
-                std::erase_if(geometry, [&](const auto &entry)
-                {
-                    if (std::ranges::binary_search(active, std::get<0>(entry.first)))
-                    {
-                        return false;
-                    }
-                    entry.second->Retire();
-                    return true;
-                });
-                geometryVersions = std::move(active);
-            }
+                return (!modelCandidate || modelCandidate->version != version) &&
+                    !std::ranges::binary_search(active, version);
+            });
+            geometryVersions = std::move(active);
+            modelOwnershipChanged = false;
         }
         geometryScene = scene.scene;
         geometryStructure = scene.structureRevision;
         geometryContent = scene.contentRevision;
+    }
+
+    void ForwardDevice::RetireModel(const AssetVersionKey &version) noexcept
+    {
+        if ((modelCandidate && modelCandidate->version == version) ||
+            std::ranges::binary_search(geometryVersions, version))
+        {
+            return;
+        }
+        EraseModelStorage(*this, [&](const AssetVersionKey &key) { return key == version; });
     }
 
     void ForwardDevice::BeginView(std::size_t index, ResidencyDemand peerResidency)
@@ -1583,6 +1609,13 @@ namespace Physara::Renderer::Detail
         }
     }
 
+    /// @brief 候选准备期间保住活动模型目录, 包括本轮没被任何 View 请求的版本.
+    static bool KeepsModelStorage(const ForwardDevice &device, const AssetVersionKey &version) noexcept
+    {
+        return device.preparingView == ModelPreparation &&
+            std::ranges::binary_search(device.geometryVersions, version);
+    }
+
     void ForwardDevice::EvictUnused() noexcept
     {
         const auto idle = [this](const auto &entry)
@@ -1590,10 +1623,16 @@ namespace Physara::Renderer::Detail
             return entry.use_count() == 1 && !entry->UsedSince(frameBegin);
         };
         // 材质拥有纹理依赖, 先释放它才能识别真正空闲的图像. 留在槽中的代始终占用额度.
-        std::erase_if(materials, [&](const auto &pair) { return idle(pair.second.resident); });
+        std::erase_if(materials, [&](const auto &pair)
+        {
+            return !KeepsModelStorage(*this, std::get<0>(pair.first)) && idle(pair.second.resident);
+        });
         std::erase_if(materialBindings, [](const auto &entry) { return entry.second.expired(); });
         std::erase_if(objects, [&](const auto &pair) { return idle(pair.second.resident); });
-        std::erase_if(geometry, [&](const auto &pair) { return idle(pair.second); });
+        std::erase_if(geometry, [&](const auto &pair)
+        {
+            return !KeepsModelStorage(*this, std::get<0>(pair.first)) && idle(pair.second);
+        });
         std::erase_if(textures, [&](const auto &pair) { return idle(pair.second); });
         std::erase_if(environmentTextures, [&](const auto &pair) { return idle(pair.second.texture); });
         std::erase_if(samplers, [](const auto &pair) { return pair.second->GetRefCount() == 1; });
@@ -1664,6 +1703,86 @@ namespace Physara::Renderer::Detail
         }
     }
 
+    /// @brief 从当前不会因槽完成而消失的模型资源计算硬下界. 只在候选实际遇到容量压力时遍历.
+    struct ModelResidencyFloor
+    {
+        explicit ModelResidencyFloor(const ForwardDevice &device, const Allocation *newSlice = nullptr)
+        {
+            if (newSlice)
+            {
+                allocations.insert(newSlice);
+            }
+            for (const auto &[key, geometry] : device.geometry)
+            {
+                if (KeepsModelStorage(device, std::get<0>(key)) || geometry->UsedSince(device.frameBegin))
+                {
+                    allocations.insert(geometry.get());
+                }
+            }
+            for (const auto &[key, material] : device.materials)
+            {
+                const auto &row = material.resident;
+                if (KeepsModelStorage(device, std::get<0>(key)) || row->UsedSince(device.frameBegin))
+                {
+                    allocations.insert(row.get());
+                    for (const auto &texture : row->textures)
+                    {
+                        allocations.insert(texture.get());
+                    }
+                }
+            }
+            for (const auto &[key, texture] : device.textures)
+            {
+                if (texture->UsedSince(device.frameBegin))
+                {
+                    allocations.insert(texture.get());
+                }
+            }
+            for (const auto *entry : allocations)
+            {
+                bytes += entry->chargedBytes;
+            }
+            for (const auto &page : device.pages)
+            {
+                if (std::ranges::any_of(page->occupied, [this](const auto &slice)
+                    { return allocations.contains(slice.owner); }))
+                {
+                    bytes += page->buffer->GetDesc().byteSize;
+                }
+            }
+        }
+
+        /// @brief 从保留区间间的空洞估算退休后可能放下的对齐范围.
+        [[nodiscard]] bool CanClaim(const BufferPage &page, std::size_t size, std::size_t alignment) const noexcept
+        {
+            if (page.initializationRecorded && !page.initialized)
+            {
+                return false;
+            }
+            const auto fits = [&](std::uint64_t start, std::uint64_t end)
+            {
+                const auto padding = (alignment - start % alignment) % alignment;
+                return padding <= end - start && size <= end - start - padding;
+            };
+            std::uint64_t start = 0;
+            for (const auto &slice : page.occupied)
+            {
+                if (allocations.contains(slice.owner))
+                {
+                    if (fits(start, slice.range.byteOffset))
+                    {
+                        return true;
+                    }
+                    start = slice.range.byteOffset + slice.range.byteSize;
+                }
+            }
+            return fits(start, page.buffer->GetDesc().byteSize);
+        }
+
+        std::set<const Allocation *> allocations;
+        std::size_t bytes{};
+    };
+
     void ForwardDevice::CheckDeviceResidency(ResidencyDemand demand)
     {
         demand = WithProtectedResidency(*this, demand);
@@ -1680,6 +1799,20 @@ namespace Physara::Renderer::Detail
             }
             if (full())
             {
+                if (preparingView == ModelPreparation)
+                {
+                    const ModelResidencyFloor floor(*this);
+                    if (demand.entries > ResidentEntries - floor.allocations.size())
+                    {
+                        RejectCapacity(ViewSettingReason::SceneResidencyLimit, "Active and candidate model entries",
+                                       demand.entries, floor.allocations.size(), ResidentEntries);
+                    }
+                    if (demand.bytes > ResidentBytes - floor.bytes)
+                    {
+                        RejectCapacity(ViewSettingReason::SceneResidencyLimit, "Active and candidate model bytes",
+                                       demand.bytes, floor.bytes, ResidentBytes);
+                    }
+                }
                 if (demand.entries > ResidentEntries - capacity->entries)
                 {
                     RejectCapacity(ViewSettingReason::SceneResidencyPending, "Forward residency entries pending",
@@ -1736,6 +1869,20 @@ namespace Physara::Renderer::Detail
             }
             if (totalRequired > ResidentBytes - capacity->bytes)
             {
+                if (preparingView == ModelPreparation)
+                {
+                    const ModelResidencyFloor floor(*this, &owner);
+                    if (totalRequired > ResidentBytes - floor.bytes &&
+                        std::ranges::none_of(pages, [&](const auto &page)
+                        {
+                            return page->usage == usage && page->layout == layout &&
+                                floor.CanClaim(*page, bytes, alignment);
+                        }))
+                    {
+                        RejectCapacity(ViewSettingReason::SceneResidencyLimit, "Active and candidate model pages",
+                                       totalRequired, floor.bytes, ResidentBytes);
+                    }
+                }
                 RejectCapacity(ViewSettingReason::SceneResidencyPending, "Forward page bytes pending",
                                totalRequired, capacity->bytes, ResidentBytes);
             }

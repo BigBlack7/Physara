@@ -241,6 +241,16 @@ namespace Physara::Scene
         std::string name;
     };
 
+    /// @brief 兼容采用保留现有实体身份, 重新实例化生成新的活动组.
+    enum class ModelReplacement { Adopt, Reinstantiate };
+
+    /// @brief 为同源实例组准备显式换绑或重新实例化. 调用方在提交前确认相应 GPU 资源.
+    struct ReplaceModelGroup
+    {
+        Asset::ModelVersion candidate;
+        ModelReplacement mode = ModelReplacement::Adopt;
+    };
+
     /// @brief 删除该实体及后代, 同时覆盖被删实例根在层级外关联的源节点.
     struct EraseSubtree
     {
@@ -285,7 +295,7 @@ namespace Physara::Scene
     };
 
     using Command = std::variant<CreateEntity, Instantiate, EraseSubtree, Reparent, EditProperties, EditOverride,
-                                 SetEnvironment, SetHeightFog>;
+                                 SetEnvironment, SetHeightFog, ReplaceModelGroup>;
 
     /// @brief 环境历史固定变更两端的 CPU 资源版本. 空端表示该端未配置环境, 两端都随历史项保活.
     struct EnvironmentChange
@@ -309,6 +319,7 @@ namespace Physara::Scene
         std::vector<EntityRecord> after;
         std::optional<EnvironmentChange> environment{};
         std::optional<HeightFogChange> heightFog{};
+        bool modelRebind{}; ///< 专用兼容换绑及其历史重放, 各源节点与固定版本在同一事务重新解析.
 
         [[nodiscard]] bool Empty() const noexcept { return before.empty() && after.empty() && !environment && !heightFog; }
     };

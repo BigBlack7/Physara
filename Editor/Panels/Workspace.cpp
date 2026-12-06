@@ -35,6 +35,7 @@ namespace Physara::Editor::Detail
         Panel{ActionId::ToggleInspector, "Inspector", "Inspector###Physara.Inspector", "Ctrl+Shift+I"},
         Panel{ActionId::ToggleViewSettings, "View Settings", "View Settings###Physara.ViewSettings", nullptr},
         Panel{ActionId::ToggleStatistics, "Frame Statistics", "Frame Statistics###Physara.FrameStatistics", nullptr},
+        Panel{ActionId::ToggleAssets, "Assets", "Assets###Physara.Assets", nullptr},
         Panel{ActionId::ToggleViewport, "Viewport", "Viewport###Physara.Viewport", nullptr}};
 
     constexpr auto Control = static_cast<unsigned>(Platform::Modifier::Control);
@@ -1392,6 +1393,7 @@ namespace Physara::Editor::Detail
         case ToggleInspector:
         case ToggleViewSettings:
         case ToggleStatistics:
+        case ToggleAssets:
         case ToggleViewport:
             SetVisible(action, !Visible(action, state.edits), frame);
             break;
@@ -1561,6 +1563,13 @@ namespace Physara::Editor::Detail
 
         // 路径与未保存确认也在当前 UI 帧参与归属判定, 不从快捷键回调直接启动后台任务.
         m_Documents.DrawDialog(state.document, state.allowActions, frame);
+        // 先清除可能遮住目标的过滤条件. 实际选择在会话应用本帧意图时更新.
+        if (frame.focusAsset)
+        {
+            m_Assets.ClearFilter();
+            SetVisible(ActionId::ToggleAssets, true, frame);
+            ImGui::SetWindowFocus("Assets###Physara.Assets");
+        }
         const bool allowEdits = state.allowActions && !state.frozen && !state.navigating;
         const auto drawEditError = [&]()
         {
@@ -1592,6 +1601,9 @@ namespace Physara::Editor::Detail
                     break;
                 case ActionId::ToggleStatistics:
                     DrawFrameStatistics(state, frame);
+                    break;
+                case ActionId::ToggleAssets:
+                    m_Assets.Draw(state, frame);
                     break;
                 case ActionId::ToggleInspector:
                     inspectorDrawn = true;

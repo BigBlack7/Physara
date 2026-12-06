@@ -11,6 +11,13 @@
 
 namespace Physara::Editor
 {
+    /// @brief 用已解析的实际源 scene 定位文档固定模型的恢复入口.
+    struct ModelSource
+    {
+        std::filesystem::path path;
+        std::uint32_t scene{};
+    };
+
     enum class SceneFileAction : std::uint8_t
     {
         New,
@@ -58,6 +65,8 @@ namespace Physara::Editor
         std::uint64_t operation{};
         bool modified{};
         std::optional<Core::BoundedText> lastFailure;
+        // 保存冲突指向该次快照中实际固定的模型来源及所选场景.
+        std::optional<ModelSource> modelConflict;
     };
 
     /// @brief 单次实例意图的阶段. CpuReady 可以等待活动手势结束, Instantiated 仅确认 Scene 事务成功.
@@ -78,6 +87,8 @@ namespace Physara::Editor
         std::uint64_t operation{};
         Core::BoundedText path;
         Core::BoundedText detail;
+        // CPU 源发布后才知道实际解析的 scene, 可据此进入资产恢复.
+        std::optional<ModelSource> modelSource;
 
         [[nodiscard]] bool Pending() const noexcept
         {

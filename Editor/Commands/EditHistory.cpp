@@ -359,7 +359,18 @@ namespace Physara::Editor::Detail
         {
             return *failure;
         }
-        SceneChange entry{std::get<Scene::Change>(std::move(planned)), {}};
+        return ApplyPlannedScene(scene, view, std::get<Scene::Change>(std::move(planned)));
+    }
+
+    // 复用与普通命令相同的提交入口, 预先准备活动相机可能需要的回退.
+    std::optional<Core::BoundedText> EditHistory::ApplyPlannedScene(Scene::Scene &scene, Renderer::View &view,
+                                                                   Scene::Change change)
+    {
+        if (m_Active)
+        {
+            return Core::BoundedText("Finish the active edit before changing the scene");
+        }
+        SceneChange entry{std::move(change), {}};
         if (entry.change.Empty())
         {
             return std::nullopt;

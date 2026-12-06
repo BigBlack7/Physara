@@ -449,8 +449,12 @@ namespace Physara::Renderer
             return false;
         }
         const auto &resource = m_Graph.m_Buffers[id.Identity().index];
-        if (usage >= ExportUsage::Presentation ||
-            (usage == ExportUsage::ShaderRead && !AllowsRead(resource.desc, GraphUsage::ShaderRead)))
+        // 顶点和索引只向已有 Buffer owner 交付, 此处拒绝瞬态资源及角色不符的导入.
+        const bool valid = usage == ExportUsage::Readback ||
+            (usage == ExportUsage::ShaderRead && AllowsRead(resource.desc, GraphUsage::ShaderRead)) ||
+            (resource.importState && ((usage == ExportUsage::VertexBuffer && resource.desc.isVertexBuffer) ||
+                                      (usage == ExportUsage::IndexBuffer && resource.desc.isIndexBuffer)));
+        if (!valid)
         {
             return Fail(GraphErrorCode::InvalidUsage, resource.desc.debugName, id.version, "Invalid buffer export usage");
         }

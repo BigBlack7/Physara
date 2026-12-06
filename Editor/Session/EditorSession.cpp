@@ -13,6 +13,8 @@
 #include <Renderer/Prepare/ViewPreparation.hpp>
 
 #include "ActionRouter.hpp"
+#include "AssetBrowser.hpp"
+#include "ImGui/AssetThumbnails.hpp"
 #include "ImGui/GlfwPlatform.hpp"
 #include "ImGui/UiRenderer.hpp"
 #include "Panels/Workspace.hpp"
@@ -111,6 +113,8 @@ namespace Physara::Editor
         std::unique_ptr<Detail::SceneDocuments> documents;
         Detail::SceneImport modelImport;
         Detail::PhysicalEdits physicalEdits;
+        Detail::AssetBrowser assetBrowser;
+        Detail::AssetThumbnails thumbnails;
         const ImDrawData *drawData = nullptr; ///< 借用本轮封存数据, 随下一次 Advance 失效.
         Platform::WindowExtent extentPixels; ///< 仅在 drawData 有效时使用, 单位为 framebuffer 像素.
         // 上一轮是否可接收交互, 与本批次的窗口事实合用.
@@ -118,10 +122,32 @@ namespace Physara::Editor
         // 上一轮是否跳过 UI 帧, 用于恢复时重建时间基线.
         bool suspended = false;
 
+        /// @brief 先收拢封存 UI 的 CPU 借用, 再撤下独立预览纹理.
+        ~State()
+        {
+            if (renderer)
+            {
+                renderer->CancelPending();
+            }
+            thumbnails.Clear(renderer.get());
+        }
+
         /// @brief 同时核对文档和主 View 身份, 不让上一文档的意图作用于当前 owner.
         [[nodiscard]] bool MatchesDocument(Scene::SceneId id, const Renderer::View &view) const noexcept
         {
             return documents && documents->MainView() == view.Id() && documents->Active().Id() == id;
+        }
+
+        /// @brief 浏览与手动路径入口共用文档准入, 各自带上来源约束.
+        [[nodiscard]] std::optional<Core::BoundedText> BeginModelImport(Asset::AssetManager &assets, Scene::SceneId scene,
+            const std::filesystem::path &path, std::optional<std::uint32_t> sourceScene,
+            Detail::SceneImport::Origin origin)
+        {
+            if (!documents || documents->Active().Id() != scene || documents->Frozen())
+            {
+                return Core::BoundedText("Model import requires the active, editable document");
+            }
+            return modelImport.Begin(assets, scene, path, {sourceScene}, origin);
         }
 
         /// @brief 删除, 历史重放或文档替换后清理失效选择, 不按稳定 ID 自动选择重建后的实体.
@@ -234,6 +260,7 @@ namespace Physara::Editor
         {
             return Core::BoundedText("Cannot attach a scene document to this session and main View");
         }
+        state.assetBrowser.SetRoot(root);
         state.documents = std::make_unique<Detail::SceneDocuments>(std::move(root), std::move(scene), view);
         if (!state.viewport.Id().IsValid())
         {
@@ -349,6 +376,7 @@ namespace Physara::Editor
         if (!result && (request.action == SceneFileAction::New || request.action == SceneFileAction::Open))
         {
             state.modelImport.Retire();
+            state.assetBrowser.Cancel();
             state.physicalEdits.Reset();
         }
         state.RetireSelection();
@@ -375,12 +403,7 @@ namespace Physara::Editor
     std::optional<Core::BoundedText> EditorSession::RequestModelImport(Asset::AssetManager &assets,
         Scene::SceneId scene, const std::filesystem::path &path, std::optional<std::uint32_t> sourceScene)
     {
-        auto &state = *m_State;
-        if (!state.documents || state.documents->Active().Id() != scene || state.documents->Frozen())
-        {
-            return Core::BoundedText("Model import requires the active, editable document");
-        }
-        return state.modelImport.Begin(assets, scene, path, {sourceScene});
+        return m_State->BeginModelImport(assets, scene, path, sourceScene, Detail::SceneImport::Origin::ExplicitPath);
     }
 
     const SceneImportStatus &EditorSession::ImportStatus() const noexcept { return m_State->modelImport.Status(); }
@@ -418,12 +441,35 @@ namespace Physara::Editor
                 state.modelImport.Advance(assets, state.documents->Active(), view, *state.edits);
                 state.physicalEdits.Advance(assets, state.documents->Active(), view, *state.edits);
             }
+            // 浏览器在普通实例及物理编辑推进后查看文档终态, 再评估本轮采用资格.
+            if (state.documents->MainView() == view.Id())
+            {
+                state.assetBrowser.Advance(assets, state.documents->Active(), view, *state.edits, state.documents->Frozen());
+                state.RetireSelection();
+            }
         }
+    }
+
+    std::optional<ModelAssetPreparation> EditorSession::AcquireModelAssets() noexcept
+    {
+        return m_State->assetBrowser.AcquireGpu(ActiveScene());
+    }
+
+    void EditorSession::ReportModelAssets(std::uint64_t request, Renderer::ViewSettingReason reason,
+                                          Core::BoundedText detail) noexcept
+    {
+        m_State->assetBrowser.ReportGpu(request, reason, detail);
+    }
+
+    std::optional<ReleasedModelPreparation> EditorSession::TakeReleasedModelAssets() noexcept
+    {
+        return m_State->assetBrowser.TakeReleased();
     }
 
     void EditorSession::ShutdownSceneDocument() noexcept
     {
         m_State->modelImport.Retire();
+        m_State->assetBrowser.Shutdown();
         m_State->physicalEdits.Reset();
         m_State->navigation.Reset();
         if (m_State->documents)
@@ -515,6 +561,7 @@ namespace Physara::Editor
             state.renderer->CancelPending();
         }
         state.drawData = nullptr;
+        state.thumbnails.BeginFrame(state.renderer.get(), assets);
         state.viewportLayout = {};
         state.displayStatus = {};
         state.surfacePreviewImage = {};
@@ -545,7 +592,8 @@ namespace Physara::Editor
         Detail::WorkspaceState snapshot{scene, state.selection, view, history.Snapshot(frozen), window,
             document ? &*document : nullptr, state.modelImport.Status(), state.physicalEdits.Status(),
             state.editError, state.fileError,
-            state.frameDiagnostic, statistics, !discard, frozen, wasNavigating, state.surfacePreviewToken};
+            state.frameDiagnostic, statistics, !discard, frozen, wasNavigating, state.surfacePreviewToken,
+            assets, &state.assetBrowser, &state.thumbnails};
         Detail::InputClaims claims{.cursorMode = input.state.cursorMode};
         if (discard)
         {
@@ -563,6 +611,15 @@ namespace Physara::Editor
             const bool active = ImGui::IsAnyItemActive();
             claims.uiKeyboard = keyboardBefore || active || ImGui::GetIO().WantTextInput;
             claims.uiPointer = active || ImGui::GetCurrentContext()->MovingWindow != nullptr;
+            try
+            {
+                // 在 ImGui 收集本帧纹理列表前, 交接实际出现在绘制数据中的预览.
+                state.thumbnails.Use(state.renderer.get(), assets, workspace.thumbnailDemand);
+            }
+            catch (const std::exception &error)
+            {
+                state.editError.emplace(error.what());
+            }
             ImGui::Render();
             state.drawData = ImGui::GetDrawData();
             state.extentPixels = input.window.framebufferSizePixels;
@@ -580,6 +637,14 @@ namespace Physara::Editor
 
         try
         {
+            if (assets && workspace.assetPanelVisible)
+            {
+                state.assetBrowser.ShowCatalog(*assets);
+            }
+            if (!renderable)
+            {
+                state.thumbnails.Use(state.renderer.get(), assets, {});
+            }
             if (wasNavigating)
             {
                 // 捕获中的手势可等待自己的相机回执, 但失焦, 隐藏和更高优先级 UI 会取消原预览.
@@ -843,6 +908,28 @@ namespace Physara::Editor
                             frame.hostRequest = Platform::SetCursorMode{Platform::CursorMode::Relative};
                         }
                         break;
+                    }
+                }
+            }
+            // UI 已封存, 这里才把恢复入口和资产动作交给会话, 避免在布局期间改写读取快照.
+            if (!discard && assets && scene)
+            {
+                if (workspace.focusAsset)
+                {
+                    state.assetBrowser.Focus(*workspace.focusAsset);
+                }
+                if (workspace.asset)
+                {
+                    const auto &intent = *workspace.asset;
+                    // 浏览器的实例化交给同一文档的 SceneImport. AssetBrowser 只持有重导入的采用计划.
+                    if (intent.action == Detail::AssetBrowserAction::Instantiate && intent.target)
+                    {
+                        state.fileError = state.BeginModelImport(*assets, intent.document, intent.target->path,
+                            intent.target->scene, Detail::SceneImport::Origin::AssetBrowser);
+                    }
+                    else
+                    {
+                        state.assetBrowser.Handle(*assets, *scene, intent, frozen);
                     }
                 }
             }

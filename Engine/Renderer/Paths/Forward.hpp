@@ -331,6 +331,7 @@ namespace Physara::Renderer
     struct ForwardGraph
     {
         std::array<std::optional<ForwardOutput>, ForwardViewCount> views;
+        std::uint64_t modelRequest{}; ///< 本图交付的模型驻留请求, 零表示未声明.
 
         /// @brief 查找本图中私有子图或独占写入的 View. 共享写入与外部 Pass 返回空身份.
         [[nodiscard]] ViewId PassOwner(PassId pass) const noexcept;
@@ -414,7 +415,7 @@ namespace Physara::Renderer
             const std::array<bool, ForwardViewCount> &skipAo = {},
             const std::array<bool, ForwardViewCount> &skipContact = {},
             const std::array<bool, ForwardViewCount> &skipReflection = {},
-            const BloomFallbacks &bloomFallback = {}) const noexcept;
+            const BloomFallbacks &bloomFallback = {}, bool includeModel = false) const noexcept;
         /// @brief 返回本槽已准备的几何绘制项和活动灯表行数. 同一项供深度及颜色 Pass 消费时仍只计一次.
         [[nodiscard]] ForwardWorkCounts WorkCounts(std::size_t index = 0) const noexcept;
         /// @brief 表面和灯按该 View 计一次, 批次和参数记录分别计入存活的深度与颜色 Pass.
@@ -456,13 +457,15 @@ namespace Physara::Renderer
             const std::array<bool, ForwardViewCount> &skipAo = {},
             const std::array<bool, ForwardViewCount> &skipContact = {},
             const std::array<bool, ForwardViewCount> &skipReflection = {},
-            const BloomFallbacks &bloomFallback = {});
+            const BloomFallbacks &bloomFallback = {}, bool includeModel = false);
         /// @brief 放弃一次候选并清理可能存在的合并载荷, 保留已冻结的准备值以重新组图.
         /// @pre 旧图及其所有 CPU 借用均已销毁, 该候选尚未开放原生命令列表.
         void AbandonGraphDeclaration() noexcept;
         /// @brief 完整正常图获接受后, 分别确认全部所需写入均存活的存储代.
         /// @pre output 来自本次声明, plan 是接受的同图计划, 前缀提交不具备确认资格.
         void Confirm(const ForwardGraph &output, const CompiledGraphPlan &plan) noexcept;
+        /// @brief 核对本槽确认的驻留请求及其全量存储.
+        [[nodiscard]] bool ModelAssetsReady(std::uint64_t request) const noexcept;
         /// @brief 本 View 的受光或诊断颜色发布后, 用同一正常提交的出口确认本次生产的深度数组.
         void ConfirmShadowDepth(View &owner, std::size_t index, const GraphRetainedResource &retained,
                                      std::uint64_t ticket) const noexcept;
@@ -536,6 +539,14 @@ namespace Physara::Renderer
         /// @return 模型表准备内存不足时报告错误并保留上次观察.
         /// @note 此入口不创建驻留缓存. 目录撤销后的区间由持有相应 Draw 的槽保活.
         [[nodiscard]] std::optional<ForwardFailure> ObserveModelTable(const SceneFrame &scene) noexcept;
+
+        /// @brief 在正常 View 准备后, 为待确认的 Scene 事务登记图上传. true 表示所需存储已接受.
+        /// @return false 表示仍需本槽正常图的接受回执, 失败值携带等待或拒绝原因.
+        [[nodiscard]] std::variant<bool, ForwardFailure> PrepareModelCandidate(ForwardFrame &frame,
+            std::uint64_t request, const Scene::Scene &scene, const Scene::Change &change,
+            const Asset::ModelRecord &model);
+        /// @brief 放弃不再拥有的准备请求. keepModel 表示已转交给活动 Scene.
+        void ReleaseModelCandidate(std::uint64_t request, bool keepModel) noexcept;
 
         /// @brief 在创建资源前核对渲染和显示画布的单边上限及本 View 的固定附件预算.
         /// @param display 本路预览模式和 AA 请求解析出的实际显示配置.

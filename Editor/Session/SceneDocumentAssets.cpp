@@ -129,7 +129,8 @@ namespace Physara::Editor::Detail
         {
             auto &need = m_Dependencies[i];
             const auto *model = std::get_if<Asset::ModelVersion>(&need.resolved);
-            const bool expected = !model || (*model)->sourceVersion == need.version;
+            // v1 参考摘要可按原目录拼写复算. 来源匹配与当前磁盘字节复核各自决定是否需要重读.
+            const bool expected = !model || Asset::MatchesModelReference(root, **model, need.path, need.version, stop);
             if (!need.verified)
             {
                 auto match = model ? Asset::VerifySource(root, **model, stop) :

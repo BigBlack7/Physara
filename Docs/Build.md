@@ -132,8 +132,11 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 槽全忙时继续处理输入和有限事件等待. 最小化或 framebuffer 为零时清理交互并暂停新帧. 关闭请求和达到计数上限的 poll 在生成下一份 UI 数据前进入退出, 最后一次 GPU 使用按设备的完成与关闭协议收拢. [阶段计划](Developments/D03-D05-FramePipeline.md#d04-t04)
 
 - 将 glTF/GLB 及其依赖放在实际 exe 同级的 `Assets/Models`, 并建立用于保存的 `Assets/Scenes` 目录. 选择 `File > Import Model`, 输入如 `Assets/Models/Example/Example.gltf` 的项目相对路径. 可选字段指定文件内的 scene 下标. `Scene status` 显示导入进度、已实例化状态、支持说明及取消入口. 视口的 Pending 和有效画面另外确认 GPU 工作.
+- 在 `View > Assets` 打开资产面板，按路径或类型筛选模型、纹理和环境。选中来源后可加载、实例化或卸载。卸载会归还登记容量，场景已固定的资产随原实例继续可用。已加载的可见项可显示缩略图。
+- 用 `Refresh source` 读取模型的最新依赖。兼容版本在 GPU 准备完成后可用 `Adopt candidate` 一次更新同源同 scene 的实例。选择 `Prepare reinstantiation` 可查看结构冲突影响的实体和覆盖，再确认重新实例化。用 `Keep current version` 结束候选，兼容采用和重新实例化都能通过编辑历史撤销。
 - 在 `Hierarchy` 选中一行, 在 `Inspector` 拖动 `Local Transform` 的平移、旋转或缩放, 或 Ctrl+单击数值后键入. 旋转为 XYZ 度, 缩放保留符号. `Edit > Delete` 或 Delete 删除所选子树, `Ctrl+Z` 和 `Ctrl+Y` 可撤销与重做.
 - `File` 提供 `New Scene`、`Open Scene`、`Save Scene` 和 `Save Scene As`, 快捷键分别为 Ctrl+N、Ctrl+O、Ctrl+S 和 Ctrl+Shift+S. 打开或另存时输入如 `Assets/Scenes/Example.scene.json` 的项目相对路径. 新文档第一次保存会询问目标. 有未保存修改时可保存后继续、放弃或取消, `Scene status` 显示当前路径、文件进度和失败原因.
+- 保存报告固定模型源冲突时，在 `Scene status` 使用 `Show conflicting model in Assets` 定位项目路径和源 scene。完成组级处置后重试保存。
 - 在 `View Settings` 选择导航或场景相机, 调整 `Preview` 与 `Render scale` (0.50x 至 1.00x). `Requested` 显示请求比例, `Effective` 显示最后确认的比例与显示画布像素尺寸. 在有效导航图像内按住右键用鼠标和 WASD/QE 飞行, Alt+左键环绕, 中键平移. 按 Esc 可取消尚未结束的手势. 如需同时看图与参数, 将 `Viewport` 和 `View Settings` 停靠在不同区域.
 - 在 `View Settings` 输入光圈、快门、ISO、曝光补偿、传感器高度、导航焦距或对焦距离后按 Enter 提交，可用 Undo/Redo 重放。传感器和焦距用毫米，对焦距离用米，快门用秒。场景透视相机使用源 `yfov` 并显示由传感器高度反推的焦距。面板分别显示当前 EV100、请求预曝光和最后成功场景帧的预曝光。
 - 在 `Inspector` 展开实例的源 Primitive 可设置线性材质因子和项目纹理路径，数值及路径输入按 Enter 提交。字段或纹理槽的重置恢复继承值。选中灯可编辑线性颜色、lux／candela 强度及适用的 range 和锥角。Inspector 的环境和主 View 曝光区独立于实体选择，资源状态区显示 Pending、已应用或失败，最后正常出图的参数单独可查。纹理路径从 `Assets/Textures` 读取，环境路径从 `Assets/Environments` 读取。

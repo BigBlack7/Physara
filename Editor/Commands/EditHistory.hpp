@@ -124,6 +124,9 @@ namespace Physara::Editor::Detail
         /// @note Scene 提交前已准备好相机回退和历史存储, 拒绝不会留下半个跨 owner 事务.
         [[nodiscard]] std::optional<Core::BoundedText>
             ApplyScene(Scene::Scene &scene, Renderer::View &view, const Scene::Command &command);
+        /// @brief 提交已在相同 Scene 中规划的事务, 并按正常入口保留相机回退和历史.
+        [[nodiscard]] std::optional<Core::BoundedText>
+            ApplyPlannedScene(Scene::Scene &scene, Renderer::View &view, Scene::Change change);
         /// @brief 校验场景相机引用并提交主 View 请求, 按完成顺序加入历史.
         [[nodiscard]] std::optional<Core::BoundedText>
             ApplyView(const Scene::Scene &scene, Renderer::View &view, Renderer::ViewDocumentRequests value);

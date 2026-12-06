@@ -63,6 +63,9 @@ namespace Physara::Editor::Detail
 
         /// @brief 在推进或销毁 context 前结束纹理请求的借用, 并使外部准备值失效.
         void CancelPending() noexcept;
+        /// @brief 解除独立图像的 UI 纹理代. 调用前已结束所有未录制协议借用.
+        /// @note 封存或已提交的原生访问仍由对应帧与 RHI 保活.
+        void ReleaseManagedTexture(ImTextureData &source) noexcept { m_Textures.Destroy(source); }
 
         /// @brief 驻留注册与注销沿用纹理表的会话身份, 图拥有当前导入, 已发绑定由 RHI 保活.
         [[nodiscard]] UiTextureResult RegisterResident(RHI::Texture &texture, UiTextureImport imported);

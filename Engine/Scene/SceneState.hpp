@@ -60,6 +60,10 @@ namespace Physara::Scene
 
         /// @brief 预检变更集和受影响的世界数据, 一次提交关系、记录及版号.
         [[nodiscard]] std::optional<Core::BoundedText> Commit(const Change &change, std::stop_token stop = {});
+
+        /// @brief 预检异步准备所需的变更, 临时节点在返回前释放, 活动记录和代保持有效.
+        /// @note 校验使用与提交相同的层级, 绑定和世界范围检查.
+        [[nodiscard]] std::optional<Core::BoundedText> Validate(const Change &change);
     };
 
     /// @brief 领域输入的值域检查, 只返回是否合法, 不修正调用者的创作值.

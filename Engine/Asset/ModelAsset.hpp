@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -400,6 +401,13 @@ namespace Physara::Asset
         std::size_t byteCount{};
     };
 
+    /// @brief v1 旧文件可能以目录的另一个大小写拼写记录外部依赖. 保留原始 URI 路径及同一快照摘要.
+    struct ModelInputReference
+    {
+        std::filesystem::path relative;
+        Core::Sha256Digest fingerprint{};
+    };
+
     /// @brief 源位置与局部索引均以当前记录为基准. sourceVersion 是持久指纹, 与进程内 revision 分开.
     /// source 相对项目资源根, roots 索引 nodes; 指纹含模型正文、选定 scene 和实际外部依赖快照.
     /// AssetManager 发布后仅交付 const 共享引用, 旧版本可跨请求和 manager 寿命持有.
@@ -408,8 +416,11 @@ namespace Physara::Asset
     {
         AssetId asset;
         ContentRevision revision;
-        std::filesystem::path source;
+        std::filesystem::path source; ///< 来自受控文件句柄的项目相对路径拼写.
+        std::vector<std::uint8_t> insensitive; ///< 源路径各组件在实际目录中的查找规则.
+        std::chrono::steady_clock::time_point nameObservedAt{}; ///< 目录规则的采样时点, 与 CPU 发布顺序独立.
         Core::Sha256Digest sourceVersion{};
+        std::optional<Core::Sha256Digest> descriptionFingerprint; ///< 已验证 glTF JSON 字节的同源映射证据.
         std::uint32_t sourceScene{};
         Core::BoundedText supportReport;
         /// 全文件的已知声明, 可含其它 scene 的输入.
@@ -424,7 +435,26 @@ namespace Physara::Asset
         std::vector<ModelCamera> cameras;
         std::vector<ModelLight> lights;
         std::vector<ModelInputFile> inputFiles; ///< 首项为模型主文件, 后续为去重后的外部文件.
+        std::vector<ModelInputReference> externalReferences; ///< 相对模型目录, 供旧 v1 指纹复算.
+
+        [[nodiscard]] Core::ResourceNameView SourceName() const noexcept { return {source, insensitive}; }
     };
+
+    /// @brief 用实际源 scene 和路径关联两个固定版本.
+    /// 拼写有差异时用较新的受控读取判断别名. 同时观测或没有先后证据时用双方共同支持的规则.
+    [[nodiscard]] inline bool SameModelSource(const ModelRecord &left, const ModelRecord &right) noexcept
+    {
+        if (left.sourceScene != right.sourceScene)
+        {
+            return false;
+        }
+        if (left.nameObservedAt == right.nameObservedAt)
+        {
+            return left.SourceName().Matches(right.SourceName());
+        }
+        return left.nameObservedAt > right.nameObservedAt ? left.SourceName().Matches(right.source) :
+            right.SourceName().Matches(left.source);
+    }
 
     /// @brief 从固定模型的材质和对应图像查询 CPU 支持. KHR_lights_punctual 由节点单独报告.
     /// @pre materialIndex 索引本模型的 materials, 槽引用已校验且图像已解码.

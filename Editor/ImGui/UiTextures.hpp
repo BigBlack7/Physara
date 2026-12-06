@@ -124,6 +124,9 @@ namespace Physara::Editor::Detail
         void Finish(const UiTextureUploads &uploads, const UiSubmission *submission) noexcept;
         /// @brief 在 ImGui context 销毁前清除全部托管元数据关联, GPU 引用仍沿原提交退休.
         void Detach() noexcept;
+        /// @brief 调用方已结束这份自持图像的 UI 帧借用, 由原提交继续保活纹理.
+        /// @note 调用可结束该纹理代的新解析. 像素尚有效时, 后续可按 ImGui 协议申请新代.
+        void Destroy(ImTextureData &source) noexcept;
 
     private:
         /// @brief 注册表按稳定 token 持有外部或托管纹理. View 项只保存身份和输出角色.
@@ -156,8 +159,6 @@ namespace Physara::Editor::Detail
         [[nodiscard]] UiTextureResult Register(Entry entry);
         /// @brief 仅解除 CPU 注册和预算. 已封存或已发引用继续由各自 owner 持有.
         void Erase(Entry &entry) noexcept;
-        /// @brief 解除匹配的托管身份后回报 ImGui 销毁, 后续是否重建由其像素寿命决定.
-        void Destroy(ImTextureData &source) noexcept;
         /// @brief 校验并记录一次完整创建或局部更新, 从本批剩余预算扣减, 不复制像素.
         [[nodiscard]] std::optional<Core::BoundedText> PlanUpload(ImTextureData &source, UiTextureUploads &uploads,
                                                                  std::size_t &remainingResident);

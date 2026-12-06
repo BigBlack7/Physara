@@ -33,4 +33,9 @@ namespace Physara::Asset
                                                   std::stop_token stop = {});
     [[nodiscard]] SourceVerification VerifySource(const std::filesystem::path &root, const EnvironmentRecord &image,
                                                   std::stop_token stop = {});
+
+    /// @brief 匹配已取得的模型与 v1 文档指纹, 兼容旧版在外部依赖清单中使用的目录大小写拼写.
+    /// @note worker 入口. 文件拼写不同须核对实际位置, 字节新旧仍由 VerifySource 或本次刷新结果证明.
+    [[nodiscard]] bool MatchesModelReference(const std::filesystem::path &root, const ModelRecord &model,
+        const std::filesystem::path &reference, const Core::Sha256Digest &version, std::stop_token stop);
 }

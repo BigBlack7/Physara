@@ -716,6 +716,223 @@ namespace Physara::Renderer::Detail
         }
     }
 
+    /// @brief 正常 Draw 和候选预驻留共享布局及切线选择. 额外表面和阴影角色保有自己的需求.
+    struct StaticGeometryPlan
+    {
+        std::uint8_t attributes;
+        Asset::TangentSource primary;
+        Asset::TangentSource secondary;
+        bool primaryIsCoat;
+    };
+
+    /// @brief 从实际颜色, 表面或阴影角色选顶点流, 同时确定法线槽需要的切线来源.
+    static StaticGeometryPlan PlanStaticGeometry(const Asset::ModelPrimitive &source,
+        const Asset::ModelMaterial &sourceMaterial, const MaterialGeometry &requirements,
+        MaterialColorProfile color, bool litColor, bool refraction, bool coverageOnly = false,
+        bool auxiliaryOnly = false, bool auxiliaryAnisotropy = false)
+    {
+        const bool coatColor = UsesClearcoat(color);
+        const bool anisotropyColor = color == MaterialColorProfile::Anisotropy || auxiliaryAnisotropy;
+        auto attributes = std::uint8_t(requirements.attributes |
+            (litColor && requirements.iorSpecularBase ? requirements.specularAttributes : 0) |
+            (coatColor ? requirements.coatAttributes : 0) |
+            (UsesSheen(color) ? requirements.sheenAttributes : 0) |
+            (anisotropyColor ? requirements.anisotropyAttributes : 0) |
+            (UsesIridescence(color) ? requirements.iridescenceAttributes : 0) |
+            (refraction ? requirements.transmissionAttributes : 0) |
+            (color == MaterialColorProfile::Volume ? requirements.volumeAttributes : 0));
+        if (coverageOnly)
+        {
+            attributes = requirements.shadowAttributes;
+        }
+        else if (auxiliaryOnly)
+        {
+            attributes = requirements.surfaceAttributes |
+                (auxiliaryAnisotropy ? requirements.anisotropyAttributes : 0);
+        }
+        const auto &slots = sourceMaterial.slots;
+        const auto &sourceNormal = slots[NormalSlot] ? slots[NormalSlot] : slots[CoatNormalSlot];
+        const auto selectTangent = [&](std::int8_t uv)
+        {
+            return source.hasTangent && sourceNormal && sourceNormal->texCoord == static_cast<std::uint32_t>(uv) ?
+                Asset::TangentSource::Original : static_cast<Asset::TangentSource>(uv);
+        };
+        const bool primaryIsCoat = requirements.normalUv < 0 && coatColor;
+        auto primary = Asset::TangentSource::Absent;
+        if ((attributes & VertexTangent) != 0)
+        {
+            // 方向图可用基础的源切线. 清漆独占法线时沿主切线取样.
+            primary = anisotropyColor && requirements.normalUv < 0 ? Asset::TangentSource::Original :
+                selectTangent(primaryIsCoat ? requirements.coatNormalUv : requirements.normalUv);
+        }
+        const auto secondary = (attributes & VertexCoatTangent) != 0 ?
+            selectTangent(requirements.coatNormalUv) : Asset::TangentSource::Absent;
+        return {attributes, primary, secondary, primaryIsCoat};
+    }
+
+    /// @brief 主材质的首槽可直接供 MASK 采样. OPAQUE 的覆盖角色只读已准备的白图.
+    static bool HasCoverageBinding(const ForwardDevice &device, const UploadBatch &uploads,
+                                   const MaterialRow &row) noexcept
+    {
+        const auto &base = *row.textures.front();
+        return (row.values.alphaMode == StaticAbi::AlphaModeMask || &base == device.white.get()) &&
+            uploads.HasMaterialTexture(base);
+    }
+
+    /// @brief 构建独立覆盖行的输入. MASK 保留基色 alpha 的采样解释, OPAQUE 不取源图.
+    static Scene::EffectiveMaterial CoverageMaterial(Scene::EffectiveMaterial material) noexcept
+    {
+        const auto keep = material.values.alphaMode == Asset::ModelAlpha::Mask ? CoverageTextureCount : 0;
+        for (auto &slot : std::span(material.textures).subspan(keep))
+        {
+            slot.reset();
+        }
+        return material;
+    }
+
+    /// @brief 独立表面读取核心表面槽, 有方向性资格输出时另外读取方向图.
+    static std::uint32_t AuxiliaryTextureSlots(bool anisotropy) noexcept
+    {
+        auto sampled = MaterialTexturePrefix(AuxSurfaceTextureCount);
+        if (anisotropy)
+        {
+            sampled |= 1u << StaticAbi::AnisotropyTextureIndex;
+        }
+        return sampled;
+    }
+
+    /// @brief 预备拟提交模型可参与的静态消费角色. View 独占的数据仍在正常规划时生成.
+    void PrepareModelAssets(ForwardDevice &device, UploadBatch &batch, ForwardEncodingCounts &encodings,
+        const Scene::Scene &scene, const Scene::Change &change, const Asset::ModelRecord &model,
+        PreparedModelAssets &candidate)
+    {
+        std::map<std::uint32_t, const Asset::ModelNode *> nodes;
+        for (const auto &node : model.nodes)
+        {
+            nodes.emplace(node.sourceIndex, &node);
+        }
+        StaticDrawWork work(batch, encodings);
+        const auto version = Version(model.asset, model.revision);
+        std::map<MaterialKey, std::shared_ptr<MaterialRow>> rows;
+        for (const auto &record : change.after)
+        {
+            if (!record.source || !record.properties.castsShadow)
+            {
+                continue;
+            }
+            const auto mesh = *nodes.at(record.source->node)->mesh;
+            for (const auto &source : model.meshes[mesh].primitives)
+            {
+                if (source.indices.empty() || !source.bounds)
+                {
+                    continue;
+                }
+                const auto &overrides = record.overrides;
+                const auto at = std::ranges::lower_bound(overrides, source.sourceSlot, {}, &Scene::PrimitiveOverride::primitiveSlot);
+                const auto *override = at != overrides.end() && at->primitiveSlot == source.sourceSlot ? &*at : nullptr;
+                const auto material = Scene::ResolveMaterial(model, source, override);
+                const bool blend = material.values.alphaMode == Asset::ModelAlpha::Blend;
+                const auto route = SurfaceRoute(material);
+                if (blend && route == OpaqueSurfaceRoute::OpaqueForwardExtension)
+                {
+                    // 普通基础路径也不会绘制这个不受支持的混合组合.
+                    continue;
+                }
+                const bool refraction = route == OpaqueSurfaceRoute::Refractive;
+                const auto requirements = MaterialRequirements(material);
+                const auto &sourceMaterial = model.materials[source.material];
+                const auto pinGeometry = [&](const StaticGeometryPlan &layout)
+                {
+                    auto geometry = PrepareGeometry(device, batch, {version, mesh, source.sourceSlot, layout.attributes,
+                        static_cast<std::int8_t>(layout.primary), static_cast<std::int8_t>(layout.secondary)}, source,
+                        layout.primaryIsCoat);
+                    if (const auto *error = std::get_if<Core::BoundedText>(&geometry))
+                    {
+                        throw ForwardFailure{ViewSettingReason::SceneUnsupported, *error};
+                    }
+                    auto native = std::get<std::shared_ptr<GeometryRef>>(std::move(geometry));
+                    if (candidate.required.insert(native.get()).second)
+                    {
+                        candidate.geometry.push_back(std::move(native));
+                    }
+                };
+                pinGeometry(PlanStaticGeometry(source, sourceMaterial, requirements, requirements.color, true, refraction));
+                // 非受光预览及体积退路使用同一材质的槽子集, 顶点布局可能与完整受光不同.
+                if (!refraction && requirements.color != MaterialColorProfile::Core)
+                {
+                    pinGeometry(PlanStaticGeometry(source, sourceMaterial, requirements, MaterialColorProfile::Core,
+                                                   false, false));
+                }
+                if (requirements.color == MaterialColorProfile::Volume)
+                {
+                    pinGeometry(PlanStaticGeometry(source, sourceMaterial, requirements, MaterialColorProfile::Refractive,
+                                                   true, refraction));
+                }
+
+                // 保留覆盖的实例沿活动实体代和源槽取键. 重新实例化生成的源记录未带旧覆盖.
+                const auto entity = override ? scene.Find(record.id) : std::nullopt;
+                const MaterialKey key{version, source.material,
+                    entity ? ObjectIdentity(scene.Id(), *entity) : ObjectKey{}, override ? source.sourceSlot : 0,
+                    MaterialUse::Main};
+                const auto existing = entity ? scene.Get(*entity) : std::nullopt;
+                const auto revision = existing ? existing->overrideRevisions[std::size_t(at - overrides.begin())] : 0;
+                // 同一版本, 覆盖身份和消费角色只保有一份材质行. 每项实际采样纹理分别登记.
+                const auto pinMaterial = [&](MaterialUse use, const Scene::EffectiveMaterial &input,
+                                             std::uint32_t sampled) -> const MaterialRow &
+                {
+                    auto roleKey = key;
+                    std::get<4>(roleKey) = use;
+                    if (const auto found = rows.find(roleKey); found != rows.end())
+                    {
+                        return *found->second;
+                    }
+                    auto row = PrepareMaterial(device, work, roleKey, revision, input, requirements, nullptr, route, sampled);
+                    rows.emplace(roleKey, row);
+                    candidate.required.insert(row.get());
+                    candidate.materials.push_back(row);
+                    for (std::size_t slot = 0; slot < row->textures.size(); ++slot)
+                    {
+                        const auto &texture = row->textures[slot];
+                        if ((sampled & (1u << slot)) != 0 && candidate.required.insert(texture.get()).second)
+                        {
+                            candidate.textures.push_back(texture);
+                        }
+                    }
+                    return *row;
+                };
+                const auto &main = pinMaterial(MaterialUse::Main, material, ColorTextureSlots(requirements.color));
+                if (blend || refraction)
+                {
+                    continue;
+                }
+                // 阴影 caster 和阴影诊断都可读取覆盖布局. MASK 沿用主行的 alpha, 有真实基色图的 OPAQUE 用独立行.
+                pinGeometry(PlanStaticGeometry(source, sourceMaterial, requirements, MaterialColorProfile::Core,
+                                               false, false, true));
+                if (!HasCoverageBinding(device, batch, main))
+                {
+                    pinMaterial(MaterialUse::Coverage, CoverageMaterial(material), MaterialTexturePrefix(CoverageTextureCount));
+                }
+                if (route != OpaqueSurfaceRoute::CoreDeferred)
+                {
+                    // 独立表面可选择附带 SSR 资格. 普通颜色、深度前置和完整表面继续共享主几何.
+                    const bool anisotropy = route == OpaqueSurfaceRoute::OpaqueForwardExtension &&
+                        requirements.color == MaterialColorProfile::Anisotropy;
+                    pinGeometry(PlanStaticGeometry(source, sourceMaterial, requirements, MaterialColorProfile::Core,
+                                                   false, false, false, true));
+                    if (anisotropy)
+                    {
+                        pinGeometry(PlanStaticGeometry(source, sourceMaterial, requirements, MaterialColorProfile::Core,
+                                                       false, false, false, true, true));
+                    }
+                    if (material.values.alphaMode != Asset::ModelAlpha::Mask)
+                    {
+                        pinMaterial(MaterialUse::OpaqueAuxiliary, material, AuxiliaryTextureSlots(anisotropy));
+                    }
+                }
+            }
+        }
+    }
+
     /// @brief 将主可见集或当前阴影子视图中的一个 Primitive 加入调用方的批次输入.
     /// 按覆盖、独立表面或颜色的消费范围准备纹理. Shader 句柄由 View 完成规划后的选代阶段填写.
     /// @param transparent 颜色计划的透明工作集. 仅表面或阴影调用传空, 在准备几何和纹理前排除 BLEND.
@@ -753,10 +970,7 @@ namespace Physara::Renderer::Detail
             std::get<4>(key) = MaterialUse::Main;
             cached = FindMaterial(device, key, ref.materialRevision);
         }
-        if (coverageOnly && (!cached ||
-            (cached->resident->values.alphaMode != StaticAbi::AlphaModeMask &&
-             cached->resident->textures.front() != device.white) ||
-            !opaque.uploads.HasMaterialTexture(*cached->resident->textures.front())))
+        if (coverageOnly && (!cached || !HasCoverageBinding(device, opaque.uploads, *cached->resident)))
         {
             // MASK 可复用颜色的真实覆盖, OPAQUE 只复用已有的白图绑定.
             std::get<4>(key) = MaterialUse::Coverage;
@@ -845,11 +1059,7 @@ namespace Physara::Renderer::Detail
         }
         else if (auxiliaryOnly)
         {
-            sampled = MaterialTexturePrefix(AuxSurfaceTextureCount);
-            if (auxiliaryAnisotropy)
-            {
-                sampled |= 1u << StaticAbi::AnisotropyTextureIndex;
-            }
+            sampled = AuxiliaryTextureSlots(auxiliaryAnisotropy);
         }
         // 仅复用同一用途的有效绑定. 颜色行真实基色与独立 OPAQUE 辅助行的占位各自就绪.
         bool texturesReady = row && cachedUse == std::get<4>(key) && (row->sampledSlots & sampled) == sampled;
@@ -868,61 +1078,17 @@ namespace Physara::Renderer::Detail
             }
             if (std::get<4>(key) == MaterialUse::Coverage)
             {
-                if (ref.materialOverride)
-                {
-                    sourceMaterial = *material;
-                }
-                auto &slots = sourceMaterial->textures;
-                const auto firstUnused = masked ? CoverageTextureCount : 0;
-                for (std::size_t slot = firstUnused; slot < slots.size(); ++slot)
-                {
-                    slots[slot].reset();
-                }
+                sourceMaterial = CoverageMaterial(*material);
                 material = &*sourceMaterial;
             }
         }
 
-        // 按实际角色取顶点流. 独立辅助表面无需颜色 UV, 即使本行已由颜色帧补齐.
-        const bool coatColor = UsesClearcoat(color);
-        const bool anisotropyColor = color == MaterialColorProfile::Anisotropy || auxiliaryAnisotropy;
-        auto attributes = std::uint8_t(requirements.attributes |
-            (litColor && requirements.iorSpecularBase ? requirements.specularAttributes : 0) |
-            (coatColor ? requirements.coatAttributes : 0) |
-            (UsesSheen(color) ? requirements.sheenAttributes : 0) |
-            (anisotropyColor ? requirements.anisotropyAttributes : 0) |
-            (UsesIridescence(color) ? requirements.iridescenceAttributes : 0) |
-            (refraction ? requirements.transmissionAttributes : 0) |
-            (color == MaterialColorProfile::Volume ? requirements.volumeAttributes : 0));
-        if (coverageOnly)
-        {
-            attributes = requirements.shadowAttributes;
-        }
-        else if (auxiliaryOnly)
-        {
-            attributes = requirements.surfaceAttributes |
-                (auxiliaryAnisotropy ? requirements.anisotropyAttributes : 0);
-        }
-        const auto &sourceSlots = model.materials[ref.material].slots;
-        const auto &sourceNormal = sourceSlots[NormalSlot] ? sourceSlots[NormalSlot] : sourceSlots[CoatNormalSlot];
-        const auto selectTangent = [&](std::int8_t uv)
-        {
-            return source.hasTangent && sourceNormal && sourceNormal->texCoord == static_cast<std::uint32_t>(uv) ?
-                Asset::TangentSource::Original : static_cast<Asset::TangentSource>(uv);
-        };
-        const bool primaryIsCoat = requirements.normalUv < 0 && coatColor;
-        auto primary = Asset::TangentSource::Absent;
-        if ((attributes & VertexTangent) != 0)
-        {
-            // 方向图沿用基础框架. 无基底法线槽时, 可用的源切线已在资产或编辑边界确认.
-            primary = anisotropyColor && requirements.normalUv < 0 ? Asset::TangentSource::Original :
-                selectTangent(primaryIsCoat ? requirements.coatNormalUv : requirements.normalUv);
-        }
-        const auto secondary = (attributes & VertexCoatTangent) != 0 ?
-            selectTangent(requirements.coatNormalUv) : Asset::TangentSource::Absent;
-        // 只有清漆法线时沿主切线地址取样. 两槽共用 UV 时也只存一条流, 变换仍由各自的材质槽提供.
+        const auto geometryPlan = PlanStaticGeometry(source, model.materials[ref.material], requirements, color,
+            litColor, refraction, coverageOnly, auxiliaryOnly, auxiliaryAnisotropy);
+        const auto attributes = geometryPlan.attributes;
         auto geometry = PrepareGeometry(device, frame.uploads, {version, ref.mesh, ref.sourceSlot, attributes,
-                                        static_cast<std::int8_t>(primary), static_cast<std::int8_t>(secondary)},
-                                        source, primaryIsCoat);
+            static_cast<std::int8_t>(geometryPlan.primary), static_cast<std::int8_t>(geometryPlan.secondary)},
+            source, geometryPlan.primaryIsCoat);
         if (const auto *error = std::get_if<Core::BoundedText>(&geometry))
         {
             skip(MaterialDrawSkipReason::TangentFrame, error->View());

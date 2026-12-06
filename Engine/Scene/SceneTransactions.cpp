@@ -60,6 +60,7 @@ namespace Physara::Scene
             {
                 return;
             }
+            m_ModelRebind = change.modelRebind;
             TrackRecords(change);
             for (auto &[id, entry] : m_Entries)
             {
@@ -71,6 +72,8 @@ namespace Physara::Scene
                 Classify(entry);
                 PlanLinks(entry);
             }
+            // 以事务终态核对受影响分组, 普通实例化和历史重放也经过此处.
+            ValidateModelGroups();
             ValidateHierarchy();
             PrepareLinks();
             PrepareWorld();
@@ -345,6 +348,56 @@ namespace Physara::Scene
             return found == table->second.end() ? nullptr : found->second;
         }
 
+        /// @brief 来源一致的模型描述也须保留解码后的实际网格和材质槽关联.
+        static void ValidateReboundNode(const SceneNode &node, const Asset::ModelRecord &replacement,
+                                         const Asset::ModelNode &next)
+        {
+            const auto &previous = *node.sourceNode;
+            const auto &current = *node.instance->record.model;
+            if (previous.mesh.has_value() != next.mesh.has_value() ||
+                previous.camera.has_value() != next.camera.has_value() ||
+                previous.light.has_value() != next.light.has_value())
+            {
+                Reject(node.record.id, "sourceRef.node", "Source node component mapping changed");
+            }
+            if (!previous.mesh)
+            {
+                return;
+            }
+            const auto &oldMesh = current.meshes[*previous.mesh];
+            const auto &newMesh = replacement.meshes[*next.mesh];
+            if (oldMesh.sourceIndex != newMesh.sourceIndex || oldMesh.primitives.size() != newMesh.primitives.size())
+            {
+                Reject(node.record.id, "sourceRef.mesh", "Source mesh or Primitive slot mapping changed");
+            }
+            for (const auto &oldPrimitive : oldMesh.primitives)
+            {
+                const auto *newPrimitive = FindPrimitive(newMesh, oldPrimitive.sourceSlot);
+                if (!newPrimitive || current.materials[oldPrimitive.material].sourceIndex !=
+                    replacement.materials[newPrimitive->material].sourceIndex)
+                {
+                    RejectPrimitiveOverride(node.record.id, oldPrimitive.sourceSlot, "Source material mapping changed");
+                }
+            }
+        }
+
+        /// @brief 仅显式换绑和已有换绑记录可以交换实例根, 反向索引中的子记录也必须参与.
+        void ValidateReboundRoot(const SceneNode &node, const EntityRecord &next) const
+        {
+            const auto &previous = node.record.model;
+            if (!m_ModelRebind || !previous || !next.model || !Asset::SameModelSource(*previous, *next.model) ||
+                !previous->descriptionFingerprint ||
+                previous->descriptionFingerprint != next.model->descriptionFingerprint ||
+                std::ranges::any_of(node.sourceNodes, [this](const SceneNode *source)
+                {
+                    const auto *entry = Proposed(source);
+                    return !entry || !entry->after;
+                }))
+            {
+                Reject(next.id, "modelInstance", "Model replacement lacks a complete compatible source mapping");
+            }
+        }
+
         /// @brief 按事务终态解析父级和固定来源, 已存在实体不允许隐式换绑模型版本.
         void Resolve(Entry &entry)
         {
@@ -358,14 +411,19 @@ namespace Physara::Scene
                     Reject(next.id, "parent", "Missing parent");
                 }
             }
-            if (prev && (next.source != prev->source || next.model != prev->model))
+            if (prev && next.source != prev->source)
             {
                 Reject(next.id, "sourceRef", "An existing entity keeps its source binding");
+            }
+            if (prev && next.model != prev->model)
+            {
+                ValidateReboundRoot(*entry.node, next);
             }
             if (next.model && (next.source || !next.model->asset.IsValid() || next.model->revision.value == 0))
             {
                 Reject(next.id, "modelInstance", "Expected a published model on an instance root");
             }
+            bool rebound = false;
             if (next.source)
             {
                 entry.instance = Find(next.source->instanceEntityId);
@@ -373,17 +431,76 @@ namespace Physara::Scene
                 {
                     Reject(next.id, "sourceRef", "Missing model instance");
                 }
-                entry.source = prev ? entry.node->sourceNode :
-                    SourceNode(*Record(entry.instance).model, next.source->node);
+                const auto &model = Record(entry.instance).model;
+                // 一般编辑沿用固定源指针. 换绑事务必须从拟提交的新根重新索引.
+                rebound = prev && model != entry.instance->record.model;
+                entry.source = prev && !rebound ? entry.node->sourceNode : SourceNode(*model, next.source->node);
                 if (!entry.source)
                 {
                     Reject(next.id, "sourceRef.node", "Node is outside the active model version");
                 }
+                if (rebound)
+                {
+                    ValidateReboundNode(*entry.node, *model, *entry.source);
+                }
             }
             ValidateProperties(next, prev, entry.source);
-            if (!prev || next.overrides != prev->overrides)
+            if (!prev || rebound || next.overrides != prev->overrides)
             {
                 ValidateOverrides(entry, next);
+            }
+        }
+
+        /// @brief 只在引入或换绑新模型版本时核对相应的文档组, 包括计划之后新加入的实例.
+        void ValidateModelGroups() const
+        {
+            // 名称排序只定位可能关联的来源. 每个固定版本仍和候选逐一核对路径证据.
+            using Key = std::pair<std::uint32_t, Core::ResourceNameView>;
+            using Versions = std::vector<const Asset::ModelRecord *>;
+            const auto less = [](const Key &left, const Key &right)
+            {
+                return left.first != right.first ? left.first < right.first :
+                    left.second.CompareSpellingIgnoringCase(right.second) < 0;
+            };
+            // 同一名称范围可有不同的实际文件. 对每对固定版本用较新观测核对同源指纹冲突.
+            const auto check = [](const EntityId &id, const Asset::ModelRecord &model, const Versions &versions)
+            {
+                if (std::ranges::any_of(versions, [&](const auto *other)
+                    { return model.sourceVersion != other->sourceVersion && Asset::SameModelSource(model, *other); }))
+                {
+                    Reject(id, "modelInstance", "Resolve the source conflict for the whole model group");
+                }
+            };
+            std::map<Key, Versions, decltype(less)> changed(less);
+            for (const auto &[id, entry] : m_Entries)
+            {
+                if (!entry.after || !entry.after->model || entry.after->model == entry.node->record.model)
+                {
+                    continue;
+                }
+                const auto &model = *entry.after->model;
+                auto &versions = changed[{model.sourceScene, model.SourceName()}];
+                if (std::ranges::find(versions, &model) == versions.end())
+                {
+                    check(id, model, versions);
+                    versions.push_back(&model);
+                }
+            }
+            if (changed.empty())
+            {
+                return;
+            }
+            for (const auto &[id, node] : m_State.entities)
+            {
+                if (Alive(node) && Record(node).model)
+                {
+                    const auto &model = *Record(node).model;
+                    const auto found = changed.find({model.sourceScene, model.SourceName()});
+                    if (found != changed.end())
+                    {
+                        check(id, model, found->second);
+                    }
+                }
             }
         }
 
@@ -530,8 +647,9 @@ namespace Physara::Scene
             const auto &b = after->properties;
             const bool meshLayoutChanged = a.castsShadow.has_value() != b.castsShadow.has_value();
             const bool lightLayoutChanged = a.light.has_value() != b.light.has_value();
-            m_StructureChanged |= meshLayoutChanged || lightLayoutChanged;
-            m_RenderChanged |= meshLayoutChanged || lightLayoutChanged;
+            const bool rebound = before->model != after->model;
+            m_StructureChanged |= meshLayoutChanged || lightLayoutChanged || rebound;
+            m_RenderChanged |= meshLayoutChanged || lightLayoutChanged || rebound;
             entry.newObject = meshLayoutChanged && b.castsShadow.has_value();
             entry.lightChanged = a.light != b.light;
             if (b.castsShadow && (a.castsShadow != b.castsShadow || a.visible != b.visible))
@@ -544,7 +662,8 @@ namespace Physara::Scene
             }
             ClassifyOverrides(entry);
             m_CameraChanged |= a.camera != b.camera;
-            if (entry.parent != entry.node->parent || a.local != b.local || meshLayoutChanged)
+            if (entry.parent != entry.node->parent || a.local != b.local || meshLayoutChanged ||
+                entry.source != entry.node->sourceNode)
             {
                 m_Dirty.insert(entry.node);
             }
@@ -754,6 +873,7 @@ namespace Physara::Scene
         std::uint64_t m_Generation;
         Revisions m_Revision;
         std::uint64_t m_LastId;
+        bool m_ModelRebind{};
         bool m_RenderChanged{};
         bool m_StructureChanged{};
         bool m_CameraChanged{};
@@ -781,6 +901,20 @@ namespace Physara::Scene
             StagedChange pending(*this, stop);
             pending.Prepare(change);
             pending.Publish();
+            return std::nullopt;
+        }
+        catch (const Core::BoundedText &error)
+        {
+            return error;
+        }
+    }
+
+    std::optional<Core::BoundedText> SceneState::Validate(const Change &change)
+    {
+        try
+        {
+            StagedChange pending(*this, {});
+            pending.Prepare(change);
             return std::nullopt;
         }
         catch (const Core::BoundedText &error)

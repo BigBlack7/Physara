@@ -371,24 +371,12 @@ namespace Physara::Scene
             m_Change.after.push_back(std::move(record));
         }
 
-        /// @brief 先保有固定模型, 再按导入器的父先子后顺序生成独立实体及来源映射.
-        void Prepare(const Instantiate &command)
+        /// @brief 先保有固定模型, 再按导入器的父先子后顺序追加一组独立实体及来源映射.
+        void AppendInstance(const Asset::ModelVersion &model, EntityRecord root)
         {
-            const auto &model = command.model;
-            if (!model || !model->asset.IsValid() || model->revision.value == 0)
-            {
-                throw Core::BoundedText("Instancing requires a published CPU model version");
-            }
-            EntityRecord root;
-            root.id = Allocate();
-            if (command.parent)
-            {
-                root.parent = Target(*command.parent).record.id;
-            }
-            root.properties.name = command.name;
             root.model = model;
             const auto instanceId = root.id;
-            m_Change.after.reserve(model->nodes.size() + 1);
+            const auto first = m_Change.after.size();
             m_Change.after.push_back(std::move(root));
 
             // 导入器保证根和内部下标属于所选静态 scene, 这里生成创作身份和可编辑值.
@@ -405,8 +393,8 @@ namespace Physara::Scene
                 const auto &source = model->nodes[i];
                 EntityRecord node;
                 node.id = Allocate();
-                assert(parents[i] < m_Change.after.size());
-                node.parent = m_Change.after[parents[i]].id;
+                assert(first + parents[i] < m_Change.after.size());
+                node.parent = m_Change.after[first + parents[i]].id;
                 node.source = SourceRef{instanceId, source.sourceIndex};
                 node.properties.name = source.name;
                 const auto local = ImportLocal(source.local);
@@ -433,11 +421,27 @@ namespace Physara::Scene
             }
         }
 
+        /// @brief 普通实例化先分配创作根, 再从固定源追加独立的子记录.
+        void Prepare(const Instantiate &command)
+        {
+            if (!command.model || !command.model->asset.IsValid() || command.model->revision.value == 0)
+            {
+                throw Core::BoundedText("Instancing requires a published CPU model version");
+            }
+            EntityRecord root;
+            root.id = Allocate();
+            root.properties.name = command.name;
+            if (command.parent)
+            {
+                root.parent = Target(*command.parent).record.id;
+            }
+            AppendInstance(command.model, std::move(root));
+        }
+
         /// @brief 同时沿层级和实例来源收集删除闭包, 去重后交提交入口一次退役.
-        void Prepare(const EraseSubtree &command)
+        void GatherRemoval(std::vector<const SceneNode *> pending)
         {
             std::unordered_set<const SceneNode *> visited;
-            std::vector<const SceneNode *> pending{&Target(command.entity)};
             while (!pending.empty())
             {
                 const auto *node = pending.back();
@@ -448,6 +452,109 @@ namespace Physara::Scene
                     pending.insert(pending.end(), node->children.begin(), node->children.end());
                     pending.insert(pending.end(), node->sourceNodes.begin(), node->sourceNodes.end());
                 }
+            }
+        }
+
+        /// @brief 从活动目标取得层级和源关联组成的统一删除闭包.
+        void Prepare(const EraseSubtree &command)
+        {
+            GatherRemoval({&Target(command.entity)});
+        }
+
+        /// @brief 同源根和仍存活的 SourceRef 一并进入事务, 包括移动到其他父级的源节点.
+        void AdoptModel(const Asset::ModelVersion &candidate, std::span<const SceneNode *const> roots)
+        {
+            m_Change.modelRebind = true;
+            for (const auto *root : roots)
+            {
+                const auto &current = root->record.model;
+                if (current == candidate)
+                {
+                    continue;
+                }
+                if (!current->descriptionFingerprint || current->descriptionFingerprint != candidate->descriptionFingerprint)
+                {
+                    Reject(root->record.id, "modelInstance", "Source mapping cannot be proven. Reinstantiate this model group");
+                }
+                auto after = root->record;
+                after.model = candidate;
+                Replace(*root, std::move(after));
+                for (const auto *node : root->sourceNodes)
+                {
+                    m_Change.before.push_back(node->record);
+                    m_Change.after.push_back(node->record);
+                }
+            }
+        }
+
+        /// @brief 用现有删除闭包和实例化规则生成完整替换. 型号组内的根父级可映射到新根.
+        void ReinstantiateModel(const Asset::ModelVersion &candidate, const std::vector<const SceneNode *> &roots)
+        {
+            GatherRemoval(roots);
+            std::map<EntityId, EntityId, std::less<>> replacements;
+            for (const auto *root : roots)
+            {
+                replacements.emplace(root->record.id, Allocate());
+            }
+            std::unordered_set<std::string_view> removed;
+            for (const auto &record : m_Change.before)
+            {
+                removed.insert(record.id);
+            }
+            for (const auto *root : roots)
+            {
+                EntityRecord after;
+                after.id = replacements.at(root->record.id);
+                after.properties = root->record.properties;
+                after.parent = root->record.parent;
+                if (after.parent)
+                {
+                    const auto mapped = replacements.find(*after.parent);
+                    if (mapped != replacements.end())
+                    {
+                        after.parent = mapped->second;
+                    }
+                    else if (removed.contains(*after.parent))
+                    {
+                        Reject(root->record.id, "parent", "Reparent this instance before replacing its source group");
+                    }
+                }
+                AppendInstance(candidate, std::move(after));
+            }
+        }
+
+        /// @brief 固定同一文档的完整来源组, 只在身份与存储变更时产生新历史.
+        void Prepare(const ReplaceModelGroup &command)
+        {
+            const auto &model = command.candidate;
+            if (!model || !model->asset.IsValid() || model->revision.value == 0)
+            {
+                throw Core::BoundedText("Model replacement requires a published CPU model");
+            }
+            std::vector<const SceneNode *> roots;
+            for (const auto &[id, node] : m_State.entities)
+            {
+                if (node->record.model && Asset::SameModelSource(*node->record.model, *model))
+                {
+                    roots.push_back(node);
+                }
+            }
+            if (roots.empty())
+            {
+                throw Core::BoundedText("No active instances use this source and scene");
+            }
+            if (std::ranges::all_of(roots, [&model](const SceneNode *root)
+                { return root->record.model->sourceVersion == model->sourceVersion; }))
+            {
+                return;
+            }
+            if (command.mode == ModelReplacement::Reinstantiate)
+            {
+                ReinstantiateModel(model, roots);
+            }
+            else
+            {
+                AdoptModel(model, roots);
             }
         }
 
@@ -596,7 +703,15 @@ namespace Physara::Scene
     {
         try
         {
-            return CommandPlan(*m_State).Build(command);
+            auto result = CommandPlan(*m_State).Build(command);
+            if (std::holds_alternative<ReplaceModelGroup>(command))
+            {
+                if (const auto error = m_State->Validate(result))
+                {
+                    return *error;
+                }
+            }
+            return result;
         }
         catch (const Core::BoundedText &error)
         {
@@ -624,6 +739,7 @@ namespace Physara::Scene
             return m_State->Commit(change);
         }
         Change reversed{change.scene, change.after, change.before};
+        reversed.modelRebind = change.modelRebind;
         if (change.environment)
         {
             // Commit 用 before 核对当前值. 交换两端后, 撤销与重做共用同一个校验和版本推进入口.

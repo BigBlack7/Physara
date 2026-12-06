@@ -39,6 +39,11 @@ namespace Physara::Asset::Gltf
         std::optional<ImageEncoding> encoding;
     };
 
+    /// @brief v1 指纹按主文件摘要、实际 scene 及外部路径排序后的清单编码.
+    /// @pre files 的首项为主文件, 后续项按相对路径严格排序, 路径唯一.
+    [[nodiscard]] std::optional<Core::Sha256Digest> FingerprintSource(std::span<const ModelInputFile> files,
+        std::uint32_t scene, std::stop_token stop);
+
     /// @brief 属于单一 worker. 对同一规范外部路径只读一次, 借用值有效到本对象销毁.
     /// Document/源快照/root/limits 须覆盖本对象寿命. 错误或取消终止整个候选, 不继续复用部分资源状态.
     class Resources final
@@ -54,11 +59,10 @@ namespace Physara::Asset::Gltf
                                     std::optional<std::uint32_t> vertexAccessor = {});
         /// @brief 按源 image 下标取得 URI 或 bufferView 载荷, 检查来源互斥和 MIME 声明.
         [[nodiscard]] ImageInput Image(std::uint32_t index);
-        /// @brief 对主源摘要、实际 scene 和已读取外部快照生成稳定指纹; 调用前须收集全部有效依赖.
-        [[nodiscard]] Core::Sha256Digest Fingerprint(const Core::Sha256Digest &source, std::uint32_t scene) const;
         /// @brief 保留已经验证的外部路径和摘要, 供固定版本直接核对当前磁盘输入.
         /// @pre 已收集全部实际依赖; 主文件由调用者另行加入, 本入口不再次读取文件.
-        void AppendInputFiles(std::vector<ModelInputFile> &inputs) const;
+        /// @note 同时保存可按旧文档父路径重建摘要的相对引用及其快照指纹.
+        void AppendInputFiles(ModelRecord &model) const;
 
     private:
         struct Backing
@@ -87,6 +91,7 @@ namespace Physara::Asset::Gltf
         std::stop_token m_Stop;
         std::size_t m_InputBytes;
         std::map<std::filesystem::path, Core::ResourceBytes> m_External;
+        std::map<std::filesystem::path, Core::Sha256Digest> m_References;
         std::vector<Backing> m_Buffers;
         std::vector<Backing> m_Images;
         std::vector<ViewUse> m_ViewUses;

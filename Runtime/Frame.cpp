@@ -109,7 +109,7 @@ namespace Physara::Runtime
     EditorGraphProfile::EditorGraphProfile(const Platform::DeviceHost &host, std::size_t sceneViews,
                                             bool diagnostic, std::uint64_t shadowBytes, bool coreGBuffer,
                                             bool depthHierarchy, bool ambientOcclusion, bool contactShadows, bool taa,
-                                            bool depthOfField)
+                                            bool depthOfField, bool modelAssets)
     {
         const bool scene = sceneViews != 0;
         const auto info = host.GetInfo();
@@ -231,8 +231,9 @@ namespace Physara::Runtime
                 addStorage(format, RHI::TextureDimension::Texture2DArray);
             }
         }
+        // 没有正常场景色的图也可交付模型候选, 此时仍需要几何和材质表的 Buffer 能力.
         m_Options = {.textures = std::span(m_Textures).first(count),
-            .buffers = FrameBufferSupport(info, scene, structuredUav),
+            .buffers = FrameBufferSupport(info, scene || modelAssets, structuredUav),
             .textureBoundaryStates = std::span(m_States).first(scene || shadowBytes != 0 ? 3u : 2u),
             .bufferBoundaryStates = std::span(m_States).first<2>(),
             .maxColorAttachments = coreGBuffer ? 4u : depthOfField ? 3u : taa ? 2u : 1u,
@@ -245,6 +246,7 @@ namespace Physara::Runtime
     enum class AttemptStatus
     {
         Succeeded,
+        RebuildWithoutModelAssets,
         RebuildWithoutSurfacePreview,
         RebuildWithoutBloom,
         RebuildWithoutAmbientOcclusion,
@@ -410,7 +412,7 @@ namespace Physara::Runtime
         const PreparedSurfacePreview *preview, Editor::SurfacePreviewIssue previewIssue,
         Platform::DeviceHost &host, std::size_t uploadChunkSize, const std::array<bool, ForwardViewCount> &skipAo,
         const std::array<bool, ForwardViewCount> &skipContact, const std::array<bool, ForwardViewCount> &skipReflection,
-        const BloomFallbacks &bloomFallback)
+        const BloomFallbacks &bloomFallback, bool includeModel)
     {
         FrameDeclaration declared;
         if (previewIssue != Editor::SurfacePreviewIssue::None)
@@ -436,7 +438,7 @@ namespace Physara::Runtime
             return *error;
         }
         const auto [main, offscreen] = selected;
-        if ((main || offscreen) && prepared)
+        if ((main || offscreen || includeModel) && prepared)
         {
             // 共享写入准入要求 UI 和诊断纹理也先于场景缓冲.
             if (auto error = prepared->DeclareTextureUploads(graph, declared.color, slot.bindings, declared.uploads))
@@ -461,14 +463,14 @@ namespace Physara::Runtime
                 declared.diagnosticUpload = declared.uploads.back().pass;
             }
         }
-        if (main || offscreen)
+        if (main || offscreen || includeModel)
         {
             // UI 几何已准备好, 此时才知道主视口与预览是否都有实际采样. 离屏沿自己的准备值声明.
             auto forward = slot.forward.Declare(graph, declared.uploads, selected, preview, skipAo, skipContact,
-                                                skipReflection, bloomFallback);
+                                                skipReflection, bloomFallback, includeModel);
             if (const auto *error = std::get_if<GraphError>(&forward))
             {
-                if (preview && preview->NeedsSurface() && !host.HasFatalGraphicsError())
+                if (!includeModel && preview && preview->NeedsSurface() && !host.HasFatalGraphicsError())
                 {
                     declared.surfacePreviewIssue = Editor::SurfacePreviewIssue::Unavailable;
                     declared.previewReason = error->description;
@@ -979,6 +981,10 @@ namespace Physara::Runtime
         {
             // 共享存储按本计划的写入确认. 每路显示色另外用自己的出口查找原生对象, 再核对所属 View 的请求.
             slot.forward.Confirm(*declared.scene, plan);
+            if (slot.forward.ModelAssetsReady(declared.scene->modelRequest))
+            {
+                editor.ReportModelAssets(declared.scene->modelRequest, ViewSettingReason::None);
+            }
             const auto confirmDepth = [&](View &owner, std::size_t index)
             {
                 // 调用处已确认本路颜色发布成功. 只有新生产的组有深度出口, 只读命中继续沿用原回执.
@@ -1248,9 +1254,14 @@ namespace Physara::Runtime
         const std::array<AmbientOcclusionReason, ForwardViewCount> &aoFallback,
         const std::array<AmbientOcclusionReason, ForwardViewCount> &contactFallback,
         const std::array<AmbientOcclusionReason, ForwardViewCount> &reflectionFallback,
-        const BloomFallbacks &bloomFallback, AttemptMessages &messages)
+        const BloomFallbacks &bloomFallback, bool includeModel, AttemptMessages &messages)
     {
         bool opened = false;
+        const auto dropModel = [&](ViewSettingReason reason, std::string_view detail)
+        {
+            messages.error.emplace(detail);
+            return AttemptResult{.status = AttemptStatus::RebuildWithoutModelAssets, .viewportReason = reason};
+        };
         try
         {
             auto errors = host.BeginFrameGraphicsDiagnostics();
@@ -1306,6 +1317,10 @@ namespace Physara::Runtime
                 selected[MainViewIndex] && prepared->UsesSurfacePreview() ? preview : nullptr;
             const auto rejectStorage = [&](AttemptStatus status, std::string_view stage, std::string_view reason)
             {
+                if (includeModel && !host.HasFatalGraphicsError())
+                {
+                    return dropModel(ViewSettingReason::ScenePreparationFailed, reason);
+                }
                 if (selectedPreview)
                 {
                     return RebuildWithoutPreview(host, messages, Editor::SurfacePreviewIssue::Unavailable, reason);
@@ -1335,9 +1350,9 @@ namespace Physara::Runtime
                 }
                 return result;
             };
-            const auto sceneBytes = selected[MainViewIndex] || selected[OffscreenViewIndex] ?
+            const auto sceneBytes = selected[MainViewIndex] || selected[OffscreenViewIndex] || includeModel ?
                 slot.forward.GraphStorageBytes(selected, selectedPreview, skipAo, skipContact, skipReflection,
-                                               bloomFallback) : 0;
+                                               bloomFallback, includeModel) : 0;
             if (!slot.graphArena.Reserve((prepared ? prepared->GraphStorageBytes() : 0) + 1024 + sceneBytes))
             {
                 // 扩容失败仍保有旧 arena, 此时尚无场景图借用.
@@ -1346,10 +1361,14 @@ namespace Physara::Runtime
             RenderGraph graph(slot.graphArena, host.GetDevice());
             auto declaration = DeclareFrame(graph, presentation.target, outputs, prepared, slot, graphErrors,
                 selected, selectedPreview, surface.issue, host, commands.GetDesc().uploadChunkSize,
-                skipAo, skipContact, skipReflection, bloomFallback);
+                skipAo, skipContact, skipReflection, bloomFallback, includeModel);
             // 其它图消费者的准备也属于此边界, Fatal 不能被编译或安全图覆盖.
             if (const auto *error = std::get_if<GraphError>(&declaration))
             {
+                if (includeModel && !host.HasFatalGraphicsError())
+                {
+                    return dropModel(ViewSettingReason::ScenePreparationFailed, error->description.View());
+                }
                 if (error->code == GraphErrorCode::OutOfStorage)
                 {
                     return rejectStorage(AttemptStatus::GraphRejected, "Frame.Declare", error->description.View());
@@ -1397,7 +1416,7 @@ namespace Physara::Runtime
             }
             EditorGraphProfile profile(host, static_cast<std::size_t>(sceneCount), declared.diagnosticUpload.IsValid(),
                                         shadowBytes, coreGBuffer, depthHierarchy, ambientOcclusion, contactShadows, taa,
-                                        depthOfField);
+                                        depthOfField, includeModel);
             if (!errors.IsClear())
             {
                 return Failed(host, messages, preparationFailure, "Frame.Profile", "Cannot prepare graph capabilities");
@@ -1436,6 +1455,10 @@ namespace Physara::Runtime
                 {
                     return {.status = AttemptStatus::RebuildWithoutBloom, .bloomFallback = attachments.fallback};
                 }
+                if (includeModel && !host.HasFatalGraphicsError())
+                {
+                    return dropModel(ViewSettingReason::ScenePreparationFailed, error->description.View());
+                }
                 return RejectGraphAdmission(host, measurements.statistics, declared, *error, GraphAdmissionStage::Compile, messages);
             }
             const auto &plan = *std::get<std::unique_ptr<const CompiledGraphPlan>>(compiled);
@@ -1461,6 +1484,13 @@ namespace Physara::Runtime
             if (!errors.IsClear())
             {
                 return Failed(host, messages, preparationFailure, "Frame.UploadAdmission", "Upload admission failed");
+            }
+            if (includeModel && admission != Platform::UploadAdmission::Ready)
+            {
+                const bool waiting = admission == Platform::UploadAdmission::Pending;
+                return dropModel(waiting ? ViewSettingReason::UploadPending : ViewSettingReason::SceneUploadLimit,
+                    waiting ? "Candidate upload capacity is occupied by unfinished work" :
+                              "The candidate and the current frame exceed the Graphics upload limit");
             }
             if (declared.scene &&
                 (admission == Platform::UploadAdmission::Pending || admission == Platform::UploadAdmission::ExceedsLimit))
@@ -1525,6 +1555,12 @@ namespace Physara::Runtime
             auto reservation = graphPool.Admit(plan);
             if (const auto *error = std::get_if<GraphError>(&reservation))
             {
+                if (includeModel && !host.HasFatalGraphicsError())
+                {
+                    const bool waiting = error->code == GraphErrorCode::PoolInFlight || error->code == GraphErrorCode::PoolRecording;
+                    return dropModel(waiting ? ViewSettingReason::SceneResidencyPending :
+                                              ViewSettingReason::ScenePreparationFailed, error->description.View());
+                }
                 return RejectGraphAdmission(host, measurements.statistics, declared, *error, GraphAdmissionStage::Pool, messages);
             }
             // 回执只携带已准入颜色使用的屏幕组合, 由完整正常提交确认.
@@ -1565,6 +1601,10 @@ namespace Physara::Runtime
         }
         catch (const std::bad_alloc &)
         {
+            if (includeModel && !opened && !host.HasFatalGraphicsError())
+            {
+                return dropModel(ViewSettingReason::ScenePreparationFailed, "Candidate graph allocation failed");
+            }
             // 异常展开已结束 CPU 借用. Open 后可能有即时前缀, 必须交受控退出而不能退还为无工作取得.
             return Failed(host, messages, opened ? AttemptStatus::Stopped : AttemptStatus::GraphRejected,
                           "Frame.Storage", "Candidate storage allocation failed");
@@ -2186,6 +2226,36 @@ namespace Physara::Runtime
                 remember(DescribeFrameFailure(host, "Frame.SceneResidency", failure->description.View()));
             }
         }
+        // 正常 View 已冻结. 候选只追加静态上传, 等图获接受后才交回驻留资格.
+        const auto model = editor.AcquireModelAssets();
+        bool includeModel = false;
+        if (model)
+        {
+            auto errors = host.BeginFrameGraphicsDiagnostics();
+            const auto result = forward.PrepareModelCandidate(slot.forward, model->request, *scene, *model->change,
+                                                               *model->model);
+            if (host.HasFatalGraphicsError())
+            {
+                return stop();
+            }
+            if (!errors.IsClear())
+            {
+                editor.ReportModelAssets(model->request, ViewSettingReason::ScenePreparationFailed,
+                    host.FirstGraphicsError().value_or(Core::BoundedText("Cannot prepare model storage")));
+            }
+            else if (const auto *failure = std::get_if<ForwardFailure>(&result))
+            {
+                editor.ReportModelAssets(model->request, failure->reason, failure->description);
+            }
+            else if (std::get<bool>(result))
+            {
+                editor.ReportModelAssets(model->request, ViewSettingReason::None);
+            }
+            else
+            {
+                includeModel = true;
+            }
+        }
         // 在构图合并及裁剪前取准备需求. ExecuteFrame 只在场景出口获接受后随对应票据发布这些值.
         const auto [requestedWrites, requestedBytes] = slot.forward.UploadDemand();
         const FrameMeasurements measurements{statistics, {editorSeconds, SecondsSince(sceneStart)},
@@ -2221,7 +2291,17 @@ namespace Physara::Runtime
             }
             const auto attempt = TryFrame(host, editor, view, presentation, slot, commands, diagnostics, outputs, mode,
                 measurements, selectedOffscreen, graphPool, surfacePreview ? &*surfacePreview : nullptr,
-                previewReason, previewFallback, aoFallback, contactFallback, reflectionFallback, bloomFallback, messages);
+                previewReason, previewFallback, aoFallback, contactFallback, reflectionFallback, bloomFallback,
+                includeModel, messages);
+            // 准入拒绝发生在录制前, 可丢弃候选声明并沿同一帧槽重建正常图.
+            if (attempt.status == AttemptStatus::RebuildWithoutModelAssets)
+            {
+                assert(includeModel && model && slot.lastSubmission == 0 && messages.error);
+                editor.ReportModelAssets(model->request, attempt.viewportReason, *messages.error);
+                includeModel = false;
+                slot.forward.AbandonGraphDeclaration();
+                continue;
+            }
             if (attempt.status == AttemptStatus::RebuildWithoutBloom)
             {
                 assert(slot.lastSubmission == 0);

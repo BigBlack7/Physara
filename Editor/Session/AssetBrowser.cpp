@@ -1,0 +1,548 @@
+#include "AssetBrowser.hpp"
+
+/// @file
+/// @brief 在 CPU 编辑边界协调目录快照, 固定模型计划, GPU 回执和磁盘源复核.
+
+#include <algorithm>
+#include <cassert>
+#include <exception>
+#include <utility>
+
+#include <Asset/SourceVerification.hpp>
+#include <Core/Jobs.hpp>
+
+#include "Commands/EditHistory.hpp"
+
+namespace Physara::Editor::Detail
+{
+    /// @brief 复查只固定候选版本, 不借用可能更换的 Scene 或 UI.
+    struct ModelSourceCheck
+    {
+        std::uint64_t serial;
+        std::filesystem::path root;
+        Asset::ModelVersion model;
+    };
+
+    /// @brief 只把候选序号与文件校验结果交回 UI 线程.
+    struct CheckedModelSource
+    {
+        std::uint64_t serial;
+        Asset::SourceVerification source;
+    };
+
+    using ModelCheckQueue = Core::JobQueue<ModelSourceCheck, CheckedModelSource>;
+
+    /// @brief 用候选固定的依赖清单复查磁盘. 异常转成可显示的不可用状态.
+    static CheckedModelSource CheckModelSource(const ModelSourceCheck &job, std::stop_token stop) noexcept
+    {
+        try
+        {
+            return {job.serial, Asset::VerifySource(job.root, *job.model, stop)};
+        }
+        catch (const std::exception &error)
+        {
+            return {job.serial, {Asset::SourceMatch::Unavailable, Core::BoundedText(error.what())}};
+        }
+    }
+
+    /// @brief 从共享资产请求取得本次候选, 单独固定受影响记录和目标运行期身份.
+    struct PendingModelChange
+    {
+        Scene::SceneId document;
+        Asset::AssetRequest load;
+        std::optional<std::uint32_t> sourceScene;
+        Asset::ModelVersion model;
+        Scene::ModelReplacement mode = Scene::ModelReplacement::Adopt;
+        std::optional<Scene::Change> plan;
+        std::vector<Scene::EntityHandle> handles;
+        std::uint64_t checkedRevision{};
+        ModelCheckQueue::Id check;
+        // 取得准备借用时标记. 未交给 Renderer 的后继计划退役时不产生回执.
+        bool handedToRenderer{};
+    };
+
+    /// @brief 一个会话同时只推进一个采用流程. 目录和共享资产请求由 AssetManager 发布.
+    struct AssetBrowser::State
+    {
+        std::filesystem::path root;
+        std::optional<BrowserAsset> selection;
+        std::shared_ptr<const Asset::CatalogSnapshot> catalog;
+        std::optional<Core::BoundedText> issue;
+        std::optional<PendingModelChange> pending;
+        ModelChangeStatus status;
+        std::optional<ReleasedModelPreparation> released;
+        std::unique_ptr<ModelCheckQueue> checks;
+        bool catalogStarted{};
+
+        /// @brief 终止本计划的磁盘复查, 暂存需要交给 Runtime 的驻留退出回执.
+        void RetirePlan(bool adopted = false) noexcept
+        {
+            if (pending->check.IsValid())
+            {
+                checks->Cancel(pending->check);
+                pending->check = {};
+            }
+            if (pending->plan)
+            {
+                // 同一轮 CPU 可重规划再取消. 只有已交给 Renderer 的计划产生退出回执.
+                if (std::exchange(pending->handedToRenderer, false))
+                {
+                    assert(!released);
+                    released = ReleasedModelPreparation{status.candidate, adopted};
+                }
+                pending->plan.reset();
+            }
+        }
+
+        /// @brief 结束本次采用并保留阶段诊断. 共享导入的发布资格仍归 AssetManager.
+        void End(ModelChangePhase phase, Core::BoundedText detail, bool adopted = false) noexcept
+        {
+            if (pending)
+            {
+                RetirePlan(adopted);
+                pending.reset();
+            }
+            status.phase = phase;
+            status.detail = detail;
+        }
+
+        /// @brief 申请目录作业并保留准入错误, 上一份可读快照仍由服务持有.
+        void RefreshCatalog(Asset::AssetManager &assets)
+        {
+            if (auto result = assets.RefreshCatalog(); std::holds_alternative<Asset::AssetFailure>(result))
+            {
+                issue = std::get<Asset::AssetFailure>(result).description;
+            }
+            else
+            {
+                issue.reset();
+            }
+        }
+
+        /// @brief 只在文档记录变化后重查组. 不相关变更保留既有 GPU 和确认资格.
+        void Plan(Scene::Scene &scene)
+        {
+            auto &current = *pending;
+            const auto revision = scene.Versions().document;
+            const auto versions = scene.PinnedModels();
+            if (std::ranges::none_of(versions, [&](const auto &version)
+                { return Asset::SameModelSource(*version, *current.model); }))
+            {
+                End(ModelChangePhase::Current, Core::BoundedText("Source loaded. No active instances use it."));
+                return;
+            }
+            auto result = scene.Plan(Scene::ReplaceModelGroup{current.model, current.mode});
+            current.checkedRevision = revision;
+            if (const auto *error = std::get_if<Core::BoundedText>(&result))
+            {
+                RetirePlan();
+                status.phase = ModelChangePhase::Conflict;
+                status.detail = *error;
+                return;
+            }
+            auto plan = std::get<Scene::Change>(std::move(result));
+            if (plan.Empty())
+            {
+                End(ModelChangePhase::Current, Core::BoundedText("The effective group already matches the source"));
+                return;
+            }
+            std::vector<Scene::EntityHandle> handles;
+            handles.reserve(plan.before.size());
+            for (const auto &record : plan.before)
+            {
+                handles.push_back(*scene.Find(record.id));
+            }
+            if (!current.plan || current.plan->before != plan.before || current.handles != handles)
+            {
+                RetirePlan();
+                if (!Core::AdvanceGeneration(status.candidate))
+                {
+                    End(ModelChangePhase::Failed, Core::BoundedText("Model adoption identity exhausted"));
+                    return;
+                }
+                status.phase = ModelChangePhase::Preparing;
+                status.detail.Assign("Waiting for the candidate's static geometry and material uploads");
+            }
+            // 重新实例化的空闲持久 ID 可被无关创建消耗. 组未变时用最新 ID, 复用同一静态资源资格.
+            current.plan = std::move(plan);
+            current.handles = std::move(handles);
+        }
+    };
+
+    AssetBrowser::AssetBrowser() : m_State(std::make_unique<State>()) {}
+    AssetBrowser::~AssetBrowser() = default;
+
+    void AssetBrowser::SetRoot(std::filesystem::path root) { m_State->root = std::move(root); }
+
+    void AssetBrowser::ShowCatalog(Asset::AssetManager &assets)
+    {
+        auto &state = *m_State;
+        if (!state.catalogStarted)
+        {
+            state.catalogStarted = true;
+            state.RefreshCatalog(assets);
+        }
+    }
+
+    Asset::AssetId AssetBrowser::Registered(const Asset::AssetManager &assets, const BrowserAsset &target) noexcept
+    {
+        return assets.FindRegistered(target.path, target.kind == Asset::CatalogKind::Model ?
+            std::optional(Asset::ModelImportOptions{target.scene}) : std::nullopt);
+    }
+
+    bool AssetBrowser::Missing(const BrowserAsset &asset) const noexcept
+    {
+        const auto &catalog = m_State->catalog;
+        // 缺失判定使用当前完整目录中条目的查找规则, 无需再次打开源文件.
+        return catalog && catalog->Missing(asset.path, asset.kind);
+    }
+
+    void AssetBrowser::Focus(const ModelSource &source)
+    {
+        m_State->selection = BrowserAsset{source.path, Asset::CatalogKind::Model, source.scene};
+    }
+
+    const std::optional<BrowserAsset> &AssetBrowser::Selection() const noexcept { return m_State->selection; }
+    const ModelChangeStatus &AssetBrowser::Status() const noexcept { return m_State->status; }
+    const std::optional<Core::BoundedText> &AssetBrowser::Issue() const noexcept { return m_State->issue; }
+
+    const Scene::Change *AssetBrowser::ReplacementPlan() const noexcept
+    {
+        const auto &pending = m_State->pending;
+        return pending && pending->mode == Scene::ModelReplacement::Reinstantiate && pending->plan ?
+            &*pending->plan : nullptr;
+    }
+
+    void AssetBrowser::Cancel() noexcept
+    {
+        if (m_State->pending)
+        {
+            m_State->End(ModelChangePhase::Idle, {});
+        }
+    }
+
+    void AssetBrowser::Shutdown() noexcept
+    {
+        Cancel();
+        m_State->checks.reset();
+    }
+
+    void AssetBrowser::Handle(Asset::AssetManager &assets, Scene::Scene &scene, const AssetBrowserIntent &intent,
+                             bool frozen)
+    {
+        auto &state = *m_State;
+        using enum AssetBrowserAction;
+        if (intent.action == RefreshCatalog)
+        {
+            state.RefreshCatalog(assets);
+            return;
+        }
+        if (intent.action == CancelCatalog)
+        {
+            assets.CancelCatalog(assets.Catalog().request);
+            return;
+        }
+        if (intent.document != scene.Id())
+        {
+            return;
+        }
+        if (intent.action == Select)
+        {
+            state.selection = intent.target;
+            state.issue.reset();
+            return;
+        }
+        if (intent.action == Cancel && intent.candidate == state.status.candidate)
+        {
+            this->Cancel();
+            return;
+        }
+        if (frozen)
+        {
+            return;
+        }
+        state.issue.reset();
+        // 采用类动作只对交回的候选序号生效. 磁盘检查接受后仍须等待 CPU 边界消费.
+        if (intent.action == PlanReplacement || intent.action == Confirm)
+        {
+            if (!state.pending || !state.pending->model || intent.candidate != state.status.candidate)
+            {
+                return;
+            }
+            auto &pending = *state.pending;
+            if (intent.action == PlanReplacement && state.status.phase == ModelChangePhase::Conflict)
+            {
+                pending.mode = Scene::ModelReplacement::Reinstantiate;
+                state.Plan(scene);
+            }
+            else if (intent.action == Confirm && state.status.phase == ModelChangePhase::Ready)
+            {
+                if (pending.checkedRevision != scene.Versions().document)
+                {
+                    state.Plan(scene);
+                }
+                if (!state.pending || state.status.phase != ModelChangePhase::Ready ||
+                    state.status.candidate != intent.candidate || assets.StatusModel(pending.load.asset).request != pending.load.request)
+                {
+                    return;
+                }
+                if (!state.checks)
+                {
+                    state.checks = std::make_unique<ModelCheckQueue>(2, 1, CheckModelSource);
+                }
+                const auto submitted = state.checks->TrySubmit(std::make_unique<ModelSourceCheck>(
+                    ModelSourceCheck{state.status.candidate, state.root, pending.model}));
+                if (const auto *id = std::get_if<ModelCheckQueue::Id>(&submitted))
+                {
+                    pending.check = *id;
+                    state.status.phase = ModelChangePhase::Verifying;
+                    state.status.detail.Assign("Verifying the actual model and dependency bytes");
+                }
+                else
+                {
+                    state.issue.emplace("Source verification is busy. Confirm again when it is available.");
+                }
+            }
+            return;
+        }
+        if (!intent.target)
+        {
+            return;
+        }
+        const auto &target = *intent.target;
+        const auto id = Registered(assets, target);
+        if (intent.action == Unload)
+        {
+            if (const auto error = assets.Unload(id))
+            {
+                state.issue = error->description;
+                return;
+            }
+            if (state.pending && state.pending->load.asset == id)
+            {
+                this->Cancel();
+            }
+            state.selection.reset();
+            return;
+        }
+        if (intent.action != Load && intent.action != Refresh)
+        {
+            return;
+        }
+        const auto submit = [&]
+        {
+            using enum Asset::CatalogKind;
+            switch (target.kind)
+            {
+            case Model: return assets.RequestModel(target.path, {target.scene});
+            case Image: return assets.RequestImage(target.path);
+            case Environment: return assets.RequestEnvironment(target.path);
+            }
+            return Asset::AssetManager::Submission{Asset::AssetFailure{
+                Asset::AssetError::InvalidConfiguration, Core::BoundedText("Unsupported asset type")}};
+        };
+        auto sourceScene = target.scene;
+        if (!sourceScene && target.kind == Asset::CatalogKind::Model && intent.action == Refresh)
+        {
+            if (const auto published = assets.StatusModel(id).published)
+            {
+                sourceScene = published->sourceScene;
+            }
+            else
+            {
+                // 未明确选择源 scene 时, 从仍匹配的固定记录推断默认采用目标.
+                const auto *observed = state.catalog ? state.catalog->FindModel(target.path) : nullptr;
+                for (const auto &model : scene.PinnedModels())
+                {
+                    const auto name = model->SourceName();
+                    if (observed ? observed->Name().Matches(model->source) : name.Matches(target.path))
+                    {
+                        if (sourceScene && *sourceScene != model->sourceScene)
+                        {
+                            state.issue.emplace("Choose a source scene for this model before refreshing");
+                            return;
+                        }
+                        sourceScene = model->sourceScene;
+                    }
+                }
+            }
+        }
+        // 源刷新推进同一登记的请求代. 只有模型刷新会另起一个文档采用流程.
+        if (intent.action == Refresh && id.IsValid())
+        {
+            if (const auto error = assets.InvalidateSource(id))
+            {
+                state.issue = error->description;
+                return;
+            }
+        }
+        const auto submitted = submit();
+        if (const auto *error = std::get_if<Asset::AssetFailure>(&submitted))
+        {
+            state.issue = error->description;
+            return;
+        }
+        if (intent.action == Refresh && target.kind == Asset::CatalogKind::Model)
+        {
+            this->Cancel();
+            if (!Core::AdvanceGeneration(state.status.candidate))
+            {
+                state.issue.emplace("Model adoption identity exhausted");
+                return;
+            }
+            state.pending.emplace(PendingModelChange{.document = scene.Id(),
+                .load = std::get<Asset::AssetRequest>(submitted), .sourceScene = sourceScene});
+            state.status.target = target;
+            state.status.phase = ModelChangePhase::Loading;
+            state.status.revision = {};
+            state.status.detail = {};
+        }
+    }
+
+    void AssetBrowser::Advance(Asset::AssetManager &assets, Scene::Scene &scene, Renderer::View &view,
+                               EditHistory &history, bool frozen)
+    try
+    {
+        auto &state = *m_State;
+        const auto published = assets.Catalog().published;
+        if (published != state.catalog)
+        {
+            state.catalog = published;
+            if (state.selection && Missing(*state.selection))
+            {
+                state.selection.reset();
+            }
+            if (state.pending && Missing(*state.status.target))
+            {
+                state.End(ModelChangePhase::Failed, Core::BoundedText("Source is missing from the refreshed catalog"));
+            }
+        }
+        // 先取结果, 再复验文档, 请求代和组计划. 计划可能在同一个 CPU 边界被重新生成.
+        std::optional<CheckedModelSource> checked;
+        if (state.checks)
+        {
+            while (auto completion = state.checks->TakeCompleted())
+            {
+                if (completion->serial == state.status.candidate)
+                {
+                    checked = std::move(completion);
+                }
+            }
+        }
+        if (!state.pending)
+        {
+            return;
+        }
+        auto &pending = *state.pending;
+        if (pending.document != scene.Id() || frozen)
+        {
+            Cancel();
+            return;
+        }
+        const auto outcome = assets.StatusModel(pending.load.asset);
+        if (outcome.request != pending.load.request ||
+            (pending.model && (outcome.state != Asset::AssetState::CpuReady || pending.model != outcome.published)))
+        {
+            state.End(ModelChangePhase::Failed, Core::BoundedText("The selected asset request has expired"));
+            return;
+        }
+        if (!pending.model)
+        {
+            if (outcome.state == Asset::AssetState::Loading)
+            {
+                return;
+            }
+            if (outcome.state != Asset::AssetState::CpuReady)
+            {
+                state.End(ModelChangePhase::Failed, outcome.failure ? outcome.failure->description :
+                    Core::BoundedText("The source refresh did not publish a model"));
+                return;
+            }
+            pending.model = outcome.published;
+            state.status.revision = pending.model->revision;
+            if (pending.sourceScene && *pending.sourceScene != pending.model->sourceScene)
+            {
+                state.End(ModelChangePhase::Failed,
+                    Core::BoundedText("The default source scene changed. Select the intended source scene."));
+                return;
+            }
+            state.Plan(scene);
+        }
+        else if (pending.checkedRevision != scene.Versions().document)
+        {
+            state.Plan(scene);
+        }
+        if (checked && state.pending && checked->serial == state.status.candidate &&
+            state.status.phase == ModelChangePhase::Verifying)
+        {
+            if (checked->source.result != Asset::SourceMatch::Unchanged)
+            {
+                state.End(ModelChangePhase::Failed, checked->source.detail);
+                return;
+            }
+            pending.check = {};
+            if (history.HasGesture())
+            {
+                state.status.phase = ModelChangePhase::Ready;
+                state.status.detail.Assign("Finish the active edit and confirm again");
+                return;
+            }
+            // 历史入口先准备相机回退再校验和提交 Scene. 保留 plan 槽供两种结果共用退休路径.
+            if (const auto error = history.ApplyPlannedScene(scene, view, std::move(*pending.plan)))
+            {
+                state.End(ModelChangePhase::Failed, *error);
+            }
+            else
+            {
+                state.End(ModelChangePhase::Applied, Core::BoundedText("The scene now pins the new source version"), true);
+            }
+        }
+    }
+    catch (const std::exception &error)
+    {
+        m_State->End(ModelChangePhase::Failed, Core::BoundedText(error.what()));
+    }
+
+    std::optional<ModelAssetPreparation> AssetBrowser::AcquireGpu(const Scene::Scene *scene) noexcept
+    {
+        auto &state = *m_State;
+        if (!state.released && state.status.phase == ModelChangePhase::Preparing && state.pending &&
+            state.pending->plan && scene &&
+            state.pending->document == scene->Id() && state.pending->checkedRevision == scene->Versions().document)
+        {
+            state.pending->handedToRenderer = true;
+            return ModelAssetPreparation{state.status.candidate, &*state.pending->plan, state.pending->model.get()};
+        }
+        return std::nullopt;
+    }
+
+    void AssetBrowser::ReportGpu(std::uint64_t request, Renderer::ViewSettingReason reason,
+                                 Core::BoundedText detail) noexcept
+    {
+        auto &state = *m_State;
+        if (state.status.phase != ModelChangePhase::Preparing || state.status.candidate != request ||
+            !state.pending || !state.pending->handedToRenderer)
+        {
+            return;
+        }
+        using enum Renderer::ViewSettingReason;
+        if (reason == None)
+        {
+            state.status.phase = ModelChangePhase::Ready;
+            state.status.detail = {};
+        }
+        else if (reason == ShaderPending || reason == SceneResidencyPending || reason == UploadPending)
+        {
+            state.status.detail = detail;
+        }
+        else
+        {
+            state.End(ModelChangePhase::Failed, detail);
+        }
+    }
+
+    std::optional<ReleasedModelPreparation> AssetBrowser::TakeReleased() noexcept
+    {
+        return std::exchange(m_State->released, std::nullopt);
+    }
+}

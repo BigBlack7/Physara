@@ -224,6 +224,11 @@ namespace Physara::Runtime
             // CPU 仍在槽忙时推进. Advance 封存 UI 并应用领域编辑, 窗口请求随后在录制前处理.
             const auto startUi = std::chrono::steady_clock::now();
             const auto frame = editor.Advance(input, &view, host.GetWindowSettings(), &assets, &statistics.Snapshot());
+            // 在下一次图准备前交接采用或取消产生的候选退出通知.
+            if (const auto released = editor.TakeReleasedModelAssets())
+            {
+                forward.ReleaseModelCandidate(released->request, released->adopted);
+            }
             // 面板显隐不改变采集. 只有本轮明确交回开关值时才更新, 同轮后续录制读取新状态.
             if (frame.screenTiming)
             {

@@ -7,10 +7,14 @@
 #include <array>
 #include <atomic>
 #include <cassert>
+#include <cstdint>
+#include <cwctype>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -70,9 +74,27 @@ namespace Physara::Asset
         ImportTicket ticket;
         std::variant<ImageCandidate, std::shared_ptr<ModelRecord>, std::shared_ptr<EnvironmentRecord>,
                      SameContent, CancelledImport, AssetFailure> result;
+        std::filesystem::path source{}; ///< 图像和环境实际读取的文件拼写, 独立于解码结果.
+        std::vector<std::uint8_t> lookup{}; ///< 与 source 来自同一次受控读取的目录规则.
     };
 
     using ImportJobs = Core::JobQueue<ImportJob, ImportCompletion>;
+
+    /// @brief 目录输入固定根和请求号, worker 不接触登记表.
+    struct CatalogJob
+    {
+        RequestId request;
+        std::filesystem::path root;
+    };
+
+    /// @brief 拥有目录快照或扫描失败, 由 owner 按请求身份发布.
+    struct CatalogCompletion
+    {
+        RequestId request;
+        std::variant<std::shared_ptr<const CatalogSnapshot>, AssetFailure> result;
+    };
+
+    using CatalogJobs = Core::JobQueue<CatalogJob, CatalogCompletion>;
 
     /// @brief 每个逻辑来源一条登记记录. 当前请求的状态和最后有效内容分开持有.
     struct AssetEntry
@@ -88,6 +110,12 @@ namespace Physara::Asset
         ImportJobs::Id activeJob{};
 
         [[nodiscard]] bool IsEnvironment() const noexcept { return source.Directory() == L"Environments"; }
+
+        /// @brief 已核对路径查找规则或已发布固定内容时, 登记拥有独立于请求失败的来源证据.
+        [[nodiscard]] bool HasSourceEvidence() const noexcept
+        {
+            return !source.Name().insensitive.empty() || !std::holds_alternative<std::monostate>(published);
+        }
 
         /// @brief 取得任一已发布种类的内容代, 未发布时统一为零.
         [[nodiscard]] ContentRevision Revision() const noexcept
@@ -154,6 +182,76 @@ namespace Physara::Asset
         return {AssetError::UnexpectedFailure, error.description};
     }
 
+    // 列表按实际路径拼写排序. 精确查找保留每个枚举项各自的目录规则.
+    const CatalogEntry *CatalogSnapshot::FindExact(const std::filesystem::path &source) const noexcept
+    {
+        const auto found = std::ranges::lower_bound(entries, source, {}, &CatalogEntry::source);
+        return found != entries.end() && found->source == source ? &*found : nullptr;
+    }
+
+    const CatalogEntry *CatalogSnapshot::FindModel(const std::filesystem::path &source) const noexcept
+    {
+        const auto *entry = FindExact(source);
+        return entry && entry->kind == CatalogKind::Model ? entry : nullptr;
+    }
+
+    bool CatalogSnapshot::Missing(const std::filesystem::path &source, CatalogKind kind) const noexcept
+    {
+        return !issue && std::ranges::none_of(entries, [&](const CatalogEntry &entry)
+        {
+            return entry.kind == kind && entry.Name().Matches(source);
+        });
+    }
+
+    /// @brief 只列出由各资产入口支持的类型, 目录扫描保持设备和解码无关.
+    static CatalogCompletion ScanCatalog(const CatalogJob &job, std::stop_token stop) noexcept
+    {
+        try
+        {
+            constexpr std::array<std::wstring_view, 3> directories{L"Models", L"Textures", L"Environments"};
+            auto listing = Core::ListResourceFiles(job.root, directories, stop);
+            auto snapshot = std::make_shared<CatalogSnapshot>();
+            if (listing.issue)
+            {
+                snapshot->issue = ResourceImportFailure(*listing.issue);
+            }
+            snapshot->entries.reserve(listing.files.size());
+            for (auto &[source, insensitive] : listing.files)
+            {
+                if (stop.stop_requested())
+                {
+                    break;
+                }
+                auto extension = source.extension().native();
+                std::ranges::transform(extension, extension.begin(),
+                    [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+                const auto directory = *std::next(source.begin());
+                if (directory == L"Models" && (extension == L".gltf" || extension == L".glb"))
+                {
+                    snapshot->entries.push_back({std::move(source), CatalogKind::Model, std::move(insensitive)});
+                }
+                else if (directory == L"Textures" && (extension == L".png" || extension == L".jpg" ||
+                    extension == L".jpeg"))
+                {
+                    snapshot->entries.push_back({std::move(source), CatalogKind::Image, std::move(insensitive)});
+                }
+                else if (directory == L"Environments" && extension == L".exr")
+                {
+                    snapshot->entries.push_back({std::move(source), CatalogKind::Environment, std::move(insensitive)});
+                }
+            }
+            return {job.request, std::shared_ptr<const CatalogSnapshot>(std::move(snapshot))};
+        }
+        catch (const std::bad_alloc &)
+        {
+            return {job.request, Fail(AssetError::OutOfMemory, "Cannot allocate the asset catalog")};
+        }
+        catch (...)
+        {
+            return {job.request, Fail(AssetError::UnexpectedFailure, "Cannot enumerate the asset catalog")};
+        }
+    }
+
     /// @brief 完成读取、摘要比较和解码. 任何异常都作为拥有型失败值交回.
     static ImportCompletion ImportAsset(const ImportJob &job, std::stop_token stop) noexcept
     {
@@ -162,7 +260,7 @@ namespace Physara::Asset
             // 路径、文件长度和完整快照由 Core 建立; 取消优先于本次读取产生的诊断.
             const auto limit = job.model ? (std::min)(job.limits.sourceBytes, job.limits.modelInputBytes) :
                                           job.limits.sourceBytes;
-            auto input = Core::ReadResourceFile(job.root, job.source, limit, stop);
+            auto input = Core::ReadResourceFile(job.root, job.source, limit, stop, Core::ResourceNameMode::Lookup);
             if (stop.stop_requested())
             {
                 return {job.ticket, CancelledImport{}};
@@ -175,10 +273,17 @@ namespace Physara::Asset
                 }
                 return {job.ticket, ResourceImportFailure(*error)};
             }
-            const auto &snapshot = std::get<Core::ResourceBytes>(input);
+            auto &snapshot = std::get<Core::ResourceBytes>(input);
+            const auto admitted = job.source.Name();
+            // 依据目录规则合并的请求须在读取正文时复核该规则. 未取得规则的图像或环境请求由实际打开结果裁决.
+            if ((job.model || !admitted.insensitive.empty()) && snapshot.Name() != admitted)
+            {
+                return {job.ticket, Fail(AssetError::CannotOpen,
+                    "Asset source lookup changed during admission. Retry the request.")};
+            }
             if (job.model)
             {
-                auto model = Gltf::DecodeModel(snapshot, job.root, job.source, *job.model, job.limits,
+                auto model = Gltf::DecodeModel(snapshot, job.root, *job.model, job.limits,
                                                job.previousFingerprint, job.pixels, job.geometry, stop);
                 if (model)
                 {
@@ -186,10 +291,12 @@ namespace Physara::Asset
                 }
                 return {job.ticket, SameContent{}};
             }
-            // 相同字节复用旧记录, 避免重复解码挤占仍由读者持有的像素额度.
+            // 文件读取已提供别名证据. 即使复用旧像素或解码失败, owner 也要处理期间新增的登记.
+            ImportCompletion completion{job.ticket, SameContent{}, std::move(snapshot.source),
+                                        std::move(snapshot.insensitive)};
             if (job.previousFingerprint == snapshot.fingerprint)
             {
-                return {job.ticket, SameContent{}};
+                return completion;
             }
 
             if (job.source.Directory() == L"Environments")
@@ -201,11 +308,13 @@ namespace Physara::Asset
                 }
                 if (const auto *error = std::get_if<AssetFailure>(&decoded))
                 {
-                    return {job.ticket, *error};
+                    completion.result = *error;
+                    return completion;
                 }
-                auto record = std::make_shared<EnvironmentRecord>(AssetId{}, ContentRevision{}, job.source.Relative(),
-                    snapshot.fingerprint, std::move(std::get<EnvironmentImage>(decoded)), snapshot.bytes.size());
-                return {job.ticket, std::move(record)};
+                completion.result = std::make_shared<EnvironmentRecord>(AssetId{}, ContentRevision{},
+                    completion.source, snapshot.fingerprint, std::move(std::get<EnvironmentImage>(decoded)),
+                    snapshot.bytes.size());
+                return completion;
             }
 
             auto decoded = DecodeImage(snapshot.bytes, job.limits.imageBytes, job.pixels);
@@ -215,10 +324,12 @@ namespace Physara::Asset
             }
             if (const auto *error = std::get_if<AssetFailure>(&decoded))
             {
-                return {job.ticket, *error};
+                completion.result = *error;
+                return completion;
             }
-            return {job.ticket, ImageCandidate{snapshot.fingerprint, std::move(std::get<Rgba8Image>(decoded)),
-                                               snapshot.bytes.size()}};
+            completion.result = ImageCandidate{snapshot.fingerprint, std::move(std::get<Rgba8Image>(decoded)),
+                                               snapshot.bytes.size()};
+            return completion;
         }
         catch (const Gltf::ImportCancelled &)
         {
@@ -270,6 +381,9 @@ namespace Physara::Asset
         const std::shared_ptr<ByteBudget> geometry;
         std::vector<std::unique_ptr<AssetEntry>> entries;
         std::unique_ptr<ImportJobs> jobs;
+        std::unique_ptr<CatalogJobs> catalogJobs;
+        CatalogJobs::Id catalogJob{};
+        CatalogStatus catalog;
         std::uint64_t lastRequest = 0;
         bool stopping = false;
 
@@ -277,29 +391,36 @@ namespace Physara::Asset
         Impl(std::filesystem::path resourceRoot, ImportLimits importLimits)
             : root(std::move(resourceRoot)), limits(importLimits),
               pixels(std::make_shared<PixelBudget>(limits.retainedPixels)),
-              geometry(std::make_shared<ByteBudget>(limits.retainedGeometry))
-        {
-            entries.reserve(limits.assetCount);
-        }
+              geometry(std::make_shared<ByteBudget>(limits.retainedGeometry)),
+              entries(limits.assetCount)
+        {}
 
         /// @brief 通过槽与 generation 查找, 避免过期身份访问另一条记录.
         [[nodiscard]] AssetEntry *Find(AssetId id) const noexcept
         {
-            if (id.IsValid() && id.index < entries.size() && entries[id.index]->id == id)
+            if (id.IsValid() && id.index < entries.size() && entries[id.index] && entries[id.index]->id == id)
             {
                 return entries[id.index].get();
             }
             return nullptr;
         }
 
-        /// @brief 取得当前来源. 路径查找只出现在有界的冷请求入口.
-        [[nodiscard]] AssetEntry *Find(const Core::ResourcePath &source, std::optional<ModelImportOptions> model) const
+        /// @brief 在有界登记表中查找指定导入选项和路径. 查找规则由当前输入所具备的文件证据决定.
+        template <typename Match>
+        [[nodiscard]] AssetEntry *FindSource(std::optional<ModelImportOptions> model, Match match) const noexcept
         {
-            const auto existing = std::ranges::find_if(entries, [&source, model](const auto &entry)
+            const auto existing = std::ranges::find_if(entries, [&](const auto &entry)
             {
-                return entry->source.Relative() == source.Relative() && entry->model == model;
+                return entry && entry->model == model && match(entry->source);
             });
             return existing == entries.end() ? nullptr : existing->get();
+        }
+
+        /// @brief 已登记精确拼写可直接查找, 供加载中的请求或暖缓存复用.
+        [[nodiscard]] AssetEntry *Find(const std::filesystem::path &source, std::optional<ModelImportOptions> model)
+            const noexcept
+        {
+            return FindSource(model, [&](const auto &candidate) { return candidate.Relative() == source; });
         }
 
         /// @brief 先撤销当前请求资格, 再通知作业. 已发布的旧记录继续可读.
@@ -310,10 +431,89 @@ namespace Physara::Asset
             jobs->Cancel(std::exchange(entry.activeJob, {}));
         }
 
-        /// @brief 只在作业准入成功后推进请求状态并登记新记录.
+        /// @brief 归还登记槽. 已取走的完成包和仍被读者固定的资源拥有各自的寿命.
+        void RetireRegistration(AssetEntry &entry) noexcept
+        {
+            if (entry.activeJob.IsValid())
+            {
+                CancelCurrent(entry);
+            }
+            entries[entry.id.index].reset();
+        }
+
+        /// @brief 用当前文件的查找规则选出非模型登记, 回收已证实同源的其它未核实登记.
+        /// 只有拼写信息时沿用精确查找. 完成中的读取可在首次核实来源时保留自己的登记.
+        [[nodiscard]] AssetEntry *ReconcileAliases(Core::ResourceNameView observed, AssetId completing = {}) noexcept
+        {
+            if (observed.insensitive.empty())
+            {
+                return Find(observed.source, std::nullopt);
+            }
+            // 有来源证据的登记优先, 多条都有证据时优先实际拼写.
+            // 首次核实时先保留交回结果的请求, 再保留在途请求. 其余条件相同时选择实际拼写.
+            const auto priority = [&](const AssetEntry &entry)
+            {
+                const bool verified = entry.HasSourceEvidence();
+                const bool exact = entry.source.Relative() == observed.source;
+                return std::tuple{verified, verified && exact, entry.id == completing,
+                                  entry.state == AssetState::Loading, exact};
+            };
+            AssetEntry *selected = nullptr;
+            for (const auto &entry : entries)
+            {
+                if (entry && !entry->model && observed.Matches(entry->source.Relative()) &&
+                    (!selected || priority(*entry) > priority(*selected)))
+                {
+                    selected = entry.get();
+                }
+            }
+            if (!selected)
+            {
+                return nullptr;
+            }
+            for (const auto &entry : entries)
+            {
+                if (entry && entry.get() != selected && !entry->model && !entry->HasSourceEvidence() &&
+                    observed.Matches(entry->source.Relative()))
+                {
+                    RetireRegistration(*entry);
+                }
+            }
+            return selected;
+        }
+
+        /// @brief 枚举到的条目可以证明失败拼写指向已有来源. 部分快照中实际列出的条目也可用于核对.
+        void ReconcileCatalogAliases(const CatalogSnapshot &snapshot) noexcept
+        {
+            for (const auto &entry : entries)
+            {
+                if (!entry || entry->model || entry->HasSourceEvidence())
+                {
+                    continue;
+                }
+                const auto row = std::ranges::find_if(snapshot.entries, [&](const CatalogEntry &candidate)
+                {
+                    return candidate.kind != CatalogKind::Model && candidate.Name().Matches(entry->source.Relative());
+                });
+                if (row != snapshot.entries.end())
+                {
+                    (void)ReconcileAliases(row->Name());
+                }
+            }
+        }
+
+        /// @brief 先按当前文件证据核对已有登记, 再复用请求或排队. 新请求在队列接纳后生效.
         [[nodiscard]] AssetManager::Submission Submit(Core::ResourcePath source, std::optional<ModelImportOptions> model)
         {
-            auto *entry = Find(source, model);
+            auto *entry = model ? Find(source.Relative(), model) : ReconcileAliases(source.Name());
+            // 模型按导入选项查找, 精确拼写优先. 冷入口可用实际文件证据定位旧登记.
+            if (model && !entry)
+            {
+                entry = FindSource(model, [&](const auto &candidate)
+                {
+                    return source.Name().Matches(candidate.Relative());
+                });
+            }
             if (entry && (entry->state == AssetState::Loading || entry->state == AssetState::CpuReady))
             {
                 return AssetRequest{entry->id, entry->request};
@@ -322,7 +522,9 @@ namespace Physara::Asset
             std::unique_ptr<AssetEntry> pending;
             if (!entry)
             {
-                if (entries.size() == limits.assetCount)
+                // 槽号可以复用, generation 仍为新身份, 在途完成不能命中.
+                const auto vacant = std::ranges::find_if(entries, [](const auto &slot) { return !slot; });
+                if (vacant == entries.end())
                 {
                     return Fail(AssetError::AssetCapacity, "CPU asset table is full");
                 }
@@ -331,7 +533,7 @@ namespace Physara::Asset
                 {
                     return Fail(AssetError::IdentityExhausted, "Asset identity range exhausted");
                 }
-                const AssetId id{static_cast<std::uint32_t>(entries.size()), generation};
+                const AssetId id{static_cast<std::uint32_t>(vacant - entries.begin()), generation};
                 pending = std::make_unique<AssetEntry>(std::move(source), id, model);
                 entry = pending.get();
             }
@@ -343,7 +545,7 @@ namespace Physara::Asset
 
             const AssetRequest request{entry->id, RequestId{nextRequest}};
             const ImportTicket ticket{request, entry->sourceGeneration, entry->Revision(), model.has_value()};
-            auto job = std::make_unique<ImportJob>(ticket, root, entry->source, entry->Fingerprint(),
+            auto job = std::make_unique<ImportJob>(ticket, root, pending ? entry->source : source, entry->Fingerprint(),
                                                    model, pixels, geometry, limits);
             if (!jobs)
             {
@@ -372,7 +574,12 @@ namespace Physara::Asset
             entry->failure.reset();
             if (pending)
             {
-                entries.push_back(std::move(pending));
+                entries[entry->id.index] = std::move(pending);
+            }
+            else
+            {
+                // 作业取得容量后再更新登记路径. 已发布的模型, 图像和环境仍保留各自读取时的来源.
+                entry->source = std::move(source);
             }
             return request;
         }
@@ -390,7 +597,19 @@ namespace Physara::Asset
                 return false;
             }
 
+            // 完成包已离开作业队列. 先解除作业身份, 此后回收当前登记只需撤销它的发布资格.
             entry->activeJob = {};
+            if (!completion.lookup.empty())
+            {
+                // 目录规则取自实际读到的文件. 同内容复用和解码失败也可用这份证据归并读取期间新增的登记.
+                (void)ReconcileAliases({completion.source, completion.lookup}, ticket.request.asset);
+                // 上一步可能回收了当前槽. 重新按完整 AssetId 查找后才能沿用本次结果.
+                entry = Find(ticket.request.asset);
+                if (!entry)
+                {
+                    return false;
+                }
+            }
             if (std::holds_alternative<CancelledImport>(completion.result))
             {
                 entry->state = AssetState::Cancelled;
@@ -433,7 +652,7 @@ namespace Physara::Asset
                 try
                 {
                     // 新记录构造成功后才替换 owner 的引用. 旧读者继续保活旧像素及其预算.
-                    auto record = std::make_shared<const ImageRecord>(entry->id, revision, entry->source.Relative(),
+                    auto record = std::make_shared<const ImageRecord>(entry->id, revision, std::move(completion.source),
                         candidate.fingerprint, std::move(candidate.image), candidate.sourceByteCount);
                     entry->published = std::move(record);
                     entry->state = AssetState::CpuReady;
@@ -456,6 +675,35 @@ namespace Physara::Asset
         [[nodiscard]] AssetManager::Submission Request(const std::filesystem::path &source,
                                                         std::optional<ModelImportOptions> model,
                                                         bool environment = false);
+
+        /// @brief 匹配中的目录结果可以带部分条目, 失败时继续持有上次快照.
+        void PublishCatalog() noexcept
+        {
+            if (!catalogJobs)
+            {
+                return;
+            }
+            while (auto done = catalogJobs->TakeCompleted())
+            {
+                if (catalog.state != AssetState::Loading || done->request != catalog.request)
+                {
+                    continue;
+                }
+                catalogJob = {};
+                if (const auto *failure = std::get_if<AssetFailure>(&done->result))
+                {
+                    catalog.state = AssetState::Failed;
+                    catalog.failure = *failure;
+                }
+                else
+                {
+                    auto snapshot = std::get<std::shared_ptr<const CatalogSnapshot>>(std::move(done->result));
+                    ReconcileCatalogAliases(*snapshot);
+                    catalog.published = std::move(snapshot);
+                    catalog.state = AssetState::CpuReady;
+                }
+            }
+        }
     };
 
     AssetManager::AssetManager(std::unique_ptr<Impl> state) noexcept : m_State(std::move(state))
@@ -512,6 +760,17 @@ namespace Physara::Asset
             {
                 return Fail(AssetError::UnsupportedEncoding, "Environment images require an HDR environment request");
             }
+            const auto *registered = Find(resource.Relative(), model);
+            if (!registered || (!model && !registered->HasSourceEvidence()) ||
+                (registered->state != AssetState::Loading && registered->state != AssetState::CpuReady))
+            {
+                // 显式冷请求取得各类文件的实际拼写和规则. 失败由原异步读取报告.
+                auto resolved = resource.ResolveFile(root);
+                if (auto *canonical = std::get_if<Core::ResourcePath>(&resolved))
+                {
+                    resource = std::move(*canonical);
+                }
+            }
             return Submit(std::move(resource), model);
         }
         catch (const std::bad_alloc &)
@@ -537,6 +796,81 @@ namespace Physara::Asset
     AssetManager::Submission AssetManager::RequestEnvironment(const std::filesystem::path &source)
     {
         return m_State->Request(source, std::nullopt, true);
+    }
+
+    std::variant<RequestId, AssetFailure> AssetManager::RefreshCatalog()
+    {
+        auto &state = *m_State;
+        if (state.stopping)
+        {
+            return Fail(AssetError::Stopped, "Asset service has stopped");
+        }
+        if (state.catalog.state == AssetState::Loading)
+        {
+            return state.catalog.request;
+        }
+        auto request = state.catalog.request;
+        if (!Core::AdvanceGeneration(request.value))
+        {
+            return Fail(AssetError::IdentityExhausted, "Asset catalog request range exhausted");
+        }
+        try
+        {
+            if (!state.catalogJobs)
+            {
+                state.catalogJobs = std::make_unique<CatalogJobs>(2, 1, &ScanCatalog);
+            }
+            const auto submitted = state.catalogJobs->TrySubmit(std::make_unique<CatalogJob>(request, state.root));
+            if (const auto *job = std::get_if<CatalogJobs::Id>(&submitted))
+            {
+                state.catalogJob = *job;
+                state.catalog.state = AssetState::Loading;
+                state.catalog.request = request;
+                state.catalog.failure.reset();
+                return request;
+            }
+            return Fail(AssetError::QueueFull, "Asset catalog work is full");
+        }
+        catch (const std::bad_alloc &)
+        {
+            return Fail(AssetError::OutOfMemory, "Cannot allocate the asset catalog request");
+        }
+        catch (const std::system_error &)
+        {
+            return Fail(AssetError::WorkerUnavailable, "Cannot start the asset catalog worker");
+        }
+    }
+
+    void AssetManager::CancelCatalog(RequestId request) noexcept
+    {
+        auto &state = *m_State;
+        if (state.catalog.state == AssetState::Loading && request == state.catalog.request)
+        {
+            state.catalog.state = AssetState::Cancelled;
+            state.catalogJobs->Cancel(std::exchange(state.catalogJob, {}));
+        }
+    }
+
+    CatalogStatus AssetManager::Catalog() const noexcept
+    {
+        return m_State->catalog;
+    }
+
+    AssetId AssetManager::FindRegistered(const std::filesystem::path &source,
+        std::optional<ModelImportOptions> model) const noexcept
+    {
+        const auto *entry = m_State->Find(source, model);
+        if (!entry)
+        {
+            const auto &catalog = m_State->catalog.published;
+            const auto *observed = catalog ? catalog->FindExact(source) : nullptr;
+            // 已枚举的文件按本次目录观察查找旧登记. 旧登记保留原固定内容.
+            entry = m_State->FindSource(model, [&](const auto &candidate)
+            {
+                return observed ? observed->Name().Matches(candidate.Relative()) : candidate.Name().Matches(source);
+            });
+        }
+        return entry ? entry->id : AssetId{};
     }
 
     std::optional<AssetFailure> AssetManager::InvalidateSource(AssetId asset) noexcept
@@ -565,6 +899,21 @@ namespace Physara::Asset
             entry->request = {};
             entry->failure.reset();
         }
+        return std::nullopt;
+    }
+
+    std::optional<AssetFailure> AssetManager::Unload(AssetId asset) noexcept
+    {
+        if (m_State->stopping)
+        {
+            return Fail(AssetError::Stopped, "Asset service has stopped");
+        }
+        auto *entry = m_State->Find(asset);
+        if (!entry)
+        {
+            return Fail(AssetError::InvalidAsset, "Cannot unload an unknown asset");
+        }
+        m_State->RetireRegistration(*entry);
         return std::nullopt;
     }
 
@@ -612,7 +961,12 @@ namespace Physara::Asset
 
     std::size_t AssetManager::PublishCompleted() noexcept
     {
-        if (m_State->stopping || !m_State->jobs)
+        if (m_State->stopping)
+        {
+            return 0;
+        }
+        m_State->PublishCatalog();
+        if (!m_State->jobs)
         {
             return 0;
         }
@@ -634,7 +988,7 @@ namespace Physara::Asset
         }
         for (auto &entry : m_State->entries)
         {
-            if (entry->state == AssetState::Loading)
+            if (entry && entry->state == AssetState::Loading)
             {
                 m_State->CancelCurrent(*entry);
             }
@@ -642,6 +996,11 @@ namespace Physara::Asset
         if (m_State->jobs)
         {
             m_State->jobs->Shutdown();
+        }
+        if (m_State->catalogJobs)
+        {
+            CancelCatalog(m_State->catalog.request);
+            m_State->catalogJobs->Shutdown();
         }
     }
 }

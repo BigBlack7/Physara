@@ -10,10 +10,12 @@
 #include <optional>
 #include <span>
 #include <variant>
+#include <vector>
 
 #include <Core/ContentHash.hpp>
 #include <Core/Error.hpp>
 #include <Core/Identity.hpp>
+#include <Core/ResourceIO.hpp>
 
 namespace Physara::Asset
 {
@@ -269,10 +271,47 @@ namespace Physara::Asset
         std::optional<AssetFailure> failure;
     };
 
+    enum class CatalogKind { Model, Image, Environment };
+
+    /// @brief 浏览目录项只描述项目相对文件, 不持有导入、像素或设备资源.
+    struct CatalogEntry
+    {
+        std::filesystem::path source;
+        CatalogKind kind;
+        std::vector<std::uint8_t> insensitive; ///< 目录枚举已取得的路径查找规则.
+
+        [[nodiscard]] Core::ResourceNameView Name() const noexcept { return {source, insensitive}; }
+    };
+
+    /// @brief 部分目录同样可显示. 存在 issue 时, 缺失的条目没有经过完整核对.
+    struct CatalogSnapshot
+    {
+        std::vector<CatalogEntry> entries; ///< 按实际路径排序, 供显式选中项复用本次扫描的名称证据.
+        std::optional<AssetFailure> issue;
+
+        /// @brief 按精确拼写取得本次枚举的条目及其目录规则.
+        [[nodiscard]] const CatalogEntry *FindExact(const std::filesystem::path &source) const noexcept;
+
+        /// @brief 精确定位已枚举的模型. 缺席无法提供该路径的目录规则.
+        [[nodiscard]] const CatalogEntry *FindModel(const std::filesystem::path &source) const noexcept;
+
+        /// @brief 只有完整快照能证明指定类型及拼写的资源缺失. 匹配使用枚举条目的目录规则.
+        [[nodiscard]] bool Missing(const std::filesystem::path &source, CatalogKind kind) const noexcept;
+    };
+
+    /// @brief 当前扫描状态和最后可读快照分开保存. 失败不抹去已发布目录.
+    struct CatalogStatus
+    {
+        AssetState state = AssetState::Unloaded;
+        RequestId request;
+        std::shared_ptr<const CatalogSnapshot> published;
+        std::optional<AssetFailure> failure;
+    };
+
     /// @brief 每个服务的工作及存储额度. 模型依赖同样受单文件上限约束, 内嵌图像同样使用像素额度.
     struct ImportLimits
     {
-        std::uint32_t assetCount = 256; ///< 服务寿命内登记的不同来源数; 当前不提供卸载表项入口.
+        std::uint32_t assetCount = 256; ///< 同时登记的不同来源及导入配置数.
         std::uint32_t pendingJobs = 8; ///< 排队、运行与完成待取共同占用此额度.
         std::uint32_t workerCount = 2;
         std::size_t sourceBytes = 32 * 1024 * 1024;
@@ -304,23 +343,39 @@ namespace Physara::Asset
         /// @brief 请求 Assets/Textures 或 Assets/Editor 下的图片. 同源同代合并进行中或已就绪的请求.
         /// @return 共享结果的请求身份, 或未准入的有界错误. 失败或取消后可显式再次请求.
         /// @note 队列拒绝不建立 Loading 状态. 外部文件修改须先 InvalidateSource, 不隐式轮询磁盘.
-        /// 环境由独立的 RequestEnvironment 解释为线性辐亮度.
+        /// 冷请求可先打开元数据核对别名, 正文与像素解码在 worker 上完成. 环境由 RequestEnvironment 解释为线性辐亮度.
         [[nodiscard]] Submission RequestImage(const std::filesystem::path &source);
 
         /// @brief 在同一队列中请求 Assets/Models 下的静态模型. 来源与 scene 选项共同标识请求.
         /// @return 成功准入或合并后的请求身份; 拒绝不建立 Loading 状态, 不清除旧版本.
         /// @note 与图片共用 pendingJobs. 默认选择和显式 scene 是不同逻辑 key, 即使最终选择相同 scene.
-        /// 外部依赖变化后也须对该 AssetId 调用 InvalidateSource 再请求, 不隐式轮询文件.
+        /// 冷请求核对文件实际拼写及查找规则, 正文留给 worker. 外部依赖变化后调用 InvalidateSource 再请求.
         [[nodiscard]] Submission RequestModel(const std::filesystem::path &source, ModelImportOptions options = {});
 
         /// @brief 从 Assets/Environments 请求线性 EXR. 相同源代复用请求, 刷新须先调用 InvalidateSource.
         /// @note StatusEnvironment 的 CpuReady 表示可固定 RGB 和标定. 视口另外按所需用途准备环境.
         [[nodiscard]] Submission RequestEnvironment(const std::filesystem::path &source);
 
+        /// @brief 异步取得有界目录快照. 进行中重复刷新共享请求, 不加载条目.
+        [[nodiscard]] std::variant<RequestId, AssetFailure> RefreshCatalog();
+        /// @brief 只取消仍匹配的扫描. 作业完成即使迟到也不会覆盖已发布结果.
+        void CancelCatalog(RequestId request) noexcept;
+        /// @brief 复制当前目录状态. 共享快照不随下一次刷新失效.
+        [[nodiscard]] CatalogStatus Catalog() const noexcept;
+
+        /// @brief 按项目相对路径查找现有登记. 精确命中优先, 别名沿目录条目或原登记的查找规则匹配.
+        /// @note 只读查询. 模型须提供导入选项, 默认场景用 ModelImportOptions{} 表示.
+        [[nodiscard]] AssetId FindRegistered(const std::filesystem::path &source,
+            std::optional<ModelImportOptions> model = std::nullopt) const noexcept;
+
         /// @brief 显式推进已知源代, 撤销旧请求的发布资格. 调用者可另行请求新代.
         /// @return 空值表示失效已生效; 后继请求暂满不会恢复旧资格, 最后有效版本仍可取得.
         /// 当前 Loading 变为 Cancelled, 其它状态变为 Unloaded; 不改变 ContentRevision.
         [[nodiscard]] std::optional<AssetFailure> InvalidateSource(AssetId asset) noexcept;
+
+        /// @brief 退役登记及其发布资格, 归还登记容量. 固定版本按读者寿命继续有效.
+        /// @return 空值表示当前登记已卸载; 过期或未知身份失败, 不影响后继代.
+        [[nodiscard]] std::optional<AssetFailure> Unload(AssetId asset) noexcept;
 
         /// @brief 取消 identity 仍匹配的请求. 合并请求的观察者共享这一次取消.
         /// 已发布、过期或未知请求不变; 未发布载荷由作业交接或关闭释放, 此调用不等待 worker.

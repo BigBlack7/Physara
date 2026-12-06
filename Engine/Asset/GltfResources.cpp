@@ -186,7 +186,8 @@ namespace Physara::Asset::Gltf
     std::span<const std::byte> Resources::ReadExternal(const Json &uri)
     {
         constexpr std::array<std::wstring_view, 1> Allowed{L"Models"};
-        auto parsed = Core::ResourcePath::Parse(m_Directory / RelativeUri(uri), Allowed);
+        auto relative = RelativeUri(uri);
+        auto parsed = Core::ResourcePath::Parse(m_Directory / relative, Allowed);
         if (const auto *error = std::get_if<Core::ResourceFailure>(&parsed))
         {
             uri.Error(error->description.View(), AssetError::InvalidPath);
@@ -194,6 +195,8 @@ namespace Physara::Asset::Gltf
         const auto &path = std::get<Core::ResourcePath>(parsed);
         if (auto found = m_External.find(path.Relative()); found != m_External.end())
         {
+            // 已验证的快照可以共享. 旧 v1 摘要仍需要每个被采用的相对 URI.
+            m_References.try_emplace(std::move(relative), found->second.fingerprint);
             return found->second.bytes;
         }
         const auto room = m_Limits.modelInputBytes - m_InputBytes;
@@ -222,6 +225,7 @@ namespace Physara::Asset::Gltf
         }
         auto snapshot = std::get<Core::ResourceBytes>(std::move(read));
         Charge(snapshot.bytes.size(), uri);
+        m_References.try_emplace(std::move(relative), snapshot.fingerprint);
         return m_External.emplace(path.Relative(), std::move(snapshot)).first->second.bytes;
     }
 
@@ -370,7 +374,8 @@ namespace Physara::Asset::Gltf
         return {backing.bytes, backing.encoding};
     }
 
-    Core::Sha256Digest Resources::Fingerprint(const Core::Sha256Digest &source, std::uint32_t scene) const
+    std::optional<Core::Sha256Digest> FingerprintSource(std::span<const ModelInputFile> files, std::uint32_t scene,
+                                                      std::stop_token stop)
     {
         // 固定标签、长度前缀和小端整数使拼接无歧义. map 按规范路径排序, 与依赖发现次序无关.
         constexpr std::string_view Tag = "Physara/glTF/sourceVersion/1";
@@ -387,32 +392,42 @@ namespace Physara::Asset::Gltf
             }
         };
         append(std::as_bytes(std::span(Tag)));
-        append(std::as_bytes(std::span(source)));
+        append(std::as_bytes(std::span(files.front().fingerprint)));
         value(scene);
-        value(m_External.size());
-        for (const auto &[path, snapshot] : m_External)
+        value(files.size() - 1);
+        for (const auto &file : files.subspan(1))
         {
-            CheckStop(m_Stop);
-            const auto text = path.generic_u8string();
+            if (stop.stop_requested())
+            {
+                return std::nullopt;
+            }
+            const auto text = file.source.generic_u8string();
             value(text.size());
             append(std::as_bytes(std::span(text)));
-            append(std::as_bytes(std::span(snapshot.fingerprint)));
+            append(std::as_bytes(std::span(file.fingerprint)));
         }
         const auto hash = Core::ComputeSha256(manifest);
         if (const auto *digest = std::get_if<Core::Sha256Digest>(&hash))
         {
             return *digest;
         }
-        Reject(AssetError::HashFailed, "/", "Cannot compute model sourceVersion");
+        return std::nullopt;
     }
 
-    void Resources::AppendInputFiles(std::vector<ModelInputFile> &inputs) const
+    /// @brief 输出当前输入清单以及用于复算旧父路径拼写的相对引用.
+    void Resources::AppendInputFiles(ModelRecord &model) const
     {
-        inputs.reserve(inputs.size() + m_External.size());
+        model.inputFiles.reserve(model.inputFiles.size() + m_External.size());
         for (const auto &[path, file] : m_External)
         {
             CheckStop(m_Stop);
-            inputs.push_back({path, file.fingerprint, file.bytes.size()});
+            model.inputFiles.push_back({path, file.fingerprint, file.bytes.size()});
+        }
+        model.externalReferences.reserve(m_References.size());
+        for (const auto &[path, fingerprint] : m_References)
+        {
+            CheckStop(m_Stop);
+            model.externalReferences.push_back({path, fingerprint});
         }
     }
 }

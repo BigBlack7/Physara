@@ -13,8 +13,10 @@
 
 #include "Commands/EditHistory.hpp"
 #include "Commands/PhysicalEdits.hpp"
+#include "AssetPanel.hpp"
 #include "DocumentPanel.hpp"
 #include "ScenePanels.hpp"
+#include "Session/AssetBrowser.hpp"
 #include "Session/FrameStatistics.hpp"
 #include "Session/SceneDocumentTypes.hpp"
 #include "Session/UiFrame.hpp"
@@ -23,17 +25,19 @@
 namespace Physara::Editor::Detail
 {
     struct InputClaims;
+    class AssetThumbnails;
 
     /// @brief 将 View 的准备和拒绝状态转换为设置面板与 Inspector 共用的标签.
     [[nodiscard]] const char *ViewStatus(Renderer::ViewSettingReason reason) noexcept;
 
-    /// @brief 菜单及快捷键的共享动作. 前四项的序号同时索引本地面板展示状态.
+    /// @brief 菜单及快捷键的共享动作. 主视口之前的序号索引本地面板展示状态.
     enum class ActionId : std::uint8_t
     {
         ToggleHierarchy,
         ToggleInspector,
         ToggleViewSettings,
         ToggleStatistics,
+        ToggleAssets,
         ToggleViewport,
         NewScene,
         OpenScene,
@@ -185,6 +189,11 @@ namespace Physara::Editor::Detail
         std::optional<FileIntent> file;
         std::optional<ImportIntent> import;
         std::optional<std::uint64_t> cancelImport;
+        // 面板可见性用于首次目录刷新. 缩略图需求只覆盖本轮生成的可见行.
+        bool assetPanelVisible{};
+        std::optional<AssetBrowserIntent> asset;
+        std::optional<ModelSource> focusAsset;
+        std::vector<BrowserAsset> thumbnailDemand;
     };
 
     /// @brief 本次布局及动作路由使用的只读借用. 会话在 UI 封存后才修改领域 owner.
@@ -206,6 +215,9 @@ namespace Physara::Editor::Detail
         bool frozen;
         bool navigating;
         UiTextureId surfacePreviewToken;
+        const Asset::AssetManager *assets;
+        const AssetBrowser *assetBrowser;
+        const AssetThumbnails *thumbnails;
     };
 
     /// @brief 管理主窗口停靠和展示状态. 主视口显隐及比例由领域快照提供.
@@ -232,9 +244,10 @@ namespace Physara::Editor::Detail
         void DrawWindowMenu(const Platform::WindowSettings *window, WorkspaceFrame &frame, bool allowActions);
         void DrawSurfacePreview(const WorkspaceState &state, WorkspaceFrame &frame);
 
-        std::array<bool, 4> m_Visible{true, true, true, false}; ///< 层级, Inspector, View 和统计面板的展示状态.
+        std::array<bool, 5> m_Visible{true, true, true, false, false}; ///< 本会话的辅助面板显隐.
         ScenePanels m_ScenePanels;
         DocumentPanel m_Documents;
+        AssetPanel m_Assets;
         /// @brief 控件激活期间保留 UTF-8 草稿. 退出编辑后重新从宿主快照取值.
         std::array<char, Platform::MaxWindowTitleBytes + 1> m_TitleDraft{};
         bool m_TitleEditing = false;

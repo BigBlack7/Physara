@@ -35,6 +35,21 @@ namespace Physara::Editor
         std::optional<Renderer::SurfacePreviewRequest> surfacePreview; ///< 只用于当前封存 UI 的会话选择.
     };
 
+    /// @brief 仅在当前 CPU 编辑边界之后, 借用同一模型驻留请求及其已验证的 Scene 事务.
+    struct ModelAssetPreparation
+    {
+        std::uint64_t request;
+        const Scene::Change *change;
+        const Asset::ModelRecord *model;
+    };
+
+    /// @brief Runtime 消费的候选退休通知, 请求身份限定可解除的 Renderer owner.
+    struct ReleasedModelPreparation
+    {
+        std::uint64_t request;
+        bool adopted; ///< 成功采用的存储转给活动 Scene, 局部撤销则释放准备拥有权.
+    };
+
     /// @brief 拥有单窗口 UI context, 工作区, 文档与编辑历史, 输入适配和可选的 RHI renderer.
     /// @note 在宿主 owner 线程创建, 推进和销毁. 会话必须在宿主关闭前析构以恢复原回调.
     class EditorSession final
@@ -105,6 +120,13 @@ namespace Physara::Editor
         /// @brief 在资产发布后推进文档, 模型实例和待应用的纹理或环境来源, 窗口暂停时也可调用.
         /// @note 先处理文档替换与冻结, 再将仍属于活动 Scene 的候选交给共享编辑历史. 活动手势期间等待.
         void AdvanceSceneDocument(Asset::AssetManager &assets, Renderer::View &view);
+        /// @brief 将模型候选借给持有安全槽的 Runtime. 候选退出后由 TakeReleasedModelAssets 交回原请求.
+        [[nodiscard]] std::optional<ModelAssetPreparation> AcquireModelAssets() noexcept;
+        /// @brief 发布匹配请求的完整接受或本轮等待/失败原因.
+        void ReportModelAssets(std::uint64_t request, Renderer::ViewSettingReason reason,
+                               Core::BoundedText detail = {}) noexcept;
+        /// @brief 提交、取消或计划变化后, 在下一次正常准备之前转交退休动作.
+        [[nodiscard]] std::optional<ReleasedModelPreparation> TakeReleasedModelAssets() noexcept;
         /// @brief 所有退出路径在销毁发布目标前收拢后台文件任务.
         void ShutdownSceneDocument() noexcept;
 

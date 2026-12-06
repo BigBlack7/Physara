@@ -20,10 +20,13 @@ namespace Physara::Editor::Detail
     class SceneImport final
     {
     public:
+        /// @brief 文件对话框按显式路径请求. 浏览器请求还以完整目录为实例提交的依据.
+        enum class Origin { ExplicitPath, AssetBrowser };
+
         /// @brief 在可编辑文档中准入一个实例意图, 不修改 Scene.
-        /// @note 调用者已核对活动文档和冻结状态; 准入失败记录本次原因, 不使用旧 published 记录.
+        /// @note 调用者已核对活动文档和冻结状态. 浏览器意图另受完整目录的缺失结论约束.
         [[nodiscard]] std::optional<Core::BoundedText> Begin(Asset::AssetManager &assets, Scene::SceneId scene,
-            const std::filesystem::path &path, Asset::ModelImportOptions options);
+            const std::filesystem::path &path, Asset::ModelImportOptions options, Origin origin);
         /// @brief 在 Asset 发布之后推进匹配请求, 只在历史边界空闲时提交完整实例.
         /// @pre 调用者已处理本轮文件结果, scene/view 是当前可编辑文档及其主 View.
         /// @note 换文档, 请求代失效或失败均退休本意图; 成功只生成一笔可撤销 Scene 事务.
@@ -35,10 +38,13 @@ namespace Physara::Editor::Detail
     private:
         void Fail(const Core::BoundedText &error) noexcept;
 
+        /// @brief 将实例意图绑定到文档和共享请求. 目录核对沿用发起意图时的路径, 独立于后续 UI 选择.
         struct Pending
         {
             Scene::SceneId scene;
             Asset::AssetRequest request;
+            std::optional<std::filesystem::path> catalogSource; ///< 只有浏览器意图以目录来源为提交资格.
+            std::shared_ptr<const Asset::CatalogSnapshot> checkedCatalog; ///< 记录本意图已核对的目录代.
         };
 
         std::optional<Pending> m_Pending;

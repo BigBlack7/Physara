@@ -9,6 +9,7 @@
 #include <bitset>
 #include <chrono>
 #include <map>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -42,6 +43,8 @@ namespace Physara::Renderer::Detail
     inline constexpr auto BufferBoundary = RHI::ResourceStates::Common;
     // 新建纹理首次录制的真实初态为 Common. 之后也交还 Common, 使失败前缀与正常重用入口一致.
     inline constexpr auto TextureBoundary = RHI::ResourceStates::Common;
+    // 模型预准备单独记账, 不占用任一 View 的工作集下标.
+    inline constexpr std::size_t ModelPreparation = ForwardViewCount;
 
     /// @brief 有效渲染矩形的下采样链, 包含基底和末端 1x1. 同时用于资源和取样常量.
     [[nodiscard]] constexpr std::uint32_t RefractionMipCount(ViewExtent extent) noexcept
@@ -103,7 +106,7 @@ namespace Physara::Renderer::Detail
         std::shared_ptr<ResidencyCapacity> capacity;
         std::size_t bytes;
         std::size_t chargedBytes; ///< 分页资源的物理容量只由页计入设备账目.
-        std::array<std::uint64_t, ForwardViewCount> lastUse{}; ///< 各路最近一次准备代, 不是提交票据.
+        std::array<std::uint64_t, ForwardViewCount + 1> lastUse{}; ///< 各 View 及模型候选的最近准备代.
         bool accepted = false;
     };
 
@@ -275,7 +278,6 @@ namespace Physara::Renderer::Detail
         MaterialBinding binding;
         OpaqueSurfaceRoute route = OpaqueSurfaceRoute::CoreDeferred;
         std::uint32_t sampledSlots{}; ///< 原生角色所需的采样槽位集合, 含该角色的占位.
-        std::array<std::byte, 8> rowAlignment{}; ///< 奇数个 sampler 后显式保持生成值的 16 字节对齐.
         StaticAbi::ForwardMaterial values{};
     };
 
@@ -728,6 +730,20 @@ namespace Physara::Renderer::Detail
 
     struct ForwardShaderGeneration;
 
+    /// @brief 为明确的 Scene 变更保有静态资源. ranges 由几何、材质和纹理的共享引用保活.
+    struct PreparedModelAssets
+    {
+        std::uint64_t request{};
+        AssetVersionKey version{};
+        std::vector<std::shared_ptr<GeometryRef>> geometry;
+        std::vector<std::shared_ptr<MaterialRow>> materials;
+        std::vector<std::shared_ptr<ResidentTexture>> textures;
+        std::set<const Allocation *> required;
+
+        /// @brief 只有已登记的每项物理存储得到接受后才报告就绪.
+        [[nodiscard]] bool Ready() const noexcept;
+    };
+
     /// @brief 同槽的两份 Draw 各自保活, 通过 uploads 引用向一个图候选登记所需的写入.
     /// 各路登记各自的显示输入, 其中同一 atlas 只计一次. 驻留内容由图执行后的确认决定.
     struct ForwardFrameStorage
@@ -737,6 +753,7 @@ namespace Physara::Renderer::Detail
         std::array<ForwardFrameData, ForwardViewCount> views{
             ForwardFrameData(uploads, encodings), ForwardFrameData(uploads, encodings)};
         std::shared_ptr<const ForwardShaderGeneration> shaders; ///< 保留本槽已冻结的原生代直至真实完成.
+        std::shared_ptr<PreparedModelAssets> modelAssets; ///< 本槽保有准备代直到原工作退休.
         std::bitset<ForwardViewCount> planned; ///< 本路资源和工作集已准备, 等候 FinishView 绑定选定代.
         bool begun = false;
         bool hasPreparedView = false;
@@ -877,6 +894,8 @@ namespace Physara::Renderer::Detail
         /// @brief 按当前 SceneFrame 的完整模型版本表撤销旧几何代的命中资格.
         /// @note 空模型表撤销全部几何目录项, 在途 Draw 继续持有页区间直到其槽安全释放.
         void ObserveGeometry(const SceneFrame &scene);
+        /// @brief 撤销已无活动来源的静态缓存命中资格. 现有帧槽继续保有实际代.
+        void RetireModel(const AssetVersionKey &version) noexcept;
         /// @brief 开始独立 View 的工作集记账, 为其它已规划策略保留尚待分配的容量.
         void BeginView(std::size_t index, ResidencyDemand protectedResidency);
         /// @brief 回到先前已规划的同一路, 继续使用去重记录, 并按此轮仍有效的对端需求更新分配上限.
@@ -943,7 +962,7 @@ namespace Physara::Renderer::Detail
             std::size_t bytes{};
             std::size_t entries{};
         };
-        std::array<ViewBudget, ForwardViewCount> viewBudgets;
+        std::array<ViewBudget, ForwardViewCount + 1> viewBudgets;
         std::size_t preparingView = 0;
         ResidencyDemand protectedResidency; ///< 当前步骤中其它有效策略尚未物化的设备需求.
         ForwardFrameData *reclaimableDrawBuffers{}; ///< 只在收集当前安全槽 Draw 时借用, 私有绘制缓冲尚未绑定.
@@ -957,6 +976,8 @@ namespace Physara::Renderer::Detail
         std::uint64_t geometryStructure{};
         std::uint64_t geometryContent{};
         std::vector<AssetVersionKey> geometryVersions = std::vector<AssetVersionKey>(0);
+        std::shared_ptr<PreparedModelAssets> modelCandidate;
+        bool modelOwnershipChanged{}; ///< 已采用代可能在下一次成功提取前再次退出.
         std::map<TextureKey, std::shared_ptr<ResidentTexture>> textures;
         std::map<ObjectRowKey, ObjectRow> objects;
         std::map<MaterialKey, MaterialEntry> materials;
@@ -1005,6 +1026,11 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] SamplerKey EffectiveSampler(const Asset::ModelSampler &sampler) noexcept;
     /// @brief 共享合法枚举组合的 sampler, LOD 可访问范围由对应纹理层数约束.
     [[nodiscard]] RHI::SamplerHandle PrepareSampler(ForwardDevice &device, const SamplerKey &key);
+    /// @brief 根据拟提交实体准备可参与的静态布局与材质, 包含主色, 覆盖和独立表面角色.
+    /// @note 将所需 GPU 存储交给候选持有, View 的动态工作集仍由正常帧规划.
+    void PrepareModelAssets(ForwardDevice &device, UploadBatch &batch, ForwardEncodingCounts &encodings,
+        const Scene::Scene &scene, const Scene::Change &change, const Asset::ModelRecord &model,
+        PreparedModelAssets &candidate);
     /// @brief 准备主可见集及程序键. 按诊断选择或实际受光材质决定查询范围, 再为需要重绘的层准备 caster.
     /// 有可绘项时, 按有效策略的间接命令字节数和设备归属筛选槽内缓冲. 匹配的缓冲留给选路及失败回退.
     /// @param shadowLight 诊断时借用选中组. 空指针选择基础预览, 受光分支可从 view 取得多个组.

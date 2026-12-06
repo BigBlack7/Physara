@@ -96,6 +96,11 @@ namespace Physara::Editor::Detail
         {
             ImGui::TextUnformatted(document.lastFailure->View().data());
         }
+        // 从保存回执的固定源定位恢复入口, 工作区负责显隐, 会话负责变更选择.
+        if (document.modelConflict && ImGui::MenuItem("Show conflicting model in Assets", nullptr, false, allowActions))
+        {
+            frame.focusAsset = document.modelConflict;
+        }
         if (failure)
         {
             ImGui::TextUnformatted(failure->View().data());
@@ -121,6 +126,11 @@ namespace Physara::Editor::Detail
             if (!model.detail.View().empty())
             {
                 ImGui::TextUnformatted(model.detail.View().data());
+            }
+            if (model.phase == SceneImportPhase::Failed && model.modelSource &&
+                ImGui::MenuItem("Show model source in Assets", nullptr, false, allowActions))
+            {
+                frame.focusAsset = model.modelSource;
             }
             if (model.Pending() && ImGui::MenuItem("Cancel model import", nullptr, false, allowActions))
             {

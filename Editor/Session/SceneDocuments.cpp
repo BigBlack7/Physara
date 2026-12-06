@@ -65,8 +65,14 @@ namespace Physara::Editor::Detail
     };
 
     struct SavedDocument {};
+    /// @brief 带实际固定来源的保存冲突, 供 owner 定位资产面板.
+    struct SaveSourceConflict
+    {
+        ModelSource source;
+        Core::BoundedText detail;
+    };
     using FileResult = std::variant<std::shared_ptr<SceneOpenInputs>, RefreshSources, CandidateDocument, SavedDocument,
-                                    Core::BoundedText>;
+                                    SaveSourceConflict, Core::BoundedText>;
 
     struct DocumentCompletion
     {
@@ -89,7 +95,7 @@ namespace Physara::Editor::Detail
                 {
                     Core::BoundedText error("Cannot save fixed model source: ");
                     error.Append(source.detail.View());
-                    throw error;
+                    throw SaveSourceConflict{{entity.model->source, entity.model->sourceScene}, error};
                 }
             }
         }
@@ -141,6 +147,10 @@ namespace Physara::Editor::Detail
             }
             SaveSnapshot(std::get<SaveDocument>(job.work), job, stop);
             return {job.operation, SavedDocument{}};
+        }
+        catch (SaveSourceConflict &conflict)
+        {
+            return {job.operation, std::move(conflict)};
         }
         catch (const Core::BoundedText &failure)
         {
@@ -198,6 +208,7 @@ namespace Physara::Editor::Detail
         SceneDocumentVersion saved;
         std::optional<std::filesystem::path> path;
         std::optional<Core::BoundedText> failure;
+        std::optional<ModelSource> modelConflict;
         std::optional<ActiveFileOperation> active;
         std::unique_ptr<FileQueue> queue;
         std::uint64_t serial{};
@@ -241,6 +252,7 @@ namespace Physara::Editor::Detail
         void Finish(const Core::BoundedText *error = nullptr) noexcept
         {
             failure = error ? std::optional(*error) : std::nullopt;
+            modelConflict.reset();
             active.reset();
         }
     };
@@ -279,7 +291,7 @@ namespace Physara::Editor::Detail
         const auto &state = *m_State;
         const auto current = state.Current(view);
         return {current, state.path, state.active ? state.active->phase : SceneFilePhase::Idle,
-                state.active ? state.active->id : 0, current != state.saved, state.failure};
+                state.active ? state.active->id : 0, current != state.saved, state.failure, state.modelConflict};
     }
 
     std::optional<Core::BoundedText> SceneDocuments::Begin(const SceneFileRequest &request, Renderer::View &view,
@@ -351,6 +363,7 @@ namespace Physara::Editor::Detail
             }
             state.active.emplace(std::move(started));
             state.failure.reset();
+            state.modelConflict.reset();
             return std::nullopt;
         }
         catch (const Core::BoundedText &error)
@@ -430,6 +443,13 @@ namespace Physara::Editor::Detail
                     return;
                 }
                 auto &result = completed->result;
+                // 仅匹配活动文件操作的回执可更新错误和恢复入口. 失败保留原保存状态及路径.
+                if (auto *conflict = std::get_if<SaveSourceConflict>(&result))
+                {
+                    state.Finish(&conflict->detail);
+                    state.modelConflict.emplace(std::move(conflict->source));
+                    return;
+                }
                 if (const auto *error = std::get_if<Core::BoundedText>(&result))
                 {
                     state.Finish(error);

@@ -6,6 +6,7 @@ physara_add_shader_program(EditorUi EditorUi "../Shaders/UI/EditorUi.json" "../S
 # Editor 拥有 UI 会话, 编辑历史, 工作区, 原生输入适配及公共 RHI 绘制入口.
 # Commands 随会话编译, 通过 Scene/View 的领域入口应用和重放事务.
 # Session 组合文档与资产工作, JSON 只在私有编解码边界出现.
+# 资产面板, 采用会话和缩略图沿同一 Editor 目标编译, ImGui 纹理准备留在私有实现.
 # 统计面板只消费帧快照的声明. 原生计时查询随 Runtime 的设备寿命管理.
 # Panels 只收集展示意图, ViewportNavigation 生成相机字段手势; 两者通过 Session/Commands 写领域 owner.
 add_library(PhysaraEditor STATIC
@@ -25,8 +26,10 @@ add_library(PhysaraEditor STATIC
     Session/SceneDocuments.hpp Session/SceneDocuments.cpp
     Session/SceneDocumentAssets.hpp Session/SceneDocumentAssets.cpp
     Session/SceneImport.hpp Session/SceneImport.cpp
+    Session/AssetBrowser.hpp Session/AssetBrowser.cpp
     Panels/Workspace.hpp
     Panels/Workspace.cpp
+    Panels/AssetPanel.hpp Panels/AssetPanel.cpp
     Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp
     Panels/ScenePanels.hpp Panels/ScenePanels.cpp
     Panels/PhysicalInspector.hpp Panels/PhysicalInspector.cpp
@@ -40,6 +43,7 @@ add_library(PhysaraEditor STATIC
     ImGui/UiRenderer.cpp
     ImGui/UiTextures.hpp
     ImGui/UiTextures.cpp
+    ImGui/AssetThumbnails.hpp ImGui/AssetThumbnails.cpp
 )
 # 编译 renderer 前先生成绑定头和匹配的包. 只有 Editor 实现包含这些生成头.
 add_dependencies(PhysaraEditor PhysaraShaderInterfaceEditorUi ${EditorUiPackageTarget})

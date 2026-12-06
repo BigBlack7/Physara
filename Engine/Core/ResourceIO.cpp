@@ -3,6 +3,7 @@
 /// @file
 /// @brief 用规范化的卷路径比较实际位置, 从同一个只读句柄取得后续解码使用的字节.
 /// 写入固定物理目录及临时文件对象, 在最后可取消点之后执行同卷重命名.
+/// 目录扫描复用卷和祖先验证, 只枚举有界的项目相对路径.
 
 #include <algorithm>
 #include <array>
@@ -33,6 +34,67 @@ namespace Physara::Core
             {
                 return ch < L' ' || std::wstring_view(L"<>:\"|?*").find(ch) != std::wstring_view::npos;
             });
+    }
+
+    /// @brief 按组件排序相对路径. 也可忽略全部大小写以缩小之后需要核对的范围.
+    static std::strong_ordering CompareNames(ResourceNameView left, ResourceNameView right,
+                                             bool ignoreCase = false) noexcept
+    {
+        std::wstring_view a = left.source.native();
+        std::wstring_view b = right.source.native();
+        for (std::size_t i = 0; !a.empty() && !b.empty(); ++i)
+        {
+            const bool foldA = ignoreCase || (i < left.insensitive.size() && left.insensitive[i]);
+            const bool foldB = ignoreCase || (i < right.insensitive.size() && right.insensitive[i]);
+            // 先比较该组件各自保存的目录规则, 再按它们共同的规则比较名称.
+            if (foldA != foldB)
+            {
+                return foldA <=> foldB;
+            }
+            const auto splitA = a.find_first_of(L"\\/");
+            const auto splitB = b.find_first_of(L"\\/");
+            const auto partA = a.substr(0, splitA);
+            const auto partB = b.substr(0, splitB);
+            int order = partA.compare(partB);
+            if (order != 0 && foldA && std::in_range<int>(partA.size()) && std::in_range<int>(partB.size()))
+            {
+                const auto compared = CompareStringOrdinal(partA.data(), static_cast<int>(partA.size()),
+                    partB.data(), static_cast<int>(partB.size()), TRUE);
+                if (compared != 0)
+                {
+                    order = compared - CSTR_EQUAL;
+                }
+            }
+            if (order != 0)
+            {
+                return order <=> 0;
+            }
+            a.remove_prefix(splitA == a.npos ? a.size() : splitA + 1);
+            b.remove_prefix(splitB == b.npos ? b.size() : splitB + 1);
+        }
+        return b.empty() <=> a.empty();
+    }
+
+    std::strong_ordering ResourceNameView::operator<=>(const ResourceNameView &other) const noexcept
+    {
+        return CompareNames(*this, other);
+    }
+
+    bool ResourceNameView::Matches(const std::filesystem::path &reference) const noexcept
+    {
+        return source == reference || (!insensitive.empty() && source.native().size() == reference.native().size() &&
+                                       CompareNames(*this, {reference, insensitive}) == 0);
+    }
+
+    bool ResourceNameView::Matches(const ResourceNameView &other) const noexcept
+    {
+        // 拼写不同的匹配使用两份记录各自观察到的规则. 精确拼写由单侧入口直接命中.
+        return Matches(other.source) && other.Matches(source);
+    }
+
+    std::strong_ordering ResourceNameView::CompareSpellingIgnoringCase(const ResourceNameView &other) const noexcept
+    {
+        return CompareNames(*this, other, true);
     }
 
     ResourcePath::ResourcePath(std::filesystem::path relative, std::wstring directory)
@@ -128,10 +190,45 @@ namespace Physara::Core
         return std::wstring(buffer.data(), size);
     }
 
-    /// @brief 读取前核对实际句柄位置与长度. 成功快照的最后一个字节仍来自原打开对象.
-    static std::variant<std::vector<std::byte>, ResourceFailure>
-    ReadBytes(const std::filesystem::path &root, const ResourcePath &source, std::size_t maxBytes,
-              std::stop_token stop)
+    static FileHandle OpenDirectory(const std::wstring &name, bool follow, bool shareWrite) noexcept;
+
+    /// @brief 读取目录命名空间的实际大小写规则. 无法证明时保留精确匹配.
+    static bool DirectoryIgnoresCase(HANDLE directory) noexcept
+    {
+        FILE_CASE_SENSITIVE_INFO info{};
+        return GetFileInformationByHandleEx(directory, FileCaseSensitiveInfo, &info, sizeof(info)) &&
+            (info.Flags & FILE_CS_FLAG_CASE_SENSITIVE_DIR) == 0;
+    }
+
+    /// @brief 为实际资源路径记录各组件所在目录的查找规则. 分类前缀已经由词法合同固定.
+    static std::vector<std::uint8_t> ReadNameCase(const std::wstring &root, std::wstring_view actual)
+    {
+        // 每个标志来自包含该路径组件的目录. Assets 和分类名已由词法规则约束.
+        std::vector<std::uint8_t> insensitive{0, 0};
+        auto slash = actual.find(L'\\', actual.find(L'\\') + 1);
+        while (slash != actual.npos)
+        {
+            auto parent = root;
+            parent.append(actual.substr(0, slash));
+            const auto dir = OpenDirectory(parent, false, true);
+            insensitive.push_back(DirectoryIgnoresCase(dir.Get()));
+            slash = actual.find(L'\\', slash + 1);
+        }
+        return insensitive;
+    }
+
+    /// @brief 受控位置、源拼写及长度均来自已打开句柄. 正文读取持有同一句柄.
+    struct OpenedSource
+    {
+        FileHandle file;
+        std::filesystem::path relative;
+        std::uint64_t size;
+        std::vector<std::uint8_t> insensitive;
+    };
+
+    /// @brief 核对当前打开对象的类型和允许目录. 读正文时同时取得阻止写入和删除的只读句柄.
+    static std::variant<OpenedSource, ResourceFailure>
+    OpenSource(const std::filesystem::path &root, const ResourcePath &source, bool readBytes, ResourceNameMode mode)
     {
         const auto rootName = LocalRoot(root);
         if (rootName.empty())
@@ -159,7 +256,9 @@ namespace Physara::Core
 
         // 使用已解析的根. 源经重解析后仍需位于完整允许目录的组件边界内.
         const auto fileName = openedRoot + source.Relative().native();
-        const FileHandle file(CreateFileW(fileName.c_str(), GENERIC_READ, FILE_SHARE_READ,
+        const auto access = readBytes ? GENERIC_READ : FILE_READ_ATTRIBUTES;
+        const auto share = readBytes ? FILE_SHARE_READ : FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        FileHandle file(CreateFileW(fileName.c_str(), access, share,
             nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
         if (file.Get() == INVALID_HANDLE_VALUE)
         {
@@ -179,7 +278,45 @@ namespace Physara::Core
             return Fail(ResourceError::InvalidPath, "Opened source is not a regular file in the allowed directory");
         }
 
-        const auto size = (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
+        // 先用实际打开的对象确定大小写. 目录内重定向可以有自己的 URI 基准目录, 仍保留该资源引用.
+        const auto actual = std::wstring_view(resolved).substr(openedRoot.size());
+        const auto &requested = source.Relative().native();
+        const auto caseOnly = CompareStringOrdinal(actual.data(), static_cast<int>(actual.size()), requested.data(),
+            static_cast<int>(requested.size()), TRUE) == CSTR_EQUAL;
+        return OpenedSource{std::move(file), caseOnly ? std::filesystem::path(actual) : source.Relative(),
+            (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow,
+            caseOnly && mode == ResourceNameMode::Lookup ? ReadNameCase(openedRoot, actual) :
+                                                         std::vector<std::uint8_t>{}};
+    }
+
+    std::variant<ResourcePath, ResourceFailure> ResourcePath::ResolveFile(const std::filesystem::path &root) const
+    {
+        auto opened = OpenSource(root, *this, false, ResourceNameMode::Lookup);
+        if (const auto *error = std::get_if<ResourceFailure>(&opened))
+        {
+            return *error;
+        }
+        auto &input = std::get<OpenedSource>(opened);
+        ResourcePath result(std::move(input.relative), m_Directory);
+        result.m_Insensitive = std::move(input.insensitive);
+        return result;
+    }
+
+    /// @brief 同一打开对象供位置校验和完整读取. 文件句柄在摘要计算前归还.
+    static std::variant<ResourceBytes, ResourceFailure>
+    ReadBytes(const std::filesystem::path &root, const ResourcePath &source, std::size_t maxBytes,
+              std::stop_token stop, ResourceNameMode mode)
+    {
+        auto opened = OpenSource(root, source, true, mode);
+        if (const auto *error = std::get_if<ResourceFailure>(&opened))
+        {
+            return *error;
+        }
+        auto &input = std::get<OpenedSource>(opened);
+        // 在读正文前记录名称观测顺序. 两份模型的解码耗时可能让发布顺序与这里相反.
+        const auto observedAt = mode == ResourceNameMode::Lookup ? std::chrono::steady_clock::now() :
+            std::chrono::steady_clock::time_point{};
+        const auto size = input.size;
         if (size > maxBytes || size > std::numeric_limits<ULONG>::max())
         {
             return Fail(ResourceError::ByteLimit, "Asset source exceeds the byte budget");
@@ -200,24 +337,24 @@ namespace Physara::Core
             }
             const auto chunk = static_cast<DWORD>(std::min(ChunkSize, bytes.size() - offset));
             DWORD read = 0;
-            if (!ReadFile(file.Get(), bytes.data() + offset, chunk, &read, nullptr) || read != chunk)
+            if (!ReadFile(input.file.Get(), bytes.data() + offset, chunk, &read, nullptr) || read != chunk)
             {
                 return Fail(ResourceError::IncompleteRead, "Cannot read all bytes of the asset source");
             }
             offset += read;
         }
-        return bytes;
+        return ResourceBytes{std::move(bytes), {}, std::move(input.relative), std::move(input.insensitive), observedAt};
     }
 
     std::variant<ResourceBytes, ResourceFailure>
     ReadResourceFile(const std::filesystem::path &root, const ResourcePath &source, std::size_t maxBytes,
-                     std::stop_token stop)
+                     std::stop_token stop, ResourceNameMode mode)
     {
         if (stop.stop_requested())
         {
             return Fail(ResourceError::Cancelled, "Asset source reading was cancelled");
         }
-        auto read = ReadBytes(root, source, maxBytes, stop);
+        auto read = ReadBytes(root, source, maxBytes, stop, mode);
         if (const auto *error = std::get_if<ResourceFailure>(&read))
         {
             return *error;
@@ -228,11 +365,12 @@ namespace Physara::Core
         }
 
         // hash 和随后交付的载荷复用这一份已完整读取的缓冲区, 不按路径再次读取源文件.
-        auto bytes = std::move(std::get<std::vector<std::byte>>(read));
-        const auto hash = ComputeSha256(bytes);
+        auto bytes = std::move(std::get<ResourceBytes>(read));
+        const auto hash = ComputeSha256(bytes.bytes);
         if (const auto *digest = std::get_if<Sha256Digest>(&hash))
         {
-            return ResourceBytes{std::move(bytes), *digest};
+            bytes.fingerprint = *digest;
+            return bytes;
         }
         return Fail(ResourceError::HashFailed, "Cannot fingerprint the asset source");
     }
@@ -270,6 +408,158 @@ namespace Physara::Core
         return directory != INVALID_HANDLE_VALUE && GetFileType(directory) == FILE_TYPE_DISK &&
             GetFileInformationByHandle(directory, &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
             (follow || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0);
+    }
+
+    /// @brief 目录枚举与已固定的目录句柄独立关闭.
+    struct DirectorySearch
+    {
+        HANDLE handle;
+        ~DirectorySearch()
+        {
+            if (handle != INVALID_HANDLE_VALUE)
+            {
+                FindClose(handle);
+            }
+        }
+    };
+
+    /// @brief 扫描期间只借用当前路径和祖先句柄. 出错的子目录保留已观察到的其他条目.
+    struct ResourceScan
+    {
+        static constexpr std::size_t MaxFiles = 4096;
+        static constexpr std::size_t MaxVisits = 16384;
+        static constexpr std::size_t MaxPathUnits = 1024 * 1024;
+        static constexpr std::size_t MaxDepth = 32;
+
+        std::stop_token stop;
+        ResourceListing result;
+        std::size_t visits{};
+        std::size_t pathUnits{};
+        bool full{};
+
+        /// @brief 保留首条不完整原因, 后续仍可返回其他已观察到的文件.
+        void Report(ResourceError reason, std::string_view description) noexcept
+        {
+            if (!result.issue)
+            {
+                result.issue = Fail(reason, description);
+            }
+        }
+
+        /// @brief 保持每级物理目录活到枚举结束, 路径交换不能使递归进入另一棵树.
+        void List(const std::wstring &name, const std::filesystem::path &relative, std::size_t depth,
+                  std::vector<std::uint8_t> insensitive)
+        {
+            if (depth == MaxDepth)
+            {
+                Report(ResourceError::ByteLimit, "Asset directory depth exceeds the catalog limit");
+                return;
+            }
+            const auto directory = OpenDirectory(name, false, true);
+            if (depth == 0 && directory.Get() == INVALID_HANDLE_VALUE)
+            {
+                // 分类目录可按项目需要创建. 缺席代表当前为空, 无法读取才使快照不完整.
+                const auto error = GetLastError();
+                if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+                {
+                    return;
+                }
+            }
+            if (!IsDirectory(directory.Get(), false) || FinalPath(directory.Get()) != name)
+            {
+                Report(ResourceError::CannotOpen, "Cannot enumerate an asset directory within the project root");
+                return;
+            }
+            // 同级条目和下一级目录共用已确认的本级查找规则.
+            insensitive.push_back(DirectoryIgnoresCase(directory.Get()));
+            WIN32_FIND_DATAW item{};
+            const DirectorySearch search{FindFirstFileW((name + L"\\*").c_str(), &item)};
+            if (search.handle == INVALID_HANDLE_VALUE)
+            {
+                if (GetLastError() != ERROR_FILE_NOT_FOUND)
+                {
+                    Report(ResourceError::CannotOpen, "Cannot enumerate assets");
+                }
+                return;
+            }
+            do
+            {
+                if (full || stop.stop_requested())
+                {
+                    return;
+                }
+                if (++visits > MaxVisits)
+                {
+                    full = true;
+                    Report(ResourceError::ByteLimit, "Asset directory exceeds the catalog scan limit");
+                    return;
+                }
+                const std::wstring_view leaf(item.cFileName);
+                if (!IsFileComponent(leaf) || (item.dwFileAttributes & FILE_ATTRIBUTE_DEVICE) != 0)
+                {
+                    continue;
+                }
+                if ((item.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+                {
+                    Report(ResourceError::InvalidPath, "Skipped a redirected asset directory or file");
+                    continue;
+                }
+                const auto path = relative / leaf;
+                if ((item.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+                {
+                    List(name + L'\\' + item.cFileName, path, depth + 1, insensitive);
+                }
+                else
+                {
+                    const auto units = path.native().size();
+                    if (result.files.size() == MaxFiles || units > MaxPathUnits - pathUnits)
+                    {
+                        full = true;
+                        Report(ResourceError::ByteLimit, "Asset paths exceed the catalog storage limit");
+                        return;
+                    }
+                    result.files.push_back({path, insensitive});
+                    pathUnits += units;
+                }
+            } while (FindNextFileW(search.handle, &item));
+            if (GetLastError() != ERROR_NO_MORE_FILES)
+            {
+                Report(ResourceError::IncompleteRead, "Asset directory enumeration ended early");
+            }
+        }
+    };
+
+    ResourceListing ListResourceFiles(const std::filesystem::path &root,
+        std::span<const std::wstring_view> allowedDirectories, std::stop_token stop)
+    {
+        const auto rootName = LocalRoot(root);
+        const auto anchor = OpenDirectory(rootName, true, true);
+        const auto resolved = FinalPath(anchor.Get());
+        if (!IsDirectory(anchor.Get(), true) || resolved.empty())
+        {
+            return {{}, Fail(ResourceError::CannotOpen, "Cannot resolve the project resource directory")};
+        }
+        const auto assets = resolved + (resolved.back() == L'\\' ? L"Assets" : L"\\Assets");
+        const auto assetsDirectory = OpenDirectory(assets, false, true);
+        if (!IsDirectory(assetsDirectory.Get(), false) || FinalPath(assetsDirectory.Get()) != assets)
+        {
+            return {{}, Fail(ResourceError::CannotOpen, "Cannot enumerate the project Assets directory")};
+        }
+        ResourceScan scan{stop};
+        for (const auto directory : allowedDirectories)
+        {
+            if (scan.full || stop.stop_requested())
+            {
+                break;
+            }
+            scan.List(assets + L'\\' + std::wstring(directory), std::filesystem::path(L"Assets") / directory, 0, {0, 0});
+        }
+        if (stop.stop_requested())
+        {
+            scan.Report(ResourceError::Cancelled, "Asset directory enumeration was cancelled");
+        }
+        std::ranges::sort(scan.result.files, {}, &ListedResourceFile::source);
+        return std::move(scan.result);
     }
 
     /// @brief 已解析的目标父目录及各级固定句柄, 阻止写入期间祖先目录被替换或改为重解析点.
