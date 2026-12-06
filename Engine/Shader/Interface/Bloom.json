@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "Bloom",
+  "blocks": [
+    {
+      "name": "BloomControls",
+      "layout": "std140",
+      "fields": [
+        { "name": "renderRect", "type": "uint4" },
+        { "name": "threshold", "type": "float32" },
+        { "name": "intensity", "type": "float32" },
+        { "name": "levelStep", "type": "uint32" }
+      ]
+    }
+  ],
+  "resources": [
+    { "name": "bloomControls", "kind": "constant-buffer", "set": 0, "slot": 0, "stages": ["fragment"], "block": "BloomControls" },
+    { "name": "sourceColor", "kind": "texture2d", "set": 0, "slot": 0, "stages": ["fragment"] },
+    { "name": "coarseColor", "kind": "texture2d", "set": 0, "slot": 1, "stages": ["fragment"] }
+  ],
+  "io": [
+    { "stage": "fragment", "direction": "out", "name": "outColor", "location": 0, "type": "float4" }
+  ]
+}

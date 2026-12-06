@@ -441,6 +441,14 @@ namespace Physara::Shader
          "PostProcess/DepthOfFieldGather.json", "Passes/Forward/Display.vert", "PostProcess/DepthOfFieldGather.frag"},
         {{ProductShader::DepthOfFieldComposite}, "DepthOfFieldComposite", "DepthOfField",
          "PostProcess/DepthOfFieldComposite.json", "Passes/Forward/Display.vert", "PostProcess/DepthOfFieldComposite.frag"},
+        {{ProductShader::BloomPrefilter}, "BloomPrefilter", "Bloom",
+         "PostProcess/BloomPrefilter.json", "Passes/Forward/Display.vert", "PostProcess/BloomPrefilter.frag"},
+        {{ProductShader::BloomDownsample}, "BloomDownsample", "Bloom",
+         "PostProcess/BloomDownsample.json", "Passes/Forward/Display.vert", "PostProcess/BloomDownsample.frag"},
+        {{ProductShader::BloomUpsample}, "BloomUpsample", "Bloom",
+         "PostProcess/BloomUpsample.json", "Passes/Forward/Display.vert", "PostProcess/BloomUpsample.frag"},
+        {{ProductShader::BloomComposite}, "BloomComposite", "Bloom",
+         "PostProcess/BloomComposite.json", "Passes/Forward/Display.vert", "PostProcess/BloomComposite.frag"},
     }};
 
     static constexpr auto Programs = []

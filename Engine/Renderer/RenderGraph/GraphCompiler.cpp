@@ -100,7 +100,7 @@ namespace Physara::Renderer::Detail
     {
     public:
         static GraphResult<std::unique_ptr<const CompiledGraphPlan>> Compile(const RenderGraph &graph,
-                                                                              const GraphCompileOptions &options);
+            const GraphCompileOptions &options, GraphLivePassCheck livePassCheck);
 
     private:
         explicit GraphCompiler(const RenderGraph &graph)
@@ -458,7 +458,7 @@ namespace Physara::Renderer::Detail
 
     // 全图校验和裁剪后排序均使用临时记录. 存储规划成功后才移交同图代只读计划.
     GraphResult<std::unique_ptr<const CompiledGraphPlan>> GraphCompiler::Compile(const RenderGraph &graph,
-                                                                                 const GraphCompileOptions &options)
+        const GraphCompileOptions &options, GraphLivePassCheck livePassCheck)
     {
         if (!graph.m_Sealed || graph.m_Active)
         {
@@ -503,6 +503,10 @@ namespace Physara::Renderer::Detail
         {
             plan->passes[i] = std::move(passes[order[i]]);
         }
+        if (livePassCheck.accept && !livePassCheck.accept(livePassCheck.context, plan->passes))
+        {
+            return CompileError(GraphErrorCode::LivePassesRejected, "Caller rejected the live pass set");
+        }
         if (auto error = BuildStoragePlan(graph, options, *plan))
         {
             return *error;
@@ -515,11 +519,11 @@ namespace Physara::Renderer
 {
     // 将编译临时存储可传播的分配或容量失败转为自持诊断.
     GraphResult<std::unique_ptr<const CompiledGraphPlan>> CompileRenderGraph(const RenderGraph &graph,
-                                                                             const GraphCompileOptions &options) noexcept
+        const GraphCompileOptions &options, GraphLivePassCheck livePassCheck) noexcept
     {
         try
         {
-            return Detail::GraphCompiler::Compile(graph, options);
+            return Detail::GraphCompiler::Compile(graph, options, livePassCheck);
         }
         catch (const std::bad_alloc &)
         {

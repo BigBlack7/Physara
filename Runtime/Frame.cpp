@@ -246,6 +246,7 @@ namespace Physara::Runtime
     {
         Succeeded,
         RebuildWithoutSurfacePreview,
+        RebuildWithoutBloom,
         RebuildWithoutAmbientOcclusion,
         RebuildWithoutContactShadows,
         RebuildWithoutReflections,
@@ -269,6 +270,7 @@ namespace Physara::Runtime
         Editor::SurfacePreviewIssue previewFallback = Editor::SurfacePreviewIssue::None;
         std::size_t effectFallbackView = ForwardViewCount;
         AmbientOcclusionReason effectFallbackReason = AmbientOcclusionReason::None;
+        BloomFallbacks bloomFallback;
     };
 
     /// @brief 帧循环持有候选一次首错与收拢摘要. 准入分支的返回值只携带动作和状态.
@@ -407,7 +409,8 @@ namespace Physara::Runtime
         GraphExecutionDiagnostics diagnostics, const std::array<bool, ForwardViewCount> &selected,
         const PreparedSurfacePreview *preview, Editor::SurfacePreviewIssue previewIssue,
         Platform::DeviceHost &host, std::size_t uploadChunkSize, const std::array<bool, ForwardViewCount> &skipAo,
-        const std::array<bool, ForwardViewCount> &skipContact, const std::array<bool, ForwardViewCount> &skipReflection)
+        const std::array<bool, ForwardViewCount> &skipContact, const std::array<bool, ForwardViewCount> &skipReflection,
+        const BloomFallbacks &bloomFallback)
     {
         FrameDeclaration declared;
         if (previewIssue != Editor::SurfacePreviewIssue::None)
@@ -461,7 +464,8 @@ namespace Physara::Runtime
         if (main || offscreen)
         {
             // UI 几何已准备好, 此时才知道主视口与预览是否都有实际采样. 离屏沿自己的准备值声明.
-            auto forward = slot.forward.Declare(graph, declared.uploads, selected, preview, skipAo, skipContact, skipReflection);
+            auto forward = slot.forward.Declare(graph, declared.uploads, selected, preview, skipAo, skipContact,
+                                                skipReflection, bloomFallback);
             if (const auto *error = std::get_if<GraphError>(&forward))
             {
                 if (preview && preview->NeedsSurface() && !host.HasFatalGraphicsError())
@@ -661,6 +665,36 @@ namespace Physara::Runtime
         }
         statistics.payload = {slot.arena.Capacity(), slot.arena.HighWater(), slot.arena.GrowthCount()};
         statistics.graph = {slot.graphArena.Capacity(), slot.graphArena.HighWater(), slot.graphArena.GrowthCount()};
+    }
+
+    /// @brief 验证同一 View 的 Bloom 合成确实写入实际显示 HDR, 且本路下游存活的显示阶段读取该版本.
+    static bool MatchesBloom(const CompiledGraphPlan &plan, const ForwardOutput &output) noexcept
+    {
+        if (!output.bloom.Applied())
+        {
+            return !output.bloomPass.IsValid();
+        }
+        if (!output.OwnsPass(output.bloomPass))
+        {
+            return false;
+        }
+        const auto usesHdr = [&](const PlannedGraphPass &pass, bool writing, GraphUsage usage)
+        {
+            return std::ranges::any_of(pass.uses, [&](const PlannedGraphUse &use)
+            {
+                const auto *texture = std::get_if<TextureUse>(&use.declaration);
+                return texture && texture->access.resource == output.displayHdr && texture->access.usage == usage &&
+                    texture->write.has_value() == writing;
+            });
+        };
+        // 同一票据可以含两路同尺寸 HDR. 用编译后存活的 Pass 和完整纹理版本匹配本路的写端与读端.
+        const auto producer = std::ranges::find(plan.passes, output.bloomPass, &PlannedGraphPass::id);
+        return producer != plan.passes.end() && usesHdr(*producer, true, GraphUsage::ColorAttachment) &&
+            std::any_of(producer + 1, plan.passes.end(), [&](const PlannedGraphPass &pass)
+            {
+                return output.OwnsPass(pass.id) && pass.id.index > output.bloomPass.index &&
+                    usesHdr(pass, false, GraphUsage::Sampled);
+            });
     }
 
     // Open 后所有失败留在原录制, 依次完成图执行, Close, 提交, 发布资格核对和取得消费.
@@ -900,6 +934,11 @@ namespace Physara::Runtime
                     return false;
                 }
                 owner.SetPreparedDepthOfField(candidate, produced->depthOfFieldState);
+                if (!MatchesBloom(plan, *produced))
+                {
+                    return false;
+                }
+                owner.SetPreparedBloom(candidate, produced->bloom);
             }
             return output && owner.Publish(std::move(candidate), output->object, output->retained, receipt.ticket,
                 history ? &*history : nullptr,
@@ -1128,6 +1167,49 @@ namespace Physara::Runtime
         outputs = view.LastAcceptedOutput(reason);
     }
 
+    /// @brief 在全量上传被拒后寻找能交付正常图的 Bloom 旁路组合. 双路优先保留主视口的效果.
+    /// @pre 全量账单已按同图存活计划通过顺序校验. 最终上传额度由重建图的实际存活账单决定.
+    static BloomFallbacks BloomUploadFallbacks(Platform::DeviceHost &host, std::size_t chunkSize,
+        const CompiledGraphPlan &plan, const ForwardGraph &scene, std::span<const GraphUpload> uploads,
+        Platform::UploadAdmission admission)
+    {
+        const auto live = [&](std::size_t index)
+        {
+            return scene.views[index] && IsLivePass(plan, scene.views[index]->bloomPass);
+        };
+        const bool main = live(MainViewIndex), peer = live(OffscreenViewIndex);
+        if (!main && !peer)
+        {
+            return {};
+        }
+        const auto reason = admission == Platform::UploadAdmission::Pending ?
+            BloomState::UploadPending : BloomState::UploadCapacity;
+        std::vector<GraphUpload> remaining;
+        for (const auto omit : {std::array{false, true}, std::array{true, false}, std::array{true, true}})
+        {
+            if ((omit[MainViewIndex] && !main) || (omit[OffscreenViewIndex] && !peer))
+            {
+                continue;
+            }
+            remaining.assign(uploads.begin(), uploads.end());
+            std::erase_if(remaining, [&](const GraphUpload &upload)
+            {
+                return upload.source == GraphUploadSource::ForwardBloom &&
+                    ((omit[MainViewIndex] && scene.views[MainViewIndex]->OwnsPass(upload.pass)) ||
+                     (omit[OffscreenViewIndex] && scene.views[OffscreenViewIndex]->OwnsPass(upload.pass)));
+            });
+            // 删除分支内的写入不改变原计划剩余写入的顺序. 重组后仍用新图核对准入, 不消费这里的试算结果.
+            const auto measured = CollectGraphUploads(plan, remaining);
+            const auto &budget = std::get<GraphUploadBudget>(measured);
+            if (host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers) == Platform::UploadAdmission::Ready)
+            {
+                return {omit[MainViewIndex] ? std::optional{reason} : std::nullopt,
+                        omit[OffscreenViewIndex] ? std::optional{reason} : std::nullopt};
+            }
+        }
+        return {};
+    }
+
     // 先准备 UI 并编译图. 按存活上传账单检查设备容量, 再向会话图池预留本计划的物理槽, 两者就绪才 Open.
     // 失败返回按局部对象逆序结束计划, 图和准备值, 调用者随后才可 reset 槽.
     // 宿主首错捕获持续到下一候选或 Shutdown; 本次错误须在返回前复制到帧循环提供的正文存储.
@@ -1138,7 +1220,8 @@ namespace Physara::Runtime
         const PreparedSurfacePreview *preview, std::string_view previewReason, Editor::SurfacePreviewIssue previewFallback,
         const std::array<AmbientOcclusionReason, ForwardViewCount> &aoFallback,
         const std::array<AmbientOcclusionReason, ForwardViewCount> &contactFallback,
-        const std::array<AmbientOcclusionReason, ForwardViewCount> &reflectionFallback, AttemptMessages &messages)
+        const std::array<AmbientOcclusionReason, ForwardViewCount> &reflectionFallback,
+        const BloomFallbacks &bloomFallback, AttemptMessages &messages)
     {
         bool opened = false;
         try
@@ -1226,7 +1309,8 @@ namespace Physara::Runtime
                 return result;
             };
             const auto sceneBytes = selected[MainViewIndex] || selected[OffscreenViewIndex] ?
-                slot.forward.GraphStorageBytes(selected, selectedPreview, skipAo, skipContact, skipReflection) : 0;
+                slot.forward.GraphStorageBytes(selected, selectedPreview, skipAo, skipContact, skipReflection,
+                                               bloomFallback) : 0;
             if (!slot.graphArena.Reserve((prepared ? prepared->GraphStorageBytes() : 0) + 1024 + sceneBytes))
             {
                 // 扩容失败仍保有旧 arena, 此时尚无场景图借用.
@@ -1234,8 +1318,8 @@ namespace Physara::Runtime
             }
             RenderGraph graph(slot.graphArena, host.GetDevice());
             auto declaration = DeclareFrame(graph, presentation.target, outputs, prepared, slot, graphErrors,
-                                              selected, selectedPreview, surface.issue, host,
-                                            commands.GetDesc().uploadChunkSize, skipAo, skipContact, skipReflection);
+                selected, selectedPreview, surface.issue, host, commands.GetDesc().uploadChunkSize,
+                skipAo, skipContact, skipReflection, bloomFallback);
             // 其它图消费者的准备也属于此边界, Fatal 不能被编译或安全图覆盖.
             if (const auto *error = std::get_if<GraphError>(&declaration))
             {
@@ -1291,11 +1375,40 @@ namespace Physara::Runtime
             {
                 return Failed(host, messages, preparationFailure, "Frame.Profile", "Cannot prepare graph capabilities");
             }
+            struct BloomAttachmentAdmission
+            {
+                const ForwardGraph *scene;
+                BloomFallbacks fallback{};
+            } attachments{declared.scene ? &*declared.scene : nullptr};
+            GraphLivePassCheck livePassCheck;
+            if (declared.scene)
+            {
+                // 先结算存活的独立背景, 让 Bloom 在尝试整图瞬态槽规划前让出本路附件余额.
+                livePassCheck = {&attachments, +[](void *context, std::span<const PlannedGraphPass> livePasses) noexcept
+                {
+                    auto &check = *static_cast<BloomAttachmentAdmission *>(context);
+                    bool admitted = true;
+                    for (std::size_t index = 0; index < check.fallback.size(); ++index)
+                    {
+                        const auto &output = check.scene->views[index];
+                        if (output && output->BloomExceedsAttachmentBudget(livePasses))
+                        {
+                            check.fallback[index] = BloomState::AttachmentCapacity;
+                            admitted = false;
+                        }
+                    }
+                    return admitted;
+                }};
+            }
             const auto compileStart = CpuClock::now();
-            auto compiled = CompileRenderGraph(graph, profile.Options());
+            auto compiled = CompileRenderGraph(graph, profile.Options(), livePassCheck);
             measurements.cpu.graphCompile = SecondsSince(compileStart);
             if (const auto *error = std::get_if<GraphError>(&compiled))
             {
+                if (error->code == GraphErrorCode::LivePassesRejected)
+                {
+                    return {.status = AttemptStatus::RebuildWithoutBloom, .bloomFallback = attachments.fallback};
+                }
                 return RejectGraphAdmission(host, measurements.statistics, declared, *error, GraphAdmissionStage::Compile, messages);
             }
             const auto &plan = *std::get<std::unique_ptr<const CompiledGraphPlan>>(compiled);
@@ -1316,11 +1429,24 @@ namespace Physara::Runtime
                 return Failed(host, messages, AttemptStatus::GraphRejected, "Frame.UploadPlan", error->description.View());
             }
             const auto &budget = std::get<GraphUploadBudget>(measured);
-            const auto admission = host.CheckUploadCapacity(commands.GetDesc().uploadChunkSize,
-                                                           budget.textures, budget.buffers);
+            const auto chunkSize = commands.GetDesc().uploadChunkSize;
+            const auto admission = host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers);
             if (!errors.IsClear())
             {
                 return Failed(host, messages, preparationFailure, "Frame.UploadAdmission", "Upload admission failed");
+            }
+            if (declared.scene &&
+                (admission == Platform::UploadAdmission::Pending || admission == Platform::UploadAdmission::ExceedsLimit))
+            {
+                const auto fallback = BloomUploadFallbacks(host, chunkSize, plan, *declared.scene, declared.uploads, admission);
+                if (!errors.IsClear())
+                {
+                    return Failed(host, messages, preparationFailure, "Frame.UploadAdmission", "Upload admission failed");
+                }
+                if (std::ranges::any_of(fallback, [](const auto &state) { return state.has_value(); }))
+                {
+                    return {.status = AttemptStatus::RebuildWithoutBloom, .bloomFallback = fallback};
+                }
             }
             if (admission != Platform::UploadAdmission::Ready && declared.surfacePreview.IsValid())
             {
@@ -2050,6 +2176,7 @@ namespace Physara::Runtime
         std::optional<Core::BoundedText> previewAdmissionError;
         auto previewFallback = Editor::SurfacePreviewIssue::None;
         std::array<AmbientOcclusionReason, ForwardViewCount> aoFallback{}, contactFallback{}, reflectionFallback{};
+        BloomFallbacks bloomFallback;
         for (;;)
         {
             // 首轮已由同槽 Ready 证明安全; 后继候选只会在无录制且旧尝试完全析构后到达.
@@ -2067,7 +2194,21 @@ namespace Physara::Runtime
             }
             const auto attempt = TryFrame(host, editor, view, presentation, slot, commands, diagnostics, outputs, mode,
                 measurements, selectedOffscreen, graphPool, surfacePreview ? &*surfacePreview : nullptr,
-                previewReason, previewFallback, aoFallback, contactFallback, reflectionFallback, messages);
+                previewReason, previewFallback, aoFallback, contactFallback, reflectionFallback, bloomFallback, messages);
+            if (attempt.status == AttemptStatus::RebuildWithoutBloom)
+            {
+                assert(slot.lastSubmission == 0);
+                for (std::size_t index = 0; index < bloomFallback.size(); ++index)
+                {
+                    if (attempt.bloomFallback[index])
+                    {
+                        assert(!bloomFallback[index]);
+                        bloomFallback[index] = attempt.bloomFallback[index];
+                    }
+                }
+                slot.forward.AbandonGraphDeclaration();
+                continue;
+            }
             const bool dropContact = attempt.status == AttemptStatus::RebuildWithoutContactShadows;
             const bool dropReflection = attempt.status == AttemptStatus::RebuildWithoutReflections;
             if (dropReflection || dropContact || attempt.status == AttemptStatus::RebuildWithoutAmbientOcclusion)
@@ -2078,6 +2219,7 @@ namespace Physara::Runtime
                        slot.lastSubmission == 0 && attempt.effectFallbackReason != AmbientOcclusionReason::None);
                 remember(messages.error);
                 fallback[index] = attempt.effectFallbackReason;
+                bloomFallback = {};
                 slot.forward.AbandonGraphDeclaration();
                 if (index == MainViewIndex && canPreparePreview)
                 {
@@ -2100,6 +2242,7 @@ namespace Physara::Runtime
                 // 保留当前组合的 View 准备值. 下次按本次首因绘制占位, 即使图 arena 在声明前已拒绝扩容.
                 previewAdmissionError = messages.error;
                 previewFallback = attempt.previewFallback;
+                bloomFallback = {};
                 slot.forward.AbandonGraphDeclaration();
                 continue;
             }
@@ -2113,6 +2256,7 @@ namespace Physara::Runtime
                 aoFallback = {};
                 contactFallback = {};
                 reflectionFallback = {};
+                bloomFallback = {};
                 offscreen.error = messages.error;
                 remember(offscreen.error);
                 selectedOffscreen = nullptr;
@@ -2136,6 +2280,7 @@ namespace Physara::Runtime
                     aoFallback = {};
                     contactFallback = {};
                     reflectionFallback = {};
+                    bloomFallback = {};
                     remember(messages.error);
                     UseLastAcceptedViewport(view, outputs, mode, attempt.viewportReason);
                     selectedOffscreen = &offscreen;

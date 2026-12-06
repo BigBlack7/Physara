@@ -122,6 +122,14 @@ namespace Physara::Editor::Detail
         Renderer::DepthOfFieldQuality quality;
     };
 
+    /// @brief Bloom 三项请求随同一主 View 编辑提交, 场景和 View 身份取自绘制该组控件时.
+    struct BloomIntent
+    {
+        Scene::SceneId scene;
+        Renderer::ViewId view;
+        Renderer::BloomSettings settings;
+    };
+
     /// @brief 接触档位与当前 View 的持久化请求一起提交.
     struct ContactShadowIntent
     {
@@ -156,6 +164,7 @@ namespace Physara::Editor::Detail
         std::optional<ReflectionIntent> reflections;
         std::optional<HeightFogIntent> heightFog;
         std::optional<DepthOfFieldIntent> depthOfField;
+        std::optional<BloomIntent> bloom;
         std::optional<Renderer::PreviewMode> preview; ///< 会话内显示意图, 不进入持久化文档或撤销历史.
         std::optional<ShadowSettingsIntent> shadowSettings;
         std::optional<ShadowDiagnosticIntent> shadowDiagnostic;

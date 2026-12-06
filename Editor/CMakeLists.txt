@@ -30,6 +30,7 @@ add_library(PhysaraEditor STATIC
     Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp
     Panels/ScenePanels.hpp Panels/ScenePanels.cpp
     Panels/PhysicalInspector.hpp Panels/PhysicalInspector.cpp
+    Panels/ConfirmNumber.hpp
     Viewport/Viewport.hpp
     Viewport/Viewport.cpp
     Viewport/ViewportNavigation.hpp Viewport/ViewportNavigation.cpp

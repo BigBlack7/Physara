@@ -30,9 +30,10 @@ namespace Physara::Editor::Detail
     static constexpr std::string_view ScatterRadianceField = "scatterRadiance";
     static constexpr std::array<std::string_view, 5> HeightFogFields{
         "baseHeightMeters", "densityPerMeter", "heightFalloffPerMeter", "maxDistanceMeters", ScatterRadianceField};
+    static constexpr std::string_view BloomPath = "/mainView/requested/bloom";
     static constexpr std::string_view NumberRangeReason = "Number exceeds the field representation";
 
-    /// @brief 建树事件记录下一个数字的位置, 包括 v1 介质散射数组的当前通道.
+    /// @brief 建树事件记录介质、散射通道及 Bloom 请求的下一个数值路径.
     /// 浮点词法转换发生在值事件之前, 数值上溢时仍能用此位置报告字段.
     class SceneJsonNumberLocation final
     {
@@ -43,10 +44,22 @@ namespace Physara::Editor::Detail
             using enum Json::parse_event_t;
             // 根的成员深度为 1. environment 和 heightFog 各占一层, 散射通道又多一层.
             constexpr int FogFieldDepth = 3;
+            constexpr int BloomDepth = 3;
             const bool beginsScatter = depth == FogFieldDepth && type == array_start &&
                 m_FogField == ScatterRadianceField;
             m_FogField = {};
             m_ReadingDispersion = false;
+            if (depth == BloomDepth)
+            {
+                if (type == object_start)
+                {
+                    m_BloomObject = m_Bloom;
+                }
+                else if (type == value || type == object_end || type == array_end)
+                {
+                    m_Bloom = m_BloomObject = false;
+                }
+            }
             if (depth <= FogFieldDepth)
             {
                 m_ScatterChannel.reset();
@@ -70,31 +83,61 @@ namespace Physara::Editor::Detail
                 {
                     m_Environment = name == "environment";
                     m_HeightFog = false;
+                    m_MainView = name == "mainView";
+                    m_ViewRequested = m_Bloom = m_BloomObject = false;
                 }
                 else if (depth == 2)
                 {
                     m_HeightFog = m_Environment && name == "heightFog";
+                    m_ViewRequested = m_MainView && name == "requested";
+                    m_Bloom = m_BloomObject = false;
                 }
-                else if (depth == FogFieldDepth && m_HeightFog)
+                else if (depth == BloomDepth)
                 {
-                    if (const auto field = std::ranges::find(HeightFogFields, name); field != HeightFogFields.end())
+                    m_Bloom = m_ViewRequested && name == "bloom";
+                    m_BloomObject = false;
+                    if (m_Bloom)
                     {
-                        // 下一次词法错误可能在键回调结束后才到达. 保存静态字段表中的名字供诊断使用.
-                        m_FogField = *field;
+                        m_BloomField = {};
                     }
+                    if (m_HeightFog)
+                    {
+                        if (const auto field = std::ranges::find(HeightFogFields, name); field != HeightFogFields.end())
+                        {
+                            // 下一次词法错误可能在键回调结束后才到达. 保存静态字段表中的名字.
+                            m_FogField = *field;
+                        }
+                    }
+                }
+                else if (depth == BloomDepth + 1 && m_BloomObject)
+                {
+                    // 持有直接成员名, 即使非法容器的内部值在 DOM 校验前上溢也能定位外层字段.
+                    m_BloomField.emplace(name);
                 }
             }
         }
 
-        [[nodiscard]] bool CheckUnderflow() const noexcept { return m_ReadingDispersion || !m_FogField.empty(); }
+        [[nodiscard]] bool CheckUnderflow() const noexcept
+        {
+            const auto bloom = BloomField();
+            return m_ReadingDispersion || !m_FogField.empty() || bloom == "threshold" || bloom == "intensity";
+        }
         [[nodiscard]] std::string_view FogField() const noexcept { return m_FogField; }
+        [[nodiscard]] bool ReadingBloom() const noexcept { return m_Bloom; }
+        [[nodiscard]] std::string_view BloomField() const noexcept
+        {
+            return m_Bloom && m_BloomField ? m_BloomField->View() : std::string_view{};
+        }
+        [[nodiscard]] bool HasBloomField() const noexcept { return m_BloomField.has_value(); }
         [[nodiscard]] std::optional<std::size_t> ScatterChannel() const noexcept { return m_ScatterChannel; }
 
     private:
         std::string_view m_FogField;
+        std::optional<Core::BoundedText> m_BloomField;
         std::optional<std::size_t> m_ScatterChannel;
         bool m_Environment = false;
         bool m_HeightFog = false;
+        bool m_MainView = false, m_ViewRequested = false, m_Bloom = false, m_BloomObject = false;
         bool m_ReadingDispersion = false;
     };
 
@@ -125,6 +168,18 @@ namespace Physara::Editor::Detail
         template <typename Exception>
         bool parse_error(std::size_t position, const Json::string_t &token, const Exception &error)
         {
+            if (error.id == 406 && m_Number.ReadingBloom())
+            {
+                Core::BoundedText reason(BloomPath);
+                if (m_Number.HasBloomField())
+                {
+                    reason.Append("/");
+                    reason.Append(m_Number.BloomField());
+                }
+                reason.Append(": ");
+                reason.Append(NumberRangeReason);
+                throw reason;
+            }
             if (error.id == 406 && !m_Number.FogField().empty())
             {
                 Core::BoundedText reason("/environment/heightFog/");
@@ -780,6 +835,32 @@ namespace Physara::Editor::Detail
                 .intensity = field.Required("intensity").Number()};
     }
 
+    /// @brief 解码出现的完整 Bloom 对象, 把数字诊断保留在具体 JSON 字段.
+    static Renderer::BloomSettings ReadBloom(const Field &field)
+    {
+        field.Object({"quality", "threshold", "intensity"});
+        const auto quality = field.Required("quality");
+        const auto value = std::ranges::find(DocumentBloomQualities, quality.Text());
+        if (value == DocumentBloomQualities.end())
+        {
+            quality.Error("Expected off, low or high");
+        }
+        const auto threshold = field.Required("threshold");
+        const auto intensity = field.Required("intensity");
+        const auto thresholdValue = threshold.Number();
+        const auto intensityValue = intensity.Number();
+        if (thresholdValue < 0.0 || thresholdValue > Renderer::MaxBloomThreshold)
+        {
+            threshold.Error("Expected a finite value in [0, FP32_MAX]");
+        }
+        if (intensityValue < 0.0 || intensityValue > 1.0)
+        {
+            intensity.Error("Expected a finite value in [0, 1]");
+        }
+        return {.quality = static_cast<Renderer::BloomQuality>(value - DocumentBloomQualities.begin()),
+                .threshold = thresholdValue, .intensity = intensityValue};
+    }
+
     /// @brief 恢复主 View 的持久请求并复用值域校验, 实体相机的存在性稍后统一检查.
     static Renderer::ViewDocumentRequests ReadView(const Field &field)
     {
@@ -788,7 +869,8 @@ namespace Physara::Editor::Detail
         pose.Object({"translation", "rotation"});
         const auto requested = field.Required("requested");
         requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath", "dispersionQuality",
-                          "ambientOcclusion", "contactShadows", "screenSpaceReflections", "heightFog", "depthOfField"});
+                          "ambientOcclusion", "contactShadows", "screenSpaceReflections", "heightFog", "depthOfField",
+                          "bloom"});
         const auto camera = field.Required("cameraEntityId");
         Renderer::ViewDocumentRequests view{.cameraPose = ReadPose(pose),
                                             .renderScale = requested.Required("renderScale").Number<float>()};
@@ -894,6 +976,10 @@ namespace Physara::Editor::Detail
             {
                 dof->Error("Expected off or physical");
             }
+        }
+        if (const auto bloom = requested.Optional("bloom"))
+        {
+            view.bloom = ReadBloom(*bloom);
         }
         if (auto error = Renderer::View::ValidateDocumentRequests(view))
         {

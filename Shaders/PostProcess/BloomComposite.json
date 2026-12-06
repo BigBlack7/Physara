@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "BloomComposite",
+  "interface": "Bloom",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    { "stage": "vertex", "source": "Passes/Forward/Display.vert", "entry": "main" },
+    { "stage": "fragment", "source": "PostProcess/BloomComposite.frag", "entry": "main" }
+  ],
+  "defines": []
+}

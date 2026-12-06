@@ -364,7 +364,8 @@ namespace Physara::Renderer
         InvalidRecording, ///< 调用阶段或录制接管前提不满足.
         StateMismatch, ///< 已知物理状态与导入声明的 entry 不符.
         ConflictingExport, ///< 一个瞬态追踪单元的图尾用途无法合并.
-        ExecutionFailed ///< 执行阶段的 RHI 诊断或操作失败.
+        ExecutionFailed, ///< 执行阶段的 RHI 诊断或操作失败.
+        LivePassesRejected ///< 调用方拒绝已裁剪的 Pass 组合, 尚未规划瞬态槽.
     };
 
     /// @brief 错误正文独立持有阶段及已知对象信息, 可在图销毁后报告.

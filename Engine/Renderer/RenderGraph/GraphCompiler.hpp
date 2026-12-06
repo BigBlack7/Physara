@@ -177,10 +177,20 @@ namespace Physara::Renderer
         CompiledGraphPlan() = default;
     };
 
+    /// @brief 调用方在依赖、活性和导出校验后, 物理存储规划前核对自己的准入条件.
+    /// accept 为空时直接规划存储, 返回 false 时终止本次编译. 回调只在本次编译内同步借用 context 和 Pass.
+    /// 回调可记录重组所需的决定, 不得修改或重入当前图. 此处尚无物理映射或可执行计划.
+    struct GraphLivePassCheck
+    {
+        void *context = nullptr;
+        bool (*accept)(void *context, std::span<const PlannedGraphPass> livePasses) noexcept = nullptr;
+    };
+
     /// @brief 从封存图生成完整计划, 全部校验通过后才发布.
     /// @pre 与其它图操作串行调用, graph 已封存且空闲, options 的能力表保持有效至返回.
     /// @return 成功时交付非空的只读计划所有权, 其中可包含零个 Pass. 失败仅交付自持诊断.
-    /// @note 编译只读原图, 回调与原生操作留给执行方. 执行方保留同图代原图至 CPU 消费结束.
+    /// @note 编译只读原图, Pass 执行回调与原生操作留给执行方. 执行方保留同图代原图至 CPU 消费结束.
     [[nodiscard]] GraphResult<std::unique_ptr<const CompiledGraphPlan>>
-    CompileRenderGraph(const RenderGraph &graph, const GraphCompileOptions &options) noexcept;
+    CompileRenderGraph(const RenderGraph &graph, const GraphCompileOptions &options,
+                       GraphLivePassCheck livePassCheck = {}) noexcept;
 }

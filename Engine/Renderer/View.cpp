@@ -160,6 +160,19 @@ namespace Physara::Renderer
         {
             return Core::BoundedText("Invalid mainView.requested.depthOfField");
         }
+        const auto &bloom = requests.bloom;
+        if (bloom.quality > BloomQuality::High)
+        {
+            return Core::BoundedText("Invalid mainView.requested.bloom.quality");
+        }
+        if (!(bloom.threshold >= 0.0 && bloom.threshold <= MaxBloomThreshold))
+        {
+            return Core::BoundedText("mainView.requested.bloom.threshold requires a finite value in [0, FP32_MAX]");
+        }
+        if (!(bloom.intensity >= 0.0 && bloom.intensity <= 1.0))
+        {
+            return Core::BoundedText("mainView.requested.bloom.intensity requires a finite value in [0, 1]");
+        }
         const auto &ao = requests.ambientOcclusion;
         if (ao.quality > AmbientOcclusionQuality::High)
         {
@@ -428,6 +441,11 @@ namespace Physara::Renderer
     const RenderedHeightFog *View::LastHeightFog(Scene::SceneId scene) const noexcept
     {
         return m_RenderedHeightFog && m_RenderedHeightFog->scene == scene ? &*m_RenderedHeightFog : nullptr;
+    }
+
+    const RenderedBloom *View::LastBloom(Scene::SceneId scene) const noexcept
+    {
+        return m_RenderedBloom && m_RenderedBloom->scene == scene ? &*m_RenderedBloom : nullptr;
     }
 
     void View::ReportOpaquePreparation(Scene::SceneId scene, std::uint64_t revision,
@@ -711,7 +729,8 @@ namespace Physara::Renderer
                 m_Document.contactShadows != update.m_Value.contactShadows ||
                 m_Document.screenSpaceReflections != update.m_Value.screenSpaceReflections ||
                 m_Document.heightFog != update.m_Value.heightFog ||
-                m_Document.depthOfField != update.m_Value.depthOfField)
+                m_Document.depthOfField != update.m_Value.depthOfField ||
+                m_Document.bloom != update.m_Value.bloom)
             {
                 m_Reason = ViewSettingReason::SubmissionPending;
             }
@@ -1038,6 +1057,12 @@ namespace Physara::Renderer
         candidate.m_Output->scene->depthOfField = state;
     }
 
+    void View::SetPreparedBloom(PreparedViewOutput &candidate, BloomReceipt bloom) const noexcept
+    {
+        assert(candidate.m_Output && candidate.m_Output->scene && !candidate.m_Retained);
+        candidate.m_Output->scene->bloom = bloom;
+    }
+
     // 一次填充当前新代的紧密像素. 声明图只借用该区段, 不转移 arena 所有权.
     bool PreparedViewOutput::PrepareUpload(Core::FrameArena &arena) noexcept
     {
@@ -1212,6 +1237,7 @@ namespace Physara::Renderer
                 if (scene->mode == PreviewMode::PhysicalLighting)
                 {
                     m_RenderedHeightFog = RenderedHeightFog{scene->scene, scene->heightFog, ticket};
+                    m_RenderedBloom = RenderedBloom{scene->scene, scene->bloom, ticket};
                 }
                 if (scene->opaquePath == RequestedOpaquePath())
                 {

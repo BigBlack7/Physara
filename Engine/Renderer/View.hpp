@@ -9,6 +9,7 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -112,6 +113,38 @@ namespace Physara::Renderer
         ShaderPending, ShaderUnavailable, Physical
     };
 
+    /// @brief 每 View 的 Bloom 质量. Low 和 High 选择有界的滤波层级.
+    enum class BloomQuality : std::uint8_t { Off, Low, High };
+
+    inline constexpr double MaxBloomThreshold = std::numeric_limits<float>::max();
+
+    /// @brief 每个 View 独立持有的作者请求. 主 View 随场景文档保存, 关闭时也保留阈值和增益.
+    struct BloomSettings
+    {
+        BloomQuality quality = BloomQuality::Off;
+        double threshold = 1.0; ///< 未预曝光的场景线性 Rec.709 亮度.
+        double intensity = 0.10; ///< 终端合成的无量纲增益.
+
+        bool operator==(const BloomSettings &) const = default;
+    };
+
+    /// @brief 实际颜色的 Bloom 准备及旁路原因. Applied 需有本图的有效合成出口.
+    enum class BloomState : std::uint8_t
+    {
+        Off, ZeroIntensity, Diagnostic, FormatUnavailable, ShaderPending, ShaderUnavailable, AttachmentCapacity,
+        UploadPending, UploadCapacity, Applied
+    };
+
+    /// @brief 匹配该次正常颜色的生效设置. 只有 Applied 随输出交付质量和层数.
+    struct BloomReceipt
+    {
+        BloomState state = BloomState::Off;
+        BloomQuality quality = BloomQuality::Off;
+        std::uint8_t levels = 0;
+
+        [[nodiscard]] bool Applied() const noexcept { return state == BloomState::Applied; }
+    };
+
     /// @brief 区分普通颜色未使用反射的原因与实际完成的历史建立或追踪.
     enum class ReflectionState : std::uint8_t
     {
@@ -164,6 +197,7 @@ namespace Physara::Renderer
         ReflectionQuality screenSpaceReflections = ReflectionQuality::Off;
         HeightFogQuality heightFog = HeightFogQuality::Off;
         DepthOfFieldQuality depthOfField = DepthOfFieldQuality::Off;
+        BloomSettings bloom;
 
         bool operator==(const ViewDocumentRequests &) const = default;
     };
@@ -720,6 +754,7 @@ namespace Physara::Renderer
         HeightFogState heightFog = HeightFogState::Off;
         std::optional<TaaReceipt> taa; ///< 仅在同笔 TAA 颜色与历史对发布后有值.
         DepthOfFieldState depthOfField = DepthOfFieldState::Off; ///< 随实际显示色确认, 不参与时域历史.
+        BloomReceipt bloom; ///< 由本路显示实际消费的镜头 HDR 确认.
     };
 
     /// @brief 最近正常物理结果的雾状态与其成功票据, 独立于当前画面和请求.
@@ -727,6 +762,14 @@ namespace Physara::Renderer
     {
         Scene::SceneId scene;
         HeightFogState state;
+        std::uint64_t submission;
+    };
+
+    /// @brief 最近正常物理颜色的 Bloom 状态. 诊断画面可使用独立票据, 但不覆盖该回执.
+    struct RenderedBloom
+    {
+        Scene::SceneId scene;
+        BloomReceipt bloom;
         std::uint64_t submission;
     };
 
@@ -944,6 +987,9 @@ namespace Physara::Renderer
         /// @brief 查询指定场景最近接受的物理雾状态. 诊断及失败不会替换该记录.
         /// @return 匹配时借用 View 内的回执, 下一次物理颜色发布可替换其内容. 无匹配场景时返回空.
         [[nodiscard]] const RenderedHeightFog *LastHeightFog(Scene::SceneId scene) const noexcept;
+        /// @brief 按生产 Scene 借用最近正常物理颜色的 Bloom 回执. 失配时返回空.
+        /// 后续正常物理颜色可替换此值. 用作当前状态时, 调用方还须匹配当前画面的提交票据.
+        [[nodiscard]] const RenderedBloom *LastBloom(Scene::SceneId scene) const noexcept;
         /// @brief 查询最近一次普通提交的 AO. 按生产 Scene 匹配, 诊断及保留旧图不会更新回执.
         /// @return 空值表示该 Scene 尚无匹配普通回执. 有回执而 settings 为空表示此票据确认了单位可见性.
         [[nodiscard]] std::optional<RenderedAmbientOcclusion> LastRenderedAmbientOcclusion(
@@ -1077,6 +1123,8 @@ namespace Physara::Renderer
                                   const std::optional<HeightFogProduction> &production) const noexcept;
         /// @brief 在核对本图显示生产后记录镜头状态, 由 Publish 与该 View 的颜色一起确认.
         void SetPreparedDepthOfField(PreparedViewOutput &candidate, DepthOfFieldState state) const noexcept;
+        /// @brief 记录同笔显示输入的 Bloom 状态, 由 Publish 按当前请求及票据确认.
+        void SetPreparedBloom(PreparedViewOutput &candidate, BloomReceipt bloom) const noexcept;
         /// @brief 为本轮缺失的可绘输出记录同一原因, 供设置快照与 UI 占位读取.
         /// @note 已接受的显示色和有效设置仍归 View 持有.
         [[nodiscard]] PreparedViewOutput Unavailable(ViewSettingReason reason) noexcept;
@@ -1159,6 +1207,7 @@ namespace Physara::Renderer
         std::optional<ReflectionHistory> m_ReflectionHistory;
         std::optional<TaaHistory> m_TaaHistory;
         std::optional<RenderedHeightFog> m_RenderedHeightFog;
+        std::optional<RenderedBloom> m_RenderedBloom;
         struct LitLayerFrame
         {
             Scene::SceneId scene;

@@ -337,6 +337,13 @@ namespace Physara::Editor::Detail
         {
             mainView["requested"]["depthOfField"] = "physical";
         }
+        const auto &bloom = view.bloom;
+        if (bloom != Renderer::BloomSettings{})
+        {
+            // Off 可与预设参数共存. 只在整组请求等于 v1 缺省值时省略.
+            mainView["requested"]["bloom"] = Json{{"quality", DocumentBloomQualities[std::size_t(bloom.quality)]},
+                {"threshold", bloom.threshold}, {"intensity", bloom.intensity}};
+        }
         CountValues(mainView, remaining);
         append("\n],\"mainView\":");
         append(mainView.dump());

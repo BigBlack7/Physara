@@ -166,6 +166,10 @@ namespace Physara::Shader
         DepthOfFieldDilate,
         DepthOfFieldGather,
         DepthOfFieldComposite,
+        BloomPrefilter,
+        BloomDownsample,
+        BloomUpsample,
+        BloomComposite,
 #define PHYSARA_TAA_MARKED(Name) Name##TaaMarker,
 #include "TaaMarkerPrograms.inc"
 #undef PHYSARA_TAA_MARKED
@@ -272,6 +276,18 @@ namespace Physara::Shader
     [[nodiscard]] constexpr bool IsDepthOfField(ProductShader role) noexcept
     {
         return role >= ProductShader::DepthOfFieldCoc && role <= ProductShader::DepthOfFieldComposite;
+    }
+
+    /// @brief Bloom 全屏产品角色. 四个程序共用同一布局定义.
+    [[nodiscard]] constexpr bool IsBloom(ProductShader role) noexcept
+    {
+        return role >= ProductShader::BloomPrefilter && role <= ProductShader::BloomComposite;
+    }
+
+    /// @brief 重建和合成同时读取自己的源图与更粗一级的颜色.
+    [[nodiscard]] constexpr bool BloomUsesCoarseColor(ProductShader role) noexcept
+    {
+        return role == ProductShader::BloomUpsample || role == ProductShader::BloomComposite;
     }
 
     inline constexpr auto FirstTaaMarker = ProductShader::StaticForwardPhysicalTaaMarker;

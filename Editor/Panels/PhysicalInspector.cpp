@@ -5,16 +5,15 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <numbers>
 #include <span>
-#include <string_view>
 
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 
+#include "ConfirmNumber.hpp"
 #include "Viewport/Viewport.hpp"
 #include "Workspace.hpp"
 
@@ -75,37 +74,6 @@ namespace Physara::Editor::Detail
         return ImGui::Checkbox(label, &value);
     }
 
-    /// @brief 显示当前领域值, 收到 Enter 后将完整草稿解析成 Parsed. 调用方负责字段值域及提交.
-    /// 解析失败写入帧诊断. 需要在窄化前检查范围时, 调用者可选用更宽的解析类型.
-    template <class Display, class Parsed = Display>
-    static std::optional<Parsed> ConfirmNumber(const char *label, std::optional<Display> current,
-                                               WorkspaceFrame &frame, const char *hint = nullptr)
-    {
-        std::array<char, 64> draft{};
-        if (current)
-        {
-            std::to_chars(draft.data(), draft.data() + draft.size() - 1, *current);
-        }
-        constexpr auto flags = Enter | ImGuiInputTextFlags_AutoSelectAll;
-        if (!ImGui::InputTextWithHint(label, current ? nullptr : hint, draft.data(), draft.size(), flags))
-        {
-            return std::nullopt;
-        }
-        const std::string_view number(draft.data());
-        const auto *end = number.data() + number.size();
-        const auto *start = number.data() + (number.starts_with('+') ? 1 : 0);
-        Parsed value{};
-        const auto parsed = std::from_chars(start, end, value);
-        // 满缓冲区可能仅保存粘贴内容的前缀. 需要重新确认较短的数字.
-        if (number.size() == draft.size() - 1 || number.starts_with("+-") ||
-            parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(value))
-        {
-            frame.physicalInputError.emplace(label).Append(" requires one complete finite number.");
-            return std::nullopt;
-        }
-        return value;
-    }
-
     /// @brief 为覆盖的单字段提供还原入口, 并明确当前数值来自源或实例.
     static bool RestoreInherited(const char *label, bool overridden)
     {
@@ -146,7 +114,7 @@ namespace Physara::Editor::Detail
     {
         constexpr auto label = "Thickness (mesh space)";
         constexpr auto field = &Scene::MaterialOverride::thicknessFactor;
-        if (const auto next = ConfirmNumber<float>(label, effective, frame))
+        if (const auto next = ConfirmNumber<float>(label, effective, frame.physicalInputError))
         {
             if (*next < 0.f)
             {
@@ -169,7 +137,7 @@ namespace Physara::Editor::Detail
     {
         constexpr auto label = "Dispersion (20/Abbe)";
         constexpr auto field = &Scene::MaterialOverride::dispersion;
-        if (const auto draft = ConfirmNumber<double>(label, double(effective), frame))
+        if (const auto draft = ConfirmNumber<double>(label, double(effective), frame.physicalInputError))
         {
             const auto next = Asset::NarrowNonnegativeFloat(*draft);
             if (!next)
@@ -203,7 +171,7 @@ namespace Physara::Editor::Detail
         ImGui::PushID(label);
         for (std::size_t channel = 0; channel < channels.size(); ++channel)
         {
-            const auto next = ConfirmNumber<float, double>(channels[channel], effective[channel], frame);
+            const auto next = ConfirmNumber<float, double>(channels[channel], effective[channel], frame.physicalInputError);
             if (!next)
             {
                 continue;
@@ -237,7 +205,7 @@ namespace Physara::Editor::Detail
             frame.physicalEdits.push_back({MaterialEdit{target,
                 MaterialField<Asset::VolumeDistance>{&Scene::MaterialOverride::attenuationDistance, value}}, label});
         };
-        if (const auto meters = ConfirmNumber(label, effective.meters, frame, "Unlimited"))
+        if (const auto meters = ConfirmNumber(label, effective.meters, frame.physicalInputError, "Unlimited"))
         {
             if (*meters > 0.f)
             {
@@ -744,7 +712,7 @@ namespace Physara::Editor::Detail
     static std::optional<double> DrawLightNumber(const char *label, std::optional<double> current,
                                                   WorkspaceFrame &frame)
     {
-        const auto value = ConfirmNumber(label, current, frame, "Unbounded range");
+        const auto value = ConfirmNumber(label, current, frame.physicalInputError, "Unbounded range");
         return value == current ? std::nullopt : value;
     }
 
@@ -876,7 +844,8 @@ namespace Physara::Editor::Detail
         const auto draw = [&](const char *label, double Medium::*field)
         {
             const auto previous = (*current).*field;
-            if (const auto value = ConfirmNumber<double>(label, previous, frame); value && *value != previous)
+            if (const auto value = ConfirmNumber<double>(label, previous, frame.physicalInputError);
+                value && *value != previous)
             {
                 frame.physicalEdits.push_back({HeightFogEdit{scene.Id(), SetField{field, *value}}, label});
             }
@@ -891,7 +860,8 @@ namespace Physara::Editor::Detail
         {
             const auto previous = current->scatterRadiance[channel];
             const auto label = channels[channel];
-            if (const auto value = ConfirmNumber<double>(label, previous, frame); value && *value != previous)
+            if (const auto value = ConfirmNumber<double>(label, previous, frame.physicalInputError);
+                value && *value != previous)
             {
                 auto scatter = current->scatterRadiance;
                 scatter[channel] = *value;

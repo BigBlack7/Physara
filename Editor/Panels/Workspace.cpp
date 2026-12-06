@@ -9,6 +9,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "ConfirmNumber.hpp"
 #include "ImGui/UiTextures.hpp"
 #include "PhysicalInspector.hpp"
 #include "Session/ActionRouter.hpp"
@@ -1044,6 +1045,90 @@ namespace Physara::Editor::Detail
         }
     }
 
+    /// @brief 作者设置依次收集为同一条意图. 有效状态只跟随匹配画面, 旧正常票据可单独回看.
+    static void DrawBloom(const Renderer::View &view, const Scene::Scene *scene, bool allowEdits, WorkspaceFrame &frame)
+    {
+        using namespace Renderer;
+        constexpr const char *qualities[]{"Off", "Low", "High"};
+        constexpr const char *reasons[]{"Off", "Zero gain", "Physical Lighting only", "HDR format unavailable",
+            "Waiting for Bloom programs", "Bloom program unavailable", "View attachment budget exceeded",
+            "Waiting for upload capacity", "Upload budget exceeded"};
+        static_assert(std::size(qualities) == std::size_t(BloomQuality::High) + 1);
+        static_assert(std::size(reasons) == std::size_t(BloomState::Applied));
+
+        const auto &previous = view.DocumentRequests().bloom;
+        auto settings = previous;
+        int quality = static_cast<int>(settings.quality);
+        const auto sceneId = scene ? scene->Id() : Scene::SceneId{};
+        // 切换文档时淘汰旧文档的输入草稿. 主 View 在本窗口内有稳定身份.
+        ImGui::PushID(static_cast<int>(sceneId.generation));
+        ImGui::PushID(static_cast<int>(sceneId.generation >> 32));
+        ImGui::BeginDisabled(!allowEdits || !scene);
+        if (ImGui::Combo("Bloom quality", &quality, qualities, IM_ARRAYSIZE(qualities)))
+        {
+            settings.quality = static_cast<BloomQuality>(quality);
+        }
+        std::optional<Core::BoundedText> inputError;
+        if (const auto value = ConfirmNumber<double>("Bloom threshold (scene-linear)", previous.threshold, inputError))
+        {
+            settings.threshold = *value;
+        }
+        if (const auto value = ConfirmNumber<double>("Bloom gain (linear)", previous.intensity, inputError))
+        {
+            settings.intensity = *value;
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+        ImGui::PopID();
+        if (inputError)
+        {
+            frame.physicalInputError = std::move(inputError);
+        }
+        else if (scene && settings != previous)
+        {
+            frame.bloom = BloomIntent{sceneId, view.Id(), settings};
+        }
+        if (!scene)
+        {
+            return;
+        }
+        const auto reason = view.Settings().reason;
+        const auto *current = view.CurrentScenePreview(*scene);
+        const auto *last = view.LastBloom(sceneId);
+        const bool diagnostic = (current && (current->mode != PreviewMode::PhysicalLighting ||
+            current->directionalCascades || current->localShadow)) ||
+            (view.HasAcceptedTestPattern() && reason == ViewSettingReason::None);
+        const bool matches = current && last && current->submission == last->submission && !diagnostic;
+        if (diagnostic)
+        {
+            ImGui::TextUnformatted("Effective Bloom: diagnostic bypass");
+        }
+        else if (!matches)
+        {
+            ImGui::TextWrapped("Bloom preparation: %s", reason == ViewSettingReason::None ?
+                "Awaiting matching view output" : ViewStatus(reason));
+        }
+        if (last)
+        {
+            const auto &bloom = last->bloom;
+            const auto *label = matches ? "Effective Bloom" : "Previous accepted Bloom";
+            const auto ticket = static_cast<unsigned long long>(last->submission);
+            if (bloom.Applied())
+            {
+                ImGui::Text("%s: %s, %u levels (ticket %llu)", label,
+                    qualities[std::size_t(bloom.quality)], static_cast<unsigned>(bloom.levels), ticket);
+            }
+            else
+            {
+                ImGui::TextWrapped("%s: %s (ticket %llu)", label, reasons[std::size_t(bloom.state)], ticket);
+            }
+        }
+        else if (!diagnostic)
+        {
+            ImGui::TextUnformatted("Effective Bloom: unconfirmed");
+        }
+    }
+
     // 用 View 的请求比例初始化控件, 由 ImGui 的交互状态产生下一轮比例意图.
     static void DrawViewSettings(const Renderer::ViewSettings &view, bool allowEdits, WorkspaceFrame &frame)
     {
@@ -1598,6 +1683,7 @@ namespace Physara::Editor::Detail
                         DrawViewSettings(settings, allowEdits, frame);
                         DrawHeightFog(*state.view, state.scene, allowEdits, frame);
                         DrawDepthOfField(*state.view, state.scene, allowEdits, frame);
+                        DrawBloom(*state.view, state.scene, allowEdits, frame);
                         DrawViewShadows(state, acceptedPreview, allowEdits, frame);
                         DrawContactShadows(*state.view, state.scene, allowEdits, frame);
                         drawEditError();

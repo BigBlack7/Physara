@@ -20,7 +20,7 @@
 /// 显式表面请求先写核心 MRT, 再按辅助覆盖更新 G1, G3 和 D32. Deferred 从这些最终版本着色,
 /// 与 Forward+ 共用本 View 的 Froxel 上传. 薄壁与体积读取天空后的独立背景, 体积另读透明前 D32.
 /// 两类折射 Draw 按入口几何写入同一后段深度. 排序混合用它测试遮挡, 高度雾用它定位代表面.
-/// 透明后工作色依次经过所需的雾, TAA 和景深. TAA 历史与显示变换读取各自阶段的 HDR.
+/// 透明后工作色依次经过有效的雾, TAA, 景深与 Bloom. 历史和显示变换读取各自阶段的 HDR.
 /// SSR 在天空完成处截取历史. 其追踪和 Gaussian 使用当前图的局部栅格, 受光在透明合成前读取结果.
 
 namespace Physara::Renderer
@@ -247,6 +247,8 @@ namespace Physara::Renderer
         view.heightFogState = HeightFogState::Off;
         view.depthOfFieldControls.reset();
         view.depthOfFieldState = DepthOfFieldState::Off;
+        view.bloomPlan.reset();
+        view.bloom = {};
         view.taaSample.reset();
         view.taaHistory.reset();
         view.reflectionReceipt = {};
@@ -640,7 +642,7 @@ namespace Physara::Renderer
     std::size_t ForwardFrame::GraphStorageBytes(const std::array<bool, ForwardViewCount> &selected,
         const PreparedSurfacePreview *preview, const std::array<bool, ForwardViewCount> &skipAo,
         const std::array<bool, ForwardViewCount> &skipContact,
-        const std::array<bool, ForwardViewCount> &skipReflection) const noexcept
+        const std::array<bool, ForwardViewCount> &skipReflection, const BloomFallbacks &bloomFallback) const noexcept
     {
         assert(m_Data);
         // 只给本图的上传回调和 Pass 描述预留. 合并页的写入不会多于所选行数, 载荷字节另由帧槽持有.
@@ -706,9 +708,15 @@ namespace Physara::Renderer
             {
                 bytes += 3 * 1024; // HDR/标记出口, 解析常量及配对资源导入.
             }
-            if (DepthOfFieldForGraph(view, useAo, useContact, reflection, trace) == DepthOfFieldState::Physical)
+            const auto lens = LensEffectsForGraph(view, useAo, useContact, reflection, trace,
+                                                   index == 0 ? preview : nullptr, bloomFallback[index]);
+            if (lens.depthOfField == DepthOfFieldState::Physical)
             {
                 bytes += PostProcess::DepthOfFieldPhases.size() * 2048 + 1024; // 有界多附件 Pass 和一次常量上传.
+            }
+            if (lens.bloom.Applied())
+            {
+                bytes += std::size_t(lens.bloom.levels) * (2 * 1024 + 256); // 每级两项全屏工作及一笔常量上传.
             }
             if (view.needs.refractionBackground)
             {
@@ -965,12 +973,14 @@ namespace Physara::Renderer
         return result;
     }
 
-    /// @brief 核算已校验尺寸上的单路附件预算. 有实际折射批次时计入其完整 D32 与可见矩形 mip 链.
+    /// @brief 核算已校验尺寸上的单路附件预算. 背景 mip 链和折射额外写入的 D32 分别按需求计费.
     static std::optional<ForwardFailure> CheckAttachmentBytes(ViewExtent render, ViewExtent output,
         DisplaySettings display, bool resample, ViewResourceNeeds needs, bool surfacePreview,
-        std::optional<ViewExtent> refractionSource = std::nullopt, ViewExtent hierarchySource = {},
+        std::optional<ViewExtent> refractionSource = std::nullopt, bool refractionDepth = false,
+        ViewExtent hierarchySource = {},
         std::optional<ViewExtent> aoWorkExtent = std::nullopt, bool useContact = false,
-        std::size_t reflectionBytes = 0, bool useFog = false, bool reactiveTaa = false, std::uint64_t dofBytes = 0) noexcept
+        std::size_t reflectionBytes = 0, bool useFog = false, bool reactiveTaa = false,
+        std::uint64_t dofBytes = 0, std::uint64_t bloomBytes = 0) noexcept
     {
         // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
         std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
@@ -1052,7 +1062,7 @@ namespace Physara::Renderer
         if (refractionSource)
         {
             assert(refractionSource->width <= render.width && refractionSource->height <= render.height);
-            auto extraBytes = renderPixels * 4;
+            auto extraBytes = refractionDepth ? renderPixels * 4 : 0;
             for (std::uint32_t level = 0; level < Detail::RefractionMipCount(*refractionSource); ++level)
             {
                 const auto width = std::max(1u, refractionSource->width >> level);
@@ -1062,7 +1072,8 @@ namespace Physara::Renderer
             if (extraBytes > remaining)
             {
                 return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
-                    Core::BoundedText("Refraction background and depth exceed the view attachment byte budget")};
+                    Core::BoundedText(refractionDepth ? "Refraction background and depth exceed the view attachment byte budget" :
+                        "Refraction background exceeds the view attachment byte budget")};
             }
             remaining -= extraBytes;
         }
@@ -1081,6 +1092,12 @@ namespace Physara::Renderer
         {
             return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
                 Core::BoundedText("Depth of field exceeds the view attachment byte budget")};
+        }
+        remaining -= static_cast<std::size_t>(dofBytes);
+        if (bloomBytes > remaining)
+        {
+            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                Core::BoundedText("Bloom exceeds the view attachment byte budget")};
         }
         return std::nullopt;
     }
@@ -1170,8 +1187,9 @@ namespace Physara::Renderer
     std::optional<ForwardFailure> ForwardRenderer::CheckPreparedAttachmentBytes(const Detail::ForwardFrameData &data,
         const ViewLayouts &layouts, ViewResourceNeeds needs, DisplaySettings display, AttachmentEffects effects) noexcept
     {
-        const auto background = data.refraction.batches.empty() ? std::nullopt :
-            std::optional{data.source.layout.rect.extent};
+        const bool refractionDepth = !data.refraction.batches.empty();
+        const auto background = refractionDepth || effects.explicitRefractionBackground ?
+            std::optional{data.source.layout.rect.extent} : std::nullopt;
         assert((!effects.ambientOcclusion || data.aoPlan) && (!effects.contactShadows || data.contactPlan));
         const auto aoWork = effects.ambientOcclusion ? std::optional{data.aoPlan->workExtent} : std::nullopt;
         const bool reactiveTaa = data.taaSample && (!data.refraction.batches.empty() || !data.blend.batches.empty());
@@ -1180,7 +1198,7 @@ namespace Physara::Renderer
             effects.contactShadows || effects.reflectionTrace);
         needs.screen.ssrEligibility |= effects.reflectionTrace;
         if (!background && !effects.surfacePreview && !needs.screen.highestMip &&
-            !effects.reflectionCapture && !effects.heightFog && !reactiveTaa && !effects.depthOfField)
+            !effects.reflectionCapture && !effects.heightFog && !reactiveTaa && !effects.depthOfField && !effects.bloom)
         {
             return std::nullopt;
         }
@@ -1201,9 +1219,10 @@ namespace Physara::Renderer
             }
         }
         return CheckAttachmentBytes(layouts.render.outputExtent, layouts.display.outputExtent, display,
-            layouts.render != layouts.display, needs, effects.surfacePreview, background, data.source.layout.rect.extent,
-            aoWork, effects.contactShadows, reflectionBytes, effects.heightFog, reactiveTaa,
-            effects.depthOfField ? PostProcess::DepthOfFieldAttachmentBytes(layouts.render) : 0);
+            layouts.render != layouts.display, needs, effects.surfacePreview, background, refractionDepth,
+            data.source.layout.rect.extent, aoWork, effects.contactShadows, reflectionBytes, effects.heightFog, reactiveTaa,
+            effects.depthOfField ? PostProcess::DepthOfFieldAttachmentBytes(layouts.render) : 0,
+            effects.bloom ? data.bloomPlan->AttachmentBytes() : 0);
     }
 
     DepthOfFieldState ForwardFrame::DepthOfFieldForGraph(const Detail::ForwardFrameData &view,
@@ -1220,6 +1239,47 @@ namespace Physara::Renderer
                 .contactShadows = contact, .reflectionCapture = reflectionCapture, .reflectionTrace = reflectionTrace,
                 .depthOfField = true});
         return issue ? DepthOfFieldState::AttachmentCapacity : DepthOfFieldState::Physical;
+    }
+
+    ForwardFrame::LensEffects ForwardFrame::LensEffectsForGraph(const Detail::ForwardFrameData &view,
+        bool ao, bool contact, bool reflectionCapture, bool reflectionTrace, const PreparedSurfacePreview *preview,
+        std::optional<BloomState> bloomFallback) noexcept
+    {
+        const auto depthOfField = DepthOfFieldForGraph(view, ao, contact, reflectionCapture, reflectionTrace);
+        if (!view.bloom.Applied())
+        {
+            return {depthOfField, view.bloom};
+        }
+        if (bloomFallback)
+        {
+            return {depthOfField, {*bloomFallback}};
+        }
+        auto needs = view.needs;
+        if (preview)
+        {
+            needs.screen.surface |= preview->NeedsSurface();
+            if (const auto mip = preview->HierarchyMip())
+            {
+                needs.screen.highestMip = std::max(needs.screen.highestMip.value_or(0), *mip);
+            }
+        }
+        ForwardRenderer::AttachmentEffects effects{.heightFog = view.heightFogControls.has_value(),
+            .surfacePreview = preview != nullptr, .ambientOcclusion = ao, .contactShadows = contact,
+            .reflectionCapture = reflectionCapture, .reflectionTrace = reflectionTrace,
+            .depthOfField = depthOfField == DepthOfFieldState::Physical, .bloom = true};
+        if (ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(), needs, view.displaySettings, effects))
+        {
+            return {depthOfField, {BloomState::AttachmentCapacity}};
+        }
+        if (view.needs.refractionBackground && view.refraction.batches.empty())
+        {
+            // 独立背景可以在编译时裁掉. 只记录有存活读者时是否必须让出 Bloom, 保留本路原 D32.
+            effects.explicitRefractionBackground = true;
+            const auto issue = ForwardRenderer::CheckPreparedAttachmentBytes(
+                view, view.display.Layouts(), needs, view.displaySettings, effects);
+            return {depthOfField, view.bloom, issue.has_value()};
+        }
+        return {depthOfField, view.bloom};
     }
 
     /// @brief 同一槽内有任一路为待写的共享 LUT 保留额度.
@@ -1397,6 +1457,41 @@ namespace Physara::Renderer
         }
         device.shaderDemand.Add(HeightFogPipeline, false);
         return ShaderPending;
+    }
+
+    /// @brief 为可用的 HDR 颜色登记本布局所需的可选程序, 等待时仍可交付原显示计划.
+    static BloomReceipt PlanBloom(Detail::ForwardDevice &device, Detail::ForwardFrameData &data,
+                                  const PreparedView &view, DisplaySettings display)
+    {
+        using enum BloomState;
+        if (view.requestedBloom.quality == BloomQuality::Off)
+        {
+            return {Off};
+        }
+        if (view.requestedBloom.intensity == 0.0)
+        {
+            return {ZeroIntensity};
+        }
+        if (display.profile != DisplayProfile::AcesSdr || data.needs.surfaceOnly)
+        {
+            return {Diagnostic};
+        }
+        using RHI::FormatSupport;
+        const auto uses = FormatSupport::Texture | FormatSupport::RenderTarget | FormatSupport::ShaderLoad;
+        if ((device.device.QueryFormatSupport(PostProcess::BloomFormat) & uses) != uses)
+        {
+            return {FormatUnavailable};
+        }
+        data.bloomPlan = PostProcess::PrepareBloom(data.source.layout, view.requestedBloom,
+                                                  data.source.camera.exposure.preExposure);
+        for (const auto role : PostProcess::BloomPrograms)
+        {
+            if (data.bloomPlan->Uses(role))
+            {
+                device.shaderDemand.Add({role, 0}, false);
+            }
+        }
+        return {ShaderPending};
     }
 
     /// @brief 只为可生产镜头图的 View 登记可选程序. 不可用时仍可准备原显示计划.
@@ -1578,6 +1673,7 @@ namespace Physara::Renderer
         }
         data.heightFogState = PlanHeightFog(*m_Resources, data, view, display);
         data.depthOfFieldState = PlanDepthOfField(*m_Resources, data, view, display);
+        data.bloom = PlanBloom(*m_Resources, data, view, display);
         if (protectEffectiveResources)
         {
             const auto demand = Detail::OpaqueRequirements(*m_Resources, data, view,
@@ -1756,6 +1852,24 @@ namespace Physara::Renderer
         return Physical;
     }
 
+    /// @brief 同一冻结程序代必须能完成本布局的全部 Bloom 阶段, 否则以具体原因旁路.
+    static BloomReceipt FinishBloom(const Detail::ForwardDevice &device, const PostProcess::BloomPlan &plan,
+                                    BloomQuality quality) noexcept
+    {
+        for (const auto role : PostProcess::BloomPrograms)
+        {
+            const Detail::ShaderPipelineRequest key{role, 0};
+            if (plan.Uses(role) && !device.activeShaders->programs.FindPipeline(key))
+            {
+                const auto issue = device.CheckSwitchShader(key);
+                assert(issue);
+                return {issue->reason == ViewSettingReason::ShaderPending ?
+                    BloomState::ShaderPending : BloomState::ShaderUnavailable};
+            }
+        }
+        return {BloomState::Applied, quality, plan.levels};
+    }
+
     std::optional<ForwardFailure> ForwardRenderer::FinishView(ForwardFrame &frame, const PreparedView &view,
         std::size_t index, const GraphBufferSupport &buffers)
     try
@@ -1851,6 +1965,10 @@ namespace Physara::Renderer
             {
                 data.depthOfFieldControls.reset();
             }
+        }
+        if (data.bloomPlan)
+        {
+            data.bloom = FinishBloom(*m_Resources, *data.bloomPlan, view.requestedBloom.quality);
         }
         if (!data.needs.surfaceOnly)
         {
@@ -2871,7 +2989,7 @@ namespace Physara::Renderer
             TextureId source, destination;
             RHI::TextureSlice sourceRegion;
         };
-        static_cast<void>(TakeGraph(graph.AddPass<RefractionBackgroundCopy>("Copy refraction background",
+        const auto basePass = TakeGraph(graph.AddPass<RefractionBackgroundCopy>("Copy refraction background",
             [&](PassBuilder &builder, RefractionBackgroundCopy &data)
             {
                 color = builder.Write(color, GraphUsage::CopyDestination, {.coverage = WriteCoverage::Full}, BaseMip);
@@ -2887,7 +3005,7 @@ namespace Physara::Renderer
                     commands.CopyTexture(destination, {}, source, data.sourceRegion);
                 }
                 return std::nullopt;
-            })));
+            }));
         // 两个 Pass 分别定义基础级和其余级. 只读 mip 0 的消费者可以单独保留复制.
         if (mipCount > 1)
         {
@@ -2921,7 +3039,7 @@ namespace Physara::Renderer
                     return std::nullopt;
                 })));
         }
-        return {color.AsReadOnly(), rect, mipCount};
+        return {color.AsReadOnly(), rect, mipCount, basePass};
     }
 
     /// @brief 以核心材质批次绘制同一份四附件快照, 深度与资格位显式初始化以支持池内存复用.
@@ -3505,12 +3623,13 @@ namespace Physara::Renderer
                                      std::vector<GraphUpload> &uploads, const Detail::ForwardFrameData &frame,
         TextureId lut, const Detail::FroxelGraphInputs *froxels, const Detail::ForwardShaderGeneration &shaders,
         const PreparedSurfacePreview *preview, bool useAo, bool useContact, bool skipReflection, bool trace,
-        DepthOfFieldState depthOfField)
+        DepthOfFieldState depthOfField, BloomReceipt bloom)
     {
         const auto extent = frame.source.layout.outputExtent;
         const auto firstPass = graph.Passes().size();
         ForwardOutput output;
         output.source = frame.source;
+        output.bloom = bloom;
         const auto &programs = shaders.programs;
         output.reflections = frame.reflectionReceipt;
         if (skipReflection)
@@ -3644,11 +3763,31 @@ namespace Physara::Renderer
             output.displayHdr = dof.color;
             output.depthOfFieldPass = dof.pass;
         }
+        if (bloom.Applied())
+        {
+            // 上游镜头和历史仍保有自己的版本. 只有显示端沿用本次 Bloom 合成.
+            PostProcess::BloomPipelines pipelines{};
+            for (std::size_t index = 0; index < pipelines.size(); ++index)
+            {
+                const auto role = PostProcess::BloomPrograms[index];
+                if (frame.bloomPlan->Uses(role))
+                {
+                    pipelines[index] = programs.FindPipeline({role, 0}).Get();
+                }
+            }
+            const auto result = TakeGraph(PostProcess::DeclareBloom(graph, uploads, output.displayHdr,
+                                                                   *frame.bloomPlan, pipelines));
+            output.displayHdr = result.color;
+            output.bloomPass = result.pass;
+        }
         output.displayColor = TakeGraph(frame.display.Declare(graph, uploads, output.displayHdr,
                                                               frame.display.UsesLut() ? lut : TextureId{}));
         for (auto &entry : std::span(uploads).subspan(first))
         {
-            entry.source = GraphUploadSource::ForwardView;
+            if (entry.source == GraphUploadSource::Other)
+            {
+                entry.source = GraphUploadSource::ForwardView;
+            }
         }
         output.firstPass = graph.Passes()[firstPass].id;
         output.lastPass = graph.Passes().back().id;
@@ -3658,7 +3797,7 @@ namespace Physara::Renderer
     GraphResult<ForwardGraph> ForwardFrame::Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
         const std::array<bool, ForwardViewCount> &selected, const PreparedSurfacePreview *preview,
         const std::array<bool, ForwardViewCount> &skipAo, const std::array<bool, ForwardViewCount> &skipContact,
-        const std::array<bool, ForwardViewCount> &skipReflection)
+        const std::array<bool, ForwardViewCount> &skipReflection, const BloomFallbacks &bloomFallback)
     try
     {
         assert(m_Data && !m_Data->uploads.sealed);
@@ -3696,10 +3835,12 @@ namespace Physara::Renderer
                 const bool contact = view.contactPlan && !skipContact[index];
                 const bool capture = !skipReflection[index] && RequestsReflectionCapture(index);
                 const bool trace = capture && TracesReflections(index, ao, contact);
-                const auto depthOfField = DepthOfFieldForGraph(view, ao, contact, capture, trace);
+                const auto lens = LensEffectsForGraph(view, ao, contact, capture, trace,
+                                                       index == 0 ? preview : nullptr, bloomFallback[index]);
                 output.views[index] = DeclareView(graph, versions, uploads, view, lut, froxels ? &*froxels : nullptr,
                     *m_Data->shaders, index == 0 ? preview : nullptr, ao, contact, skipReflection[index], trace,
-                    depthOfField);
+                    lens.depthOfField, lens.bloom);
+                output.views[index]->bloomExceedsBudgetWithBackground = lens.bloomExceedsBudgetWithBackground;
             }
         }
         return output;
@@ -3715,6 +3856,21 @@ namespace Physara::Renderer
         // 合并页的连续字节专供旧图回调借用. 保留原始逐项载荷, 下次 Declare 会重建合并页和图内版本.
         m_Data->uploads.merged.clear();
         m_Data->uploads.sealed = false;
+    }
+
+    bool ForwardOutput::BloomExceedsAttachmentBudget(std::span<const PlannedGraphPass> livePasses) const noexcept
+    {
+        if (!bloomExceedsBudgetWithBackground)
+        {
+            return false;
+        }
+        assert(refractionBackground);
+        const auto isLive = [livePasses](PassId pass)
+        {
+            return std::ranges::find(livePasses, pass, &PlannedGraphPass::id) != livePasses.end();
+        };
+        // 所有高 mip 都读取基础级. 任一背景读取或导出存活时, 基础级复制必然也存活.
+        return isLive(bloomPass) && isLive(refractionBackground->basePass);
     }
 
     ViewId ForwardGraph::PassOwner(PassId pass) const noexcept

@@ -47,8 +47,8 @@ namespace Physara::Renderer::Detail
     inline constexpr std::size_t SurfacePreviewPipelineBase = DeferredPipelineBase + DeferredLightingCount;
     inline constexpr std::size_t SurfacePreviewRoleCount = 2;
     inline constexpr std::size_t ScreenImagePipelineBase = SurfacePreviewPipelineBase + SurfacePreviewRoleCount;
-    // 从深度层级到景深合成的全屏角色按产品枚举连续占槽, 后续透明标记角色使用几何配方.
-    inline constexpr auto LastScreenImageRole = Shader::ProductShader::DepthOfFieldComposite;
+    // 从深度层级到 Bloom 合成的全屏角色按产品枚举连续占槽, 后续透明标记角色使用几何配方.
+    inline constexpr auto LastScreenImageRole = Shader::ProductShader::BloomComposite;
     inline constexpr std::size_t ScreenImageRoleCount =
         std::size_t(LastScreenImageRole) - std::size_t(Shader::ProductShader::ScreenDepthBase) + 1;
     inline constexpr std::uint32_t ScreenAoControlSlot = 1;

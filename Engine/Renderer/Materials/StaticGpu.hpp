@@ -19,6 +19,7 @@
 #include "../Paths/ScreenInputs.hpp"
 #include "../Lighting/EnvironmentCache.hpp"
 #include "../Lighting/FroxelGpu.hpp"
+#include "../PostProcess/Bloom.hpp"
 #include "../PostProcess/Display.hpp"
 #include "../PostProcess/HeightFog.hpp"
 #include "../PostProcess/DepthOfField.hpp"
@@ -676,6 +677,8 @@ namespace Physara::Renderer::Detail
         // 准入图的上传回调借用该槽直至录制结束.
         std::optional<PostProcess::DepthOfFieldControls> depthOfFieldControls;
         DepthOfFieldState depthOfFieldState = DepthOfFieldState::Off;
+        std::optional<PostProcess::BloomPlan> bloomPlan; ///< 层级与常量随帧槽保留, 用于预算和实际图声明.
+        BloomReceipt bloom; ///< 等待、准备失败或完整就绪, 图尝试再决定附件准入.
         DisplaySettings displaySettings; ///< 已绑定的显示设置, 供本槽各次构图核算实际附件.
         std::optional<std::uint8_t> taaSample; ///< 非空表示本路正常颜色以 TAA 光栅采样.
         ViewHistoryInputs taaInputs; ///< 有 taaSample 时冻结. 图重试沿用同一相机, 布局和静态内容版本.

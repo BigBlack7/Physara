@@ -9,6 +9,7 @@
 #include <limits>
 #include <span>
 
+#include <Bloom/Data.hpp>
 #include <DisplayPost/Data.hpp>
 #include <ForwardDisplay/Data.hpp>
 #include <ForwardSky/Data.hpp>
@@ -696,6 +697,15 @@ namespace Physara::Renderer::Detail
         const auto inputs = ScreenImageInputs(role);
         std::array<std::string_view, 10> names{};
         std::size_t size = 0;
+        if (Shader::IsBloom(role))
+        {
+            names[size++] = "bloomControls";
+            names[size++] = "sourceColor";
+            if (Shader::BloomUsesCoarseColor(role))
+            {
+                names[size++] = "coarseColor";
+            }
+        }
         if (inputs.controls)
         {
             names[size++] = "screenControls";
@@ -748,7 +758,8 @@ namespace Physara::Renderer::Detail
             for (const auto &resource : module.resources)
             {
                 const auto kind = resource.name == "screenFlags" ? Kind::Texture2DUInt :
-                    (resource.name == "screenControls" || resource.name == "aoControls" ||
+                    (resource.name == "bloomControls" || resource.name == "screenControls" ||
+                     resource.name == "aoControls" ||
                      resource.name == "contactControls" || resource.name == "reflectionControls") ?
                         Kind::ConstantBuffer : Kind::Texture2D;
                 if (resource.set != 0 || resource.kind != kind)
@@ -972,6 +983,10 @@ namespace Physara::Renderer::Detail
         if (Shader::IsDepthOfField(role))
         {
             return Generated::DepthOfField::AbiHash;
+        }
+        if (Shader::IsBloom(role))
+        {
+            return Generated::Bloom::AbiHash;
         }
         if (IsScreenImage(role))
         {

@@ -86,7 +86,7 @@
 <a id="dev-d15"></a>
 ## D15 · 完成时域、镜头和显示链
 
-**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 至 [D15-T04](#d15-t04) 已验收并归档，当前工作包为 [D15-T05](#d15-t05)。
+**性质：** 基线。**入口：** [D14 阶段出口](#d14-exit) 已于 2026-12-03 通过。[D15-T01](#d15-t01) 至 [D15-T05](#d15-t05) 已验收并归档，当前工作包为 [D15-T06](#d15-t06)。
 
 **阶段目标：** 把 HDR 合成、基础高度雾、TAA、物理 DoF、Bloom 和完整显示设置组织为唯一后处理链。
 
@@ -154,11 +154,11 @@
 
 **职责位置：** Renderer/PostProcess、Shaders/PostProcess、Editor/Panels。**前置：** [D15-T03](#d15-t03)。**架构依据：** [9.3](../Architecture.md#lens-effects)、[9.4](../Architecture.md#display-output)。
 
-当前工作包，待 OpenSpec 提案。
+已于 2026-12-06 验收并归档。 [变更提案](../../openspec/changes/archive/2026-12-06-add-hdr-bloom/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-06-add-hdr-bloom/tasks.md#final-verification) · [规格同步与归档](../../openspec/changes/archive/2026-12-06-add-hdr-bloom/tasks.md#archive-closeout)
 
-- [ ] 实现多尺度 downsample/upsample/compose 与质量等级，明确 threshold 的绝对/预曝光域及强度含义。
-- [ ] 把 Bloom 放在正确镜头链位置，不创建 Light、不重复影响表面光照，不把发光材质自动当面积光源。
-- [ ] 验证曝光改变、HDR 高亮、emissive_strength、奇数尺寸和关闭效果，测量资源/带宽成本。
+- [x] 实现多尺度 downsample/upsample/compose 与质量等级，明确 threshold 的绝对/预曝光域及强度含义。
+- [x] 把 Bloom 放在正确镜头链位置，不创建 Light、不重复影响表面光照，不把发光材质自动当面积光源。
+- [x] 验证曝光改变、HDR 高亮、emissive_strength、奇数尺寸和关闭效果，测量资源/带宽成本。
 
 **完成条件：** Bloom 的曝光与历史顺序正确，效果开关不会改变核心 PBR 物理输入。
 

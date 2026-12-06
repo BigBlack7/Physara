@@ -7,6 +7,7 @@
 #include <new>
 #include <utility>
 
+#include <Bloom/Bindings.hpp>
 #include <DepthOfField/Bindings.hpp>
 #include <ForwardSky/Bindings.hpp>
 #include <GraphicsShaderBindings.hpp>
@@ -1022,18 +1023,26 @@ namespace Physara::Renderer::Detail
         namespace FogAbi = Shader::Generated::HeightFog;
         namespace TaaAbi = Shader::Generated::Taa;
         namespace DofAbi = Shader::Generated::DepthOfField;
+        namespace BloomAbi = Shader::Generated::Bloom;
         const bool fog = key.role == ProductShader::HeightFog;
         const bool taa = Shader::IsTaaResolve(key.role);
+        const bool bloom = Shader::IsBloom(key.role);
         const auto *dof = Shader::IsDepthOfField(key.role) ? &PostProcess::DepthOfFieldPhaseFor(key.role) : nullptr;
         auto shaders = LoadProgram(owner.device, key.role, ScreenPackage(owner.packagePaths, key.role), packages,
-                                   dof ? DofAbi::AbiHash : taa ? TaaAbi::AbiHash : fog ? FogAbi::AbiHash : Abi::AbiHash);
-        // 各效果从自己的生成接口取布局. TAA 按历史和透明角色选槽, 景深按本级配方选槽和输出格式.
-        auto declarations = dof ? DofAbi::MakeBindingLayouts() : taa ? TaaAbi::MakeBindingLayouts() :
-            fog ? FogAbi::MakeBindingLayouts() : Abi::MakeBindingLayouts();
+            bloom ? BloomAbi::AbiHash : dof ? DofAbi::AbiHash :
+            taa ? TaaAbi::AbiHash : fog ? FogAbi::AbiHash : Abi::AbiHash);
+        // 各效果从自己的生成接口取布局. 景深按阶段选择附件, Bloom 的粗层绑定只用于重建和合成.
+        auto declarations = bloom ? BloomAbi::MakeBindingLayouts() : dof ? DofAbi::MakeBindingLayouts() :
+            taa ? TaaAbi::MakeBindingLayouts() : fog ? FogAbi::MakeBindingLayouts() : Abi::MakeBindingLayouts();
         auto &bindings = declarations.front();
         const auto inputs = ScreenImageInputs(key.role);
-        std::erase_if(bindings.bindings, [inputs, dof, taa, role = key.role](const auto &item)
+        std::erase_if(bindings.bindings, [inputs, dof, taa, bloom, role = key.role](const auto &item)
         {
+            if (bloom)
+            {
+                return item.type == RHI::ResourceType::Texture_SRV && item.slot == 1 &&
+                    !Shader::BloomUsesCoarseColor(role);
+            }
             if (dof)
             {
                 return item.type == RHI::ResourceType::Texture_SRV && !dof->Reads(item.slot);
@@ -1086,6 +1095,10 @@ namespace Physara::Renderer::Detail
                     target.AddColorFormat(attachment.format);
                 }
             }
+        }
+        else if (bloom)
+        {
+            target.AddColorFormat(PostProcess::BloomFormat);
         }
         else
         {

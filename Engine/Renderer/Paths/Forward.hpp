@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 
 #include <Shader/Reload.hpp>
 
@@ -21,6 +22,10 @@ namespace Physara::Renderer
     inline constexpr std::size_t ForwardBufferLimit = 64 * 1024 * 1024;
     /// @brief 本配置的工作集位置 0 供主视口, 位置 1 供显式离屏出口. View 身份随各自的请求传入.
     inline constexpr std::size_t ForwardViewCount = 2;
+
+    /// @brief 同一轮重组中逐路记录附件或上传容量的旁路原因. 空值沿用该路冻结的准备计划.
+    /// 已撤去的分支保留原因, 上游效果或入图的 View 组合改变后再重新准入.
+    using BloomFallbacks = std::array<std::optional<BloomState>, ForwardViewCount>;
 
     /// @brief 当前配置的程序包路径, 由 Runtime 按实际 exe 定位. 物理变体按需加载.
     struct ForwardPackagePaths
@@ -189,6 +194,7 @@ namespace Physara::Renderer
         TextureId color;
         ViewImageRect sourceRect; ///< 源渲染画布上的半开矩形. 背景纹理自身从 (0, 0) 开始.
         std::uint32_t mipCount; ///< 包含基础级及末端的 1x1.
+        PassId basePass; ///< 所有背景 mip 的共同生产前驱, 供物理规划前核对背景活性.
     };
 
     /// @brief 同一 View 透明后, 高度雾前的工作色与代表性 Reverse-Z 深度, 两者按 source 的渲染栅格配对.
@@ -229,8 +235,11 @@ namespace Physara::Renderer
         PassId taaPass;
         std::optional<TaaHistory> taaCapture; ///< 当前 TAA 的元数据, Runtime 从三个匹配出口完成配对.
         DepthOfFieldState depthOfFieldState = DepthOfFieldState::Off;
-        PassId depthOfFieldPass; ///< 有效时写出显示实际读取的镜头 HDR.
-        TextureId displayHdr; ///< 显示变换的实际只读输入, 景深旁路时取 taaHdr 或 preTemporalHdr.
+        PassId depthOfFieldPass; ///< 有效时写出景深 HDR, 可作为 Bloom 输入.
+        BloomReceipt bloom;
+        PassId bloomPass; ///< 本路实际写出 Bloom 合成色的末级. 旁路时为空.
+        bool bloomExceedsBudgetWithBackground = false; ///< 无折射 Draw 时, 附件余额取决于显式背景是否存活.
+        TextureId displayHdr; ///< 显示变换实际读取的只读 HDR, 取最后生效的时域或镜头阶段.
         TextureId displayColor;
         ForwardWorkingSource source;
         /// 显式背景请求或可绘的折射批次会声明此版本. 它与 source 共用本轮相机, 曝光和渲染矩形.
@@ -252,6 +261,10 @@ namespace Physara::Renderer
         };
         std::array<PassRange, ScreenGroupCount> screenPasses{};
         PassId firstPass, lastPass; ///< 本 View 私有子图的声明范围, 不含共享上传和 UI.
+
+        /// @brief 根据存活的背景与 Bloom 生产者结算附件余量. 超限时以 AttachmentCapacity 重组该路.
+        /// @pre livePasses 来自此输出所属图的活性分析. 重组须保留原读者, 并重新声明, 编译及核对上传.
+        [[nodiscard]] bool BloomExceedsAttachmentBudget(std::span<const PlannedGraphPass> livePasses) const noexcept;
 
         /// @brief 检查 DeclareView 连续声明的 Pass. 含先行独占上传的完整归属由 ForwardGraph::PassOwner 查询.
         [[nodiscard]] bool OwnsPass(PassId pass) const noexcept
@@ -393,7 +406,8 @@ namespace Physara::Renderer
             const PreparedSurfacePreview *preview = nullptr,
             const std::array<bool, ForwardViewCount> &skipAo = {},
             const std::array<bool, ForwardViewCount> &skipContact = {},
-            const std::array<bool, ForwardViewCount> &skipReflection = {}) const noexcept;
+            const std::array<bool, ForwardViewCount> &skipReflection = {},
+            const BloomFallbacks &bloomFallback = {}) const noexcept;
         /// @brief 返回本槽已准备的几何绘制项和活动灯表行数. 同一项供深度及颜色 Pass 消费时仍只计一次.
         [[nodiscard]] ForwardWorkCounts WorkCounts(std::size_t index = 0) const noexcept;
         /// @brief 表面和灯按该 View 计一次, 批次和参数记录分别计入存活的深度与颜色 Pass.
@@ -427,12 +441,15 @@ namespace Physara::Renderer
         /// @param skipAo 按 View 撤去本次尝试的 AO 分支. View 的文档请求仍可用于下一帧.
         /// @param skipContact 同一尝试中撤去选定 View 的接触追踪与消费.
         /// @param skipReflection 本次重组按路撤去透明前配对出口及其追踪, 其它读者仍按各自需求声明.
+        /// @param bloomFallback 本次重组对指定 View 旁路 Bloom, 显示直接读取该路的前序 HDR.
+        /// @note 同图显式读者完成声明后, 调用方在图活性分析完成且规划物理存储之前结算 Bloom 附件余量.
         [[nodiscard]] GraphResult<ForwardGraph> Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
             const std::array<bool, ForwardViewCount> &selected = {true, false},
             const PreparedSurfacePreview *preview = nullptr,
             const std::array<bool, ForwardViewCount> &skipAo = {},
             const std::array<bool, ForwardViewCount> &skipContact = {},
-            const std::array<bool, ForwardViewCount> &skipReflection = {});
+            const std::array<bool, ForwardViewCount> &skipReflection = {},
+            const BloomFallbacks &bloomFallback = {});
         /// @brief 放弃一次候选并清理可能存在的合并载荷, 保留已冻结的准备值以重新组图.
         /// @pre 旧图及其所有 CPU 借用均已销毁, 该候选尚未开放原生命令列表.
         void AbandonGraphDeclaration() noexcept;
@@ -473,10 +490,20 @@ namespace Physara::Renderer
 
     private:
         friend class ForwardRenderer;
-        /// @brief 用本次图尝试实际保留的效果核算镜头附件, 不修改已冻结的参数和程序.
-        /// @return AttachmentCapacity 仅对这次效果组合有效. 撤去 SSR 等效果后, 下次声明可重新启用同一套镜头参数.
+        /// @brief 核算本次图尝试保留的上游效果及景深. 附件拒绝只影响这一次尝试.
         [[nodiscard]] static DepthOfFieldState DepthOfFieldForGraph(const Detail::ForwardFrameData &view,
             bool ao, bool contact, bool reflectionCapture, bool reflectionTrace) noexcept;
+        /// @brief 本次尝试的镜头方案. 独立背景的欠额待其读者的活性确定后结算.
+        struct LensEffects
+        {
+            DepthOfFieldState depthOfField;
+            BloomReceipt bloom;
+            bool bloomExceedsBudgetWithBackground = false;
+        };
+        /// @brief 先确定景深, 再以当前计划包括预览的剩余附件容量准入 Bloom.
+        [[nodiscard]] static LensEffects LensEffectsForGraph(
+            const Detail::ForwardFrameData &view, bool ao, bool contact, bool reflectionCapture, bool reflectionTrace,
+            const PreparedSurfacePreview *preview, std::optional<BloomState> bloomFallback) noexcept;
         std::unique_ptr<Detail::ForwardFrameStorage> m_Data;
     };
 
@@ -591,10 +618,13 @@ namespace Physara::Renderer
             bool reflectionCapture = false;
             bool reflectionTrace = false;
             bool depthOfField = false;
+            bool bloom = false;
+            bool explicitRefractionBackground = false;
         };
 
         /// @brief 基础布局通过 CheckAttachments 后, 按实际批次和本次启用的效果核算单 View 附件总量.
-        /// 折射背景按源矩形逐级计费. 景深中间级按有效矩形派生, 最终镜头色和雾后色占完整渲染画布.
+        /// 折射背景按源矩形逐级计费. 仅折射 Draw 需要后段 D32. 单独的背景读者由图活性结算.
+        /// 景深中间级按有效矩形派生, 最终镜头色和雾后色占完整渲染画布.
         /// 仅在当前程序代和参数均可用于出图时计入雾目标. 表面预览与普通色共享同一笔额度.
         [[nodiscard]] static std::optional<ForwardFailure> CheckPreparedAttachmentBytes(
             const Detail::ForwardFrameData &data, const ViewLayouts &layouts, ViewResourceNeeds needs,
