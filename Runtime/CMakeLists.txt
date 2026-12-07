@@ -25,6 +25,7 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows
         DeferredLighting DeferredLightingPhysical DeferredLightingIbl DeferredLightingShadows
         DeferredLightingPhysicalShadows DeferredLightingIblShadows SurfaceDepthPreview SurfaceGBufferPreview
+        EditorOverlay StaticSelectionMask
         ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms} ${iridescencePrograms}
         ${refractionPrograms} ${screenPrograms})
     get_target_property(${program}Package PhysaraRenderer "PHYSARA_${program}_PACKAGE")

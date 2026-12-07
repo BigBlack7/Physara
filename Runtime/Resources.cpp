@@ -89,6 +89,8 @@ namespace Physara::Runtime
         {
             result.forward.refractionColors[i] = (directory / RefractionPackageRelatives[i]).lexically_normal();
         }
+        result.forward.editorOverlay = (directory / EditorOverlayPackageRelative).lexically_normal();
+        result.forward.selectionMask = (directory / StaticSelectionMaskPackageRelative).lexically_normal();
         return result;
     }
 }

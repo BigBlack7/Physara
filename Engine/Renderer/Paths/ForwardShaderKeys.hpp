@@ -55,8 +55,11 @@ namespace Physara::Renderer::Detail
     inline constexpr std::uint32_t ScreenContactControlSlot = 2;
     inline constexpr std::uint32_t ScreenReflectionControlSlot = 3;
     inline constexpr std::size_t ScreenColorPipelineBase = ScreenImagePipelineBase + ScreenImageRoleCount;
-    inline constexpr std::size_t ScenePipelineCount =
+    // 选中重画只使用 Combined 阶段, 保留顶点布局和绕序变体. 全屏编辑合成另占最后一个槽.
+    inline constexpr std::size_t SelectionPipelineBase =
         ScreenColorPipelineBase + Shader::ScreenColorCount * GeometryPhaseSlots;
+    inline constexpr std::size_t OverlayPipelineSlot = SelectionPipelineBase + GeometryPhaseSlots;
+    inline constexpr std::size_t ScenePipelineCount = OverlayPipelineSlot + 1;
 
     /// @brief 将正被颜色消费的屏幕输入添加到同一个基础光照角色.
     /// @return 所需派生未登记时返回 ProductShader::Count.

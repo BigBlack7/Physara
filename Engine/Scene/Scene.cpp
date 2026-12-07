@@ -241,6 +241,48 @@ namespace Physara::Scene
         return node ? std::optional(node->Read()) : std::nullopt;
     }
 
+    bool Scene::ContainsInHierarchy(EntityHandle ancestor, EntityHandle entity) const noexcept
+    {
+        for (auto *node = m_State->Find(entity); node; node = node->parent)
+        {
+            if (node->handle == ancestor)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// @brief 约束层级根刚体旋转即可让同一世界旋转作用于后代中的相机及定向灯.
+    [[nodiscard]] static bool HasOrientedComponent(const SceneNode &root)
+    {
+        std::vector<const SceneNode *> pending{&root};
+        while (!pending.empty())
+        {
+            const auto *node = pending.back();
+            pending.pop_back();
+            const auto &props = node->record.properties;
+            if (props.camera || (props.light && props.light->type != Asset::ModelLightKind::Point))
+            {
+                return true;
+            }
+            pending.insert(pending.end(), node->children.begin(), node->children.end());
+        }
+        return false;
+    }
+
+    LocalTransformResult Scene::SolveLocalTransform(EntityHandle entity, const LocalTransform &start,
+                                                    const WorldTransformDelta &delta) const
+    {
+        const auto *node = m_State->Find(entity);
+        if (!node)
+        {
+            return Core::BoundedText("Gizmo target is no longer live");
+        }
+        return SolveLocalDelta(start, node->parent ? &node->parent->world : nullptr, delta,
+                               std::holds_alternative<WorldRotation>(delta) && HasOrientedComponent(*node));
+    }
+
     std::optional<CameraState> Scene::FindCamera(std::string_view id) const noexcept
     {
         const auto *node = m_State->Find(id);
@@ -556,24 +598,6 @@ namespace Physara::Scene
             {
                 AdoptModel(model, roots);
             }
-        }
-
-        /// @brief 检查重挂根是否还需约束 local 旋转. 保住根的刚体朝向即可保住其后代的朝向.
-        [[nodiscard]] static bool HasOrientedComponent(const SceneNode &root)
-        {
-            std::vector<const SceneNode *> pending{&root};
-            while (!pending.empty())
-            {
-                const auto *node = pending.back();
-                pending.pop_back();
-                const auto &props = node->record.properties;
-                if (props.camera || (props.light && props.light->type != Asset::ModelLightKind::Point))
-                {
-                    return true;
-                }
-                pending.insert(pending.end(), node->children.begin(), node->children.end());
-            }
-            return false;
         }
 
         /// @brief 以当前已接受的 world 推导候选 local, 环及最终组合范围在提交时检查.

@@ -20,6 +20,7 @@
 #include "Panels/Workspace.hpp"
 #include "SceneDocuments.hpp"
 #include "SceneImport.hpp"
+#include "Viewport/ViewportGizmo.hpp"
 #include "Viewport/ViewportNavigation.hpp"
 
 /// @file
@@ -85,6 +86,9 @@ namespace Physara::Editor
             Renderer::AntiAliasing requestedAa; ///< 命中匹配当时的请求, 不是诊断场景固定采用的 None.
             Detail::ViewportRegion region;
             Renderer::ViewImageLayout layout;
+            // 下一次 Press 还要匹配已接受画面的手柄目标和工具, 避免切换选择后命中旧手柄.
+            std::optional<Scene::EntityHandle> gizmoTarget;
+            Detail::GizmoSettings gizmoSettings;
         };
 
         // 平台适配最后析构, renderer 先结束借用并解除纹理关联, 再销毁 UI context.
@@ -94,10 +98,14 @@ namespace Physara::Editor
         Detail::Viewport viewport;
         UiTextureId surfacePreviewToken;
         Detail::ViewportNavigation navigation;
+        Detail::ViewportGizmo gizmo;
         // 编辑状态在平台适配接入成功后建立, 结束会话时释放事务与历史.
         std::optional<Detail::EditHistory> edits;
         std::optional<Core::BoundedText> editError;
         std::optional<Core::BoundedText> fileError;
+        std::optional<Core::BoundedText> overlayReason;
+        std::optional<Core::BoundedText> gizmoError;
+        GizmoPresentation acceptedGizmo = GizmoPresentation::Absent;
         std::optional<FrameDiagnostic> frameDiagnostic;
         // 逻辑布局与 DrawData 同轮封存. 像素请求在编辑应用后生成, 供准备时核对输出.
         Detail::ViewportLayout viewportLayout;
@@ -125,6 +133,7 @@ namespace Physara::Editor
         /// @brief 先收拢封存 UI 的 CPU 借用, 再撤下独立预览纹理.
         ~State()
         {
+            gizmo.Cancel();
             if (renderer)
             {
                 renderer->CancelPending();
@@ -156,6 +165,7 @@ namespace Physara::Editor
             if (selection && documents && !documents->Active().Get(*selection))
             {
                 selection.reset();
+                gizmoError.reset();
             }
         }
 
@@ -171,6 +181,7 @@ namespace Physara::Editor
                 selection.reset();
                 fileError.reset();
                 editError.reset();
+                gizmoError.reset();
                 acceptedImage.reset();
                 imageInput.reset();
             }
@@ -183,6 +194,7 @@ namespace Physara::Editor
                 assetBrowser.Cancel();
                 physicalEdits.Reset();
                 navigation.Reset();
+                gizmo.Cancel();
             }
         }
 
@@ -206,6 +218,38 @@ namespace Physara::Editor
                 return std::nullopt;
             }
             return image.layout;
+        }
+
+        /// @brief 新捕获核对当前普通色. 活动捕获的稳定取景可以跨过本手势引起的内容换代.
+        [[nodiscard]] std::optional<Detail::GizmoImage> MatchGizmo(const Scene::Scene *scene,
+            const Renderer::View *view, bool active) const noexcept
+        {
+            const auto *rendered = view ? view->AcceptedScenePreview() : nullptr;
+            if (!scene || !rendered || !acceptedImage || viewportRegion != acceptedImage->region ||
+                metricsRevision != acceptedImage->metricsRevision || !edits->Snapshot().viewportVisible ||
+                rendered->scene != scene->Id() || acceptedImage->view != view->Id())
+            {
+                return std::nullopt;
+            }
+            const auto &image = *acceptedImage;
+            const auto settings = view->Settings();
+            if (settings.requestRevision != image.requestRevision || settings.preview != image.preview ||
+                settings.requestedAa != image.requestedAa || view->CameraRevision() != image.viewCameraRevision ||
+                (!active && !MatchImage(scene, view)))
+            {
+                return std::nullopt;
+            }
+            return Detail::GizmoImage{viewportLayout, *viewportRegion, image.layout, rendered->camera};
+        }
+
+        /// @brief 先释放库捕获, 再从独立编辑历史恢复原实体字段.
+        void CancelGizmo(Scene::Scene *scene, Renderer::View *view)
+        {
+            if (gizmo.Active())
+            {
+                gizmo.Cancel();
+                gizmoError = edits->CancelGesture(scene, view);
+            }
         }
     };
 
@@ -325,7 +369,11 @@ namespace Physara::Editor
         {
             return false;
         }
-        m_State->selection = entity;
+        if (m_State->selection != entity)
+        {
+            m_State->selection = entity;
+            m_State->gizmoError.reset();
+        }
         return true;
     }
 
@@ -339,6 +387,7 @@ namespace Physara::Editor
         }
         try
         {
+            state.CancelGizmo(&state.documents->Active(), &view);
             auto result = state.physicalEdits.ApplyScene(state.documents->Active(), view, *state.edits, command);
             state.RetireSelection();
             return result;
@@ -489,6 +538,7 @@ namespace Physara::Editor
         m_State->assetBrowser.Shutdown();
         m_State->physicalEdits.Reset();
         m_State->navigation.Reset();
+        m_State->gizmo.Cancel();
         if (m_State->documents)
         {
             m_State->documents->Shutdown();
@@ -573,6 +623,69 @@ namespace Physara::Editor
         }));
     }
 
+    /// @brief 在 Release 截断有序采样. 本轮只把最后一个可表达的预览交给历史.
+    static Detail::FieldGesture StepGizmo(Detail::ViewportGizmo &gizmo, const Scene::Scene &scene,
+        Scene::EntityHandle target, const Detail::GizmoImage &image, const Platform::InputSnapshot &input,
+        std::span<const Platform::InputEvent> events, std::optional<Core::BoundedText> &error)
+    {
+        Detail::FieldGesture accepted;
+        std::optional<Platform::LogicalPoint> lastInside;
+        const auto sample = [&](Platform::LogicalPoint position, Detail::GizmoSample phase)
+        {
+            std::optional<Core::BoundedText> issue;
+            auto current = gizmo.Sample(scene, target, image, position, phase, issue);
+            accepted.target = current.target;
+            accepted.finished = current.finished;
+            if (issue || current.preview)
+            {
+                error = std::move(issue);
+            }
+            if (current.preview)
+            {
+                accepted.preview = std::move(current.preview);
+            }
+        };
+        const auto inside = [&](Platform::LogicalPoint position)
+        {
+            return image.region.ImageUv(image.pixels, position.x, position.y).has_value();
+        };
+        for (const auto &event : events)
+        {
+            if (const auto *motion = std::get_if<Platform::CursorPositionEvent>(&event))
+            {
+                if (inside(motion->position))
+                {
+                    lastInside = motion->position;
+                    sample(*lastInside, Detail::GizmoSample::Move);
+                }
+            }
+            else if (const auto *button = std::get_if<Platform::MouseButtonEvent>(&event);
+                button && button->button == Platform::MouseButton::Primary && button->action == Platform::KeyAction::Release)
+            {
+                const auto cursor = button->positionLogical;
+                sample(!inside(cursor) && lastInside ? *lastInside : cursor, Detail::GizmoSample::Release);
+                return accepted;
+            }
+        }
+        const auto cursor = input.cursorPositionLogical;
+        if (!lastInside || (inside(cursor) && (cursor.x != lastInside->x || cursor.y != lastInside->y)))
+        {
+            sample(cursor, Detail::GizmoSample::Move);
+        }
+        return accepted;
+    }
+
+    /// @brief 合格手柄和 Orbit 使用图像上的主键后, 撤下 ImGui 为窗口背景建立的拖动.
+    static void ReleaseViewportBackgroundMove() noexcept
+    {
+        auto &gui = *ImGui::GetCurrentContext();
+        if (gui.ActiveIdWindow && gui.ActiveId == gui.ActiveIdWindow->MoveId)
+        {
+            ImGui::StopMouseMovingWindow();
+            ImGui::ClearActiveID();
+        }
+    }
+
     // 先封存布局, 再按本轮输入和领域状态产生事务及像素请求.
     EditorFrame EditorSession::Advance(const Platform::HostFrameInput &input, Renderer::View *view,
         const Platform::WindowSettings *window, Asset::AssetManager *assets, const FrameStatistics *statistics)
@@ -591,6 +704,7 @@ namespace Physara::Editor
         state.viewportRequest.reset();
         state.preparedViewport.reset();
         state.imageInput.reset();
+        state.gizmo.ClearGeometry();
         state.metricsRevision = input.window.metricsRevision;
         auto &history = *state.edits;
         auto *scene = state.documents ? &state.documents->Active() : nullptr;
@@ -608,6 +722,8 @@ namespace Physara::Editor
                              std::ranges::any_of(events, Detail::InterruptsInput);
         const bool escapePressed = !discard && std::ranges::any_of(events, IsEscape);
         const bool wasNavigating = state.navigation.Active();
+        const bool wasManipulating = state.gizmo.Active();
+        const auto gizmoCapacity = GizmoCapacityMessage(state.acceptedGizmo);
         EditorFrame frame;
         Detail::WorkspaceFrame workspace;
         auto document = view ? SceneStatus(*view) : std::nullopt;
@@ -615,8 +731,9 @@ namespace Physara::Editor
             document ? &*document : nullptr, state.modelImport.Status(), state.physicalEdits.Status(),
             state.editError, state.fileError,
             state.frameDiagnostic, statistics, !discard, frozen, wasNavigating, state.surfacePreviewToken,
-            assets, &state.assetBrowser, &state.thumbnails};
-        Detail::InputClaims claims{.cursorMode = input.state.cursorMode};
+            assets, &state.assetBrowser, &state.thumbnails, state.gizmo.settings, wasManipulating, state.overlayReason,
+            gizmoCapacity.empty() ? state.gizmoError : std::optional{Core::BoundedText(gizmoCapacity)}};
+        Detail::InputClaims claims{.gizmoActive = wasManipulating, .cursorMode = input.state.cursorMode};
         if (discard)
         {
             state.platform.DiscardInput(input.window.focused);
@@ -624,6 +741,7 @@ namespace Physara::Editor
         if (renderable)
         {
             state.platform.BeginFrame(input.window, state.suspended);
+            state.gizmo.BeginFrame();
             constexpr auto allPopups = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
             const bool popupBefore = ImGui::IsPopupOpen(nullptr, allPopups);
             // 保留布局前的占用, 防止文本或弹窗在本帧释放后, 同批按键又触发领域快捷键.
@@ -667,14 +785,44 @@ namespace Physara::Editor
             {
                 state.thumbnails.Use(state.renderer.get(), assets, {});
             }
-            if (wasNavigating)
+            const bool hiding = std::ranges::any_of(workspace.edits, [](const auto &action)
+            {
+                const auto *visibility = std::get_if<Detail::SetViewportVisibility>(&action);
+                return visibility && !visibility->visible;
+            });
+            if (workspace.gizmo && !wasManipulating)
+            {
+                state.gizmo.settings = *workspace.gizmo;
+                state.gizmoError.reset();
+            }
+            if (wasManipulating)
+            {
+                const auto image = state.MatchGizmo(scene, view, true);
+                if (discard || frozen || hiding || escapePressed || claims.blockingPopup || claims.uiKeyboard ||
+                    claims.uiPointer || workspace.selection || workspace.camera || workspace.file ||
+                    input.state.cursorMode != Platform::CursorMode::Normal || !image || !state.selection ||
+                    !state.gizmo.Matches(*scene, *state.selection, *image))
+                {
+                    state.CancelGizmo(scene, view);
+                    if (discard || frozen || claims.blockingPopup || escapePressed)
+                    {
+                        workspace.gestures = {};
+                    }
+                }
+                else
+                {
+                    std::optional<Core::BoundedText> error;
+                    workspace.gestures = {{}, StepGizmo(state.gizmo, *scene, *state.selection, *image,
+                                                         input.state, events, error)};
+                    if (error || workspace.gestures.current.preview)
+                    {
+                        state.gizmoError = error;
+                    }
+                }
+            }
+            else if (wasNavigating)
             {
                 // 捕获中的手势可等待自己的相机回执, 但失焦, 隐藏和更高优先级 UI 会取消原预览.
-                const bool hiding = std::ranges::any_of(workspace.edits, [](const auto &action)
-                {
-                    const auto *visibility = std::get_if<Detail::SetViewportVisibility>(&action);
-                    return visibility && !visibility->visible;
-                });
                 const bool eligible = !discard && !frozen && !hiding && !claims.blockingPopup &&
                                       !claims.uiKeyboard && !claims.uiPointer && !claims.gizmoActive;
                 workspace.gestures.current = state.navigation.Step(scene, view, state.viewportRegion, input, events,
@@ -695,7 +843,12 @@ namespace Physara::Editor
             if (history.HasGesture() || gestures.completed || gestures.current.began)
             {
                 auto result = history.ApplyGestures(scene, view, gestures);
-                if (result || gestures.current.preview || (gestures.completed && gestures.completed->preview))
+                if (wasManipulating && result)
+                {
+                    state.gizmoError = std::move(result);
+                }
+                else if (!wasManipulating &&
+                    (result || gestures.current.preview || (gestures.completed && gestures.completed->preview)))
                 {
                     state.editError = std::move(result);
                 }
@@ -870,7 +1023,8 @@ namespace Physara::Editor
                 }
             }
 
-            if (!discard && !wasNavigating)
+            bool sampledGizmo = wasManipulating;
+            if (!discard && !wasNavigating && !wasManipulating)
             {
                 for (std::size_t i = 0; i < events.size(); ++i)
                 {
@@ -889,7 +1043,7 @@ namespace Physara::Editor
                     const auto *press = std::get_if<Platform::MouseButtonEvent>(&events[i]);
                     if (!press || press->action != Platform::KeyAction::Press || !scene || !view || frozen ||
                         escapePressed ||
-                        history.HasGesture() || view->DocumentRequests().cameraEntityId || claims.uiKeyboard ||
+                        history.HasGesture() || claims.uiKeyboard ||
                         input.state.cursorMode != Platform::CursorMode::Normal)
                     {
                         continue;
@@ -902,7 +1056,46 @@ namespace Physara::Editor
                         continue;
                     }
                     claims.viewportHit = state.viewportLayout.OwnsPointer(cursor);
-                    if (Detail::ResolveInputOwner(claims, events[i]) != Detail::InputOwner::Viewport ||
+                    if (Detail::ResolveInputOwner(claims, events[i]) != Detail::InputOwner::Viewport)
+                    {
+                        continue;
+                    }
+                    const bool alt = (static_cast<unsigned>(press->modifiers) &
+                                      static_cast<unsigned>(Platform::Modifier::Alt)) != 0;
+                    const auto &accepted = *state.acceptedImage;
+                    if (!alt && press->button == Platform::MouseButton::Primary && state.selection &&
+                        accepted.gizmoTarget == state.selection && accepted.gizmoSettings == state.gizmo.settings)
+                    {
+                        if (const auto image = state.MatchGizmo(scene, view, false))
+                        {
+                            std::optional<Core::BoundedText> error;
+                            const auto start = state.gizmo.Sample(*scene, *state.selection, *image, cursor,
+                                                                 Detail::GizmoSample::Press, error);
+                            sampledGizmo = true;
+                            if (start.began)
+                            {
+                                ReleaseViewportBackgroundMove();
+                                if (auto rejected = history.ApplyGesture(scene, view, start))
+                                {
+                                    state.gizmo.Cancel();
+                                    state.gizmoError = std::move(rejected);
+                                }
+                                else
+                                {
+                                    const auto update = StepGizmo(state.gizmo, *scene, *state.selection, *image,
+                                                                  input.state, events.subspan(i + 1), error);
+                                    auto result = history.ApplyGesture(scene, view, update);
+                                    state.gizmoError = result ? std::move(result) : std::move(error);
+                                }
+                                break;
+                            }
+                            if (error)
+                            {
+                                state.gizmoError = error;
+                            }
+                        }
+                    }
+                    if (view->DocumentRequests().cameraEntityId ||
                         !StillHeld(input.state, press->button, events.subspan(i + 1)))
                     {
                         continue;
@@ -918,20 +1111,27 @@ namespace Physara::Editor
                         }
                         else
                         {
-                                    auto &gui = *ImGui::GetCurrentContext();
-                                    // ImGui 在封存末尾可能把图片上的左键当作窗口背景拖动.
-                                    // 本轮布局时没有活动控件, 此次按下已由 Orbit 接收.
-                                    if (press->button == Platform::MouseButton::Primary && gui.ActiveIdWindow &&
-                                        gui.ActiveId == gui.ActiveIdWindow->MoveId)
-                                    {
-                                        ImGui::StopMouseMovingWindow();
-                                        ImGui::ClearActiveID();
-                                    }
+                            if (press->button == Platform::MouseButton::Primary)
+                            {
+                                ReleaseViewportBackgroundMove();
+                            }
                             frame.hostRequest = Platform::SetCursorMode{Platform::CursorMode::Relative};
                         }
                         break;
                     }
                 }
+            }
+            if (!sampledGizmo && !discard && !frozen && !state.navigation.Active() && state.selection)
+            {
+                if (const auto image = state.MatchGizmo(scene, view, false))
+                {
+                    static_cast<void>(state.gizmo.Sample(*scene, *state.selection, *image,
+                        input.state.cursorPositionLogical, Detail::GizmoSample::Draw, state.gizmoError));
+                }
+            }
+            if (scene)
+            {
+                state.gizmo.Align(*scene);
             }
             // UI 已封存, 这里才把恢复入口和资产动作交给会话, 避免在布局期间改写读取快照.
             if (!discard && assets && scene)
@@ -1015,9 +1215,11 @@ namespace Physara::Editor
     }
 
     // 调用方已核实正常图实际采样, 提交及 View 发布. 此处只复制身份/布局, 不保留帧槽借用.
-    void EditorSession::SetAcceptedViewport(const Renderer::PreparedView *accepted, const Renderer::View &view) noexcept
+    void EditorSession::SetAcceptedViewport(const Renderer::PreparedView *accepted, const Renderer::View &view,
+                                            GizmoPresentation gizmo) noexcept
     {
         auto &state = *m_State;
+        state.acceptedGizmo = accepted && state.viewportRegion ? gizmo : GizmoPresentation::Absent;
         if (!accepted || !state.viewportRegion)
         {
             state.acceptedImage.reset();
@@ -1028,11 +1230,13 @@ namespace Physara::Editor
                state.viewportRequest->view == accepted->view && state.viewportRequest->requestRevision ==
                    accepted->requestRevision && state.preparedViewport == State::PreparedViewport{*accepted});
         // 同一个 token 可以显示两种画布. 场景色已经过输出适配, 无场景测试图仍使用渲染栅格.
-        const auto &layout = view.AcceptedScenePreview() ? accepted->layouts.display : accepted->layouts.render;
+        const auto *scene = view.AcceptedScenePreview();
+        const auto &layout = scene ? accepted->layouts.display : accepted->layouts.render;
+        const auto gizmoTarget = gizmo == GizmoPresentation::Drawn ? state.selection : std::nullopt;
         state.acceptedImage = State::AcceptedImage{accepted->view, accepted->scene.scene,
             accepted->scene.contentRevision, accepted->camera->sceneCameraRevision, accepted->cameraRevision,
             accepted->requestRevision, state.metricsRevision, accepted->preview, accepted->requestedAa,
-            *state.viewportRegion, layout};
+            *state.viewportRegion, layout, gizmoTarget, state.gizmo.settings};
         state.imageInput = layout;
     }
 
@@ -1047,7 +1251,7 @@ namespace Physara::Editor
     // 不重放 Advance 或编辑事务, 不在会话状态中保存图版本或取得原生目标.
     PrepareUiResult EditorSession::PrepareUiFrame(Platform::WindowExtent extentPixels,
                                                    Core::FrameArena &arena, const Renderer::PreparedViewOutput &outputs,
-                                                   UiFrameMode mode, SurfacePreviewInput surface)
+                                                   UiFrameMode mode, SurfacePreviewInput surface, bool omitGizmo)
     {
         auto &state = *m_State;
         // 暂停或零像素范围直接返回, 待处理纹理请求留给下一次有效准备.
@@ -1090,9 +1294,9 @@ namespace Physara::Editor
                                            state.displayStatus, mode,
                                            state.surfacePreviewImage, {});
         }
+        auto *gizmo = color && color->scene ? state.gizmo.Geometry(*color->scene, color->layout, state.selection) : nullptr;
         return state.renderer->Prepare(*state.drawData, extentPixels, arena, outputs, layout.image,
-                                       state.displayStatus, mode,
-                                       state.surfacePreviewImage, surface);
+                                       state.displayStatus, mode, state.surfacePreviewImage, surface, gizmo, omitGizmo);
     }
 
     bool EditorSession::HasViewportSample(Platform::WindowExtent extentPixels) const noexcept
@@ -1115,6 +1319,11 @@ namespace Physara::Editor
         {
             m_State->workspace.ConfirmSurfacePreview(status);
         }
+    }
+
+    void EditorSession::ReportViewportOverlay(std::optional<Core::BoundedText> reason) noexcept
+    {
+        m_State->overlayReason = std::move(reason);
     }
 
     bool EditorSession::BaseFontReady() const noexcept

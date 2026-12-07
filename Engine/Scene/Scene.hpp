@@ -54,6 +54,17 @@ namespace Physara::Scene
         bool operator==(const LocalTransform &) const = default;
     };
 
+    /// @brief 绕创作目标世界原点的操作. 平移以米计, 旋转和缩放基均用世界 xyzw 单位四元数.
+    struct WorldTranslation { std::array<double, 3> meters; };
+    struct WorldRotation { std::array<double, 4> rotation; };
+    struct WorldScale
+    {
+        std::array<double, 4> axes;
+        std::array<double, 3> factors; ///< 严格正值, 轴符号仍由原本地尺度拥有.
+    };
+    using WorldTransformDelta = std::variant<WorldTranslation, WorldRotation, WorldScale>;
+    using LocalTransformResult = std::variant<LocalTransform, Core::BoundedText>;
+
     /// @brief 检查有限平移与允许误差内的单位四元数, 不改写或归一化输入.
     [[nodiscard]] bool IsValidPose(const Pose &pose) noexcept;
     using Camera = std::variant<Asset::ModelPerspective, Asset::ModelOrthographic>;
@@ -357,6 +368,13 @@ namespace Physara::Scene
         [[nodiscard]] const std::optional<HeightFogMedium> &HeightFog() const noexcept;
         [[nodiscard]] std::optional<EntityHandle> Find(std::string_view id) const noexcept;
         [[nodiscard]] std::optional<EntityView> Get(EntityHandle entity) const noexcept;
+        /// @brief 检查同一存活 Scene 层级中的祖先关系, 包含实体自身.
+        [[nodiscard]] bool ContainsInHierarchy(EntityHandle ancestor, EntityHandle entity) const noexcept;
+        /// @brief 从手势首值和当前父变换反解受字段约束的本地 TRS, 供原编辑入口预览.
+        /// @note 不改变 Scene. 用于连续手势时, 调用方需先确认父级及其世界变换仍属于该手势.
+        /// @return 候选本地变换或拒绝原因. 只有后续领域编辑成功才会更新实体和版本.
+        [[nodiscard]] LocalTransformResult SolveLocalTransform(EntityHandle entity, const LocalTransform &start,
+                                                               const WorldTransformDelta &delta) const;
         /// @brief 从本 Scene 解析相机资产实例或自建相机. 缺少实体或组件时返回空.
         [[nodiscard]] std::optional<CameraState> FindCamera(std::string_view id) const noexcept;
         /// @brief 在 owner 线程同步访问已提交实体. 回调不得编辑本 Scene 或保留借用跨越下一次编辑.

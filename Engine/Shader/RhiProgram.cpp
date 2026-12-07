@@ -77,6 +77,12 @@ namespace Physara::Shader
         return CreateRhiProgram(device, std::get<ShaderPackage>(loaded), expectedAbiHash, groups, expectedFragmentSource);
     }
 
+    std::string GraphicsCodeHash(const ShaderPackage &package)
+    {
+        return Sha256(std::as_bytes(std::span(package.modules[0].words))) +
+               Sha256(std::as_bytes(std::span(package.modules[1].words)));
+    }
+
     Result<RhiProgram> CreateRhiProgram(RHI::Device &device, const ShaderPackage &package,
         std::string_view expectedAbiHash, std::span<const ExpectedActiveResources> expectedActive,
         std::string_view expectedFragmentSource, std::string_view expectedVertexSource) noexcept
@@ -111,6 +117,7 @@ namespace Physara::Shader
             RhiProgram result;
             result.abiHash = package.abiHash;
             result.contentHash = package.contentHash;
+            result.codeHash = GraphicsCodeHash(package);
             // Shader 工厂仅借用模块字节到返回. 本地结果先保活已成功的阶段, 全部成功后才交付.
             for (const auto &module : package.modules)
             {

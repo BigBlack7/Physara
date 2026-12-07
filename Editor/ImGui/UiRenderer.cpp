@@ -101,6 +101,8 @@ namespace Physara::Editor::Detail
         bool hasDraws = false;
         bool usesDiagnosticOutput = false;
         bool usesSurfacePreview = false;
+        GizmoPresentation gizmo = GizmoPresentation::Absent;
+        std::array<std::size_t, 3> gizmoUploadBytes{}; ///< 投影, 顶点, 索引写入各自包含的手柄字节.
         GeometrySize ordinary;
         std::size_t previewInsert = 0;
         std::array<PreviewGeometry, PreviewChoices> previews;
@@ -111,6 +113,7 @@ namespace Physara::Editor::Detail
             return issue == SurfacePreviewIssue::Omitted ? PreviewGeometry{} : previews[std::size_t(issue)];
         }
 
+        // 最终账单只有投影、顶点和索引三笔. 手柄共用后两笔, 每笔另记手柄实际贡献供上传试算.
         [[nodiscard]] std::array<std::size_t, 3> GeometryUploadBytes(SurfacePreviewIssue issue) const noexcept
         {
             const auto chosen = Preview(issue);
@@ -393,7 +396,7 @@ namespace Physara::Editor::Detail
     // 普通几何先占据连续前缀. 互斥预览保留在 CPU 后缀, 并记录它们在合成顺序中的插入点.
     static std::optional<Core::BoundedText> PrepareGeometry(const ImDrawData &data, std::span<ImDrawList *const> lists,
         const GeometrySize &size, UiTextures &textures, UiBatch &batch, Core::FrameArena &arena,
-        UiFrameBindings &bindings, const ImDrawList *previewOwner, const PreviewLists &previews)
+        UiFrameBindings &bindings, const ImDrawList *gizmo, const ImDrawList *previewOwner, const PreviewLists &previews)
     {
         batch.vertices = arena.Allocate(size.vertices, sizeof(ImDrawVert), alignof(ImDrawVert));
         batch.indices = arena.Allocate(size.indices, sizeof(ImDrawIdx), alignof(ImDrawIdx));
@@ -405,9 +408,21 @@ namespace Physara::Editor::Detail
         GeometrySize offset;
         for (const auto *list : lists)
         {
-            if (auto error = AppendGeometry(data, *list, textures, batch, bindings, offset, batch.hasDraws))
+            bool drawable = false;
+            if (auto error = AppendGeometry(data, *list, textures, batch, bindings, offset, drawable))
             {
                 return error;
+            }
+            batch.hasDraws |= drawable;
+            if (list == gizmo)
+            {
+                // 整份列表已复制, 包括被裁剪命令对应的字节. 输入资格独立取决于实际可见命令.
+                batch.gizmoUploadBytes = {0, std::size_t(list->VtxBuffer.Size) * sizeof(ImDrawVert),
+                    std::size_t(list->IdxBuffer.Size) * sizeof(ImDrawIdx)};
+                if (drawable)
+                {
+                    batch.gizmo = GizmoPresentation::Drawn;
+                }
             }
             if (list == previewOwner)
             {
@@ -659,7 +674,8 @@ namespace Physara::Editor::Detail
                                         Platform::WindowExtent extent, Core::FrameArena &arena,
                                         const Renderer::PreparedViewOutput &outputs, const ViewportImage &viewport,
                                         const ViewportImage &displayStatus, UiFrameMode mode,
-                                        const ViewportImage &surfaceImage, SurfacePreviewInput surface)
+                                        const ViewportImage &surfaceImage, SurfacePreviewInput surface,
+                                        ImDrawList *gizmo, bool omitGizmo)
     {
         if (m_Host.HasFatalGraphicsError())
         {
@@ -729,7 +745,8 @@ namespace Physara::Editor::Detail
                 {
                     return true;
                 }
-                if (!AddGeometry(overlay, *size))
+                auto combined = *size;
+                if (!AddGeometry(overlay, combined))
                 {
                     return false;
                 }
@@ -741,6 +758,7 @@ namespace Physara::Editor::Detail
                 assert(where != composed->end());
                 composed->insert(where + 1, &overlay);
                 lists = *composed;
+                *size = combined;
                 return true;
             };
             const auto addStatus = [&]
@@ -827,6 +845,31 @@ namespace Physara::Editor::Detail
                     label(surface.issue, message);
                 }
             }
+            if (gizmo && !gizmo->VtxBuffer.empty() && bindings.viewportDraw && bindings.viewportFallback == UiFallback::None)
+            {
+                // 为普通界面及其原有可用的预览选择保留几何. 手柄仍插在视口窗口层, 允许后续浮窗遮挡.
+                auto withGizmo = *size;
+                const auto preservesPreview = [&](const auto &list)
+                {
+                    auto base = *size;
+                    auto combined = withGizmo;
+                    return !list || !AddGeometry(*list, base) || AddGeometry(*list, combined);
+                };
+                if (omitGizmo)
+                {
+                    batch.gizmo = GizmoPresentation::UploadCapacity;
+                }
+                else if (AddGeometry(*gizmo, withGizmo) && std::ranges::all_of(previews, preservesPreview))
+                {
+                    const bool inserted = insertAfter(viewport.list, *gizmo);
+                    assert(inserted);
+                    static_cast<void>(inserted);
+                }
+                else
+                {
+                    batch.gizmo = GizmoPresentation::GeometryCapacity;
+                }
+            }
             const auto ordinary = *size;
             // 每个候选分别与普通几何共用 8 MiB 上限. 通过的候选暂存于 CPU, 构图时只打包所选区段.
             for (std::size_t i = 0; i < previews.size(); ++i)
@@ -871,7 +914,7 @@ namespace Physara::Editor::Detail
                 return Core::BoundedText("Editor base font initialization did not prepare a usable atlas");
             }
             if (auto error = PrepareGeometry(drawData, lists, *size, m_Textures, batch, arena, bindings,
-                                             surfaceImage.list, previews))
+                                             gizmo, surfaceImage.list, previews))
             {
                 return *error;
             }
@@ -1008,7 +1051,7 @@ namespace Physara::Editor::Detail
         Renderer::RenderGraph &graph, Renderer::TextureId color, Renderer::TextureId diagnostic,
         Renderer::TextureId surfacePreview, SurfacePreviewIssue previewIssue,
         FrameSlotUiFrameBindings &bindings, std::vector<Renderer::GraphUpload> &uploads,
-        Renderer::GraphExecutionDiagnostics diagnostics)
+        Renderer::GraphExecutionDiagnostics diagnostics, bool transientViewport)
     {
         using namespace Renderer;
         if (!color.IsValid() || color.Identity().index >= graph.Textures().size())
@@ -1061,7 +1104,8 @@ namespace Physara::Editor::Detail
                 return upload.created.IsValid() && upload.written.texture == sample.texture;
             });
             const bool publishManaged = created != batch.uploads.items.end();
-            if (publishManaged || sample.texture == diagnostic || sample.texture == batch.uploads.placeholder.texture)
+            if (publishManaged || (!transientViewport && sample.texture == diagnostic) ||
+                sample.texture == batch.uploads.placeholder.texture)
             {
                 // 托管更新权限来自上传生产者. 采样引用只能导出只读版本.
                 const auto output = publishManaged ? created->written.texture : sample.texture;
@@ -1104,6 +1148,7 @@ namespace Physara::Editor::Detail
             {
                 return *error;
             }
+            uploads.back().gizmoBytes = batch.gizmoUploadBytes[index];
             *ids[index] = std::get<BufferId>(written);
         }
         TextureId composed;
@@ -1183,6 +1228,11 @@ namespace Physara::Editor
         return m_Data && m_Data->batch && m_Data->batch->usesDiagnosticOutput;
     }
 
+    GizmoPresentation PreparedUiFrame::Gizmo() const noexcept
+    {
+        return m_Data && m_Data->batch ? m_Data->batch->gizmo : GizmoPresentation::Absent;
+    }
+
     bool PreparedUiFrame::UsesSurfacePreview() const noexcept
     {
         return m_Data && m_Data->batch && m_Data->batch->usesSurfacePreview;
@@ -1238,7 +1288,8 @@ namespace Physara::Editor
     Renderer::GraphResult<Renderer::TextureId> PreparedUiFrame::BuildGraph(
         Renderer::RenderGraph &graph, Renderer::TextureId color, Renderer::TextureId diagnostic,
         FrameSlotUiFrameBindings &bindings, std::vector<Renderer::GraphUpload> &uploads,
-        Renderer::GraphExecutionDiagnostics diagnostics, Renderer::TextureId surfacePreview, SurfacePreviewIssue previewIssue)
+        Renderer::GraphExecutionDiagnostics diagnostics, Renderer::TextureId surfacePreview,
+        SurfacePreviewIssue previewIssue, bool transientViewport)
     {
         if (!m_Data || !m_Data->owner || m_Data->batch->graphGeneration != 0)
         {
@@ -1261,7 +1312,7 @@ namespace Physara::Editor
         try
         {
             return m_Data->owner->BuildGraph(*m_Data->batch, graph, color, diagnostic, surfacePreview, previewIssue,
-                                            bindings, uploads, diagnostics);
+                                            bindings, uploads, diagnostics, transientViewport);
         }
         catch (const std::bad_alloc &)
         {

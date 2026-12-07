@@ -20,7 +20,7 @@
 #include "Session/FrameStatistics.hpp"
 #include "Session/SceneDocumentTypes.hpp"
 #include "Session/UiFrame.hpp"
-#include "Viewport/Viewport.hpp"
+#include "Viewport/ViewportGizmo.hpp"
 
 namespace Physara::Editor::Detail
 {
@@ -160,6 +160,8 @@ namespace Physara::Editor::Detail
     {
         std::optional<bool> screenTiming; ///< 用户本轮确认的分项采集请求.
         ViewportLayout viewport;
+        // 仅在工具栏选项变化时交给会话. 已开始的手势持有其自己的操作与轴空间.
+        std::optional<GizmoSettings> gizmo;
         ViewportImage displayStatus; ///< View Settings 的封存文字区域, 准备时随实际视口颜色绘制.
         std::optional<Renderer::SurfacePreviewRequest> surfacePreview;
         ViewportImage surfacePreviewImage; ///< 封存诊断画布, 当前颜色和状态由 UI 准备解析.
@@ -220,6 +222,10 @@ namespace Physara::Editor::Detail
         const Asset::AssetManager *assets;
         const AssetBrowser *assetBrowser;
         const AssetThumbnails *thumbnails;
+        GizmoSettings gizmo;
+        bool gizmoActive;
+        const std::optional<Core::BoundedText> &overlayReason;
+        const std::optional<Core::BoundedText> &gizmoError;
     };
 
     /// @brief 管理主窗口停靠和展示状态. 主视口显隐及比例由领域快照提供.

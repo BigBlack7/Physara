@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "EditorOverlay",
+  "interface": "EditorOverlay",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    { "stage": "vertex", "source": "Passes/EditorOverlay/Overlay.vert", "entry": "main" },
+    { "stage": "fragment", "source": "Passes/EditorOverlay/Overlay.frag", "entry": "main" }
+  ],
+  "defines": []
+}

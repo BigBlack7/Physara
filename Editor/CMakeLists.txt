@@ -36,6 +36,8 @@ add_library(PhysaraEditor STATIC
     Panels/ConfirmNumber.hpp
     Viewport/Viewport.hpp
     Viewport/Viewport.cpp
+    Viewport/ViewportGizmo.hpp Viewport/ViewportGizmo.cpp
+    Viewport/ViewportOverlay.hpp Viewport/ViewportOverlay.cpp
     Viewport/ViewportNavigation.hpp Viewport/ViewportNavigation.cpp
     ImGui/GlfwPlatform.hpp
     ImGui/GlfwPlatform.cpp
@@ -45,17 +47,17 @@ add_library(PhysaraEditor STATIC
     ImGui/UiTextures.cpp
     ImGui/AssetThumbnails.hpp ImGui/AssetThumbnails.cpp
 )
-# 编译 renderer 前先生成绑定头和匹配的包. 只有 Editor 实现包含这些生成头.
-add_dependencies(PhysaraEditor PhysaraShaderInterfaceEditorUi ${EditorUiPackageTarget})
+# UI 与编辑合成分别消费自己的生成接口. UI 包由本目标接入, 合成及遮罩包随 Renderer 部署.
+add_dependencies(PhysaraEditor PhysaraShaderInterfaceEditorUi PhysaraShaderInterfaceEditorOverlay ${EditorUiPackageTarget})
 # Runtime 通过目标属性共享同一个生成前置和按配置区分的包路径.
 set_property(TARGET PhysaraEditor PROPERTY PHYSARA_UI_PACKAGE "${EditorUiPackage}")
 set_property(TARGET PhysaraEditor PROPERTY PHYSARA_UI_PACKAGE_TARGET "${EditorUiPackageTarget}")
 target_include_directories(PhysaraEditor PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
     PRIVATE "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>")
 # Session 公开 Platform 输入, RHI 绘制值和 Renderer 的 View 请求. Shader 加载及 ImGui/GLFW 留在私有实现.
-# 场景 JSON 与相机/Inspector 的 GLM 数学辅助均留在 Editor 私有实现.
+# 场景 JSON、ImGuizmo 与相机/Inspector 的 GLM 数学辅助均留在 Editor 私有实现.
 target_link_libraries(PhysaraEditor PUBLIC PhysaraPlatform PhysaraRHI PhysaraRenderer
-    PRIVATE PhysaraShader imgui glfw glm nlohmann_json)
+    PRIVATE PhysaraShader imgui imguizmo glfw glm nlohmann_json)
 target_compile_definitions(PhysaraEditor PRIVATE GLFW_INCLUDE_NONE)
 target_compile_features(PhysaraEditor PUBLIC cxx_std_20)
 set_target_properties(PhysaraEditor PROPERTIES CXX_EXTENSIONS OFF)

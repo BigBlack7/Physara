@@ -9,8 +9,8 @@
 namespace Physara::Renderer
 {
     /// @brief 上传账单按数据来源分类. ForwardDraw 合计各路实例块和间接参数, ForwardView 包含观察及显示常量.
-    /// Bloom 常量可单独让出容量, 统计仍归入 View. UI 与诊断使用 Other. 所有存活写入共用一次设备准入.
-    enum class GraphUploadSource : std::uint8_t { Other, ForwardStatic, ForwardView, ForwardDraw, ForwardBloom };
+    /// Bloom 常量统计归入 View. EditorOverlay 专属写入可独立试算; UI 与诊断使用 Other.
+    enum class GraphUploadSource : std::uint8_t { Other, ForwardStatic, ForwardView, ForwardDraw, ForwardBloom, EditorOverlay };
 
     /// @brief 一次实际 Write 的大小和所属 Pass, 用于按编译顺序核算共享上传池.
     struct GraphUpload
@@ -19,6 +19,7 @@ namespace Physara::Renderer
         std::size_t bytes = 0;
         bool texture = false;
         GraphUploadSource source{};
+        std::size_t gizmoBytes = 0; ///< UI 顶点或索引写入中由视口手柄占用的字节, 包含在 bytes 内.
     };
 
     /// @brief 一次纹理写的版本和终结 Pass. 局部更新的终结 Pass 可以是后续复制.
@@ -65,7 +66,11 @@ namespace Physara::Renderer
     };
     /// @brief 从实际计划筛选写入. 拒绝 Buffer 之后的纹理写, 避免准入次序与执行次序不同.
     /// @pre uploads 来自本图的上传声明, 每个写 Pass 恰有一个账单项.
+    /// @param omit 试算撤去某种独立生产者后的写入.
+    /// @param omitGizmo 从对应的 UI 写入中扣除手柄字节, 保留其它 UI 和写入顺序.
     /// @note 结果只供 Open 前的容量预检, 不是 GPU 额度预留或请求完成证明.
+    /// 录制前仍须检查重建图的实际账单.
     [[nodiscard]] GraphResult<GraphUploadBudget> CollectGraphUploads(
-        const CompiledGraphPlan &plan, std::span<const GraphUpload> uploads);
+        const CompiledGraphPlan &plan, std::span<const GraphUpload> uploads,
+        std::optional<GraphUploadSource> omit = std::nullopt, bool omitGizmo = false);
 }

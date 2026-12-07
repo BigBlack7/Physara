@@ -5,7 +5,7 @@
 <a id="dev-d16"></a>
 ## D16 · 完成编辑、持久化、读回与诊断闭环
 
-**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。当前工作包为 [D16-T03](#d16-t03)，待 OpenSpec 提案。
+**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。[D16-T03](#d16-t03) 已验收并归档，当前工作包为 [D16-T04](#d16-t04)，待提案。
 
 **阶段目标：** 在已接入的编辑器基础上补齐日常创作/调试流程，闭合资产变更、场景保存、GPU 结果消费和资源卸载。
 
@@ -44,11 +44,13 @@
 
 **职责位置：** Editor/Viewport、Commands、Shaders/UI/Passes。**前置：** [D16-T01](#d16-t01)。**架构依据：** [2.4](../Architecture.md#viewport-input)、[10.1](../Architecture.md#editor-output)、[2.3](../Architecture.md#edits)。
 
-- [ ] 实现 world/local Gizmo、父逆变换与单次拖拽事务；对不可表达 shear 的操作明确拒绝/约束。
-- [ ] 实现 grid、灯/相机图标、选择轮廓等 display-linear 叠加，深度读取和 stable/jitter 映射遵守 View 合同。
-- [ ] 验证 undo/redo、负/非均匀缩放、DPI/render scale、相机捕获和隐藏面板，叠加不进入物理/时域历史。
+- [x] 实现 world/local Gizmo、父逆变换与单次拖拽事务；对不可表达 shear 的操作明确拒绝/约束。
+- [x] 实现 grid、灯/相机图标、选择轮廓等 display-linear 叠加，深度读取和 stable/jitter 映射遵守 View 合同。
+- [x] 验证 undo/redo、负/非均匀缩放、DPI/render scale、相机捕获和隐藏面板，叠加不进入物理/时域历史。
 
 **完成条件：** 叠加与操作定位一致，编辑可视化不修改 PBR 参数或占有原生图形状态。
+
+**状态** 2026-12-07 已验收并归档。 [Change 归档](../../openspec/changes/archive/2026-12-07-complete-viewport-gizmo-and-editor-overlays/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-07-complete-viewport-gizmo-and-editor-overlays/tasks.md#a-final-verify) · [签收问题单](../../openspec/changes/archive/2026-12-07-complete-viewport-gizmo-and-editor-overlays/review-signed.md)
 
 <a id="d16-t04"></a>
 ### D16-T04 · 完成异步 GPU 拾取与失效防护
@@ -60,6 +62,8 @@
 - [ ] 测试背景/越界结果、实体槽复用、删除、场景切换、resize、DPI、相机变化及连续点击/层级树选择后的迟到请求、静态实例/扩展/透射和 CPU 图标命中优先级。
 
 **完成条件：** 点击结果只能应用于原请求仍有效的目标，没有 GPU wait 或过期身份误选。
+
+**状态** 前置 D16-T03 已验收，待提案。
 
 <a id="d16-t05"></a>
 ### D16-T05 · 完成截图、query 与非阻塞结果消费

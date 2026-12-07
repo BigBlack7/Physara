@@ -63,6 +63,8 @@ namespace Physara::Renderer
         /// @brief 前十二项为独立薄膜, 后十二项叠加清漆. 每组先全灯后 Froxel, 对应 IridescenceProgramIndex.
         std::array<std::filesystem::path, Shader::IridescenceProgramCount> iridescenceColors{};
         std::array<std::filesystem::path, Shader::RefractionProgramCount> refractionColors{};
+        std::filesystem::path editorOverlay{};
+        std::filesystem::path selectionMask{};
     };
 
     /// @brief 同一 View 的屏幕读者请求. highestMip 包含零级, 且同时需要真实覆盖.
@@ -218,6 +220,9 @@ namespace Physara::Renderer
     {
         std::optional<CoreGBufferOutput> coreGBuffer;
         TextureId opaqueDepth; ///< 透明前的主 Reverse-Z 深度. 独立请求的 GBuffer 有自己的配对 depth.
+        TextureId selectionCoverage; ///< 当前主视口编辑读者专用, 与同图配对 D32 共栅格.
+        std::optional<Core::BoundedText> selectionCoverageFailure; ///< 无法证明重画覆盖时仅省去轮廓.
+        std::optional<Core::BoundedText> editorOverlayFailure; ///< 录制前独立撤去叠加并保留物理计划的原因.
         std::optional<SurfaceOutput> surface;
         std::optional<DepthHierarchyOutput> depthHierarchy;
         std::optional<AmbientOcclusionOutput> ambientOcclusion;
@@ -457,7 +462,9 @@ namespace Physara::Renderer
             const std::array<bool, ForwardViewCount> &skipAo = {},
             const std::array<bool, ForwardViewCount> &skipContact = {},
             const std::array<bool, ForwardViewCount> &skipReflection = {},
-            const BloomFallbacks &bloomFallback = {}, bool includeModel = false);
+            const BloomFallbacks &bloomFallback = {}, bool includeModel = false, bool includeEditorOverlay = false);
+        /// @brief 编辑器覆盖重画所需图声明空间, 仅在编辑合成存活时计入.
+        [[nodiscard]] std::size_t SelectionGraphBytes() const noexcept;
         /// @brief 放弃一次候选并清理可能存在的合并载荷, 保留已冻结的准备值以重新组图.
         /// @pre 旧图及其所有 CPU 借用均已销毁, 该候选尚未开放原生命令列表.
         void AbandonGraphDeclaration() noexcept;
@@ -562,6 +569,9 @@ namespace Physara::Renderer
         /// @brief 主 View 成功 PlanView 后, 按有效及待选路径登记此通道实际可用的可选键.
         /// @pre 本轮尚未推进 Shader 准备. frame 的主 View 及 request 须与收尾时相同.
         void RequestSurfacePreview(const ForwardFrame &frame, SurfacePreviewRequest request) noexcept;
+        /// @brief 选代前登记当前主视口使用的叠加及选中表面角色. 同一帧收尾复用该选择.
+        void RequestEditorOverlay(const ForwardFrame &frame, const PreparedView &view,
+                                  std::optional<Scene::EntityHandle> selection) noexcept;
         /// @brief 按本次尝试保留的普通表面和屏幕效果检查主 View 预览. 失败原因交给预览占位.
         /// 需要补画时可使用本帧剩余的活动代原生准备额度. 不切换 Shader 代.
         /// @pre 传入本轮已收尾的主 View 和登记时的 request. aoFallback 为此次尝试撤去 AO 的原因.
@@ -613,6 +623,11 @@ namespace Physara::Renderer
         /// @pre 本帧已调用 AdvanceShaderPreparation 并登记重试所需的键. 已开始的预检与创建继续计入同一额度.
         /// 源码候选的准入和发布仍在帧边界处理.
         void ContinueShaderPreparation() noexcept;
+        /// @brief 从冻结主 View 请求可选编辑合成及选中几何程序. 失败保留普通场景准备.
+        /// @pre frame 已完成主路准备, view 是生成该工作集及其 primitive 索引的同一份输入.
+        /// @note 选中实例下标留在帧槽, 供本次 Declare 按配对深度重画. 返回的合成 Pipeline 由调用方持有.
+        [[nodiscard]] std::variant<RHI::GraphicsPipelineHandle, ForwardFailure> PrepareEditorOverlay(
+            ForwardFrame &frame, const PreparedView &view, std::optional<Scene::EntityHandle> selection);
         /// @brief 开始汇总本帧需求和显示资源结果. 槽忙时继续沿用最近一次规划的事实.
         void BeginShaderRequests() noexcept;
         /// @brief 本帧须已登记原生键, 候选覆盖全部键, 各路显示输入已通过规划, 且有空间记录旧表.
@@ -638,6 +653,8 @@ namespace Physara::Renderer
             bool depthOfField = false;
             bool bloom = false;
             bool explicitRefractionBackground = false;
+            bool editorOverlay = false;
+            bool selectionCoverage = false;
         };
 
         /// @brief 基础布局通过 CheckAttachments 后, 按实际批次和本次启用的效果核算单 View 附件总量.
@@ -646,7 +663,7 @@ namespace Physara::Renderer
         /// 仅在当前程序代和参数均可用于出图时计入雾目标. 表面预览与普通色共享同一笔额度.
         [[nodiscard]] static std::optional<ForwardFailure> CheckPreparedAttachmentBytes(
             const Detail::ForwardFrameData &data, const ViewLayouts &layouts, ViewResourceNeeds needs,
-            DisplaySettings display, AttachmentEffects effects) noexcept;
+            DisplaySettings display, AttachmentEffects effects, const PreparedSurfacePreview *preview = nullptr) noexcept;
 
         /// @brief 设备准备器首次接管前的当前请求与回执. 更新的修订撤销旧回执, 设备失败后仍可交接.
         struct InitialShaderPreparation

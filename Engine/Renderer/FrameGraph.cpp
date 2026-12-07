@@ -1,6 +1,7 @@
 #include "FrameGraph.hpp"
 
 #include <algorithm>
+#include <cassert>
 
 /// @file
 /// @brief 把产品拥有的上传字节包装为独立图 Pass, 并从编译计划提取实际写入顺序.
@@ -144,13 +145,13 @@ namespace Physara::Renderer
 
     // 以拓扑计划为顺序权威. 被裁剪的声明不进入设备准入, 区域复制也不重复计作 CPU 上传.
     GraphResult<GraphUploadBudget> CollectGraphUploads(const CompiledGraphPlan &plan,
-                                                       std::span<const GraphUpload> uploads)
+        std::span<const GraphUpload> uploads, std::optional<GraphUploadSource> omit, bool omitGizmo)
     {
         GraphUploadBudget budget;
         for (const auto &pass : plan.passes)
         {
             const auto upload = std::ranges::find(uploads, pass.id, &GraphUpload::pass);
-            if (upload == uploads.end())
+            if (upload == uploads.end() || upload->source == omit)
             {
                 continue;
             }
@@ -159,7 +160,10 @@ namespace Physara::Renderer
                 return GraphError{GraphErrorCode::InvalidUsage,
                     Core::BoundedText("Product upload order requires textures before buffers")};
             }
-            (upload->texture ? budget.textures : budget.buffers).push_back(upload->bytes);
+            assert(upload->gizmoBytes <= upload->bytes && (!upload->texture || upload->gizmoBytes == 0));
+            // 设备按每笔写入的大小选择直接更新或暂存块. 从顶点和索引各自扣减, 才能复用实际准入规则.
+            const auto bytes = omitGizmo ? upload->bytes - upload->gizmoBytes : upload->bytes;
+            (upload->texture ? budget.textures : budget.buffers).push_back(bytes);
         }
         return budget;
     }

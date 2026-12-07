@@ -1,6 +1,7 @@
 #include "Compiler.hpp"
 #include "Interface.hpp"
 #include "Package.hpp"
+#include "RhiProgram.hpp"
 
 /// @file
 /// @brief Shader 构建命令入口, 协调接口生成, 编译, 包检查与辅助文件的完成时间.
@@ -117,7 +118,14 @@ namespace Physara::Shader
             dependencies += "\n";
             // 辅助输出不推进完成时间. 即使 stamp 清理受阻, 旧包仍比变化后的输入更旧.
             (void)WriteTextAtomically(arguments[6], dependencies, previousTime);
-            (void)WriteTextAtomically(arguments[7], output.package.contentHash, previousTime);
+            auto stamp = output.package.contentHash;
+            if (!output.package.productName.empty())
+            {
+                // 产品角色均为图形包. 源身份供构建追溯, 实际阶段摘要供原生消费者配对覆盖.
+                stamp += '\n';
+                stamp += GraphicsCodeHash(output.package);
+            }
+            (void)WriteTextAtomically(arguments[7], stamp, previousTime);
             // 包是最后的发布点. depfile/stamp 的必要写入先完成, 任一失败均保留上一完整包.
             auto publication = WritePackage(arguments[5], output.package);
             if (std::holds_alternative<Failure>(publication))

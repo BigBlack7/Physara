@@ -86,6 +86,9 @@ namespace Physara::Scene
     /// @param preservePose 同时要求保留刚体朝向, 任一要求无法表示为有限 TRS 时返回空.
     [[nodiscard]] std::optional<LocalTransform> RelativeLocal(const WorldState &world, const WorldState *parent,
                                                               bool preservePose) noexcept;
+    /// @brief 换算世界增量并检验固定字段下能否表示, 保留初始轴符号和指定的刚体朝向.
+    [[nodiscard]] LocalTransformResult SolveLocalDelta(const LocalTransform &start, const WorldState *parent,
+        const WorldTransformDelta &delta, bool preservePose) noexcept;
     /// @brief 合成 world、刚体位姿、绕序及可选网格范围, 非有限结果返回空.
     [[nodiscard]] std::optional<WorldState> ComputeWorld(const LocalTransform &local, const WorldState *parent,
                                                          const Asset::ModelMesh *mesh);

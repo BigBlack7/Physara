@@ -1273,7 +1273,7 @@ namespace Physara::Renderer::Detail
     }
 
     /// @brief 将已验证的页区间换算为元素单位. 首实例是当前绑定块内的行号.
-    [[nodiscard]] static RHI::DrawIndexedIndirectArguments EncodeCommand(const GeometryRef &geometry,
+    RHI::DrawIndexedIndirectArguments EncodeCommand(const GeometryRef &geometry,
         std::uint32_t instance, std::uint32_t count)
     {
         const auto stride = StaticVertexLayout(geometry.vertices.page->layout).stride;

@@ -46,6 +46,8 @@ namespace Physara::Shader
         DeferredLightingIblShadows,
         SurfaceDepthPreview,
         SurfaceGBufferPreview,
+        StaticSelectionMask,
+        EditorOverlay,
         StaticForwardIorSpecular,
         StaticForwardIorSpecularPhysical,
         StaticForwardIorSpecularIbl,

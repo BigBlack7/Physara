@@ -154,7 +154,9 @@ namespace Physara::Editor
         /// @pre 非空输入来自本轮实际接受的正常输出, View 已发布该颜色.
         /// @note 只保存关联布局和身份值, 无 PreparedView 或图的借用.
         /// 候选准备与实际接受分别由 SetPreparedViewport 和本入口管理, 安全 UI 不授予新命中资格.
-        void SetAcceptedViewport(const Renderer::PreparedView *accepted, const Renderer::View &view) noexcept;
+        /// @param gizmo 本图实际提交的手柄状态. 只有可见命令随正常视口一起接受才可授予新按下资格.
+        void SetAcceptedViewport(const Renderer::PreparedView *accepted, const Renderer::View &view,
+                                 GizmoPresentation gizmo = GizmoPresentation::Absent) noexcept;
         /// @brief 将本轮逻辑窗口位置映射为左上原点的有效图像 UV. 裁掉的区域和留边返回空.
         /// @note 仅在本轮布局有匹配的正常已接受图像时可用; 输入归属由调用者另行判断.
         [[nodiscard]] std::optional<std::array<double, 2>> ViewportImageUv(double x, double y) const noexcept;
@@ -167,6 +169,7 @@ namespace Physara::Editor
         /// 测试图核对渲染布局, 场景色核对两套布局和本轮准备的生产来源. 失配时改用占位并撤销命中.
         /// @param mode 上传压力模式重建占位; SafeUi 只接受同一 View 的只读旧输出快照或无输出.
         /// 安全图按当前矩形显示旧尺寸并标注恢复状态, 不能把它发布为本轮请求结果.
+        /// @param omitGizmo 上传容量不足时, 对同一封存帧省去手柄列表.
         /// 重建候选前须先销毁旧图并取消旧准备值, 然后再清理帧槽载荷和绑定.
         /// @see PreparedUiFrame::BuildGraph
         /// @return 无工作, 可构图的准备值或有界原因. 同时只允许一份活动准备值.
@@ -174,7 +177,7 @@ namespace Physara::Editor
                                                      Core::FrameArena &arena,
                                                      const Renderer::PreparedViewOutput &outputs = {},
                                                      UiFrameMode mode = UiFrameMode::Normal,
-                                                     SurfacePreviewInput surface = {});
+                                                     SurfacePreviewInput surface = {}, bool omitGizmo = false);
 
         /// @brief 只读检查本轮封存的 Viewport token 是否仍有实际像素消费者.
         [[nodiscard]] bool HasViewportSample(Platform::WindowExtent extentPixels) const noexcept;
@@ -183,6 +186,8 @@ namespace Physara::Editor
                                                    Renderer::ViewExtent raster) const noexcept;
         /// @brief 仅记录已接受的预览历史. 本轮占位原因随对应图内采样选择显示.
         void ReportSurfacePreview(const SurfacePreviewStatus &status) noexcept;
+        /// @brief 当前主视口可选编辑合成的准备或准入原因, 在 View Settings 展示.
+        void ReportViewportOverlay(std::optional<Core::BoundedText> reason) noexcept;
         /// @brief 基础字体曾由完整有效 UI 提交接受, 用于区分启动必需项失败与普通帧取消.
         [[nodiscard]] bool BaseFontReady() const noexcept;
         /// @brief 保存本轮失败的拥有型快照. 无新失败时只更新已有记录的恢复状态.

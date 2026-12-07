@@ -220,6 +220,7 @@ namespace Physara::Renderer
     /// @brief 在安全帧槽中清理已结束的工作集, 也供提交前撤回单路候选.
     static void ResetView(Detail::ForwardFrameData &view) noexcept
     {
+        view.selectionDraws.clear();
         ResetDrawWork(view);
         ResetDrawWork(view.blend);
         view.blend.view.reset();
@@ -1092,7 +1093,8 @@ namespace Physara::Renderer
         ViewExtent hierarchySource = {},
         std::optional<ViewExtent> aoWorkExtent = std::nullopt, bool useContact = false,
         std::size_t reflectionBytes = 0, bool useFog = false, bool reactiveTaa = false,
-        std::uint64_t dofBytes = 0, std::uint64_t bloomBytes = 0) noexcept
+        std::uint64_t dofBytes = 0, std::uint64_t bloomBytes = 0,
+        bool editorOverlay = false, bool selectionMask = false) noexcept
     {
         // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
         std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
@@ -1211,6 +1213,13 @@ namespace Physara::Renderer
             return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
                 Core::BoundedText("Bloom exceeds the view attachment byte budget")};
         }
+        remaining -= static_cast<std::size_t>(bloomBytes);
+        if (editorOverlay && (output.height > remaining / 4 / output.width ||
+            (selectionMask && renderPixels > remaining - std::size_t(output.width) * output.height * 4)))
+        {
+            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                Core::BoundedText("Editor overlay exceeds the view attachment byte budget")};
+        }
         return std::nullopt;
     }
 
@@ -1297,7 +1306,8 @@ namespace Physara::Renderer
     }
 
     std::optional<ForwardFailure> ForwardRenderer::CheckPreparedAttachmentBytes(const Detail::ForwardFrameData &data,
-        const ViewLayouts &layouts, ViewResourceNeeds needs, DisplaySettings display, AttachmentEffects effects) noexcept
+        const ViewLayouts &layouts, ViewResourceNeeds needs, DisplaySettings display, AttachmentEffects effects,
+        const PreparedSurfacePreview *preview) noexcept
     {
         const bool refractionDepth = !data.refraction.batches.empty();
         const auto background = refractionDepth || effects.explicitRefractionBackground ?
@@ -1309,8 +1319,16 @@ namespace Physara::Renderer
             effects.ambientOcclusion ? std::optional{data.aoPlan->highestMip} : std::nullopt,
             effects.contactShadows || effects.reflectionTrace);
         needs.screen.ssrEligibility |= effects.reflectionTrace;
+        if (preview)
+        {
+            // 任意可见预览都有自己的颜色. 表面和层级则由普通图与预览共用一次.
+            effects.surfacePreview = true;
+            needs.screen.surface |= preview->NeedsSurface();
+            needs.screen.highestMip = std::max(needs.screen.highestMip, preview->HierarchyMip());
+        }
         if (!background && !effects.surfacePreview && !needs.screen.highestMip &&
-            !effects.reflectionCapture && !effects.heightFog && !reactiveTaa && !effects.depthOfField && !effects.bloom)
+            !effects.reflectionCapture && !effects.heightFog && !reactiveTaa && !effects.depthOfField && !effects.bloom &&
+            !effects.editorOverlay)
         {
             return std::nullopt;
         }
@@ -1334,7 +1352,7 @@ namespace Physara::Renderer
             layouts.render != layouts.display, needs, effects.surfacePreview, background, refractionDepth,
             data.source.layout.rect.extent, aoWork, effects.contactShadows, reflectionBytes, effects.heightFog, reactiveTaa,
             effects.depthOfField ? PostProcess::DepthOfFieldAttachmentBytes(layouts.render) : 0,
-            effects.bloom ? data.bloomPlan->AttachmentBytes() : 0);
+            effects.bloom ? data.bloomPlan->AttachmentBytes() : 0, effects.editorOverlay, effects.selectionCoverage);
     }
 
     DepthOfFieldState ForwardFrame::DepthOfFieldForGraph(const Detail::ForwardFrameData &view,
@@ -1366,20 +1384,12 @@ namespace Physara::Renderer
         {
             return {depthOfField, {*bloomFallback}};
         }
-        auto needs = view.needs;
-        if (preview)
-        {
-            needs.screen.surface |= preview->NeedsSurface();
-            if (const auto mip = preview->HierarchyMip())
-            {
-                needs.screen.highestMip = std::max(needs.screen.highestMip.value_or(0), *mip);
-            }
-        }
         ForwardRenderer::AttachmentEffects effects{.heightFog = view.heightFogControls.has_value(),
-            .surfacePreview = preview != nullptr, .ambientOcclusion = ao, .contactShadows = contact,
+            .ambientOcclusion = ao, .contactShadows = contact,
             .reflectionCapture = reflectionCapture, .reflectionTrace = reflectionTrace,
             .depthOfField = depthOfField == DepthOfFieldState::Physical, .bloom = true};
-        if (ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(), needs, view.displaySettings, effects))
+        if (ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(), view.needs,
+                                                          view.displaySettings, effects, preview))
         {
             return {depthOfField, {BloomState::AttachmentCapacity}};
         }
@@ -1388,7 +1398,7 @@ namespace Physara::Renderer
             // 独立背景可以在编译时裁掉. 只记录有存活读者时是否必须让出 Bloom, 保留本路原 D32.
             effects.explicitRefractionBackground = true;
             const auto issue = ForwardRenderer::CheckPreparedAttachmentBytes(
-                view, view.display.Layouts(), needs, view.displaySettings, effects);
+                view, view.display.Layouts(), view.needs, view.displaySettings, effects, preview);
             return {depthOfField, view.bloom, issue.has_value()};
         }
         return {depthOfField, view.bloom};
@@ -3036,6 +3046,219 @@ namespace Physara::Renderer
             }, DrawScene, PrepareRasterBindings));
     }
 
+    /// @brief 使用普通光栅键的顶点属性、正面及双面约定, 选择覆盖另用单通道和只读深度.
+    static Detail::ShaderPipelineRequest SelectionShader(const Detail::DrawRecord &draw) noexcept
+    {
+        const auto geometry = Detail::GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided,
+            Detail::SurfacePhase::Combined, Detail::LightingProgram::Legacy);
+        return {Shader::ProductShader::StaticSelectionMask, geometry.variant};
+    }
+
+    static constexpr Detail::ShaderPipelineRequest EditorOverlayPipeline{Shader::ProductShader::EditorOverlay, 0};
+
+    /// @brief 计划和重画都按实际可见记录定位实体, 保持选择身份跨批处理不变.
+    static bool DrawsSelection(const PreparedView &view, const Detail::DrawRecord &record,
+                               Scene::EntityHandle selection) noexcept
+    {
+        return view.scene.objects[view.scene.primitives[record.source].object].entity == selection;
+    }
+
+    void ForwardRenderer::RequestEditorOverlay(const ForwardFrame &frame, const PreparedView &view,
+                                               std::optional<Scene::EntityHandle> selection) noexcept
+    {
+        assert(m_Resources && frame.m_Data && frame.m_Data->planned[0]);
+        auto &demand = m_Resources->shaderDemand;
+        demand.Add(EditorOverlayPipeline, false);
+        const auto &data = frame.m_Data->views.front();
+        if (selection && selection->scene == data.source.scene)
+        {
+            const std::array<const Detail::StaticDrawWork *, 3> works{&data, &data.refraction, &data.blend};
+            for (const auto *work : works)
+            {
+                for (const auto &record : work->draws)
+                {
+                    if (DrawsSelection(view, record, *selection))
+                    {
+                        demand.Add(SelectionShader(record), false);
+                    }
+                }
+            }
+        }
+    }
+
+    std::variant<RHI::GraphicsPipelineHandle, ForwardFailure> ForwardRenderer::PrepareEditorOverlay(
+        ForwardFrame &frame, const PreparedView &view, std::optional<Scene::EntityHandle> selection)
+    {
+        assert(frame.m_Data && frame.m_Data->shaders && m_Resources);
+        auto &data = frame.m_Data->views.front();
+        data.selectionDraws.clear();
+        const auto &programs = frame.m_Data->shaders->programs;
+        if (selection && selection->scene == data.source.scene)
+        {
+            const std::array<const Detail::StaticDrawWork *, 3> works{&data, &data.refraction, &data.blend};
+            for (const auto *work : works)
+            {
+                for (std::size_t batch = 0; batch < work->batches.size(); ++batch)
+                {
+                    const auto end = batch + 1 == work->batches.size() ? work->draws.size() :
+                        work->batches[batch + 1].firstDraw;
+                    for (auto draw = work->batches[batch].firstDraw; draw < end; ++draw)
+                    {
+                        const auto &record = work->draws[draw];
+                        if (DrawsSelection(view, record, *selection))
+                        {
+                            data.selectionDraws.push_back({work, draw, batch});
+                        }
+                    }
+                }
+            }
+        }
+        const auto unavailable = [&](Detail::ShaderPipelineRequest key)
+        {
+            return m_Resources->CheckSwitchShader(key).value_or(ForwardFailure{ViewSettingReason::ShaderPending,
+                Core::BoundedText("Waiting for the frame's editor overlay program")});
+        };
+        auto pipeline = programs.FindPipeline(EditorOverlayPipeline);
+        if (!pipeline)
+        {
+            return unavailable(EditorOverlayPipeline);
+        }
+        for (const auto &selected : data.selectionDraws)
+        {
+            const auto key = SelectionShader(selected.work->draws[selected.draw]);
+            if (!programs.FindPipeline(key))
+            {
+                return unavailable(key);
+            }
+        }
+        return pipeline;
+    }
+
+    std::size_t ForwardFrame::SelectionGraphBytes() const noexcept
+    {
+        // 覆盖 Pass 的逐实例记录、读范围和共享图版本映射均在构图期结算.
+        return 4096 + m_Data->views.front().selectionDraws.size() * 768;
+    }
+
+    /// @brief 检查这次物理图实际用到的位置、材质覆盖与遮挡生产者, 包括不写深度的 BLEND.
+    static std::optional<Core::BoundedText> SelectionCoverageFailure(const Detail::ForwardFrameData &view,
+        const Detail::ForwardPrograms &programs, bool ao, bool contact, bool trace) noexcept
+    {
+        ReflectionPrograms producers;
+        static_cast<void>(CollectProduction(view, programs, ao, contact, trace, &producers, true));
+        // 物理生产者和遮罩程序都与本配置的参照表比对. 任一侧失配时仍可提交网格、图标和物理色.
+        producers.set(std::size_t(Shader::ProductShader::StaticSelectionMask));
+        for (const auto &program : Shader::ProductPrograms())
+        {
+            if (producers.test(std::size_t(program.key.role)) && program.vertex == "Passes/Forward/Static.vert" &&
+                !programs.MatchesSelectionCoverage(program.key.role))
+            {
+                Core::BoundedText reason("Selection outline unavailable: coverage differs from the built program ");
+                reason.Append(program.name);
+                return reason;
+            }
+        }
+        return std::nullopt;
+    }
+
+    /// @brief 通过同批对象、实例与材质绑定重画单个选中表面. 参数仍使用页内元素索引.
+    struct SelectionRaster
+    {
+        struct Draw
+        {
+            BufferAccess vertices, indices;
+            RHI::BindingSet *view;
+            RHI::BindingSet *renderables;
+            RHI::BindingSet *material;
+            RHI::GraphicsPipeline *pipeline;
+            RHI::DrawArguments arguments;
+        };
+        RHI::ViewportState viewport;
+        std::vector<Draw> draws;
+    };
+
+    /// @brief 只声明选中几何的覆盖, 普通场景深度作为同图只读附件.
+    static TextureId AddSelectionMask(RenderGraph &graph, SceneGraphResources &versions,
+        const Detail::ForwardFrameData &frame, const Detail::ForwardPrograms &programs, TextureId depth)
+    {
+        RasterReads reads;
+        SelectionRaster raster{RasterViewport(frame.source.layout.rect), {}};
+        raster.draws.reserve(frame.selectionDraws.size());
+        const auto table = [&](const Detail::PageSlice &slice)
+        {
+            const auto &page = slice.page;
+            const RHI::BufferRange binding{0, page->buffer->GetDesc().byteSize};
+            const auto range = page->initialized ? slice.range : binding;
+            reads.AddBuffer({versions.BufferVersion(graph, page->buffer, page.get(), true), range,
+                GraphUsage::ShaderRead}, page->initialized ? std::optional(binding) : std::nullopt);
+        };
+        const auto geometry = [&](const Detail::PageSlice &slice)
+        {
+            BufferAccess access{versions.BufferVersion(graph, slice.page->buffer, slice.page.get(), true),
+                slice.range, slice.page->usage};
+            reads.AddBuffer(access);
+            return access;
+        };
+        for (const auto &selected : frame.selectionDraws)
+        {
+            const auto &work = *selected.work;
+            const auto &draw = work.draws[selected.draw];
+            const auto &batch = work.batches[selected.batch];
+            const auto &material = *work.materialRows[draw.material];
+            static_cast<void>(ReadColorBuffer(graph, versions, reads, work.view->buffer, GraphUsage::ConstantBuffer));
+            static_cast<void>(ReadColorBuffer(graph, versions, reads, work.instanceBlocks[batch.instanceBlock]->buffer,
+                                             GraphUsage::ShaderRead));
+            table(draw.object->storage);
+            table(material.storage);
+            const auto &image = *material.textures.front();
+            const auto color = versions.ReadTexture(graph, image);
+            reads.textures.try_emplace(color.Identity().index, TextureAccess{color,
+                {.firstMip = image.sampling.baseMipLevel, .mipCount = image.sampling.numMipLevels}, GraphUsage::Sampled});
+            // 原批次可合并多个实例. 重画只提交选中行, 首实例仍相对当前绑定的实例块计数.
+            const auto command = Detail::EncodeCommand(*draw.geometry,
+                static_cast<std::uint32_t>(selected.draw % Detail::StaticAbi::DrawInstancesCapacity), 1);
+            raster.draws.push_back({geometry(draw.geometry->vertices), geometry(draw.geometry->indices),
+                work.view->binding.Get(), batch.renderables.Get(), material.binding->Get(),
+                programs.FindPipeline(SelectionShader(draw)).Get(),
+                RHI::DrawArguments().SetVertexCount(command.indexCount).SetStartIndexLocation(command.startIndexLocation)
+                    .SetStartVertexLocation(static_cast<std::uint32_t>(command.baseVertexLocation))
+                    .SetStartInstanceLocation(command.startInstanceLocation)});
+        }
+        const auto extent = frame.source.layout.outputExtent;
+        const auto target = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
+            .format = RHI::Format::R8_UNORM, .debugName = "Editor selection mask", .isRenderTarget = true}));
+        TextureId mask;
+        static_cast<void>(TakeGraph(graph.AddPass<SelectionRaster>("Editor selection coverage",
+            [&](PassBuilder &builder, SelectionRaster &data)
+            {
+                data = std::move(raster);
+                mask = builder.Write(target, GraphUsage::ColorAttachment,
+                    {.load = LoadOp::Clear, .clearValue = RHI::Color(0.f)});
+                return mask.IsValid() && DeclareRasterReads(builder, reads) &&
+                    builder.Read(depth, GraphUsage::DepthStencilRead, OpaqueDepthRange);
+            }, +[](PassResources &resources, const SelectionRaster &data, RHI::CommandList &commands) noexcept -> GraphFailure
+            {
+                for (const auto &draw : data.draws)
+                {
+                    auto *vertices = resources.Resolve(draw.vertices.resource, draw.vertices.usage, draw.vertices.range);
+                    auto *indices = resources.Resolve(draw.indices.resource, draw.indices.usage, draw.indices.range);
+                    if (!vertices || !indices)
+                    {
+                        return {};
+                    }
+                    RHI::GraphicsState state;
+                    state.SetFramebuffer(resources.Framebuffer()).SetPipeline(draw.pipeline).SetViewport(data.viewport)
+                        .AddBindingSet(draw.view).AddBindingSet(draw.renderables).AddBindingSet(draw.material)
+                        .AddVertexBuffer(RHI::VertexBufferBinding().SetBuffer(vertices))
+                        .SetIndexBuffer(RHI::IndexBufferBinding().SetBuffer(indices).SetFormat(RHI::Format::R32_UINT));
+                    commands.SetGraphicsState(state);
+                    commands.DrawIndexed(draw.arguments);
+                }
+                return {};
+            })));
+        return mask;
+    }
+
     /// @brief 命中时只读导入已接受的层组. 新组按子视图顺序写连续物理层, 每次 Write 接续上一图版本.
     /// 存活的空 caster 层也执行 Clear/Store. 跨帧保留由建立颜色消费者的调用方声明.
     static TextureId DeclareShadowDepth(RenderGraph &graph, SceneGraphResources &resources,
@@ -3964,7 +4187,8 @@ namespace Physara::Renderer
     GraphResult<ForwardGraph> ForwardFrame::Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
         const std::array<bool, ForwardViewCount> &selected, const PreparedSurfacePreview *preview,
         const std::array<bool, ForwardViewCount> &skipAo, const std::array<bool, ForwardViewCount> &skipContact,
-        const std::array<bool, ForwardViewCount> &skipReflection, const BloomFallbacks &bloomFallback, bool includeModel)
+        const std::array<bool, ForwardViewCount> &skipReflection, const BloomFallbacks &bloomFallback,
+        bool includeModel, bool includeEditorOverlay)
     try
     {
         assert(m_Data && !m_Data->uploads.sealed);
@@ -4030,6 +4254,39 @@ namespace Physara::Renderer
                     *m_Data->shaders, index == 0 ? preview : nullptr, ao, contact, skipReflection[index], trace,
                     lens.depthOfField, lens.bloom);
                 output.views[index]->bloomExceedsBudgetWithBackground = lens.bloomExceedsBudgetWithBackground;
+                auto &produced = *output.views[index];
+                if (index == 0 && includeEditorOverlay && produced.composite)
+                {
+                    const auto &programs = m_Data->shaders->programs;
+                    if (!view.selectionDraws.empty())
+                    {
+                        produced.selectionCoverageFailure = SelectionCoverageFailure(view, programs, ao, contact, trace);
+                    }
+                    const bool paintSelection = !view.selectionDraws.empty() && !produced.selectionCoverageFailure;
+                    const ForwardRenderer::AttachmentEffects effects{
+                        .heightFog = produced.heightFogPass.IsValid(),
+                        .ambientOcclusion = ao, .contactShadows = contact, .reflectionCapture = capture,
+                        .reflectionTrace = trace, .depthOfField = produced.depthOfFieldPass.IsValid(),
+                        .bloom = produced.bloomPass.IsValid(), .editorOverlay = true,
+                        .selectionCoverage = paintSelection};
+                    if (const auto failure = ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(),
+                        view.needs, view.displaySettings, effects, preview))
+                    {
+                        produced.editorOverlayFailure = failure->description;
+                    }
+                    else if (paintSelection)
+                    {
+                        try
+                        {
+                            produced.selectionCoverage = AddSelectionMask(graph, versions, view,
+                                programs, produced.composite->depth);
+                        }
+                        catch (const GraphError &failure)
+                        {
+                            produced.editorOverlayFailure = failure.description;
+                        }
+                    }
+                }
             }
         }
         return output;

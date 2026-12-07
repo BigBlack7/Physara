@@ -35,6 +35,7 @@ physara_add_shader_interface(StaticForward Shader/Interface/StaticForward.json)
 physara_add_shader_interface(ForwardDisplay Shader/Interface/ForwardDisplay.json)
 physara_add_shader_interface(ForwardSky Shader/Interface/ForwardSky.json)
 physara_add_shader_interface(DisplayPost Shader/Interface/DisplayPost.json)
+physara_add_shader_interface(EditorOverlay Shader/Interface/EditorOverlay.json)
 physara_add_shader_interface(HeightFog Shader/Interface/HeightFog.json)
 physara_add_shader_interface(Taa Shader/Interface/Taa.json)
 physara_add_shader_interface(DepthOfField Shader/Interface/DepthOfField.json)
@@ -132,6 +133,10 @@ foreach(program IN LISTS deferredPrograms)
 endforeach()
 physara_add_shader_program(ForwardSky ForwardSky ../Shaders/Passes/Forward/ForwardSky.json ../Shaders PRODUCT)
 physara_add_shader_program(ForwardDisplay ForwardDisplay ../Shaders/Passes/Forward/ForwardDisplay.json ../Shaders PRODUCT)
+# 编辑显示和覆盖重画纳入产品包. 只有主视口的实际编辑消费者登记原生需求.
+physara_add_shader_program(EditorOverlay EditorOverlay ../Shaders/Passes/EditorOverlay/EditorOverlay.json ../Shaders PRODUCT)
+physara_add_shader_program(StaticSelectionMask StaticForward
+    ../Shaders/Passes/EditorOverlay/StaticSelectionMask.json ../Shaders PRODUCT)
 foreach(program DisplayColorGrading DisplayFxaa DisplayScale)
     physara_add_shader_program(${program} DisplayPost ../Shaders/PostProcess/${program}.json ../Shaders PRODUCT)
 endforeach()
@@ -270,15 +275,38 @@ add_library(PhysaraRenderer STATIC
 target_link_libraries(PhysaraRenderer PUBLIC PhysaraCore PhysaraScene PhysaraRHI PhysaraRenderGraph
     PRIVATE PhysaraShader glm filament_display)
 target_include_directories(PhysaraRenderer PRIVATE "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>")
+
+# 选中覆盖只重画与本构建已知位置及覆盖程序一致的表面. 引用值随 Renderer 编译, 不从安装包自证.
+get_property(staticCoverageRoles DIRECTORY PROPERTY PHYSARA_STATIC_COVERAGE_ROLES)
+list(SORT staticCoverageRoles)
+set(coverageRoot "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>")
+set(coverageRoster "${coverageRoot}/SelectionCoverageRoles.txt")
+set(coverageHeader "${coverageRoot}/SelectionCoveragePrograms.hpp")
+set(coveragePackages "${PROJECT_BINARY_DIR}/Shaders/$<CONFIG>")
+set(coverageInputs)
+foreach(program IN LISTS staticCoverageRoles)
+    list(APPEND coverageInputs "${${program}PackageTarget}" "${${program}Package}" "${coveragePackages}/${program}.stamp")
+endforeach()
+string(JOIN "\n" coverageRoles ${staticCoverageRoles})
+file(GENERATE OUTPUT "${coverageRoster}" CONTENT "${coverageRoles}\n")
+add_custom_command(OUTPUT "${coverageHeader}"
+    COMMAND "${CMAKE_COMMAND}" "-DcoverageRoster=${coverageRoster}" "-DcoveragePackages=${coveragePackages}"
+        "-DcoverageHeader=${coverageHeader}" -P "${CMAKE_CURRENT_SOURCE_DIR}/Shader/SelectionCoverage.cmake"
+    DEPENDS "${coverageRoster}" "${CMAKE_CURRENT_SOURCE_DIR}/Shader/SelectionCoverage.cmake" ${coverageInputs}
+    COMMENT "Recording static coverage Shader identities"
+    VERBATIM)
+add_custom_target(PhysaraSelectionCoverage DEPENDS "${coverageHeader}")
+add_dependencies(PhysaraRenderer PhysaraSelectionCoverage)
+
 add_dependencies(PhysaraRenderer PhysaraShaderInterfaceStaticForward PhysaraShaderInterfaceForwardDisplay
     PhysaraShaderInterfaceForwardSky PhysaraShaderInterfaceDisplayPost PhysaraShaderInterfaceSurfacePreview
     PhysaraShaderInterfaceScreenSpace PhysaraShaderInterfaceHeightFog PhysaraShaderInterfaceTaa
-    PhysaraShaderInterfaceDepthOfField PhysaraShaderInterfaceBloom)
+    PhysaraShaderInterfaceDepthOfField PhysaraShaderInterfaceBloom PhysaraShaderInterfaceEditorOverlay)
 target_compile_features(PhysaraRenderer PUBLIC cxx_std_20)
 set_target_properties(PhysaraRenderer PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(PhysaraRenderer PRIVATE /W4 /WX /utf-8 /permissive-)
 
-# Runtime 通过同一生成目标定位配置包, Renderer 只依赖生成的编译期接口.
+# Runtime 通过同一生成目标定位配置包. Renderer 使用接口及静态覆盖程序摘要.
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_IOR_SPECULAR_PROGRAMS "${iorSpecularPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_CLEARCOAT_PROGRAMS "${clearcoatPrograms}")
 set_property(TARGET PhysaraRenderer PROPERTY PHYSARA_SHEEN_PROGRAMS "${sheenPrograms}")
@@ -292,7 +320,8 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
         StaticForwardIblShadows StaticForwardPlus StaticForwardPlusPhysical StaticForwardPlusIbl
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
-        ${surfacePreviewPrograms} ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
+        ${surfacePreviewPrograms} EditorOverlay StaticSelectionMask
+        ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
          ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms} ${aoColorPrograms}
          ${contactColorPrograms} ${reflectionColorPrograms} HeightFog ${taaPrograms} ${depthOfFieldPrograms} ${bloomPrograms})
     set_property(TARGET PhysaraRenderer PROPERTY "PHYSARA_${program}_PACKAGE" "${${program}Package}")

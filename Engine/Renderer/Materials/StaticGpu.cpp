@@ -9,11 +9,13 @@
 
 #include <Bloom/Bindings.hpp>
 #include <DepthOfField/Bindings.hpp>
+#include <EditorOverlay/Bindings.hpp>
 #include <ForwardSky/Bindings.hpp>
 #include <GraphicsShaderBindings.hpp>
 #include <HeightFog/Bindings.hpp>
 #include <Taa/Bindings.hpp>
 #include <ScreenSpace/Bindings.hpp>
+#include <SelectionCoveragePrograms.hpp>
 #include <Shader/Package.hpp>
 #include <StaticForward/Bindings.hpp>
 
@@ -601,7 +603,7 @@ namespace Physara::Renderer::Detail
         {
             return {}; // 与基本颜色共用完整 PerMaterial, 核心写入没有 PerPass 灯表.
         }
-        if (IsDepthRole(role))
+        if (IsDepthRole(role) || role == ProductShader::StaticSelectionMask)
         {
             return std::span(&CoverageResources, 1);
         }
@@ -698,7 +700,8 @@ namespace Physara::Renderer::Detail
         const bool reflection = Shader::IsReflectionColor(role);
         role = Shader::BaseOpaqueColor(role);
         RHI::BindingLayoutVector bindings;
-        const bool color = !IsDepthRole(role) && SurfaceAttachments(role).empty() && !IsScreenGeometry(role);
+        const bool color = !IsDepthRole(role) && role != ProductShader::StaticSelectionMask &&
+                           SurfaceAttachments(role).empty() && !IsScreenGeometry(role);
         const auto lighting = color ? LightingKind(role) : LightingProgram::Legacy;
         bindings.push_back(UsesFroxels(lighting) ? PrepareFroxelViewLayout(owner) : layouts.front().Get());
         for (const auto &layout : std::span(layouts).subspan(1))
@@ -716,12 +719,28 @@ namespace Physara::Renderer::Detail
     void ForwardPrograms::CheckLightingBindings(ForwardDevice &owner, ProductShader role,
                                                 const Shader::RhiProgram &program) const
     {
-        const auto bindings = IsDeferredLighting(role) ? DeferredBindings(owner, role) : GeometryBindings(owner, role);
+        const auto bindings = role == ProductShader::EditorOverlay ? OverlayBindings(owner.device) :
+            IsDeferredLighting(role) ? DeferredBindings(owner, role) : GeometryBindings(owner, role);
         if (const auto failure = RHI::CheckGraphicsShaderBindings(owner.device, *program.vertex, *program.fragment,
                                                                   bindings))
         {
             Reject(ViewSettingReason::ScenePipelineUnavailable, *failure);
         }
+    }
+
+    RHI::BindingLayoutVector ForwardPrograms::OverlayBindings(RHI::Device &device) const
+    {
+        if (!editorOverlayLayout)
+        {
+            editorOverlayLayout = device.CreateBindingLayout(Shader::Generated::EditorOverlay::MakeBindingLayouts().front());
+            if (!editorOverlayLayout)
+            {
+                Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot create editor overlay binding layout");
+            }
+        }
+        RHI::BindingLayoutVector bindings;
+        bindings.push_back(editorOverlayLayout);
+        return bindings;
     }
 
     // 已安装的几何颜色包也用于诊断重画的覆盖配对.
@@ -918,6 +937,14 @@ namespace Physara::Renderer::Detail
         if (key.role == ProductShader::StaticSurfaceAux)
         {
             return SurfaceAuxPipelineBase + key.variant;
+        }
+        if (key.role == ProductShader::StaticSelectionMask)
+        {
+            return SelectionPipelineBase + key.variant;
+        }
+        if (key.role == ProductShader::EditorOverlay)
+        {
+            return OverlayPipelineSlot;
         }
         return (IsDepthRole(key.role) ? 0 : LightingIndex(key.role)) * GeometryPipelineSlots + key.variant;
     }
@@ -1129,37 +1156,51 @@ namespace Physara::Renderer::Detail
         return key.role == ProductShader::ForwardSky ? skyPipeline : pipelines[PipelineSlot(key)];
     }
 
-    std::string_view ForwardPrograms::ProgramContent(ProductShader role) const noexcept
+    const Shader::RhiProgram &ForwardPrograms::PackageProgram(ProductShader role) const noexcept
     {
         if (Shader::IsScreenColor(role))
         {
-            return screenColors[Shader::ScreenColorIndex(role)].contentHash;
+            return screenColors[Shader::ScreenColorIndex(role)];
         }
         if (IsDeferredLighting(role))
         {
-            return deferredColors[DeferredLightingIndex(role)].contentHash;
+            return deferredColors[DeferredLightingIndex(role)];
         }
         if (IsSurfacePreview(role))
         {
-            return surfacePreviews[SurfacePreviewIndex(role)].contentHash;
+            return surfacePreviews[SurfacePreviewIndex(role)];
         }
         if (IsScreenImage(role))
         {
-            return screenImages[ScreenImageIndex(role)].contentHash;
+            return screenImages[ScreenImageIndex(role)];
         }
         if (IsScreenGeometry(role))
         {
-            return screenGeometry[ScreenGeometryIndex(role)].contentHash;
+            return screenGeometry[ScreenGeometryIndex(role)];
         }
         switch (role)
         {
-        case ProductShader::StaticCoreGBuffer: return coreGBuffer.contentHash;
-        case ProductShader::StaticSurfaceAux: return surfaceAux.contentHash;
-        case ProductShader::ForwardSky: return skyContent;
-        case ProductShader::StaticDepth: return depth.contentHash;
-        case ProductShader::StaticShadowDepth: return shadowDepth.contentHash;
-        default: return colors[LightingIndex(role)].contentHash;
+        case ProductShader::StaticCoreGBuffer: return coreGBuffer;
+        case ProductShader::StaticSurfaceAux: return surfaceAux;
+        case ProductShader::StaticDepth: return depth;
+        case ProductShader::StaticShadowDepth: return shadowDepth;
+        case ProductShader::StaticSelectionMask: return selectionMask;
+        case ProductShader::EditorOverlay: return editorOverlay;
+        default: return colors[LightingIndex(role)];
         }
+    }
+
+    std::string_view ForwardPrograms::ProgramContent(ProductShader role) const noexcept
+    {
+        return role == ProductShader::ForwardSky ? skyContent : PackageProgram(role).contentHash;
+    }
+
+    bool ForwardPrograms::MatchesSelectionCoverage(ProductShader role) const noexcept
+    {
+        const auto &references = Shader::Generated::SelectionCoveragePrograms;
+        const auto name = Shader::ProductPrograms()[std::size_t(role)].name;
+        const auto found = std::ranges::lower_bound(references, name, {}, [](const auto &entry) { return entry.first; });
+        return found != references.end() && found->first == name && found->second == PackageProgram(role).codeHash;
     }
 
     bool ForwardPrograms::ReusePipeline(const ForwardPrograms &source, ShaderPipelineRequest key,
@@ -1177,7 +1218,15 @@ namespace Physara::Renderer::Detail
             skyPipeline = std::move(existing);
             return true;
         }
-        if (Shader::IsScreenColor(key.role))
+        if (key.role == ProductShader::EditorOverlay)
+        {
+            editorOverlay = source.editorOverlay;
+        }
+        else if (key.role == ProductShader::StaticSelectionMask)
+        {
+            selectionMask = source.selectionMask;
+        }
+        else if (Shader::IsScreenColor(key.role))
         {
             const auto index = Shader::ScreenColorIndex(key.role);
             screenColors[index] = source.screenColors[index];
@@ -1247,6 +1296,16 @@ namespace Physara::Renderer::Detail
             skyPipeline = nullptr;
             skyContent.clear();
         }
+        else if (role == ProductShader::EditorOverlay)
+        {
+            editorOverlay = {};
+            pipelines[OverlayPipelineSlot] = nullptr;
+        }
+        else if (role == ProductShader::StaticSelectionMask)
+        {
+            selectionMask = {};
+            std::fill_n(pipelines.begin() + SelectionPipelineBase, GeometryPhaseSlots, RHI::GraphicsPipelineHandle{});
+        }
         else if (Shader::IsScreenColor(role))
         {
             const auto index = Shader::ScreenColorIndex(role);
@@ -1307,6 +1366,51 @@ namespace Physara::Renderer::Detail
         }
     }
 
+    std::span<const Shader::ExpectedActiveResources> EditorOverlayResources() noexcept
+    {
+        using Shader::Stage;
+        static constexpr std::array<std::string_view, 1> vertex{"controls"};
+        static constexpr std::array<std::string_view, 4> fragment{"controls", "sceneColor", "sceneDepth", "selectedCoverage"};
+        static constexpr std::array expected{Shader::ExpectedActiveResources{Stage::Vertex, 0, vertex},
+            Shader::ExpectedActiveResources{Stage::Fragment, 0, fragment}};
+        return expected;
+    }
+
+    void ForwardPrograms::PrepareEditorOverlay(ForwardDevice &owner, const Shader::ProductPackages &packages)
+    {
+        auto &pipeline = pipelines[OverlayPipelineSlot];
+        assert(!pipeline);
+        auto result = LoadProductProgram(owner.device, ProductShader::EditorOverlay, owner.packagePaths.editorOverlay,
+            packages, Shader::Generated::EditorOverlay::AbiHash, EditorOverlayResources());
+        if (const auto *error = std::get_if<ProductProgramFailure>(&result))
+        {
+            RejectProductProgram("Editor overlay", *error);
+        }
+        auto program = std::get<Shader::RhiProgram>(std::move(result));
+        const RHI::VertexAttributeDesc anchor{.name = "aAnchor", .format = RHI::Format::RGBA32_FLOAT,
+            .elementStride = sizeof(Shader::Generated::EditorOverlay::OverlayIcon), .isInstanced = true};
+        const auto input = owner.device.CreateInputLayout(&anchor, 1, program.vertex);
+        if (!input)
+        {
+            Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot create editor overlay input layout");
+        }
+        RHI::GraphicsPipelineDesc desc;
+        desc.SetVertexShader(program.vertex).SetFragmentShader(program.fragment).SetInputLayout(input);
+        desc.bindingLayouts = OverlayBindings(owner.device);
+        desc.renderState.rasterState.SetCullMode(RHI::RasterCullMode::None).EnableScissor();
+        desc.renderState.depthStencilState.SetDepthTestEnable(false).SetDepthWriteEnable(false).DisableStencil();
+        desc.renderState.blendState.targets[0].SetBlendEnable(true)
+            .SetSrcBlend(RHI::BlendFactor::SrcAlpha).SetDestBlend(RHI::BlendFactor::OneMinusSrcAlpha)
+            .SetSrcBlendAlpha(RHI::BlendFactor::One).SetDestBlendAlpha(RHI::BlendFactor::OneMinusSrcAlpha);
+        auto ready = owner.device.CreateGraphicsPipeline(desc, RHI::FramebufferInfo().AddColorFormat(RHI::Format::SRGBA8_UNORM));
+        if (!ready)
+        {
+            Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot create editor overlay pipeline");
+        }
+        editorOverlay = std::move(program);
+        pipeline = std::move(ready);
+    }
+
     void ForwardPrograms::PreparePipeline(ForwardDevice &owner, ShaderPipelineRequest key,
                                           const Shader::ProductPackages &packages)
     {
@@ -1332,6 +1436,11 @@ namespace Physara::Renderer::Detail
             PrepareScreenImage(owner, key, packages);
             return;
         }
+        if (key.role == ProductShader::EditorOverlay)
+        {
+            PrepareEditorOverlay(owner, packages);
+            return;
+        }
         auto &pipeline = pipelines[PipelineSlot(key)];
         if (pipeline)
         {
@@ -1343,17 +1452,25 @@ namespace Physara::Renderer::Detail
         const bool mirrored = (raster & 1) != 0;
         const bool doubleSided = (raster & 2) != 0;
         const bool depthOnly = IsDepthRole(key.role);
+        const bool selection = key.role == ProductShader::StaticSelectionMask;
         const bool shadow = phase == SurfacePhase::ShadowDepth;
         const auto attachments = SurfaceAttachments(key.role);
         const bool screen = IsScreenGeometry(key.role);
         const bool surface = !attachments.empty() || screen;
         const bool core = key.role == ProductShader::StaticCoreGBuffer;
         const bool screenColor = Shader::IsScreenColor(key.role);
-        const auto mode = depthOnly || surface || screenColor ? 0 : LightingIndex(key.role);
-        auto &shaders = screenColor ? screenColors[Shader::ScreenColorIndex(key.role)] :
+        const auto mode = depthOnly || surface || selection || screenColor ? 0 : LightingIndex(key.role);
+        auto &shaders = selection ? selectionMask : screenColor ? screenColors[Shader::ScreenColorIndex(key.role)] :
             screen ? screenGeometry[ScreenGeometryIndex(key.role)] :
             surface ? (core ? coreGBuffer : surfaceAux) : (depthOnly ? (shadow ? shadowDepth : depth) : colors[mode]);
-        if (surface)
+        if (selection)
+        {
+            if (!shaders.vertex)
+            {
+                shaders = LoadProgram(device, key.role, paths.selectionMask, packages, StaticAbi::AbiHash);
+            }
+        }
+        else if (surface)
         {
             if (!shaders.vertex)
             {
@@ -1408,7 +1525,7 @@ namespace Physara::Renderer::Detail
         const bool blend = phase == SurfacePhase::AlphaBlend;
         const auto compare = shadow ? ShadowDepthConvention::Compare :
             (equal ? RHI::ComparisonFunc::Equal : RHI::ComparisonFunc::GreaterOrEqual);
-        desc.renderState.depthStencilState.SetDepthTestEnable(true).SetDepthWriteEnable(!equal && !blend)
+        desc.renderState.depthStencilState.SetDepthTestEnable(true).SetDepthWriteEnable(!equal && !blend && !selection)
             .SetDepthFunc(compare).DisableStencil();
         if (blend)
         {
@@ -1424,7 +1541,11 @@ namespace Physara::Renderer::Detail
         }
         RHI::FramebufferInfo target;
         target.SetDepthFormat(shadow ? ShadowDepthFormat : DepthFormat);
-        if (IsCompactSurface(key.role))
+        if (selection)
+        {
+            target.AddColorFormat(RHI::Format::R8_UNORM);
+        }
+        else if (IsCompactSurface(key.role))
         {
             target.AddColorFormat(RHI::Format::RGBA16_FLOAT);
         }

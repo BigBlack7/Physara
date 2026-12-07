@@ -23,7 +23,12 @@ namespace Physara::Shader
         RHI::ShaderHandle fragment;
         std::string abiHash;
         std::string contentHash;
+        std::string codeHash; ///< 有序的 VS, PS 模块字节摘要, 与包声明的构建输入身份独立.
     };
+
+    /// @brief 对交给设备的图形阶段字节取摘要, 顺序固定为 VS 后接 PS.
+    /// @pre package 为已验证的图形包.
+    [[nodiscard]] std::string GraphicsCodeHash(const ShaderPackage &package);
 
     /// @brief 同一 ABI 的程序变体在指定阶段、集合内实际需要的全部资源名.
     /// @note names 按唯一名称列出该角色的资源, 顺序任意. 文件和内存入口都只在本次调用期间借用它.

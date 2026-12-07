@@ -11,6 +11,7 @@
 
 #include <Bloom/Data.hpp>
 #include <DisplayPost/Data.hpp>
+#include <EditorOverlay/Data.hpp>
 #include <ForwardDisplay/Data.hpp>
 #include <ForwardSky/Data.hpp>
 #include <HeightFog/Data.hpp>
@@ -996,6 +997,7 @@ namespace Physara::Renderer::Detail
         {
         case ProductShader::ForwardSky: return Generated::ForwardSky::AbiHash;
         case ProductShader::ForwardDisplay: return Generated::ForwardDisplay::AbiHash;
+        case ProductShader::EditorOverlay: return Generated::EditorOverlay::AbiHash;
         case ProductShader::DisplayColorGrading:
         case ProductShader::DisplayFxaa:
         case ProductShader::DisplayScale: return Generated::DisplayPost::AbiHash;
@@ -1154,6 +1156,14 @@ namespace Physara::Renderer::Detail
                 checking = ShaderPipelineRequest{role, 0};
                 Reject(ViewSettingReason::ScenePipelineUnavailable, failure->context.description.View());
             }
+            if (role == ProductShader::EditorOverlay)
+            {
+                if (const auto failure = Shader::CheckActiveResources(*package, EditorOverlayResources()))
+                {
+                    checking = ShaderPipelineRequest{role, 0};
+                    Reject(ViewSettingReason::ScenePipelineUnavailable, failure->context.description.View());
+                }
+            }
             if (abi == StaticAbi::AbiHash)
             {
                 if (const auto failure = CheckStaticForwardResources(*package, role))
@@ -1222,7 +1232,7 @@ namespace Physara::Renderer::Detail
         device.candidateShaders = std::move(candidate);
     }
 
-    /// @brief 用本轮剩余额度验证变化的各扩展受光包, 包括未选角色.
+    /// @brief 用本轮剩余额度验证变化的叠加包及扩展受光包, 包括未选角色.
     /// 临时阶段对象在每次预检结束时释放.
     static void AdvanceCandidateAdmission(ForwardDevice &device, std::optional<ShaderPipelineRequest> &checking)
     {
@@ -1230,15 +1240,16 @@ namespace Physara::Renderer::Detail
         if (!input.nextBinding)
         {
             CheckCandidatePackages(device, checking);
-            // 产品目录自 IOR/specular 起连续排列全部扩展颜色角色, 未被当前 View 选中的变化包也要预检.
-            input.nextBinding = std::size_t(ProductShader::StaticForwardIorSpecular);
+            // 先预检叠加, 再继续 IOR/specular 起排列的扩展颜色角色.
+            input.nextBinding = std::size_t(ProductShader::EditorOverlay);
         }
 
         const auto programs = Shader::ProductPrograms();
         for (auto &index = *input.nextBinding; index < programs.size(); ++index)
         {
             const auto &program = programs[index];
-            if (IsScreenImage(program.key.role))
+            if ((program.key.role != ProductShader::EditorOverlay &&
+                 program.key.role < ProductShader::StaticForwardIorSpecular) || IsScreenImage(program.key.role))
             {
                 continue;
             }

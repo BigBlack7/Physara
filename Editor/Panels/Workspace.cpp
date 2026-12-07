@@ -1367,7 +1367,8 @@ namespace Physara::Editor::Detail
         case ActionId::Undo: return state.edits.canUndo && !state.navigating;
         case ActionId::Redo: return state.edits.canRedo && !state.navigating;
         case ActionId::DeleteSelection:
-            return state.scene && state.view && state.selection && !state.frozen && !state.navigating;
+            return state.scene && state.view && state.selection && !state.frozen &&
+                   !state.navigating && !state.gizmoActive;
         case ActionId::ImportModel:
             return state.document && !state.frozen && !state.navigating && !state.model.Pending();
         case ActionId::NewScene:
@@ -1597,8 +1598,39 @@ namespace Physara::Editor::Detail
                 switch (panel.action)
                 {
                 case ActionId::ToggleViewport:
+                {
+                    auto tool = state.gizmo;
+                    int operation = static_cast<int>(tool.operation);
+                    int space = tool.local ? 1 : 0;
+                    ImGui::BeginDisabled(!allowEdits || state.gizmoActive || !state.selection);
+                    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
+                    const bool operationChanged = ImGui::Combo("##GizmoOperation", &operation, "Move\0Rotate\0Scale\0");
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
+                    const bool spaceChanged = ImGui::Combo("##GizmoSpace", &space, "World\0Local\0");
+                    ImGui::EndDisabled();
+                    if (operationChanged || spaceChanged)
+                    {
+                        frame.gizmo = GizmoSettings{static_cast<TransformField>(operation), space == 1};
+                    }
+                    if (state.gizmoError)
+                    {
+                        // 原因在工具栏同一行显示, 活动手势继续使用当前拟合矩形.
+                        ImGui::SameLine();
+                        ImGui::TextUnformatted(state.gizmoError->View().data());
+                        ImGui::SetItemTooltip("%s", state.gizmoError->View().data());
+                    }
+                    if (state.scene && state.view && state.selection && state.view->DocumentRequests().cameraEntityId)
+                    {
+                        const auto camera = state.scene->FindCamera(*state.view->DocumentRequests().cameraEntityId);
+                        if (camera && state.scene->ContainsInHierarchy(*state.selection, camera->entity))
+                        {
+                            ImGui::TextUnformatted("Switch view camera to transform this selection");
+                        }
+                    }
                     frame.viewport = viewport.Draw();
                     break;
+                }
                 case ActionId::ToggleHierarchy:
                     m_ScenePanels.DrawHierarchy(state.scene, state.selection, state.allowActions, frame);
                     break;
@@ -1631,6 +1663,10 @@ namespace Physara::Editor::Detail
                     drawEditError();
                     break;
                 case ActionId::ToggleViewSettings:
+                    if (state.overlayReason)
+                    {
+                        ImGui::TextWrapped("Editor overlay: %s", state.overlayReason->View().data());
+                    }
                     if (state.view)
                     {
                         m_ScenePanels.DrawCamera(state.scene, *state.view, allowEdits, frame);

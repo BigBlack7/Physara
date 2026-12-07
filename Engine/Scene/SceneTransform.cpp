@@ -235,40 +235,68 @@ namespace Physara::Scene
         return ValidLocal(local) ? std::optional(local) : std::nullopt;
     }
 
+    /// @brief 父级逆矩阵按单位列和尺度分开, 可对位置增量或仿射列使用同一解算.
+    struct ParentInverse
+    {
+        glm::dmat4 world{1.0};
+        glm::dmat3 inverseBasis{1.0};
+        glm::dvec3 lengths{1.0};
+
+        [[nodiscard]] glm::dvec3 Apply(glm::dvec3 vector) const noexcept
+        {
+            const auto value = inverseBasis * vector;
+            return {value.x / lengths.x, value.y / lengths.y, value.z / lengths.z};
+        }
+    };
+
+    /// @brief 避免直接对巨量或微小的父级尺度取行列式. 根使用单位矩阵.
+    static std::optional<ParentInverse> InvertParent(const WorldState *parent) noexcept
+    {
+        ParentInverse inverse;
+        if (!parent)
+        {
+            return inverse;
+        }
+        if (parent->orientation == 0)
+        {
+            return std::nullopt;
+        }
+        inverse.world = glm::make_mat4(parent->worldFromLocal.data());
+        glm::dmat3 basis(inverse.world);
+        for (glm::length_t i = 0; i < 3; ++i)
+        {
+            const auto column = basis[i];
+            const auto length = std::hypot(column.x, column.y, column.z);
+            if (length == 0 || !std::isfinite(length))
+            {
+                return std::nullopt;
+            }
+            inverse.lengths[i] = length;
+            basis[i] = {column.x / length, column.y / length, column.z / length};
+        }
+        if (glm::determinant(basis) == 0)
+        {
+            return std::nullopt;
+        }
+        inverse.inverseBasis = glm::inverse(basis);
+        return inverse;
+    }
+
     std::optional<LocalTransform> RelativeLocal(const WorldState &world, const WorldState *parent,
                                                 bool preservePose) noexcept
     {
         auto local = glm::make_mat4(world.worldFromLocal.data());
         if (parent)
         {
-            if (parent->orientation == 0)
+            const auto inverse = InvertParent(parent);
+            if (!inverse)
             {
                 return std::nullopt;
             }
-            // 先去除父矩阵各列长度, 避免直接对巨量或微小缩放取行列式.
-            const auto parentWorld = glm::make_mat4(parent->worldFromLocal.data());
-            glm::dmat3 basis(parentWorld);
-            glm::dvec3 length;
-            for (glm::length_t i = 0; i < 3; ++i)
-            {
-                const auto &column = basis[i];
-                length[i] = std::hypot(column.x, column.y, column.z);
-                if (length[i] == 0 || !std::isfinite(length[i]))
-                {
-                    return std::nullopt;
-                }
-                basis[i] = {column.x / length[i], column.y / length[i], column.z / length[i]};
-            }
-            if (glm::determinant(basis) == 0)
-            {
-                return std::nullopt;
-            }
-            const auto inverse = glm::inverse(basis);
-            local[3] -= parentWorld[3];
+            local[3] -= inverse->world[3];
             for (glm::length_t i = 0; i < 4; ++i)
             {
-                const auto value = inverse * glm::dvec3(local[i]);
-                local[i] = {value.x / length.x, value.y / length.y, value.z / length.z, i == 3 ? 1.0 : 0.0};
+                local[i] = {inverse->Apply(glm::dvec3(local[i])), i == 3 ? 1.0 : 0.0};
             }
         }
         if (!preservePose)
@@ -279,6 +307,159 @@ namespace Physara::Scene
         const auto rotation = parent ? glm::normalize(glm::conjugate(Quaternion(parent->pose)) *
                                                        Quaternion(world.pose)) : Quaternion(world.pose);
         return Decompose(local, &rotation);
+    }
+
+    /// @brief 在世界增量作用后反解单位局部轴. 原先的零列不约束拟合, 有符号尺度单独保留.
+    static glm::dvec3 ApplyToLocalAxis(const ParentInverse &parent, const glm::dmat3 &worldDelta,
+                                     glm::dvec3 axis) noexcept
+    {
+        return parent.Apply(worldDelta * (glm::dmat3(parent.world) * axis));
+    }
+
+    /// @brief 核对所得旋转是否能在保持原有尺度符号和大小时精确重组非零列.
+    static bool MatchesRotation(const glm::dmat4 &axes, const glm::dquat &rotation) noexcept
+    {
+        const auto basis = glm::mat3_cast(rotation);
+        for (glm::length_t i = 0; i < 3; ++i)
+        {
+            const auto column = glm::dvec3(axes[i]);
+            if (column != glm::dvec3(0) && !(glm::length(column - basis[i]) <= TransformTolerance))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// @brief 先用刚体解拟合, 只在没有朝向消费者时允许从几何轴反解旋转.
+    static std::optional<glm::dquat> SolveRotation(const LocalTransform &start, const ParentInverse &inverse,
+        const WorldState *parent, const glm::dquat &rotation, bool preservePose) noexcept
+    {
+        // 与 ComputeWorld 使用相同的单位基. 首值可以保留 Scene 允许的模长偏差.
+        const auto local = glm::normalize(Quaternion(start));
+        const auto parentRotation = parent ? Quaternion(parent->pose) : glm::dquat(1, 0, 0, 0);
+        auto preferred = glm::normalize(glm::conjugate(parentRotation) * rotation * parentRotation * local);
+        const auto axes = glm::mat3_cast(local);
+        const auto worldDelta = glm::mat3_cast(rotation);
+        glm::dmat4 transformed(1.0);
+        for (glm::length_t i = 0; i < 3; ++i)
+        {
+            const bool zero = start.scale[static_cast<std::size_t>(i)] == 0;
+            const auto column = zero ? glm::dvec3(0) : ApplyToLocalAxis(inverse, worldDelta, axes[i]);
+            if (!zero && column == glm::dvec3(0))
+            {
+                return std::nullopt;
+            }
+            transformed[i] = {column, 0};
+        }
+        if (!MatchesRotation(transformed, preferred))
+        {
+            const auto fitted = preservePose ? std::nullopt : Decompose(transformed);
+            if (!fitted || !MatchesRotation(transformed, Quaternion(*fitted)))
+            {
+                return std::nullopt;
+            }
+            preferred = Quaternion(*fitted);
+        }
+        return glm::dot(preferred, local) < 0 ? -preferred : preferred;
+    }
+
+    /// @brief 保持轴朝向不变时, 每个变换后的非零列必须仍沿原轴正向缩放.
+    static bool SolveScale(LocalTransform &result, const ParentInverse &inverse, const WorldScale &delta) noexcept
+    {
+        const auto basis = glm::mat3_cast(glm::normalize(Quaternion(Pose{{}, delta.axes})));
+        const glm::dmat3 scales(delta.factors[0], 0, 0, 0, delta.factors[1], 0, 0, 0, delta.factors[2]);
+        const auto worldDelta = basis * scales * glm::transpose(basis);
+        // 只用归一化的朝向拟合尺度, 存储的四元数字段仍由原事务保留.
+        const auto local = glm::mat3_cast(glm::normalize(Quaternion(result)));
+        for (glm::length_t i = 0; i < 3; ++i)
+        {
+            auto &scale = result.scale[static_cast<std::size_t>(i)];
+            if (scale == 0)
+            {
+                continue;
+            }
+            const auto axis = ApplyToLocalAxis(inverse, worldDelta, local[i]);
+            const double factor = glm::dot(axis, local[i]);
+            if (!(factor > 0) || !std::isfinite(factor) ||
+                !(glm::length(glm::dvec3(axis.x / factor, axis.y / factor, axis.z / factor) - local[i]) <=
+                    TransformTolerance))
+            {
+                return false;
+            }
+            scale *= factor;
+            if (scale == 0 || !std::isfinite(scale))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // 首值贯穿整个手势. 平移只反解向量, 旋转和缩放分别检验其它字段固定时能否重组各非零列.
+    LocalTransformResult SolveLocalDelta(const LocalTransform &start, const WorldState *parent,
+        const WorldTransformDelta &delta, bool preservePose) noexcept
+    {
+        if (!ValidLocal(start))
+        {
+            return Core::BoundedText("Invalid gizmo start transform");
+        }
+        const auto inverse = InvertParent(parent);
+        if (!inverse)
+        {
+            return Core::BoundedText("Gizmo parent transform is singular");
+        }
+        auto result = start;
+        if (const auto *move = std::get_if<WorldTranslation>(&delta))
+        {
+            // 使用增量反解, 避免世界位置很大时先加到原点再减掉父平移.
+            const auto local = glm::make_vec3(start.translation.data()) +
+                inverse->Apply(glm::make_vec3(move->meters.data()));
+            result.translation = {local.x, local.y, local.z};
+        }
+        else if (const auto *turn = std::get_if<WorldRotation>(&delta))
+        {
+            const Pose rotation{{}, turn->rotation};
+            if (!IsValidPose(rotation))
+            {
+                return Core::BoundedText("Invalid gizmo rotation delta");
+            }
+            if (turn->rotation[0] == 0 && turn->rotation[1] == 0 && turn->rotation[2] == 0)
+            {
+                return start;
+            }
+            const auto fitted = SolveRotation(start, *inverse, parent, glm::normalize(Quaternion(rotation)),
+                                               preservePose);
+            if (!fitted)
+            {
+                return Core::BoundedText("Gizmo rotation requires shear or changes a fixed local field");
+            }
+            result.rotation = {fitted->x, fitted->y, fitted->z, fitted->w};
+        }
+        else
+        {
+            const auto &scale = std::get<WorldScale>(delta);
+            if (!IsValidPose(Pose{{}, scale.axes}) || !std::ranges::all_of(scale.factors, [](double factor)
+            {
+                return factor > 0 && std::isfinite(factor);
+            }))
+            {
+                return Core::BoundedText("Invalid gizmo scale delta");
+            }
+            if (scale.factors == std::array{1.0, 1.0, 1.0})
+            {
+                return start;
+            }
+            if (!SolveScale(result, *inverse, scale))
+            {
+                return Core::BoundedText("Gizmo scale requires shear or changes a fixed local field");
+            }
+        }
+        if (!ValidLocal(result))
+        {
+            return Core::BoundedText("Gizmo local transform is not finite");
+        }
+        return result;
     }
 
     /// @brief 完整变换局部盒, 保留父子合成产生的 shear 与零缩放.

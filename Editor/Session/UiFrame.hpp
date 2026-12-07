@@ -150,6 +150,20 @@ namespace Physara::Editor
         bool executedWithoutErrors = false;
     };
 
+    /// @brief 准备值中实际可录制的手柄状态, 经正常提交后才用于输入.
+    enum class GizmoPresentation { Absent, Drawn, GeometryCapacity, UploadCapacity };
+
+    /// @brief 返回正常票据上省去手柄的容量原因. 其它状态没有容量说明.
+    [[nodiscard]] constexpr std::string_view GizmoCapacityMessage(GizmoPresentation state) noexcept
+    {
+        switch (state)
+        {
+        case GizmoPresentation::GeometryCapacity: return "Viewport gizmo exceeds the Editor UI geometry budget";
+        case GizmoPresentation::UploadCapacity: return "Viewport gizmo omitted to fit Graphics upload capacity";
+        default: return {};
+        }
+    }
+
     /// @brief 持有本轮请求和绘制值, 借用帧槽已复制的载荷, 最多向一张图声明一次.
     /// 普通外部驻留引用保留准备时的原纹理和导入事实, 后续注销不影响本准备值构图.
     /// @note owner 线程调用. 下一次 Advance 或会话销毁取消尚未确认的准备值.
@@ -166,6 +180,8 @@ namespace Physara::Editor
 
         /// @brief 至少一条普通可见 draw 引用本轮 View 候选, 用于接受提交后的 View 发布判断.
         [[nodiscard]] bool UsesViewOutput() const noexcept;
+        /// @brief 取得可见手柄命令状态或其容量拒绝原因. 调用方在 Finish 前取值.
+        [[nodiscard]] GizmoPresentation Gizmo() const noexcept;
         /// @brief 封存帧内至少一条有效普通 draw 采样同 View 的表面预览角色.
         [[nodiscard]] bool UsesSurfacePreview() const noexcept;
         /// @brief 指定预览选项因 UI 几何预算被排除. 仅通过像素裁剪并生成的候选参与此准入.
@@ -187,7 +203,8 @@ namespace Physara::Editor
             Renderer::TextureId target, FrameSlotUiFrameBindings &bindings, std::vector<Renderer::GraphUpload> &uploads);
         /// @brief 追加纹理/几何上传和 Raster, 返回原窗口对象的合成版本.
         /// @pre bindings 为本次图的空表或已通过 DeclareTextureUploads 追加的表, diagnostics 借用至执行结束.
-        /// color 是本图已初始化的目标版本. 若 UsesViewOutput 为 true, diagnostic 须提供同图普通显示色.
+        /// color 是本图已初始化的窗口目标. 若 UsesViewOutput 为 true, diagnostic 是该视口实际采样的颜色.
+        /// @param transientViewport 为 true 时 diagnostic 是本图编辑合成色, 物理显示色由调用方独立导出.
         /// @param surfacePreview 同一普通主 View 的诊断颜色版本. 有效时保留预览图像的绘制命令.
         /// @param previewIssue 缺少诊断颜色时选择本图的原因标签, 用已有字体绘制到预览画布.
         /// @note 只形成 CPU 声明. 回调仍借用本准备值的投影和回执地址, Finish/Cancel 前须结束图执行.
@@ -196,7 +213,7 @@ namespace Physara::Editor
             Renderer::RenderGraph &graph, Renderer::TextureId color, Renderer::TextureId diagnostic,
             FrameSlotUiFrameBindings &bindings, std::vector<Renderer::GraphUpload> &uploads,
             Renderer::GraphExecutionDiagnostics diagnostics, Renderer::TextureId surfacePreview = {},
-            SurfacePreviewIssue previewIssue = SurfacePreviewIssue::Unavailable);
+            SurfacePreviewIssue previewIssue = SurfacePreviewIssue::Unavailable, bool transientViewport = false);
         /// @brief 按存活终结 Pass 和成功导出逐项确认请求, 同时消费准备值.
         /// @return 回执匹配且完整颜色被接受时为 true, 不表示 GPU 已完成.
         /// @note 不匹配回执也会取消并消费活动准备值. 已被 Advance 取消的值直接返回 false.

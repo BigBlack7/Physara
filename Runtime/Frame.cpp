@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <Renderer/RenderGraph/GraphRanges.hpp>
+#include <Viewport/ViewportOverlay.hpp>
 
 /// @file
 /// @brief 分别完成候选准备, 图声明/编译和原列表执行, 在明确边界选择恢复或退出.
@@ -109,7 +110,7 @@ namespace Physara::Runtime
     EditorGraphProfile::EditorGraphProfile(const Platform::DeviceHost &host, std::size_t sceneViews,
                                             bool diagnostic, std::uint64_t shadowBytes, bool coreGBuffer,
                                             bool depthHierarchy, bool ambientOcclusion, bool contactShadows, bool taa,
-                                            bool depthOfField, bool modelAssets)
+                                            bool depthOfField, bool modelAssets, bool selectionCoverage)
     {
         const bool scene = sceneViews != 0;
         const auto info = host.GetInfo();
@@ -174,7 +175,7 @@ namespace Physara::Runtime
         {
             addScreenTarget(RHI::Format::R16_FLOAT);
         }
-        if (contactShadows)
+        if (contactShadows || selectionCoverage)
         {
             addScreenTarget(RHI::Format::R8_UNORM);
         }
@@ -248,6 +249,7 @@ namespace Physara::Runtime
         Succeeded,
         RebuildWithoutModelAssets,
         RebuildWithoutSurfacePreview,
+        RebuildWithoutEditorWork,
         RebuildWithoutBloom,
         RebuildWithoutAmbientOcclusion,
         RebuildWithoutContactShadows,
@@ -260,6 +262,15 @@ namespace Physara::Runtime
         Stopped
     };
 
+    /// @brief 可独立省去的当前编辑工作. 普通 UI、预览和场景工作沿原候选继续.
+    struct EditorFallback
+    {
+        bool overlay = false;
+        bool gizmo = false;
+
+        [[nodiscard]] bool Any() const noexcept { return overlay || gizmo; }
+    };
+
     /// @brief 一张候选图的最终动作. 票据另记在原帧槽中.
     struct AttemptResult
     {
@@ -268,11 +279,13 @@ namespace Physara::Runtime
         bool viewportPublished = false; ///< 仅完整正常图采样并实际发布时确认输入映射.
         ViewId rejectedView; ///< 私有 Pass 失败或单路图容量拒绝所对应的 View.
         bool surfacePreviewPublished = false; ///< 仅在匹配普通主 View 的完整正常回执上成立.
+        Editor::GizmoPresentation gizmo = Editor::GizmoPresentation::Absent;
         bool sceneCapacityRejected = false; ///< 仅在 Open 前拒绝了场景图、资源池或上传容量.
         Editor::SurfacePreviewIssue previewFallback = Editor::SurfacePreviewIssue::None;
         std::size_t effectFallbackView = ForwardViewCount;
         AmbientOcclusionReason effectFallbackReason = AmbientOcclusionReason::None;
         BloomFallbacks bloomFallback;
+        EditorFallback editorFallback;
     };
 
     /// @brief 帧循环持有候选一次首错与收拢摘要. 准入分支的返回值只携带动作和状态.
@@ -352,6 +365,9 @@ namespace Physara::Runtime
     {
         TextureId color;
         TextureId viewport;
+        // viewport 保留同图物理版本供成功回执发布. editorOverlay 有效时仅替代 UI 的采样源.
+        TextureId editorOverlay;
+        std::optional<Core::BoundedText> overlayReason;
         TextureId surfacePreview;
         Editor::SurfacePreviewIssue surfacePreviewIssue = Editor::SurfacePreviewIssue::Unavailable;
         /// 有正文的候选要么因预览声明失败重建, 要么省去占位并将这份原因写入提交票据.
@@ -412,7 +428,7 @@ namespace Physara::Runtime
         const PreparedSurfacePreview *preview, Editor::SurfacePreviewIssue previewIssue,
         Platform::DeviceHost &host, std::size_t uploadChunkSize, const std::array<bool, ForwardViewCount> &skipAo,
         const std::array<bool, ForwardViewCount> &skipContact, const std::array<bool, ForwardViewCount> &skipReflection,
-        const BloomFallbacks &bloomFallback, bool includeModel)
+        const BloomFallbacks &bloomFallback, bool includeModel, Editor::ViewportOverlay *overlay)
     {
         FrameDeclaration declared;
         if (previewIssue != Editor::SurfacePreviewIssue::None)
@@ -467,7 +483,7 @@ namespace Physara::Runtime
         {
             // UI 几何已准备好, 此时才知道主视口与预览是否都有实际采样. 离屏沿自己的准备值声明.
             auto forward = slot.forward.Declare(graph, declared.uploads, selected, preview, skipAo, skipContact,
-                                                skipReflection, bloomFallback, includeModel);
+                                                skipReflection, bloomFallback, includeModel, main && overlay);
             if (const auto *error = std::get_if<GraphError>(&forward))
             {
                 if (!includeModel && preview && preview->NeedsSurface() && !host.HasFatalGraphicsError())
@@ -483,6 +499,26 @@ namespace Physara::Runtime
             {
                 const auto &source = *declared.scene->views[MainViewIndex];
                 declared.viewport = source.display.Color();
+                if (overlay)
+                {
+                    if (source.editorOverlayFailure)
+                    {
+                        declared.overlayReason = source.editorOverlayFailure;
+                        return declared;
+                    }
+                    const auto result = overlay->Declare(graph, source, declared.uploads);
+                    if (const auto *error = std::get_if<GraphError>(&result))
+                    {
+                        declared.overlayReason = error->description;
+                        return declared;
+                    }
+                    declared.editorOverlay = std::get<TextureId>(result);
+                    // UI 读取编辑结果. 物理色由本图明确导出, 用于 View 的接受和后续只读回退.
+                    if (auto error = graph.Export(declared.viewport, ExportUsage::ShaderRead))
+                    {
+                        return *error;
+                    }
+                }
                 // 普通视口已有实际绘制, 预览还须有自己的读者. 只把本图结果交给下方的 UI 绑定表.
                 if (preview)
                 {
@@ -524,9 +560,11 @@ namespace Physara::Runtime
                 declared.previewReason.emplace(prepared->SurfacePreviewLabelReason(issue));
                 declared.surfacePreviewIssue = omitted;
             }
-            auto composed = prepared->BuildGraph(graph, declared.color, declared.viewport,
+            const bool composited = declared.editorOverlay.IsValid();
+            const auto viewColor = composited ? declared.editorOverlay : declared.viewport;
+            auto composed = prepared->BuildGraph(graph, declared.color, viewColor,
                                                  slot.bindings, declared.uploads, diagnostics, declared.surfacePreview,
-                                                 declared.surfacePreviewIssue);
+                                                 declared.surfacePreviewIssue, composited);
             if (const auto *error = std::get_if<GraphError>(&composed))
             {
                 return *error;
@@ -649,7 +687,8 @@ namespace Physara::Runtime
         statistics.views[OffscreenViewIndex].accepted = offscreen;
         for (const auto &upload : declared.uploads)
         {
-            if (upload.source == GraphUploadSource::Other || !IsLivePass(plan, upload.pass))
+            if (upload.source == GraphUploadSource::Other || upload.source == GraphUploadSource::EditorOverlay ||
+                !IsLivePass(plan, upload.pass))
             {
                 continue;
             }
@@ -877,6 +916,7 @@ namespace Physara::Runtime
                                                        "Submission has no reliable receipt");
         }
         const bool usedViewport = prepared && prepared->UsesViewOutput();
+        const auto gizmo = prepared ? prepared->Gizmo() : Editor::GizmoPresentation::Absent;
         // 确认只消费当前图实际执行的 UI 请求. 安全图可以确认自己的上传, 但永不发布旧 View 快照.
         if (prepared)
         {
@@ -1078,8 +1118,17 @@ namespace Physara::Runtime
         {
             ReportTicket(diagnostics, "Surface preview omitted", receipt.ticket, declared.previewReason->View());
         }
+        if (published && declared.editorOverlay.IsValid())
+        {
+            const auto &notice = declared.scene->views[MainViewIndex]->selectionCoverageFailure;
+            if (notice)
+            {
+                editor.ReportViewportOverlay(notice);
+                ReportTicket(diagnostics, "Selection outline omitted", receipt.ticket, notice->View());
+            }
+        }
         return {.status = AttemptStatus::Succeeded, .viewportPublished = published,
-                .surfacePreviewPublished = published && declared.surfacePreview.IsValid()};
+                .surfacePreviewPublished = published && declared.surfacePreview.IsValid(), .gizmo = gizmo};
     }
 
     enum class GraphAdmissionStage { Compile, Pool };
@@ -1200,6 +1249,28 @@ namespace Physara::Runtime
         outputs = view.LastAcceptedOutput(reason);
     }
 
+    /// @brief 先寻找保留全部物理工作和原读者的编辑回退. 两种单项均可时优先保留手柄.
+    /// @pre 全图账单已校验顺序. 试算只用存活写入, 实际提交前以重建图重新准入.
+    static EditorFallback EditorUploadFallback(Platform::DeviceHost &host, std::size_t chunkSize,
+        const CompiledGraphPlan &plan, std::span<const GraphUpload> uploads, EditorFallback available)
+    {
+        for (const auto omit : {EditorFallback{true, false}, EditorFallback{false, true}, EditorFallback{true, true}})
+        {
+            if ((omit.overlay && !available.overlay) || (omit.gizmo && !available.gizmo))
+            {
+                continue;
+            }
+            const auto source = omit.overlay ? std::optional{GraphUploadSource::EditorOverlay} : std::nullopt;
+            const auto measured = CollectGraphUploads(plan, uploads, source, omit.gizmo);
+            const auto &budget = std::get<GraphUploadBudget>(measured);
+            if (host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers) == Platform::UploadAdmission::Ready)
+            {
+                return omit;
+            }
+        }
+        return {};
+    }
+
     /// @brief 在全量上传被拒后寻找能交付正常图的 Bloom 旁路组合. 双路优先保留主视口的效果.
     /// @pre 全量账单已按同图存活计划通过顺序校验. 最终上传额度由重建图的实际存活账单决定.
     static BloomFallbacks BloomUploadFallbacks(Platform::DeviceHost &host, std::size_t chunkSize,
@@ -1254,13 +1325,28 @@ namespace Physara::Runtime
         const std::array<AmbientOcclusionReason, ForwardViewCount> &aoFallback,
         const std::array<AmbientOcclusionReason, ForwardViewCount> &contactFallback,
         const std::array<AmbientOcclusionReason, ForwardViewCount> &reflectionFallback,
-        const BloomFallbacks &bloomFallback, bool includeModel, AttemptMessages &messages)
+        const BloomFallbacks &bloomFallback, bool includeModel, Editor::ViewportOverlay *overlay, bool omitGizmo,
+        AttemptMessages &messages)
     {
         bool opened = false;
         const auto dropModel = [&](ViewSettingReason reason, std::string_view detail)
         {
             messages.error.emplace(detail);
             return AttemptResult{.status = AttemptStatus::RebuildWithoutModelAssets, .viewportReason = reason};
+        };
+        const auto dropOverlay = [&](std::string_view reason, bool dropGizmo = false)
+        {
+            auto result = Failed(host, messages, AttemptStatus::RebuildWithoutEditorWork, "Frame.EditorOverlay", reason);
+            result.editorFallback = {true, dropGizmo};
+            return result;
+        };
+        const auto dropEditorUploads = [&](EditorFallback omit)
+        {
+            if (omit.overlay)
+            {
+                return dropOverlay("Editor overlay omitted to fit Graphics upload capacity", omit.gizmo);
+            }
+            return AttemptResult{.status = AttemptStatus::RebuildWithoutEditorWork, .editorFallback = omit};
         };
         try
         {
@@ -1287,7 +1373,7 @@ namespace Physara::Runtime
                     surface.level = Editor::SurfacePreviewLevel{0, preview->MipExtent(), true};
                 }
             }
-            auto ui = editor.PrepareUiFrame(presentation.target.extentPixels, slot.arena, outputs, mode, surface);
+            auto ui = editor.PrepareUiFrame(presentation.target.extentPixels, slot.arena, outputs, mode, surface, omitGizmo);
             measurements.cpu.ui += SecondsSince(uiStart);
             if (const auto *error = std::get_if<Core::BoundedText>(&ui))
             {
@@ -1353,15 +1439,20 @@ namespace Physara::Runtime
             const auto sceneBytes = selected[MainViewIndex] || selected[OffscreenViewIndex] || includeModel ?
                 slot.forward.GraphStorageBytes(selected, selectedPreview, skipAo, skipContact, skipReflection,
                                                bloomFallback, includeModel) : 0;
-            if (!slot.graphArena.Reserve((prepared ? prepared->GraphStorageBytes() : 0) + 1024 + sceneBytes))
+            const auto overlayBytes = selected[MainViewIndex] && overlay ? slot.forward.SelectionGraphBytes() + 4096 : 0;
+            if (!slot.graphArena.Reserve((prepared ? prepared->GraphStorageBytes() : 0) + 1024 + sceneBytes + overlayBytes))
             {
+                if (overlayBytes != 0)
+                {
+                    return dropOverlay("Cannot reserve graph memory with editor overlay");
+                }
                 // 扩容失败仍保有旧 arena, 此时尚无场景图借用.
                 return rejectStorage(preparationFailure, "Frame.Prepare", "Cannot reserve graph storage");
             }
             RenderGraph graph(slot.graphArena, host.GetDevice());
             auto declaration = DeclareFrame(graph, presentation.target, outputs, prepared, slot, graphErrors,
                 selected, selectedPreview, surface.issue, host, commands.GetDesc().uploadChunkSize,
-                skipAo, skipContact, skipReflection, bloomFallback, includeModel);
+                skipAo, skipContact, skipReflection, bloomFallback, includeModel, overlay);
             // 其它图消费者的准备也属于此边界, Fatal 不能被编译或安全图覆盖.
             if (const auto *error = std::get_if<GraphError>(&declaration))
             {
@@ -1371,11 +1462,19 @@ namespace Physara::Runtime
                 }
                 if (error->code == GraphErrorCode::OutOfStorage)
                 {
+                    if (overlayBytes != 0)
+                    {
+                        return dropOverlay(error->description.View());
+                    }
                     return rejectStorage(AttemptStatus::GraphRejected, "Frame.Declare", error->description.View());
                 }
                 return Failed(host, messages, AttemptStatus::GraphRejected, "Frame.Declare", error->description.View());
             }
             const auto &declared = std::get<FrameDeclaration>(declaration);
+            if (declared.overlayReason)
+            {
+                return dropOverlay(declared.overlayReason->View());
+            }
             if (declared.previewReason && declared.surfacePreviewIssue != Editor::SurfacePreviewIssue::Omitted)
             {
                 return RebuildWithoutPreview(host, messages, declared.surfacePreviewIssue, declared.previewReason->View());
@@ -1398,6 +1497,7 @@ namespace Physara::Runtime
             bool contactShadows = false;
             bool taa = false;
             bool depthOfField = false;
+            bool selectionCoverage = false;
             if (declared.scene)
             {
                 for (const auto &source : declared.scene->views)
@@ -1411,12 +1511,13 @@ namespace Physara::Runtime
                         contactShadows |= source->contactShadows.IsValid();
                         taa |= source->taaPass.IsValid();
                         depthOfField |= source->depthOfFieldPass.IsValid();
+                        selectionCoverage |= source->selectionCoverage.IsValid();
                     }
                 }
             }
             EditorGraphProfile profile(host, static_cast<std::size_t>(sceneCount), declared.diagnosticUpload.IsValid(),
                                         shadowBytes, coreGBuffer, depthHierarchy, ambientOcclusion, contactShadows, taa,
-                                        depthOfField, includeModel);
+                                        depthOfField, includeModel, selectionCoverage);
             if (!errors.IsClear())
             {
                 return Failed(host, messages, preparationFailure, "Frame.Profile", "Cannot prepare graph capabilities");
@@ -1451,6 +1552,11 @@ namespace Physara::Runtime
             measurements.cpu.graphCompile = SecondsSince(compileStart);
             if (const auto *error = std::get_if<GraphError>(&compiled))
             {
+                if (declared.editorOverlay.IsValid() &&
+                    (error->code == GraphErrorCode::TransientBudgetExceeded || error->code == GraphErrorCode::OutOfStorage))
+                {
+                    return dropOverlay(error->description.View());
+                }
                 if (error->code == GraphErrorCode::LivePassesRejected)
                 {
                     return {.status = AttemptStatus::RebuildWithoutBloom, .bloomFallback = attachments.fallback};
@@ -1485,6 +1591,27 @@ namespace Physara::Runtime
             {
                 return Failed(host, messages, preparationFailure, "Frame.UploadAdmission", "Upload admission failed");
             }
+            const bool canReduceUploads = admission == Platform::UploadAdmission::Pending ||
+                admission == Platform::UploadAdmission::ExceedsLimit;
+            EditorFallback liveEditorWork;
+            if (canReduceUploads)
+            {
+                // 合成占用独立写入. 手柄共用 UI 的顶点和索引写入, 分别试算这两笔缩小后的原生容量.
+                liveEditorWork.overlay = declared.editorOverlay.IsValid();
+                liveEditorWork.gizmo = std::ranges::any_of(declared.uploads, [&](const GraphUpload &upload)
+                {
+                    return upload.gizmoBytes != 0 && IsLivePass(plan, upload.pass);
+                });
+                const auto fallback = EditorUploadFallback(host, chunkSize, plan, declared.uploads, liveEditorWork);
+                if (!errors.IsClear())
+                {
+                    return Failed(host, messages, preparationFailure, "Frame.UploadAdmission", "Upload admission failed");
+                }
+                if (fallback.Any())
+                {
+                    return dropEditorUploads(fallback);
+                }
+            }
             if (includeModel && admission != Platform::UploadAdmission::Ready)
             {
                 const bool waiting = admission == Platform::UploadAdmission::Pending;
@@ -1492,8 +1619,7 @@ namespace Physara::Runtime
                     waiting ? "Candidate upload capacity is occupied by unfinished work" :
                               "The candidate and the current frame exceed the Graphics upload limit");
             }
-            if (declared.scene &&
-                (admission == Platform::UploadAdmission::Pending || admission == Platform::UploadAdmission::ExceedsLimit))
+            if (declared.scene && canReduceUploads)
             {
                 const auto fallback = BloomUploadFallbacks(host, chunkSize, plan, *declared.scene, declared.uploads, admission);
                 if (!errors.IsClear())
@@ -1505,6 +1631,11 @@ namespace Physara::Runtime
                     return {.status = AttemptStatus::RebuildWithoutBloom, .bloomFallback = fallback};
                 }
             }
+            if (liveEditorWork.Any())
+            {
+                // 让出剩余的编辑成本, 再由无编辑工作的新图判定预览及两路场景可以保留的组合.
+                return dropEditorUploads(liveEditorWork);
+            }
             if (admission != Platform::UploadAdmission::Ready && declared.surfacePreview.IsValid())
             {
                 constexpr auto issue = Editor::SurfacePreviewIssue::UploadCapacity;
@@ -1513,7 +1644,8 @@ namespace Physara::Runtime
             const bool liveSceneUpload = declared.scene && std::ranges::any_of(declared.uploads,
                 [&](const auto &upload)
                 {
-                    return upload.source != GraphUploadSource::Other && IsLivePass(plan, upload.pass);
+                    return upload.source != GraphUploadSource::Other && upload.source != GraphUploadSource::EditorOverlay &&
+                        IsLivePass(plan, upload.pass);
                 });
             if ((admission == Platform::UploadAdmission::Pending || admission == Platform::UploadAdmission::ExceedsLimit) &&
                 (liveSceneUpload || IsLivePass(plan, declared.diagnosticUpload)))
@@ -1555,6 +1687,12 @@ namespace Physara::Runtime
             auto reservation = graphPool.Admit(plan);
             if (const auto *error = std::get_if<GraphError>(&reservation))
             {
+                if (declared.editorOverlay.IsValid() && (error->code == GraphErrorCode::PoolBudgetExceeded ||
+                    error->code == GraphErrorCode::PoolInFlight || error->code == GraphErrorCode::PoolRetained ||
+                    error->code == GraphErrorCode::PoolRecording))
+                {
+                    return dropOverlay(error->description.View());
+                }
                 if (includeModel && !host.HasFatalGraphicsError())
                 {
                     const bool waiting = error->code == GraphErrorCode::PoolInFlight || error->code == GraphErrorCode::PoolRecording;
@@ -1998,12 +2136,17 @@ namespace Physara::Runtime
         const bool previewRequested = mainRequested && previewMode && editor.HasSurfacePreviewSample(
             presentation.target.extentPixels, prepared.layouts.render.outputExtent);
         std::optional<ForwardFailure> mainFailure;
+        const auto selection = editor.Selection();
         if (mainRequested)
         {
             mainFailure = PlanOpaqueView(host, forward, slot.forward, view, prepared, MainViewIndex);
-            if (!mainFailure && previewRequested && IsLitPreview(prepared.preview) && !prepared.previewShadow)
+            if (!mainFailure)
             {
-                forward.RequestSurfacePreview(slot.forward, *previewMode);
+                forward.RequestEditorOverlay(slot.forward, prepared, selection);
+                if (previewRequested && IsLitPreview(prepared.preview) && !prepared.previewShadow)
+                {
+                    forward.RequestSurfacePreview(slot.forward, *previewMode);
+                }
             }
         }
         if (host.HasFatalGraphicsError())
@@ -2256,6 +2399,47 @@ namespace Physara::Runtime
                 includeModel = true;
             }
         }
+        std::optional<Editor::ViewportOverlay> overlay;
+        std::optional<Core::BoundedText> overlayReason;
+        if (mainRequested && !mainFailure && mode == Editor::UiFrameMode::Normal && outputs.Color() && outputs.Color()->scene)
+        {
+            const auto graphics = host.BeginFrameGraphicsDiagnostics();
+            try
+            {
+                auto program = forward.PrepareEditorOverlay(slot.forward, prepared, selection);
+                if (!graphics.IsClear())
+                {
+                    overlayReason = host.FirstGraphicsError().value_or(Core::BoundedText("Editor overlay Shader failed"));
+                }
+                else if (const auto *failure = std::get_if<ForwardFailure>(&program))
+                {
+                    overlayReason = failure->description;
+                }
+                else
+                {
+                    auto result = Editor::ViewportOverlay::Prepare(*scene, *outputs.Color(), selection,
+                        std::get<RHI::GraphicsPipelineHandle>(std::move(program)));
+                    if (auto *ready = std::get_if<Editor::ViewportOverlay>(&result))
+                    {
+                        overlay = std::move(*ready);
+                    }
+                    else
+                    {
+                        overlayReason = std::get<Core::BoundedText>(result);
+                    }
+                }
+            }
+            catch (const std::bad_alloc &)
+            {
+                overlayReason.emplace("Editor overlay ran out of CPU storage");
+            }
+            if (host.HasFatalGraphicsError())
+            {
+                remember(overlayReason);
+                return stop();
+            }
+        }
+        editor.ReportViewportOverlay(overlayReason);
         // 在构图合并及裁剪前取准备需求. ExecuteFrame 只在场景出口获接受后随对应票据发布这些值.
         const auto [requestedWrites, requestedBytes] = slot.forward.UploadDemand();
         const FrameMeasurements measurements{statistics, {editorSeconds, SecondsSince(sceneStart)},
@@ -2274,6 +2458,7 @@ namespace Physara::Runtime
         auto previewFallback = Editor::SurfacePreviewIssue::None;
         std::array<AmbientOcclusionReason, ForwardViewCount> aoFallback{}, contactFallback{}, reflectionFallback{};
         BloomFallbacks bloomFallback;
+        bool omitGizmo = false;
         for (;;)
         {
             // 首轮已由同槽 Ready 证明安全; 后继候选只会在无录制且旧尝试完全析构后到达.
@@ -2292,13 +2477,32 @@ namespace Physara::Runtime
             const auto attempt = TryFrame(host, editor, view, presentation, slot, commands, diagnostics, outputs, mode,
                 measurements, selectedOffscreen, graphPool, surfacePreview ? &*surfacePreview : nullptr,
                 previewReason, previewFallback, aoFallback, contactFallback, reflectionFallback, bloomFallback,
-                includeModel, messages);
+                includeModel, overlay ? &*overlay : nullptr, omitGizmo, messages);
             // 准入拒绝发生在录制前, 可丢弃候选声明并沿同一帧槽重建正常图.
             if (attempt.status == AttemptStatus::RebuildWithoutModelAssets)
             {
                 assert(includeModel && model && slot.lastSubmission == 0 && messages.error);
                 editor.ReportModelAssets(model->request, attempt.viewportReason, *messages.error);
                 includeModel = false;
+                slot.forward.AbandonGraphDeclaration();
+                continue;
+            }
+            if (attempt.status == AttemptStatus::RebuildWithoutEditorWork)
+            {
+                assert(attempt.editorFallback.Any() && slot.lastSubmission == 0);
+                if (attempt.editorFallback.overlay)
+                {
+                    assert(overlay && messages.error);
+                    overlayReason = messages.error;
+                    editor.ReportViewportOverlay(overlayReason);
+                    overlay.reset();
+                }
+                // 同一次取得内只撤去已选工作. 新候选从封存的 DrawData 再次准备, 由其正常票据确认手柄资格.
+                if (attempt.editorFallback.gizmo)
+                {
+                    assert(!omitGizmo);
+                    omitGizmo = true;
+                }
                 slot.forward.AbandonGraphDeclaration();
                 continue;
             }
@@ -2485,7 +2689,16 @@ namespace Physara::Runtime
                 const bool safe = mode == Editor::UiFrameMode::SafeUi &&
                     (!offscreen.request || offscreen.request->submission == 0);
                 // 准备值可用不等于已显示. 只有正常合成实际采样且 View 已接受, 才交回导航命中依据.
-                editor.SetAcceptedViewport(attempt.viewportPublished ? &prepared : nullptr, view);
+                editor.SetAcceptedViewport(attempt.viewportPublished ? &prepared : nullptr, view, attempt.gizmo);
+                if (attempt.viewportPublished && overlayReason)
+                {
+                    ReportTicket(diagnostics, "Editor overlay omitted", slot.lastSubmission, overlayReason->View());
+                }
+                const auto gizmoCapacity = Editor::GizmoCapacityMessage(attempt.gizmo);
+                if (attempt.viewportPublished && !gizmoCapacity.empty())
+                {
+                    ReportTicket(diagnostics, "Viewport gizmo omitted", slot.lastSubmission, gizmoCapacity);
+                }
                 editor.ReportFrameOutcome(safe ? Editor::FrameRecovery::SafeUi : Editor::FrameRecovery::Normal,
                                           primary, additional);
                 return safe ? FrameStatus::SafeUi : FrameStatus::Rendered;

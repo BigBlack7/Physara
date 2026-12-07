@@ -36,10 +36,11 @@ namespace Physara::Runtime
         /// @param taa 任一选中 View 声明了稳定颜色解析时, 登记双颜色输出及整数标记能力.
         /// @param depthOfField 任一选中 View 声明了景深合成时, 登记两个二维 FP32 格式和三路颜色写入能力.
         /// @param modelAssets 即使无场景色, 也为模型候选的页和表提供图编译能力.
+        /// @param selectionCoverage 主路已声明选中覆盖时, 为其登记二维 R8_UNORM 能力.
         EditorGraphProfile(const Platform::DeviceHost &host, std::size_t sceneViews, bool diagnostic,
                            std::uint64_t shadowBytes = 0, bool coreGBuffer = false, bool depthHierarchy = false,
                            bool ambientOcclusion = false, bool contactShadows = false, bool taa = false,
-                           bool depthOfField = false, bool modelAssets = false);
+                           bool depthOfField = false, bool modelAssets = false, bool selectionCoverage = false);
         EditorGraphProfile(const EditorGraphProfile &) = delete;
         EditorGraphProfile &operator=(const EditorGraphProfile &) = delete;
 

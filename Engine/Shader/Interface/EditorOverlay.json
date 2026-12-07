@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "name": "EditorOverlay",
+  "uintConstants": { "OverlayIconCapacity": 4096 },
+  "blocks": [
+    { "name": "OverlayControls", "layout": "std140", "fields": [
+      { "name": "viewFromStableClip", "type": "float4x4" },
+      { "name": "renderClipFromView", "type": "float4x4" },
+      { "name": "gridFromView", "type": "float4x4" },
+      { "name": "displayRect", "type": "uint4" },
+      { "name": "renderRect", "type": "uint4" },
+      { "name": "canvas", "type": "uint4" },
+      { "name": "jitter", "type": "float4" }
+    ] },
+    { "name": "OverlayIcon", "layout": "std430", "fields": [
+      { "name": "anchor", "type": "float4" }
+    ] }
+  ],
+  "resources": [
+    { "name": "controls", "kind": "constant-buffer", "set": 0, "slot": 0, "stages": ["vertex", "fragment"], "block": "OverlayControls" },
+    { "name": "sceneColor", "kind": "texture2d", "set": 0, "slot": 1, "stages": ["fragment"] },
+    { "name": "sceneDepth", "kind": "texture2d", "set": 0, "slot": 2, "stages": ["fragment"] },
+    { "name": "selectedCoverage", "kind": "texture2d", "set": 0, "slot": 3, "stages": ["fragment"] }
+  ],
+  "io": [
+    { "stage": "vertex", "direction": "in", "name": "aAnchor", "location": 0, "type": "float4" },
+    { "stage": "vertex", "direction": "out", "name": "vIcon", "location": 0, "type": "float4", "interpolation": "flat" },
+    { "stage": "vertex", "direction": "out", "name": "vLocal", "location": 1, "type": "float2" },
+    { "stage": "fragment", "direction": "in", "name": "vIcon", "location": 0, "type": "float4", "interpolation": "flat" },
+    { "stage": "fragment", "direction": "in", "name": "vLocal", "location": 1, "type": "float2" },
+    { "stage": "fragment", "direction": "out", "name": "outColor", "location": 0, "type": "float4" }
+  ]
+}

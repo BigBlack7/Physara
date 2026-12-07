@@ -74,6 +74,8 @@ PhysaraShader 是 CPU 编译/包消费库, PUBLIC 使用 Core 的有界错误值
 
 同一配置的 `HeightFog.pshader` 随产品生成及部署. 正常 Physical Lighting 启用有效介质时才请求原生程序, 雾使用透明后 HDR 与代表性 D32. 程序等待或不可用时, 视口显示普通合成色和当前原因. [时域前边界](Architecture.md#temporal-contract)
 
+`EditorOverlay.pshader` 与 `StaticSelectionMask.pshader` 随对应配置生成及部署. 前者用于正常主视口的显示线性合成, 后者在当前实体有可绘表面时提供选中覆盖. [编辑器输出](Architecture.md#editor-output)
+
 `DeferredLighting` 产品包族沿用 `StaticForward` 生成接口. Renderer 在 Deferred 策略需要核心受光时准备对应的 Direct、DFG 或 IBL 角色, 各自按实际阴影需求选择版本. 屏幕角色采样最终 GBuffer 和 D32, 使用同 View 的光照资源. 启动与热重载沿用同配置包及原有的帧前准备预算. [D11-T04](Developments/D08-D11-RenderPaths.md#d11-t04)
 
 Compute 包使用 `LoadRhiComputeProgram` 校验 profile 与 ABI. RHI 的 `CreateComputePipeline` 在准备阶段链接单 CS, 之后由已打开的 Graphics 即时列表设置 Compute 状态并直接 `Dispatch`. 支持的存储格式、绑定和同步见 [OpenGL 能力范围](../RHI/README.md#opengl-原生消费边界).
@@ -137,6 +139,8 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 - 在 `View > Assets` 打开资产面板，按路径或类型筛选模型、纹理和环境。选中来源后可加载、实例化或卸载。卸载会归还登记容量，场景已固定的资产随原实例继续可用。已加载的可见项可显示缩略图。
 - 用 `Refresh source` 读取模型的最新依赖。兼容版本在 GPU 准备完成后可用 `Adopt candidate` 一次更新同源同 scene 的实例。选择 `Prepare reinstantiation` 可查看结构冲突影响的实体和覆盖，再确认重新实例化。用 `Keep current version` 结束候选，兼容采用和重新实例化都能通过编辑历史撤销。
 - 在 `Hierarchy` 选中一行, 在 `Inspector` 拖动 `Local Transform` 的平移、旋转或缩放, 或 Ctrl+单击数值后键入. 旋转为 XYZ 度, 缩放保留符号. `Edit > Delete` 或 Delete 删除所选子树, `Ctrl+Z` 和 `Ctrl+Y` 可撤销与重做.
+- 在 `Hierarchy` 选中实体后, 用 `Viewport` 工具栏选择 `Move`、`Rotate` 或 `Scale`, 并选用 `World` 或 `Local` 轴. 在正常场景图像上用左键拖动手柄. 松开左键提交一条编辑记录, 按 Esc 或失焦恢复拖动前的值. `Ctrl+Z` 与 `Ctrl+Y` 可撤销和重做已提交的拖动. 选择当前取景相机或其祖先时, 面板会提示改用导航或切换相机. 父级变换使结果无法以本地 TRS 表达时, 面板会显示拒绝原因.
+- 正常主视口在世界 XZ 平面显示网格, 以菱形和线框标识灯及相机, 并沿选中实体的可见表面绘制细轮廓. 标记跟随稳定取景, 受同帧场景深度和有效画面边界约束. 叠加暂不可用时可继续查看普通画面, `View Settings` 显示原因.
 - `File` 提供 `New Scene`、`Open Scene`、`Save Scene`、`Save Scene As` 和 `Close Scene`。新建、打开、保存和另存的快捷键依次为 Ctrl+N、Ctrl+O、Ctrl+S 和 Ctrl+Shift+S。打开或另存时输入如 `Assets/Scenes/Example.scene.json` 的项目相对路径。新文档第一次保存会询问目标。新建、打开或关闭有未保存修改的场景时，可保存后继续、放弃或取消。关闭成功后回到空白未命名场景，当前布局仍可用。`Scene status` 显示当前路径、文件进度和失败原因。
 - 正常退出时，已建立的主窗口停靠布局保存到 `%LOCALAPPDATA%\Physara\imgui.ini`，下次启动在首个工作区帧恢复。布局缺失、读取失败或面板没有可用的布局记录时，相关面板使用默认停靠。布局写入失败时保留已有设置。新会话的选择、撤销历史和场景从空状态开始，可经 `File > Open Scene` 继续编辑已保存的场景。
 - 保存报告固定模型源冲突时，在 `Scene status` 使用 `Show conflicting model in Assets` 定位项目路径和源 scene。完成组级处置后重试保存。

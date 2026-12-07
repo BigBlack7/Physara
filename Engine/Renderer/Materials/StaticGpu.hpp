@@ -515,6 +515,8 @@ namespace Physara::Renderer::Detail
     /// Aux 明列片元的三个纹理槽及材质行. Core 的空组由调用方补上完整的静态材质合同.
     [[nodiscard]] std::span<const Shader::ExpectedActiveResources> OpaqueProgramResources(
         Shader::ProductShader role) noexcept;
+    /// @brief 冷包与热发布共用的叠加角色活动资源配方.
+    [[nodiscard]] std::span<const Shader::ExpectedActiveResources> EditorOverlayResources() noexcept;
 
     /// @brief 两种只写深度的几何角色使用独立的阶段槽, 片元没有颜色输出.
     [[nodiscard]] bool IsDepthRole(Shader::ProductShader role) noexcept;
@@ -568,6 +570,19 @@ namespace Physara::Renderer::Detail
         RHI::BindingSetHandle renderables; ///< 编码命令时留空, BindBatches 在实际实例块就绪后填入.
         MaterialBinding opaqueDepthMaterial; ///< 共享材质页, 以白图替代深度配方的基色绑定.
         MaterialBinding opaqueAuxiliaryMaterial; ///< 共享材质页, 将辅助表面的基色绑定指向其表面图像.
+    };
+
+    /// @brief 将常规绘制的页、索引和范围编码复用于逐实例覆盖重画.
+    [[nodiscard]] RHI::DrawIndexedIndirectArguments EncodeCommand(const GeometryRef &geometry,
+        std::uint32_t instance, std::uint32_t count);
+
+    /// @brief 借用同一帧槽的静态绘制工作集. draw 定位单个实例, batch 定位其对象表及实例块绑定.
+    /// 工作集完成排序后才记录下标, 清理帧槽时先撤下这些引用.
+    struct SelectionDraw
+    {
+        const struct StaticDrawWork *work;
+        std::size_t draw;
+        std::size_t batch;
     };
 
     /// @brief 本轮着色与天空所需的实际驻留产品, 保有期覆盖帧槽在途工作.
@@ -697,6 +712,7 @@ namespace Physara::Renderer::Detail
         std::array<RHI::BindingLayoutHandle, 2> contactSheenLayouts;
         StaticDrawWork blend; ///< 当前 View 独立排序的透明颜色, 借用同一份观察常量和灯光.
         StaticDrawWork refraction; ///< 同一冻结 View 的薄壁颜色, 写入独立的后段遮挡深度.
+        std::vector<SelectionDraw> selectionDraws; ///< 当前主路已确认绘制的选中实例, 仅供本轮构图.
         // 附件不兼容的候选也保留在这里, 供选择阶段向对应请求报告具体失败.
         std::optional<OpaqueCandidate> alternate;
         std::vector<RHI::DrawIndexedIndirectArguments> indirectArguments; ///< 有效策略的待物化参数, 与实例块同序.
@@ -773,6 +789,9 @@ namespace Physara::Renderer::Detail
             const;
         /// @brief 借用该角色已载入包的内容摘要, 尚未载入时为空. 替换程序后重新取值.
         [[nodiscard]] std::string_view ProgramContent(Shader::ProductShader role) const noexcept;
+        /// @brief 核对实际原生表中的位置与覆盖程序是否为构建时配对的模块.
+        /// @pre role 为使用主场景顶点的表面/深度颜色角色或 StaticSelectionMask.
+        [[nodiscard]] bool MatchesSelectionCoverage(Shader::ProductShader role) const noexcept;
         /// @brief 接续同设备同角色, 包内容及固定状态相同的 Pipeline. 天空槽随带布局, 颜色角色共用设备布局.
         /// @note 几何程序的摘要复制失败时保留目标槽原状. 成功后两代各自保活其句柄.
         [[nodiscard]] bool ReusePipeline(const ForwardPrograms &source, ShaderPipelineRequest key,
@@ -785,6 +804,8 @@ namespace Physara::Renderer::Detail
         std::array<Shader::RhiProgram, SurfacePreviewRoleCount> surfacePreviews; ///< 随同代 Pipeline 保存各预览角色的程序及内容摘要.
         Shader::RhiProgram depth;
         Shader::RhiProgram shadowDepth;
+        Shader::RhiProgram selectionMask;
+        Shader::RhiProgram editorOverlay;
         Shader::RhiProgram coreGBuffer;
         Shader::RhiProgram surfaceAux;
         std::array<Shader::RhiProgram, ScreenGeometryRoleCount> screenGeometry;
@@ -794,10 +815,17 @@ namespace Physara::Renderer::Detail
         std::string skyContent;
         RHI::BindingLayoutHandle skyLayout;
         RHI::GraphicsPipelineHandle skyPipeline;
+        mutable RHI::BindingLayoutHandle editorOverlayLayout; ///< 同设备固定 ABI, 与帧内资源分别准备.
         std::array<RHI::InputLayoutHandle, GeometryLayoutCount> inputLayouts;
         std::array<RHI::GraphicsPipelineHandle, ScenePipelineCount> pipelines;
 
     private:
+        /// @brief 借用非天空角色的阶段对象, 未加载时摘要为空.
+        [[nodiscard]] const Shader::RhiProgram &PackageProgram(Shader::ProductShader role) const noexcept;
+        /// @brief 叠加只有一个 Shader 绑定布局, 源代之间共用.
+        [[nodiscard]] RHI::BindingLayoutVector OverlayBindings(RHI::Device &device) const;
+        /// @brief 按生成接口准备实例顶点输入及 SRGBA8 混合状态. 原生对象齐备后才写入程序表.
+        void PrepareEditorOverlay(ForwardDevice &owner, const Shader::ProductPackages &packages);
         /// @brief 颜色和表面角色共用几何集合, 受光角色按配方附加灯光集合.
         [[nodiscard]] RHI::BindingLayoutVector GeometryBindings(ForwardDevice &owner, Shader::ProductShader role) const;
         [[nodiscard]] RHI::BindingLayoutVector DeferredBindings(ForwardDevice &owner, Shader::ProductShader role) const;

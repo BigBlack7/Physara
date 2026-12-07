@@ -48,6 +48,8 @@ namespace Physara::Editor::Detail
 
         /// @brief 测量本轮字节后统一预留帧槽. 复制像素和几何, 并封存本轮 draw 的采样依赖.
         /// @note 构图后才按存活上传核算 GPU 容量, 本入口只校验 CPU/驻留预算及固定几何资源.
+        /// @param gizmo 当前正常场景匹配的手柄列表, 只在本次准备中借用并复制. 空值省去该层.
+        /// @param omitGizmo 在上传容量重建时省去该列表, 沿用同一次封存的普通 UI.
         /// @pre drawData 及纹理请求来自当前封存帧. arena 及其区段存活到确认或取消.
         /// @note 上一准备值尚有效时拒绝新准备. 构建失败时撤回临时纹理身份和本次分配的尾部范围.
         /// View Settings 和视口标签随本批的图像采样来源生成. SafeUi 沿用旧图像及其接受身份.
@@ -56,7 +58,8 @@ namespace Physara::Editor::Detail
                                               const Renderer::PreparedViewOutput &outputs, const ViewportImage &viewport,
                                               const ViewportImage &displayStatus, UiFrameMode mode,
                                               const ViewportImage &surfaceImage,
-                                              SurfacePreviewInput surface);
+                                              SurfacePreviewInput surface, ImDrawList *gizmo = nullptr,
+                                              bool omitGizmo = false);
 
         /// @brief 基础 atlas 曾由有效 UI 回执确认. 后续取消不撤销这一会话启动事实.
         [[nodiscard]] bool BaseFontReady() const noexcept { return m_BaseFontReady; }
@@ -89,7 +92,7 @@ namespace Physara::Editor::Detail
             Renderer::RenderGraph &graph, Renderer::TextureId color, Renderer::TextureId diagnostic,
             Renderer::TextureId surfacePreview, SurfacePreviewIssue previewIssue,
             FrameSlotUiFrameBindings &bindings, std::vector<Renderer::GraphUpload> &uploads,
-            Renderer::GraphExecutionDiagnostics diagnostics);
+            Renderer::GraphExecutionDiagnostics diagnostics, bool transientViewport);
         /// @brief 结束唯一活动批次的元数据借用. 空回执取消请求, 非空回执已核对整图成功.
         /// @note 同时使外部 PreparedUiFrame 失效, 已发 GPU 引用仍由原 RHI 包退休.
         void Complete(UiFrameData &frame, const UiSubmission *submission) noexcept;
