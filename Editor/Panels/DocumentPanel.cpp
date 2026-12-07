@@ -25,11 +25,11 @@ namespace Physara::Editor::Detail
         m_OpenNext = true;
     }
 
-    // 普通保存和无修改的新建可直接提交, 其它路径选择与未保存处置留给独立模态.
+    // 普通保存和无需确认的空文档切换可直接提交, 其余操作由模态收集路径和未保存处置.
     void DocumentPanel::Request(SceneFileAction action, const SceneDocumentStatus &document, WorkspaceFrame &frame)
     {
         if ((action == SceneFileAction::Save && document.path) ||
-            (action == SceneFileAction::New && !document.modified))
+            ((action == SceneFileAction::New || action == SceneFileAction::Close) && !document.modified))
         {
             frame.file = FileIntent{document.version, action};
             return;
@@ -57,6 +57,7 @@ namespace Physara::Editor::Detail
         {
         case SceneFileAction::Open: return "Open Scene###SceneFileDialog";
         case SceneFileAction::SaveAs: return "Save Scene As###SceneFileDialog";
+        case SceneFileAction::Close: return "Close Scene###SceneFileDialog";
         default: return "New Scene###SceneFileDialog";
         }
     }
@@ -155,7 +156,7 @@ namespace Physara::Editor::Detail
             ImGui::OpenPopup(title);
         }
         m_OpenNext = false;
-        if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
         {
             m_Action.reset();
             m_Import = false;
@@ -171,13 +172,13 @@ namespace Physara::Editor::Detail
             return;
         }
         const auto action = m_Action.value_or(SceneFileAction::New);
-        const bool replacing = !m_Import && (action == SceneFileAction::New || action == SceneFileAction::Open);
+        const bool replacing = !m_Import && ReplacesScene(action);
         // 以本轮实际版本确认处置, 不把打开模态时的 dirty 或路径长期缓存为领域状态.
         const bool dirty = replacing && document->modified;
         const bool busy = document->operation != 0 &&
             !(m_Import && (document->phase == SceneFilePhase::Saving || document->phase == SceneFilePhase::Cancelling));
         ImGui::BeginDisabled(!allowActions || busy);
-        if (m_Import || action != SceneFileAction::New)
+        if (m_Import || action == SceneFileAction::Open || action == SceneFileAction::SaveAs)
         {
             ImGui::SetNextItemWidth(360.0f);
             ImGui::InputText("Project-relative path", m_Path.data(), m_Path.size());
@@ -193,6 +194,7 @@ namespace Physara::Editor::Detail
         }
         else if (dirty)
         {
+            // 替换意图的目标与当前未命名场景的保存目标分开. Open 后继续时两个路径可能不同.
             ImGui::TextUnformatted("The current scene has unsaved changes.");
             if (!document->path)
             {
@@ -210,8 +212,8 @@ namespace Physara::Editor::Detail
                 frame.file = FileIntent{document->version, action, ReplaceDecision::Discard, m_Path.data()};
             }
         }
-        else if (ImGui::Button(action == SceneFileAction::SaveAs ? "Save" :
-                               action == SceneFileAction::Open ? "Open" : "New"))
+        else if (ImGui::Button(action == SceneFileAction::SaveAs ? "Save" : action == SceneFileAction::Open ? "Open" :
+                               action == SceneFileAction::Close ? "Close" : "New"))
         {
             frame.file = FileIntent{document->version, action, ReplaceDecision::None, m_Path.data()};
         }

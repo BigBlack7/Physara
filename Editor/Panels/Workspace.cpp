@@ -59,6 +59,7 @@ namespace Physara::Editor::Detail
         CommandItem{ActionId::OpenScene, "Open Scene", "Ctrl+O", Platform::Key::O, Control},
         CommandItem{ActionId::SaveScene, "Save Scene", "Ctrl+S", Platform::Key::S, Control},
         CommandItem{ActionId::SaveSceneAs, "Save Scene As", "Ctrl+Shift+S", Platform::Key::S, Control | Shift},
+        CommandItem{ActionId::CloseScene, "Close Scene", nullptr, Platform::Key::Unknown, 0},
         CommandItem{ActionId::ImportModel, "Import Model", nullptr, Platform::Key::Unknown, 0}};
 
     static constexpr std::array EditItems{
@@ -1373,6 +1374,7 @@ namespace Physara::Editor::Detail
         case ActionId::OpenScene:
         case ActionId::SaveScene:
         case ActionId::SaveSceneAs:
+        case ActionId::CloseScene:
             return state.document && state.document->operation == 0 && !state.navigating;
         default:
             return true;
@@ -1401,6 +1403,7 @@ namespace Physara::Editor::Detail
         case OpenScene: m_Documents.Request(SceneFileAction::Open, *state.document, frame); break;
         case SaveScene: m_Documents.Request(SceneFileAction::Save, *state.document, frame); break;
         case SaveSceneAs: m_Documents.Request(SceneFileAction::SaveAs, *state.document, frame); break;
+        case CloseScene: m_Documents.Request(SceneFileAction::Close, *state.document, frame); break;
         case ImportModel: m_Documents.RequestImport(state.document->version.scene); break;
         case DeleteSelection: frame.edits.emplace_back(Scene::EraseSubtree{*state.selection}); break;
         case Undo: frame.edits.emplace_back(HistoryAction::Undo); break;
@@ -1578,7 +1581,7 @@ namespace Physara::Editor::Detail
                 ImGui::TextWrapped("%s", state.editError->View().data());
             }
         };
-        // 本轮主视口布局沿用传入快照, 显隐编辑在封存后生效.
+        // 面板显隐由本轮快照决定. 每个可见窗口用稳定 ID 恢复停靠, 首次出现时才请求主停靠区.
         const auto dock = ImGui::DockSpaceOverViewport();
         bool inspectorDrawn = false;
         for (const auto &panel : Panels)

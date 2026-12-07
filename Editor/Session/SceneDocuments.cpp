@@ -3,6 +3,7 @@
 /// @file
 /// @brief 串行场景文件状态机. worker 读写自持值, owner 按操作编号采纳完整结果.
 
+#include <array>
 #include <cassert>
 #include <exception>
 #include <unordered_set>
@@ -82,10 +83,63 @@ namespace Physara::Editor::Detail
 
     using FileQueue = Core::JobQueue<DocumentJob, DocumentCompletion>;
 
-    /// @brief 保存前核对每个固定模型版本. 旧版本的缓存可用性不构成当前文件的源证明.
+    /// @brief 优先保留失败原因及内部来源, 有剩余空间时再附加当前文件路径.
+    static Core::BoundedText PathError(const std::filesystem::path &path, std::string_view description) noexcept
+    {
+        Core::BoundedText error(description);
+        try
+        {
+            const auto text = path.generic_u8string();
+            std::string_view location(reinterpret_cast<const char *>(text.data()), text.size());
+            const auto remaining = Core::MaxTextBytes - error.View().size();
+            std::string_view prefix = " [";
+            if (const auto slash = location.rfind('/');
+                prefix.size() + location.size() + 1 > remaining && slash != std::string_view::npos)
+            {
+                // 目录太长时仍保留完整文件名. 上层文件路径不能挤掉已记录的资产路径.
+                prefix = " [.../";
+                location.remove_prefix(slash + 1);
+            }
+            if (prefix.size() + location.size() + 1 <= remaining)
+            {
+                error.Append(prefix);
+                error.Append(location);
+                error.Append("]");
+            }
+        }
+        catch (const std::exception &)
+        {
+            // 路径编码失败时仍保留原诊断.
+        }
+        return error;
+    }
+
+    /// @brief 检查仅按路径保存的引用仍可定位到允许目录内的普通文件.
+    static void VerifyReferencedFile(const std::filesystem::path &root, const std::filesystem::path &path,
+                                     std::wstring_view directory, std::stop_token stop)
+    {
+        if (stop.stop_requested())
+        {
+            throw Core::BoundedText("Document save was cancelled");
+        }
+        const auto parsed = Core::ResourcePath::Parse(path, std::array{directory});
+        if (const auto *failure = std::get_if<Core::ResourceFailure>(&parsed))
+        {
+            throw PathError(path, failure->description.View());
+        }
+        const auto resolved = std::get<Core::ResourcePath>(parsed).ResolveFile(root);
+        if (const auto *failure = std::get_if<Core::ResourceFailure>(&resolved))
+        {
+            throw PathError(path, failure->description.View());
+        }
+    }
+
+    /// @brief 模型需要固定版本的内容证明, 外置图和环境只须验证文档记录的路径.
     static void SaveSnapshot(const SaveDocument &save, const DocumentJob &job, std::stop_token stop)
     {
+        // 模型按快照固定的记录核对内容, 同一路径可能涉及不同固定版本. 外置图只按所写路径去重.
         std::unordered_set<const Asset::ModelRecord *> checked;
+        std::unordered_set<std::filesystem::path> texturePaths;
         for (const auto &entity : save.entities)
         {
             if (entity.model && checked.insert(entity.model.get()).second)
@@ -98,6 +152,20 @@ namespace Physara::Editor::Detail
                     throw SaveSourceConflict{{entity.model->source, entity.model->sourceScene}, error};
                 }
             }
+            for (const auto &primitive : entity.overrides)
+            {
+                for (const auto &texture : primitive.textures)
+                {
+                    if (texture && texture->image && texturePaths.insert(texture->image->source).second)
+                    {
+                        VerifyReferencedFile(job.root, texture->image->source, L"Textures", stop);
+                    }
+                }
+            }
+        }
+        if (save.environment)
+        {
+            VerifyReferencedFile(job.root, save.environment->source->source, L"Environments", stop);
         }
         const auto encoded = EncodeSceneDocument(save.entities, save.view, stop, save.environment, save.heightFog);
         const auto bytes = std::as_bytes(std::span(encoded.data(), encoded.size()));
@@ -105,16 +173,6 @@ namespace Physara::Editor::Detail
         {
             throw failure->description;
         }
-    }
-
-    /// @brief 为 worker 的字段或资产诊断补充外层场景文件定位.
-    static Core::BoundedText FileError(const Core::ResourcePath &path, std::string_view description)
-    {
-        const auto text = path.Relative().generic_u8string();
-        Core::BoundedText error(std::string_view(reinterpret_cast<const char *>(text.data()), text.size()));
-        error.Append(": ");
-        error.Append(description);
-        return error;
     }
 
     /// @brief 唯一 worker 入口. 输入只拥有值及已固定资产, 不借用 owner 或 UI.
@@ -164,14 +222,7 @@ namespace Physara::Editor::Detail
         {
             error.Assign("Unexpected scene file failure");
         }
-        try
-        {
-            return {job.operation, FileError(job.path, error.View())};
-        }
-        catch (...)
-        {
-            return {job.operation, error};
-        }
+        return {job.operation, PathError(job.path.Relative(), error.View())};
     }
 
     /// @brief owner 当前唯一操作的身份和捕获版本. 等资产时拥有 open, 排入 worker 后移交它.
@@ -308,21 +359,13 @@ namespace Physara::Editor::Detail
         }
         try
         {
-            const bool replacing = request.action == SceneFileAction::New || request.action == SceneFileAction::Open;
-            if (replacing)
+            // 只接受用户确认的那组版本. 即使当前又处于已保存状态, 过期的放弃授权也不能复用.
+            const auto current = state.Current(view);
+            if (ReplacesScene(request.action) && (request.discard ? request.discard != current : current != state.saved))
             {
-                // 放弃授权绑定结束手势后的真实版本. 授权只允许尝试替换, 不会预先清除未保存状态.
-                if (const auto error = history.CancelGesture(state.scene.get(), &view))
-                {
-                    return error;
-                }
-                const auto current = state.Current(view);
-                if (current != state.saved && request.discard != current)
-                {
-                    return Core::BoundedText("Resolve unsaved changes before replacing this scene");
-                }
+                return Core::BoundedText("Resolve unsaved changes before replacing this scene");
             }
-            if (request.action == SceneFileAction::New)
+            if (request.action == SceneFileAction::New || request.action == SceneFileAction::Close)
             {
                 auto created = Scene::Scene::Create();
                 if (const auto *error = std::get_if<Core::BoundedText>(&created))
@@ -331,7 +374,7 @@ namespace Physara::Editor::Detail
                 }
                 state.Install({std::get<std::unique_ptr<Scene::Scene>>(std::move(created)), {}},
                               std::nullopt, view, history);
-                state.failure.reset();
+                state.Finish();
                 return std::nullopt;
             }
             if (request.action == SceneFileAction::Save && !state.path)
@@ -349,10 +392,19 @@ namespace Physara::Editor::Detail
                 return Core::BoundedText("Scene file operation identity exhausted");
             }
             auto path = std::get<Core::ResourcePath>(std::move(target));
-            ActiveFileOperation started{state.serial, replacing ? SceneFilePhase::Reading : SceneFilePhase::Saving,
+            const bool opening = request.action == SceneFileAction::Open;
+            if (opening)
+            {
+                // 版本授权已匹配. 进入冻结前结束旧文档的字段预览, 保留已提交的历史.
+                if (const auto error = history.CancelGesture(state.scene.get(), &view))
+                {
+                    return error;
+                }
+            }
+            ActiveFileOperation started{state.serial, opening ? SceneFilePhase::Reading : SceneFilePhase::Saving,
                 state.Current(view), path, path.Relative(), std::stop_source{},
                 std::make_shared<Core::ResourceCommit>(), {}, {}};
-            if (replacing)
+            if (opening)
             {
                 state.Submit(started, ReadDocument{state.scene->PinnedModels()});
             }
@@ -381,9 +433,9 @@ namespace Physara::Editor::Detail
         const std::filesystem::path &saveAs, Renderer::View &view, EditHistory &history)
     {
         auto &state = *m_State;
-        if (replacement.action != SceneFileAction::New && replacement.action != SceneFileAction::Open)
+        if (!ReplacesScene(replacement.action))
         {
-            return Core::BoundedText("Save continuation requires New or Open");
+            return Core::BoundedText("Save continuation requires New, Open or Close Scene");
         }
         const auto action = state.path ? SceneFileAction::Save : SceneFileAction::SaveAs;
         if (const auto error = Begin({action, replacement.scene, saveAs, {}}, view, history))
@@ -438,7 +490,7 @@ namespace Physara::Editor::Detail
                 }
                 if (active.phase == SceneFilePhase::Cancelling)
                 {
-                    const Core::BoundedText notice("Save cancelled. Start New or Open again to replace this scene.");
+                    const Core::BoundedText notice("Save cancelled. Retry the original scene action.");
                     state.Finish(active.replaceAfterSave ? &notice : nullptr);
                     return;
                 }
@@ -479,13 +531,13 @@ namespace Physara::Editor::Detail
                     state.saved = active.captured;
                     state.path = std::move(active.nextPath);
                     auto replacement = std::move(active.replaceAfterSave);
-                    // 先结束原保存并释放串行槽, 才能请求 New/Open. 成功保存不授权丢弃随后接受的编辑.
+                    // 先结束原保存并释放串行槽. 成功保存不授权丢弃随后接受的编辑.
                     state.Finish();
                     if (replacement)
                     {
                         if (state.Current(view) != state.saved)
                         {
-                            state.failure.emplace("Scene changed during save. Start New or Open again.");
+                            state.failure.emplace("Scene changed during save. Retry the original scene action.");
                         }
                         else
                         {
@@ -503,11 +555,13 @@ namespace Physara::Editor::Detail
         }
         catch (const Core::BoundedText &failure)
         {
-            state.Finish(&failure);
+            const auto error = state.active ? PathError(state.active->target.Relative(), failure.View()) : failure;
+            state.Finish(&error);
         }
         catch (const std::exception &failure)
         {
-            const Core::BoundedText error(failure.what());
+            const auto error = state.active ? PathError(state.active->target.Relative(), failure.what()) :
+                                              Core::BoundedText(failure.what());
             state.Finish(&error);
         }
     }

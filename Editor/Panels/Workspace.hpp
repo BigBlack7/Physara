@@ -43,6 +43,8 @@ namespace Physara::Editor::Detail
         OpenScene,
         SaveScene,
         SaveSceneAs,
+        /// 关闭当前场景后工作区继续使用新空文档, 原生窗口仍由 Runtime 管理.
+        CloseScene,
         ImportModel,
         DeleteSelection,
         Undo,

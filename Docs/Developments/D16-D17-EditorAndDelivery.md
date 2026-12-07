@@ -5,7 +5,7 @@
 <a id="dev-d16"></a>
 ## D16 · 完成编辑、持久化、读回与诊断闭环
 
-**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。下一工作包为 [D16-T02](#d16-t02)，待提案。
+**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。当前工作包为 [D16-T03](#d16-t03)，待 OpenSpec 提案。
 
 **阶段目标：** 在已接入的编辑器基础上补齐日常创作/调试流程，闭合资产变更、场景保存、GPU 结果消费和资源卸载。
 
@@ -31,11 +31,13 @@
 
 **职责位置：** Engine/Scene、Engine/Asset、Editor/Session/Commands。**前置：** [D16-T01](#d16-t01)。**架构依据：** [3.4](../Architecture.md#asset-persistence)、[2.3](../Architecture.md#edits)、[12.3](../Architecture.md#project-docs)。
 
-- [ ] 完善单个 `Assets/Scenes/*.scene.json` 的受支持字段，保存 Assets 引用、稳定实体/层级/TRS、物体和灯光参数、实例材质/纹理覆盖、环境及 mainView；mainView 保存导航 cameraPose、可选 cameraEntityId、physicalLens 与 requested 渲染设置，其余 View 为会话状态。
-- [ ] 由 EditorSession 串行协调打开/保存/另存/关闭；打开冻结文档编辑但保留取消，候选校验后一次发布，保存使用只读快照并允许继续编辑，成功只标记对应版本，另存路径仅在对应操作成功后更新。Scene 不依赖 Renderer 或 JSON 类型，布局/选中项独立管理。
-- [ ] 检查另存、未知版本、坏引用/丢失资产、路径、重导入冲突和保存重开；恢复每种已支持材质/纹理覆盖及主 View 设置后继续编辑保存，失败不替换有效场景、不破坏原文件，也不因迟到结果清除新修改。
+- [x] 完善单个 `Assets/Scenes/*.scene.json` 的受支持字段，保存 Assets 引用、稳定实体/层级/TRS、物体和灯光参数、实例材质/纹理覆盖、环境及 mainView；mainView 保存导航 cameraPose、可选 cameraEntityId、physicalLens 与 requested 渲染设置，其余 View 为会话状态。
+- [x] 由 EditorSession 串行协调打开/保存/另存/关闭；打开冻结文档编辑但保留取消，候选校验后一次发布，保存使用只读快照并允许继续编辑，成功只标记对应版本，另存路径仅在对应操作成功后更新。Scene 不依赖 Renderer 或 JSON 类型，布局/选中项独立管理。
+- [x] 检查另存、未知版本、坏引用/丢失资产、路径、重导入冲突和保存重开；恢复每种已支持材质/纹理覆盖及主 View 设置后继续编辑保存，失败不替换有效场景、不破坏原文件，也不因迟到结果清除新修改。
 
 **完成条件：** JSON 场景保存重开保持已承诺的实例、覆盖与设置，资产引用可定位；glTF/GLB 保持标准模型格式，编辑器状态不混入场景内容。
+
+**状态** 2026-12-07 已验收并归档。 [Change 归档](../../openspec/changes/archive/2026-12-07-complete-scene-persistence-and-workspace-restore/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-07-complete-scene-persistence-and-workspace-restore/tasks.md#a-final-verify) · [签收问题单](../../openspec/changes/archive/2026-12-07-complete-scene-persistence-and-workspace-restore/review-signed.md)
 
 <a id="d16-t03"></a>
 ### D16-T03 · 完成 Gizmo、编辑叠加和选择显示

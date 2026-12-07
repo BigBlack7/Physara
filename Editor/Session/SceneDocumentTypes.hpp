@@ -18,13 +18,21 @@ namespace Physara::Editor
         std::uint32_t scene{};
     };
 
+    /// @brief 单文档文件动作. Close 安装新的未命名文档, 不终止编辑会话.
     enum class SceneFileAction : std::uint8_t
     {
         New,
         Open,
         Save,
-        SaveAs
+        SaveAs,
+        Close
     };
+
+    /// @brief 可替换活动 Scene 的动作, 共用未保存版本的处置规则.
+    [[nodiscard]] constexpr bool ReplacesScene(SceneFileAction action) noexcept
+    {
+        return action == SceneFileAction::New || action == SceneFileAction::Open || action == SceneFileAction::Close;
+    }
 
     /// @brief 文件操作的可观察阶段. Cancelling 表示已撤销发布资格, 正在回收仍占槽的文件作业.
     enum class SceneFilePhase : std::uint8_t

@@ -59,7 +59,7 @@ namespace Physara::Editor::Detail
         }
         if (m_Pending->scene != scene.Id())
         {
-            Retire();
+            ResetForDocument();
             return;
         }
         if (m_Pending->catalogSource)
@@ -130,6 +130,12 @@ namespace Physara::Editor::Detail
             m_Status.phase = SceneImportPhase::Cancelled;
             m_Status.detail = {};
         }
+    }
+
+    void SceneImport::ResetForDocument() noexcept
+    {
+        m_Pending.reset();
+        m_Status = SceneImportStatus{.operation = m_Status.operation};
     }
 
     // 保留有界失败和操作号供工作区显示, 不保留可被之后误提交的 Pending.

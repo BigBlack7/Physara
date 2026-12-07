@@ -2,8 +2,18 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdlib>
+#include <exception>
+#include <fstream>
 #include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <Windows.h>
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -18,6 +28,202 @@
 
 namespace Physara::Editor::Detail
 {
+    static constexpr std::size_t WorkspaceByteLimit = 256 * 1024;
+
+    /// @brief 使用当前用户的绝对本机设置目录. 无可用目录时保留会话内布局.
+    static std::filesystem::path WorkspaceLayoutPath()
+    {
+        const auto capacity = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+        if (capacity == 0)
+        {
+            return {};
+        }
+        std::wstring directory(capacity, L'\0');
+        const auto length = GetEnvironmentVariableW(L"LOCALAPPDATA", directory.data(), capacity);
+        if (length == 0 || length >= capacity)
+        {
+            return {};
+        }
+        directory.resize(length);
+        std::filesystem::path base(directory);
+        return base.is_absolute() ? base / L"Physara" / L"imgui.ini" : std::filesystem::path{};
+    }
+
+    /// @brief 读取 Pos 的两个坐标, 沿用 ImGui 的整数进制语义并检查短整型表示范围.
+    static std::optional<ImVec2ih> ReadWindowPosition(const char *text) noexcept
+    {
+        char *comma = nullptr;
+        const auto x = std::strtol(text, &comma, 0);
+        if (comma == text || *comma != ',')
+        {
+            return std::nullopt;
+        }
+        const auto *vertical = comma + 1;
+        char *end = nullptr;
+        const auto y = std::strtol(vertical, &end, 0);
+        if (end == vertical || !std::in_range<short>(x) || !std::in_range<short>(y) ||
+            std::string_view(end).find_first_not_of(" \t") != std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+        return ImVec2ih(static_cast<short>(x), static_cast<short>(y));
+    }
+
+    /// @brief 在首次同步导入时记录 Window 节实际提供的有效 Pos.
+    /// 分节、窗口标识和其余值沿用 ImGui 处理器. 标记按窗口 ID 保存到停靠树恢复完成,
+    /// 避免后续窗口记录扩容使已借用的条目地址失效. 导入作用域结束即归还原回调.
+    class WorkspaceWindowReader final
+    {
+    public:
+        explicit WorkspaceWindowReader(ImGuiSettingsHandler &handler) noexcept
+            : m_Handler(handler), m_Original(handler)
+        {
+            m_Handler.UserData = this;
+            m_Handler.ReadOpenFn = ReadOpen;
+            m_Handler.ReadLineFn = ReadLine;
+        }
+
+        ~WorkspaceWindowReader() { m_Handler = m_Original; }
+
+        WorkspaceWindowReader(const WorkspaceWindowReader &) = delete;
+        WorkspaceWindowReader &operator=(const WorkspaceWindowReader &) = delete;
+
+        [[nodiscard]] bool HasPosition(ImGuiID id) const { return m_Positions.GetBool(id); }
+
+    private:
+        /// @brief 由 ImGui 按稳定 ID 建立或重置记录, 同步重置坐标来源标记.
+        static void *ReadOpen(ImGuiContext *context, ImGuiSettingsHandler *handler, const char *name)
+        {
+            auto &reader = *static_cast<WorkspaceWindowReader *>(handler->UserData);
+            auto *entry = static_cast<ImGuiWindowSettings *>(
+                reader.m_Original.ReadOpenFn(context, &reader.m_Original, name));
+            reader.m_Positions.SetBool(entry->ID, false);
+            return entry;
+        }
+
+        /// @brief 在坐标写入 ImGui 的零初始化记录时保存其有效性, 包括显式原点.
+        static void ReadLine(ImGuiContext *context, ImGuiSettingsHandler *handler, void *entry, const char *line)
+        {
+            auto &reader = *static_cast<WorkspaceWindowReader *>(handler->UserData);
+            constexpr std::string_view PositionKey = "Pos=";
+            if (!std::string_view(line).starts_with(PositionKey))
+            {
+                reader.m_Original.ReadLineFn(context, &reader.m_Original, entry, line);
+                return;
+            }
+            if (const auto position = ReadWindowPosition(line + PositionKey.size()))
+            {
+                auto &settings = *static_cast<ImGuiWindowSettings *>(entry);
+                settings.Pos = *position;
+                reader.m_Positions.SetBool(settings.ID, true);
+            }
+        }
+
+        ImGuiSettingsHandler &m_Handler;
+        ImGuiSettingsHandler m_Original;
+        ImGuiStorage m_Positions;
+    };
+
+    /// @brief 按打开时的长度读取本机设置, 在首帧创建窗口前筛选 ImGui 导入的记录.
+    /// 短读, 文件增长或内嵌 NUL 时跳过导入.
+    static void LoadWorkspaceLayout(const std::filesystem::path &path)
+    {
+        if (path.empty())
+        {
+            return;
+        }
+        std::ifstream input(path, std::ios::binary | std::ios::ate);
+        const auto size = static_cast<std::streamoff>(input.tellg());
+        if (size <= 0 || size > static_cast<std::streamoff>(WorkspaceByteLimit))
+        {
+            return;
+        }
+        std::string bytes(static_cast<std::size_t>(size), '\0');
+        input.seekg(0);
+        if (!input.read(bytes.data(), size) || input.peek() != std::char_traits<char>::eof() ||
+            bytes.find('\0') != std::string::npos)
+        {
+            return;
+        }
+        auto *windowHandler = ImGui::FindSettingsHandler("Window");
+        assert(windowHandler);
+        WorkspaceWindowReader reader(*windowHandler);
+        ImGui::LoadIniSettingsFromMemory(bytes.data(), bytes.size());
+        // 已恢复的叶节点可接纳面板. 清理失效的停靠引用, 避免 ImGui 为残缺记录再建浮动节点.
+        // 既无节点也无显式位置时, 让窗口以 FirstUseEver 使用默认停靠.
+        auto &windows = ImGui::GetCurrentContext()->SettingsWindows;
+        for (auto *settings = windows.begin(); settings; settings = windows.next_chunk(settings))
+        {
+            const auto *dock = ImGui::DockBuilderGetNode(settings->DockId);
+            if (dock && dock->IsLeafNode())
+            {
+                continue;
+            }
+            settings->DockId = 0;
+            settings->DockOrder = -1;
+            if (!reader.HasPosition(settings->ID))
+            {
+                settings->WantDelete = true;
+            }
+        }
+    }
+
+    /// @brief 将完整的 ImGui 设置同目录写入后替换. 失败时仅回收本次取得的暂存文件.
+    static bool WriteWorkspaceLayout(const std::filesystem::path &path, std::string_view bytes)
+    {
+        std::error_code error;
+        std::filesystem::create_directories(path.parent_path(), error);
+        if (error)
+        {
+            return false;
+        }
+        auto temporary = path;
+        temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                     std::to_wstring(GetTickCount64()) + L".tmp";
+        const auto file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+        {
+            return false;
+        }
+        const auto size = static_cast<DWORD>(bytes.size());
+        // 关闭暂存句柄之后才发布新文件. 在此之前, 原布局仍可被另一个会话读取.
+        DWORD written = 0;
+        const bool complete = WriteFile(file, bytes.data(), size, &written, nullptr) &&
+                              written == size && FlushFileBuffers(file);
+        const bool closed = CloseHandle(file) != FALSE;
+        if (complete && closed &&
+            MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        {
+            return true;
+        }
+        DeleteFileW(temporary.c_str());
+        return false;
+    }
+
+    std::optional<Core::BoundedText> GlfwPlatform::SaveWorkspaceLayout() const noexcept
+    {
+        if (m_WorkspacePath.empty() || ImGui::GetFrameCount() == 0)
+        {
+            return std::nullopt;
+        }
+        assert(ImGui::GetCurrentContext() == m_Context);
+        try
+        {
+            std::size_t size = 0;
+            const auto *data = ImGui::SaveIniSettingsToMemory(&size);
+            if (size > 0 && size <= WorkspaceByteLimit && WriteWorkspaceLayout(m_WorkspacePath, {data, size}))
+            {
+                return std::nullopt;
+            }
+        }
+        catch (const std::exception &error)
+        {
+            return Core::BoundedText(error.what());
+        }
+        return Core::BoundedText("Could not save the local Physara workspace layout");
+    }
+
     GlfwPlatform::~GlfwPlatform()
     {
         if (m_Context != nullptr)
@@ -51,7 +257,7 @@ namespace Physara::Editor::Detail
 
         m_Context = ImGui::CreateContext();
         auto &io = ImGui::GetIO();
-        // 布局和面板停靠限于主窗口, 停靠设置保存在会话内存中.
+        // 布局和面板停靠限于主窗口. 禁用 ImGui 的当前目录读写, 由本机设置路径提供布局.
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         io.IniFilename = nullptr;
 
@@ -61,6 +267,15 @@ namespace Physara::Editor::Detail
             return Core::BoundedText("Editor GLFW input adapter initialization failed");
         }
         m_Window = window;
+        try
+        {
+            m_WorkspacePath = WorkspaceLayoutPath();
+            LoadWorkspaceLayout(m_WorkspacePath);
+        }
+        catch (const std::exception &)
+        {
+            // 布局路径及读取只影响本机设置, 默认布局仍可用于本次会话.
+        }
         return std::nullopt;
     }
 

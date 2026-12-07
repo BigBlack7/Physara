@@ -430,6 +430,14 @@ namespace Physara::Runtime
         // 此时循环已结束. 收拢可能仍在编译的 CPU 作业, 此后才析构设备侧的 Forward 表.
         reload.reset();
         editor.ShutdownSceneDocument();
+        // 文件作业已收拢, ImGui context 仍然有效. 正常退出时单独报告本机布局的写入结果.
+        if (result == 0)
+        {
+            if (const auto failure = editor.SaveWorkspaceLayout())
+            {
+                static_cast<void>(diagnostics.Write(Core::Severity::Warning, failure->View()));
+            }
+        }
         manager.Shutdown();
         return result;
     }

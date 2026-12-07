@@ -34,7 +34,7 @@ namespace Physara::Editor::Detail
     static constexpr std::string_view ColorGradingPath = "/mainView/requested/colorGrading";
     static constexpr std::string_view NumberRangeReason = "Number exceeds the field representation";
 
-    /// @brief 建树事件记录介质、散射通道及 View 可选对象的下一个数值路径.
+    /// @brief 建树事件跟踪下一个需要保留词法精度或错误位置的数值字段.
     /// 浮点词法转换发生在值事件之前, 数值上溢时仍能用此位置报告字段.
     class SceneJsonNumberLocation final
     {
@@ -49,7 +49,7 @@ namespace Physara::Editor::Detail
             const bool beginsScatter = depth == FogFieldDepth && type == array_start &&
                 m_FogField == ScatterRadianceField;
             m_FogField = {};
-            m_ReadingDispersion = false;
+            m_NonnegativeFloatField = false;
             if (depth == ViewOptionDepth)
             {
                 if (type == object_start)
@@ -80,7 +80,7 @@ namespace Physara::Editor::Detail
             if (type == key)
             {
                 const std::string_view name = eventValue.get_ref<const std::string &>();
-                m_ReadingDispersion = name == "dispersion";
+                m_NonnegativeFloatField = name == "dispersion" || name == "thicknessFactor";
                 if (depth == 1)
                 {
                     m_Environment = name == "environment";
@@ -134,7 +134,7 @@ namespace Physara::Editor::Detail
         {
             const auto &field = ViewOptionField();
             const auto name = field ? field->View() : std::string_view{};
-            return m_ReadingDispersion || !m_FogField.empty() ||
+            return m_NonnegativeFloatField || !m_FogField.empty() ||
                 (m_ViewOptionPath == BloomPath && (name == "threshold" || name == "intensity")) ||
                 (m_ViewOptionPath == ColorGradingPath && field.has_value());
         }
@@ -154,7 +154,7 @@ namespace Physara::Editor::Detail
         bool m_Environment = false;
         bool m_HeightFog = false;
         bool m_MainView = false, m_ViewRequested = false, m_ViewOptionObject = false;
-        bool m_ReadingDispersion = false;
+        bool m_NonnegativeFloatField = false;
     };
 
     /// @brief 保留既有建树回调, 补足有限数值解码所需的原文与错误位置.
@@ -170,6 +170,7 @@ namespace Physara::Editor::Detail
         /// @brief nlohmann JSON 按固定名称 number_float 分派浮点事件. 这里仍能同时读取原文和解析值.
         bool number_float(double value, const Json::string_t &token)
         {
+            // 只检查尾数. 0e-999 仍是显式零, 非零尾数被解析成零才表示下溢.
             const std::string_view literal(token);
             if (m_Number.CheckUnderflow() && value == 0.0 &&
                 literal.substr(0, literal.find_first_of("eE")).find_first_of("123456789") != std::string_view::npos)
@@ -903,9 +904,16 @@ namespace Physara::Editor::Detail
         requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath", "dispersionQuality",
                           "ambientOcclusion", "contactShadows", "screenSpaceReflections", "heightFog", "depthOfField",
                           "bloom", "colorGrading"});
+        // 在窄化前核对原数值范围, 防止端点附近的非法值舍入成合法比例.
+        const auto scale = requested.Required("renderScale");
+        const auto renderScale = scale.Number();
+        if (renderScale < Renderer::MinRenderScale || renderScale > Renderer::MaxRenderScale)
+        {
+            scale.Error("Outside the supported render scale range");
+        }
         const auto camera = field.Required("cameraEntityId");
         Renderer::ViewDocumentRequests view{.cameraPose = ReadPose(pose),
-                                            .renderScale = requested.Required("renderScale").Number<float>()};
+                                            .renderScale = static_cast<float>(renderScale)};
         if (!camera.IsNull())
         {
             view.cameraEntityId = camera.Text();

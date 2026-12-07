@@ -2,8 +2,9 @@
 
 /// @file
 /// @brief Session 私有的 ImGui context 和 GLFW 输入适配.
-/// 适配借用宿主窗口, 管理回调接合, 输入队列清理和 CPU UI 帧前置步骤.
+/// 适配借用宿主窗口, 管理回调接合和 CPU 帧准备. 本机布局随 context 读入和导出.
 
+#include <filesystem>
 #include <optional>
 
 #include <Core/Error.hpp>
@@ -40,10 +41,14 @@ namespace Physara::Editor::Detail
         /// @brief 在已接入的适配上按当前发布开始一帧, 由 Session 构建布局并封存绘制数据.
         /// @param resumed 上一轮因窗口暂停跳过 UI 帧, 此时使用启动步长重建时间基线.
         void BeginFrame(const Platform::WindowState &window, bool resumed);
+        /// @brief 正常退出时保存已建立的本机停靠布局, 返回可独立报告的写入失败.
+        /// @pre 本会话的 context 仍为当前 context. 未开始首帧时保留上次布局文件.
+        [[nodiscard]] std::optional<Core::BoundedText> SaveWorkspaceLayout() const noexcept;
 
     private:
         GLFWwindow *m_Window = nullptr; ///< 借用自宿主, 仅在输入适配寿命内使用.
         ImGuiContext *m_Context = nullptr;
+        std::filesystem::path m_WorkspacePath;
         Platform::Detail::GlfwAccess::InputBoundary m_InputBoundary;
     };
 }

@@ -101,10 +101,11 @@ namespace Physara::Editor
             ReplayEdit(Scene::SceneId scene, Renderer::View &view, bool undo);
 
         /// @brief 接收本轮文件意图. 打开和保存的异步结果由 CPU 输入边界推进.
+        /// @note New/Close 成功返回时已安装新文档, 调用前从 ActiveScene 借用的指针随即失效.
         /// @return 空值表示意图已接受, 不代表异步 I/O 已成功; 后续进度和错误由 SceneStatus 返回.
         [[nodiscard]] std::optional<Core::BoundedText>
             RequestSceneFile(const SceneFileRequest &request, Renderer::View &view);
-        /// @brief 保存当前快照后尝试指定的 New/Open. 仅实际成功且版本匹配才继续.
+        /// @brief 保存当前快照后尝试指定的 New/Open/Close. 仅实际成功且版本匹配才继续.
         /// @note 已有路径时使用当前路径, 否则使用 saveAs. 接受返回不表示原替换已经完成.
         /// 保存期间的新编辑使继续意图失效, 后续原因由 SceneStatus 返回.
         [[nodiscard]] std::optional<Core::BoundedText> SaveBeforeReplacing(SceneFileRequest replacement,
@@ -129,6 +130,8 @@ namespace Physara::Editor
         [[nodiscard]] std::optional<ReleasedModelPreparation> TakeReleasedModelAssets() noexcept;
         /// @brief 所有退出路径在销毁发布目标前收拢后台文件任务.
         void ShutdownSceneDocument() noexcept;
+        /// @brief 正常退出时提交本机工作区停靠设置. 失败不影响场景文档或 Runtime 的退出结果.
+        [[nodiscard]] std::optional<Core::BoundedText> SaveWorkspaceLayout() const noexcept;
 
         /// @brief 消费继续运行的输入, 封存 UI 后应用本会话的字段编辑.
         /// @pre 调用方已处理终止条件. input 由本会话借用的宿主发布, 每批按发布顺序最多调用一次.

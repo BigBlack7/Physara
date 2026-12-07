@@ -28,12 +28,13 @@ namespace Physara::Editor::Detail
         [[nodiscard]] Renderer::ViewId MainView() const noexcept;
         /// @brief 文档会话已停止接收操作及发布结果.
         [[nodiscard]] bool IsStopped() const noexcept;
-        /// @brief Open 的准备阶段及关闭后冻结文档编辑, Save 和已接受取消后的收尾不冻结.
+        /// @brief Open 准备期间和 Shutdown 后冻结编辑. Close 成功后可立即编辑新文档.
+        /// Save 和已接受取消后的作业收尾允许继续编辑, 作业占槽期间仍须等候下一次文件操作.
         [[nodiscard]] bool Frozen() const noexcept;
         [[nodiscard]] SceneDocumentStatus Status(const Renderer::View &view) const;
 
-        /// @brief 在编辑边界接受文件意图或返回原因. New 当场提交, 其余由 Advance 推进.
-        /// @note New/Open 先取消活动字段预览, 再核对 discard 是否仍匹配当前持久化版本.
+        /// @brief 在编辑边界接受文件意图或返回原因. New/Close 当场提交, 其余由 Advance 推进.
+        /// @note 替换先核对 discard 是否匹配持久化版本. Open 接受后冻结文档编辑并结束字段预览.
         /// Save 捕获自持快照后允许继续编辑, 当前路径和保存基线只随成功结果更新.
         [[nodiscard]] std::optional<Core::BoundedText> Begin(const SceneFileRequest &request, Renderer::View &view,
                                                            EditHistory &history);

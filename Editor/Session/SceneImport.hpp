@@ -33,6 +33,9 @@ namespace Physara::Editor::Detail
         void Advance(Asset::AssetManager &assets, Scene::Scene &scene, Renderer::View &view, EditHistory &history);
         /// @brief 放弃当前意图的实例资格. 合并的 Asset 请求可继续完成.
         void Retire() noexcept;
+        /// @brief 换文档后清除旧意图及展示状态. 操作号继续递增, 避免旧取消请求命中新导入.
+        /// @note 共享 Asset 作业继续由资产服务推进.
+        void ResetForDocument() noexcept;
         [[nodiscard]] const SceneImportStatus &Status() const noexcept { return m_Status; }
 
     private:

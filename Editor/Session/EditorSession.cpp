@@ -159,6 +159,33 @@ namespace Physara::Editor
             }
         }
 
+        /// @brief 直接替换及保存后继续都在这里处理旧文档的输入和待提交工作.
+        /// Open 开始冻结时撤销挂起意图. 成功安装后清除旧文档的导入展示、选择及命中映射.
+        void ObserveDocumentReplacement(Scene::SceneId previous, bool wasFrozen) noexcept
+        {
+            const bool installed = documents->Active().Id() != previous;
+            const bool enteringFreeze = !wasFrozen && documents->Frozen();
+            if (installed)
+            {
+                modelImport.ResetForDocument();
+                selection.reset();
+                fileError.reset();
+                editError.reset();
+                acceptedImage.reset();
+                imageInput.reset();
+            }
+            else if (enteringFreeze)
+            {
+                modelImport.Retire();
+            }
+            if (installed || enteringFreeze)
+            {
+                assetBrowser.Cancel();
+                physicalEdits.Reset();
+                navigation.Reset();
+            }
+        }
+
         /// @brief 只有当前画布、文档及请求仍匹配时才借用已接受图像的矩形.
         [[nodiscard]] std::optional<Renderer::ViewImageLayout> MatchImage(const Scene::Scene *scene,
                                                                          const Renderer::View *view) const noexcept
@@ -372,14 +399,10 @@ namespace Physara::Editor
         {
             return Core::BoundedText("No scene document is attached");
         }
+        const auto before = state.documents->Active().Id();
+        const auto wasFrozen = state.documents->Frozen();
         auto result = state.documents->Begin(request, view, *state.edits);
-        if (!result && (request.action == SceneFileAction::New || request.action == SceneFileAction::Open))
-        {
-            state.modelImport.Retire();
-            state.assetBrowser.Cancel();
-            state.physicalEdits.Reset();
-        }
-        state.RetireSelection();
+        state.ObserveDocumentReplacement(before, wasFrozen);
         return result;
     }
 
@@ -426,25 +449,19 @@ namespace Physara::Editor
         if (state.documents)
         {
             const auto before = state.documents->Active().Id();
+            const auto wasFrozen = state.documents->Frozen();
             state.documents->Advance(assets, view, *state.edits);
-            state.RetireSelection();
-            if (state.documents->Active().Id() != before || state.documents->Frozen())
-            {
-                state.physicalEdits.Reset();
-            }
-            if (state.documents->Frozen())
-            {
-                state.modelImport.Retire();
-            }
-            else if (state.documents->MainView() == view.Id())
-            {
-                state.modelImport.Advance(assets, state.documents->Active(), view, *state.edits);
-                state.physicalEdits.Advance(assets, state.documents->Active(), view, *state.edits);
-            }
-            // 浏览器在普通实例及物理编辑推进后查看文档终态, 再评估本轮采用资格.
+            state.ObserveDocumentReplacement(before, wasFrozen);
+            const auto frozen = state.documents->Frozen();
             if (state.documents->MainView() == view.Id())
             {
-                state.assetBrowser.Advance(assets, state.documents->Active(), view, *state.edits, state.documents->Frozen());
+                if (!frozen)
+                {
+                    state.modelImport.Advance(assets, state.documents->Active(), view, *state.edits);
+                    state.physicalEdits.Advance(assets, state.documents->Active(), view, *state.edits);
+                }
+                // 浏览器在普通实例及物理编辑推进后查看文档终态, 再评估本轮采用资格.
+                state.assetBrowser.Advance(assets, state.documents->Active(), view, *state.edits, frozen);
                 state.RetireSelection();
             }
         }
@@ -476,6 +493,11 @@ namespace Physara::Editor
         {
             m_State->documents->Shutdown();
         }
+    }
+
+    std::optional<Core::BoundedText> EditorSession::SaveWorkspaceLayout() const noexcept
+    {
+        return m_State->platform.SaveWorkspaceLayout();
     }
 
     // UTF-8 草稿在提交边界转成路径. 路径范围和物理落点继续由文件与资产入口校验.
@@ -933,7 +955,7 @@ namespace Physara::Editor
                     }
                 }
             }
-            // New 可同步替换 Scene. 此后不再使用本轮开头借出的 scene, 最终映射重新读取活动文档.
+            // New/Close 可在调用内销毁本帧借用的 Scene. 此处是旧快照的最后使用边界.
             if (view && (workspace.file || workspace.import || workspace.cancelDocument || workspace.cancelImport))
             {
                 try

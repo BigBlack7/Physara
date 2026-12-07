@@ -46,9 +46,11 @@ View Settings 的 `Screen space reflections` 控制主 View 的屏幕空间反�
 
 ## 静态场景文档
 
-正式程序启动时装配空 Scene 和默认主 View. Scene 消费固定的 `ModelVersion`, 提供类型化领域事务、稳定 ID 查找、世界变换和只读记录. EditorSession 在编辑边界通过 `EditScene`、`EditMainView` 和 `ReplayEdit` 应用或重放意图. 通过 `RequestSceneFile` 请求新建、打开、保存或另存, 用 `SceneStatus` 读取未保存版本、路径和操作进度. Runtime 在每个继续运行的 CPU 轮次依次发布资产结果、推进文件工作并提交仍有效的模型实例. [Scene 入口](../Engine/Scene/Scene.hpp) · [会话入口](../Editor/Session/EditorSession.hpp)
+正式程序启动时装配空 Scene 和默认主 View。Scene 消费固定的 `ModelVersion`，提供类型化领域事务、稳定 ID 查找、世界变换和只读记录。EditorSession 在编辑边界通过 `EditScene`、`EditMainView` 和 `ReplayEdit` 应用或重放意图。通过 `RequestSceneFile` 请求新建、打开、保存、另存或关闭场景，用 `SceneStatus` 读取未保存版本、路径和操作进度。Runtime 在每个继续运行的 CPU 轮次依次发布资产结果、推进文件工作并提交仍有效的模型实例。 [Scene 入口](../Engine/Scene/Scene.hpp) · [会话入口](../Editor/Session/EditorSession.hpp)
 
-首版文档为 `Assets/Scenes` 中的 UTF-8 `*.scene.json`, `version` 为整数 1. 保存稳定实体、层级、local TRS、静态网格标志、灯、相机、实例源和已修改的核心材质与纹理槽. 主 View 保存导航位姿、可选相机实体 ID 及请求渲染比例. 透视相机的 `far: null` 表达无限远. 首次保存用 Save As 选定所在目录已存在的项目相对路径. 模型与外置 PNG/JPEG 覆盖分别定位到 `Assets/Models` 和 `Assets/Textures`, 打开或保存时按固定模型的实际依赖核对源版本. 单文件上限为 16 MiB, JSON 值数量上限为 200 万, 输入解析深度上限为 32. [持久化合同](Architecture.md#asset-persistence)
+场景使用 `Assets/Scenes` 中的 UTF-8 `*.scene.json`，格式整数版本为 1。保存稳定实体、层级、local TRS、静态网格标志、灯、相机、实例源和已支持的核心及扩展材质覆盖。纹理槽保存外置图像引用或源图继承，以及已编辑的采样、UV 集和变换。透视相机 `far: null` 与体积衰减距离 `attenuationDistance: null` 各自表示无限。首次保存用 Save As 选择所在目录已存在的项目相对路径。保存核对固定模型的实际依赖，也会检查所引用的外置纹理及环境图像能否从各自目录定位。缺少来源或路径越界会提示对应资源并保留目标文件。单文件上限为 16 MiB，JSON 值数量上限为 200 万，输入解析深度上限为 32。 [持久化合同](Architecture.md#asset-persistence)
+
+`mainView` 保存导航 `cameraPose`、可空 `cameraEntityId` 及 `requested`。请求包括渲染比例、物理镜头及曝光、抗锯齿、不透明路径、色散、环境遮蔽、接触阴影、屏幕空间反射、雾、景深、Bloom 和调色。实际渲染状态由重开后的正常帧确认，环境和主 View 设置可在打开后继续编辑保存。 [主 View 合同](../openspec/specs/scene-document-persistence/spec.md)
 
 主 View 的物理请求保存在 v1 `mainView.requested.physicalCamera`. 保存使用秒、米和曝光档数。读取缺少整个对象的旧 v1 文件时采用 f/16、1/125 秒、ISO 100、0 EV 补偿、24 mm 传感器、60° 导航视场对应的焦距以及 10 m 对焦距离。 [物理相机合同](Architecture.md#camera)
 
@@ -135,7 +137,8 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 - 在 `View > Assets` 打开资产面板，按路径或类型筛选模型、纹理和环境。选中来源后可加载、实例化或卸载。卸载会归还登记容量，场景已固定的资产随原实例继续可用。已加载的可见项可显示缩略图。
 - 用 `Refresh source` 读取模型的最新依赖。兼容版本在 GPU 准备完成后可用 `Adopt candidate` 一次更新同源同 scene 的实例。选择 `Prepare reinstantiation` 可查看结构冲突影响的实体和覆盖，再确认重新实例化。用 `Keep current version` 结束候选，兼容采用和重新实例化都能通过编辑历史撤销。
 - 在 `Hierarchy` 选中一行, 在 `Inspector` 拖动 `Local Transform` 的平移、旋转或缩放, 或 Ctrl+单击数值后键入. 旋转为 XYZ 度, 缩放保留符号. `Edit > Delete` 或 Delete 删除所选子树, `Ctrl+Z` 和 `Ctrl+Y` 可撤销与重做.
-- `File` 提供 `New Scene`、`Open Scene`、`Save Scene` 和 `Save Scene As`, 快捷键分别为 Ctrl+N、Ctrl+O、Ctrl+S 和 Ctrl+Shift+S. 打开或另存时输入如 `Assets/Scenes/Example.scene.json` 的项目相对路径. 新文档第一次保存会询问目标. 有未保存修改时可保存后继续、放弃或取消, `Scene status` 显示当前路径、文件进度和失败原因.
+- `File` 提供 `New Scene`、`Open Scene`、`Save Scene`、`Save Scene As` 和 `Close Scene`。新建、打开、保存和另存的快捷键依次为 Ctrl+N、Ctrl+O、Ctrl+S 和 Ctrl+Shift+S。打开或另存时输入如 `Assets/Scenes/Example.scene.json` 的项目相对路径。新文档第一次保存会询问目标。新建、打开或关闭有未保存修改的场景时，可保存后继续、放弃或取消。关闭成功后回到空白未命名场景，当前布局仍可用。`Scene status` 显示当前路径、文件进度和失败原因。
+- 正常退出时，已建立的主窗口停靠布局保存到 `%LOCALAPPDATA%\Physara\imgui.ini`，下次启动在首个工作区帧恢复。布局缺失、读取失败或面板没有可用的布局记录时，相关面板使用默认停靠。布局写入失败时保留已有设置。新会话的选择、撤销历史和场景从空状态开始，可经 `File > Open Scene` 继续编辑已保存的场景。
 - 保存报告固定模型源冲突时，在 `Scene status` 使用 `Show conflicting model in Assets` 定位项目路径和源 scene。完成组级处置后重试保存。
 - 在 `View Settings` 选择导航或场景相机, 调整 `Preview` 与 `Render scale` (0.50x 至 1.00x). `Requested` 显示请求比例, `Effective` 显示最后确认的比例与显示画布像素尺寸. 在有效导航图像内按住右键用鼠标和 WASD/QE 飞行, Alt+左键环绕, 中键平移. 按 Esc 可取消尚未结束的手势. 如需同时看图与参数, 将 `Viewport` 和 `View Settings` 停靠在不同区域.
 - 在 `View Settings` 输入光圈、快门、ISO、曝光补偿、传感器高度、导航焦距或对焦距离后按 Enter 提交，可用 Undo/Redo 重放。传感器和焦距用毫米，对焦距离用米，快门用秒。场景透视相机使用源 `yfov` 并显示由传感器高度反推的焦距。面板分别显示当前 EV100、请求预曝光和最后成功场景帧的预曝光。
