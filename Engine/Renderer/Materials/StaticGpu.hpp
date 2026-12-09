@@ -517,6 +517,8 @@ namespace Physara::Renderer::Detail
         Shader::ProductShader role) noexcept;
     /// @brief 冷包与热发布共用的叠加角色活动资源配方.
     [[nodiscard]] std::span<const Shader::ExpectedActiveResources> EditorOverlayResources() noexcept;
+    /// @brief 冷包与热发布共用的图标拾取资源配方, 包含锚点遮挡所需的片元场景深度.
+    [[nodiscard]] std::span<const Shader::ExpectedActiveResources> PickIconResources() noexcept;
 
     /// @brief 两种只写深度的几何角色使用独立的阶段槽, 片元没有颜色输出.
     [[nodiscard]] bool IsDepthRole(Shader::ProductShader role) noexcept;
@@ -806,6 +808,8 @@ namespace Physara::Renderer::Detail
         Shader::RhiProgram shadowDepth;
         Shader::RhiProgram selectionMask;
         Shader::RhiProgram editorOverlay;
+        Shader::RhiProgram staticViewportPick;
+        Shader::RhiProgram pickIcons;
         Shader::RhiProgram coreGBuffer;
         Shader::RhiProgram surfaceAux;
         std::array<Shader::RhiProgram, ScreenGeometryRoleCount> screenGeometry;
@@ -816,7 +820,9 @@ namespace Physara::Renderer::Detail
         RHI::BindingLayoutHandle skyLayout;
         RHI::GraphicsPipelineHandle skyPipeline;
         mutable RHI::BindingLayoutHandle editorOverlayLayout; ///< 同设备固定 ABI, 与帧内资源分别准备.
+        mutable RHI::BindingLayoutHandle pickIconsLayout;
         std::array<RHI::InputLayoutHandle, GeometryLayoutCount> inputLayouts;
+        std::array<RHI::InputLayoutHandle, GeometryLayoutCount> pickInputLayouts; ///< 第二路逐实例输入存放索引和覆盖标志.
         std::array<RHI::GraphicsPipelineHandle, ScenePipelineCount> pipelines;
 
     private:
@@ -826,6 +832,10 @@ namespace Physara::Renderer::Detail
         [[nodiscard]] RHI::BindingLayoutVector OverlayBindings(RHI::Device &device) const;
         /// @brief 按生成接口准备实例顶点输入及 SRGBA8 混合状态. 原生对象齐备后才写入程序表.
         void PrepareEditorOverlay(ForwardDevice &owner, const Shader::ProductPackages &packages);
+        /// @brief 仅带 CPU 图标候选的拾取使用此单样本整数 Pipeline.
+        void PreparePickIcons(ForwardDevice &owner, const Shader::ProductPackages &packages);
+        /// @brief 惰性创建图标仲裁用的常量和深度布局, 供候选预检及实际 Pipeline 共用.
+        [[nodiscard]] RHI::BindingLayoutVector PickIconsBindings(RHI::Device &device) const;
         /// @brief 颜色和表面角色共用几何集合, 受光角色按配方附加灯光集合.
         [[nodiscard]] RHI::BindingLayoutVector GeometryBindings(ForwardDevice &owner, Shader::ProductShader role) const;
         [[nodiscard]] RHI::BindingLayoutVector DeferredBindings(ForwardDevice &owner, Shader::ProductShader role) const;

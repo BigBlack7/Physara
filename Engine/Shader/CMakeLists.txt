@@ -83,20 +83,26 @@ set_target_properties(PhysaraShaderBuild PROPERTIES CXX_EXTENSIONS OFF)
 # 每个接口/配置只有一个命令写入全部产物; 消费者显式依赖其生成 target.
 # name 标识生成代目录, schema 相对调用方当前目录解析, <name>Outputs 返回本作用域的必要产物清单.
 function(physara_add_shader_interface name schema)
+    cmake_parse_arguments(PARSE_ARGV 2 interface "COMPUTE;DERIVED" "" "")
     get_filename_component(schema "${schema}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
     set(outputRoot "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>/${name}")
     set(outputs)
     # 计算接口以 COMPUTE 登记额外生成文件. 包和生成头消费者共用同一条接口生成规则.
     set(interfaceFiles Data.hpp Bindings.hpp Vertex.glsl Fragment.glsl Expected.json Manifest.json)
-    if(ARGC EQUAL 3 AND ARGV2 STREQUAL "COMPUTE")
+    if(interface_COMPUTE)
         list(APPEND interfaceFiles Compute.glsl)
+    endif()
+    # 派生接口依赖原始 schema, 生成器按目标名选择其中的 IO 变体.
+    set(variant)
+    if(interface_DERIVED)
+        set(variant "${name}")
     endif()
     foreach(file IN LISTS interfaceFiles)
         list(APPEND outputs "${outputRoot}/${file}")
     endforeach()
     add_custom_command(
         OUTPUT "${outputRoot}/Interface.stamp" ${outputs}
-        COMMAND PhysaraShaderBuild generate "${schema}" "${outputRoot}" "${outputRoot}/Interface.stamp"
+        COMMAND PhysaraShaderBuild generate "${schema}" "${outputRoot}" "${outputRoot}/Interface.stamp" ${variant}
         DEPENDS PhysaraShaderBuild "${schema}"
         COMMENT "Generating Shader interface ${name}"
         VERBATIM

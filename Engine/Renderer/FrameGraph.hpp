@@ -9,8 +9,11 @@
 namespace Physara::Renderer
 {
     /// @brief 上传账单按数据来源分类. ForwardDraw 合计各路实例块和间接参数, ForwardView 包含观察及显示常量.
-    /// Bloom 常量统计归入 View. EditorOverlay 专属写入可独立试算; UI 与诊断使用 Other.
-    enum class GraphUploadSource : std::uint8_t { Other, ForwardStatic, ForwardView, ForwardDraw, ForwardBloom, EditorOverlay };
+    /// Bloom 常量统计归入 View. EditorOverlay 与 ViewportPick 分别试算旁路各自写入后的额度. UI 与诊断使用 Other.
+    enum class GraphUploadSource : std::uint8_t
+    {
+        Other, ForwardStatic, ForwardView, ForwardDraw, ForwardBloom, EditorOverlay, ViewportPick
+    };
 
     /// @brief 一次实际 Write 的大小和所属 Pass, 用于按编译顺序核算共享上传池.
     struct GraphUpload

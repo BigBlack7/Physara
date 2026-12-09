@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "StaticViewportPick",
+  "interface": "StaticViewportPick",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    { "stage": "vertex", "source": "Passes/EditorOverlay/Pick.vert", "entry": "main" },
+    { "stage": "fragment", "source": "Passes/EditorOverlay/Pick.frag", "entry": "main" }
+  ],
+  "defines": []
+}

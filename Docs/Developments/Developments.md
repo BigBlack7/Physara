@@ -7,7 +7,7 @@
 <a id="current-stage"></a>
 ## 当前阶段
 
-当前阶段为 [D16 · 完成编辑、持久化、读回与诊断闭环](D16-D17-EditorAndDelivery.md#dev-d16)。D16-T03 已验收并归档，当前工作包为 [D16-T04 · 完成异步 GPU 拾取与失效防护](D16-D17-EditorAndDelivery.md#d16-t04)，待提案。 [D16-T03 归档](../../openspec/changes/archive/2026-12-07-complete-viewport-gizmo-and-editor-overlays/tasks.md#archive-closeout) · [D16 开发档位建议](D16-D17-EditorAndDelivery.md#d16-development-tier)
+当前阶段为 [D16 · 完成编辑、持久化、读回与诊断闭环](D16-D17-EditorAndDelivery.md#dev-d16)。D16-T04 已验收并归档，当前工作包为 [D16-T05 · 完成截图、query 与非阻塞结果消费](D16-D17-EditorAndDelivery.md#d16-t05)，待 OpenSpec 提案。 [D16-T04 归档](../../openspec/changes/archive/2026-12-09-complete-async-gpu-picking/tasks.md#archive-closeout) · [D16-T03 归档](../../openspec/changes/archive/2026-12-07-complete-viewport-gizmo-and-editor-overlays/tasks.md#archive-closeout) · [D16 开发档位建议](D16-D17-EditorAndDelivery.md#d16-development-tier)
 
 [D16-T02 · 完善 JSON 场景持久化与工作区恢复](D16-D17-EditorAndDelivery.md#d16-t02) 已于 2026-12-07 验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-07-complete-scene-persistence-and-workspace-restore/tasks.md#a-final-verify) · [规格同步与归档](../../openspec/changes/archive/2026-12-07-complete-scene-persistence-and-workspace-restore/tasks.md#archive-closeout)
 

@@ -14,6 +14,7 @@
 
 #include <Shader/Reload.hpp>
 
+#include "../Picking.hpp"
 #include "../PostProcess/DisplayOutput.hpp"
 #include "../Prepare/ViewPreparation.hpp"
 
@@ -65,6 +66,8 @@ namespace Physara::Renderer
         std::array<std::filesystem::path, Shader::RefractionProgramCount> refractionColors{};
         std::filesystem::path editorOverlay{};
         std::filesystem::path selectionMask{};
+        std::filesystem::path staticViewportPick{};
+        std::filesystem::path pickIcons{};
     };
 
     /// @brief 同一 View 的屏幕读者请求. highestMip 包含零级, 且同时需要真实覆盖.
@@ -332,11 +335,26 @@ namespace Physara::Renderer
         struct ForwardDevice;
     }
 
+    /// @brief 一次候选的读回出口及上传载荷. Runtime 持有到本图录制结束, 接受后仅移交身份表.
+    /// 请求和主 View 在构图期间保持有效. 图回调借用本对象及其中的上传字节, 直至本次图尝试结束.
+    struct PickGraphWork
+    {
+        const PickRequest &request;
+        const PreparedView &view;
+        RHI::StagingTexture &staging;
+        std::vector<Scene::EntityHandle> lookup;
+        std::vector<std::array<std::uint32_t, 2>> indices;
+        std::vector<std::byte> iconControls;
+        std::vector<std::byte> iconInstances;
+        bool copyRecorded = false; ///< 已进入 Copy 调用, 包括随后报错的前缀. 成功交付另查整图回执.
+    };
+
     /// @brief 同图声明的各路输出及存储代的真实生产者. 借用 ForwardFrame 至当前候选结束.
     struct ForwardGraph
     {
         std::array<std::optional<ForwardOutput>, ForwardViewCount> views;
         std::uint64_t modelRequest{}; ///< 本图交付的模型驻留请求, 零表示未声明.
+        std::optional<Core::BoundedText> pickFailure; ///< 只拒绝当前拾取, 调用方在 Open 前重组.
 
         /// @brief 查找本图中私有子图或独占写入的 View. 共享写入与外部 Pass 返回空身份.
         [[nodiscard]] ViewId PassOwner(PassId pass) const noexcept;
@@ -455,6 +473,7 @@ namespace Physara::Renderer
         /// @param skipContact 同一尝试中撤去选定 View 的接触追踪与消费.
         /// @param skipReflection 本次重组按路撤去透明前配对出口及其追踪, 其它读者仍按各自需求声明.
         /// @param bloomFallback 本次重组对指定 View 旁路 Bloom, 显示直接读取该路的前序 HDR.
+        /// @param pick 当前主 View 的可选单像素复制. 返回 pickFailure 时须丢弃本次图后再声明普通候选.
         /// @note 同图显式读者完成声明后, 调用方在图活性分析完成且规划物理存储之前结算 Bloom 附件余量.
         [[nodiscard]] GraphResult<ForwardGraph> Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
             const std::array<bool, ForwardViewCount> &selected = {true, false},
@@ -462,7 +481,8 @@ namespace Physara::Renderer
             const std::array<bool, ForwardViewCount> &skipAo = {},
             const std::array<bool, ForwardViewCount> &skipContact = {},
             const std::array<bool, ForwardViewCount> &skipReflection = {},
-            const BloomFallbacks &bloomFallback = {}, bool includeModel = false, bool includeEditorOverlay = false);
+            const BloomFallbacks &bloomFallback = {}, bool includeModel = false, bool includeEditorOverlay = false,
+            PickGraphWork *pick = nullptr);
         /// @brief 编辑器覆盖重画所需图声明空间, 仅在编辑合成存活时计入.
         [[nodiscard]] std::size_t SelectionGraphBytes() const noexcept;
         /// @brief 放弃一次候选并清理可能存在的合并载荷, 保留已冻结的准备值以重新组图.
@@ -572,6 +592,8 @@ namespace Physara::Renderer
         /// @brief 选代前登记当前主视口使用的叠加及选中表面角色. 同一帧收尾复用该选择.
         void RequestEditorOverlay(const ForwardFrame &frame, const PreparedView &view,
                                   std::optional<Scene::EntityHandle> selection) noexcept;
+        /// @brief 只请求本次实际主视口拾取用到的静态和图标角色.
+        void RequestViewportPick(const ForwardFrame &frame, bool icons) noexcept;
         /// @brief 按本次尝试保留的普通表面和屏幕效果检查主 View 预览. 失败原因交给预览占位.
         /// 需要补画时可使用本帧剩余的活动代原生准备额度. 不切换 Shader 代.
         /// @pre 传入本轮已收尾的主 View 和登记时的 request. aoFallback 为此次尝试撤去 AO 的原因.
@@ -655,6 +677,7 @@ namespace Physara::Renderer
             bool explicitRefractionBackground = false;
             bool editorOverlay = false;
             bool selectionCoverage = false;
+            bool viewportPick = false;
         };
 
         /// @brief 基础布局通过 CheckAttachments 后, 按实际批次和本次启用的效果核算单 View 附件总量.

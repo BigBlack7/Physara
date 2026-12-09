@@ -1096,6 +1096,11 @@ namespace Physara::Renderer
         /// 与保留场景历史的 LastRenderedScene 分开, 防止测试图继续显示先前场景的降级摘要.
         /// @note 借用止于下一次成功 Publish 或 View 销毁.
         [[nodiscard]] const RenderedScene *AcceptedScenePreview() const noexcept;
+        /// @brief 当前接受的显示产物代. 同一取景的后续帧仍各有独立代号.
+        [[nodiscard]] std::uint64_t AcceptedOutputGeneration() const noexcept
+        {
+            return m_Accepted ? m_Accepted->generation : 0;
+        }
         /// @brief 取得输出就绪且仍匹配场景内容、文档请求与相机的已接受画面.
         /// 实体相机还须核对 Scene 相机代. 替代路径成功提交后可返回其画面, 路径原因由 OpaqueSettings 提供.
         /// @note 借用止于下一次成功 Publish 或 View 销毁.

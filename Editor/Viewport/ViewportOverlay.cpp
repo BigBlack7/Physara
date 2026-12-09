@@ -27,6 +27,7 @@ namespace Physara::Editor
         CameraSnapshot camera;
         ViewImageLayout render, display;
         std::vector<OverlayAbi::OverlayIcon> icons;
+        std::vector<PickIcon> pickIcons;
         RHI::GraphicsPipelineHandle pipeline;
     };
 
@@ -125,6 +126,8 @@ namespace Physara::Editor
                     return;
                 }
                 data->icons.push_back(*icon);
+                // 身份按真实图标实例的顺序追加. 首条全屏合成实例没有对应实体.
+                data->pickIcons.push_back({entity, icon->anchor});
             }
         });
         if (tooMany)
@@ -132,6 +135,11 @@ namespace Physara::Editor
             return Core::BoundedText("Editor viewport icon capacity exceeded");
         }
         return ViewportOverlay(std::move(data));
+    }
+
+    std::vector<PickIcon> ViewportOverlay::TakePickIcons() noexcept
+    {
+        return std::move(m_Data->pickIcons);
     }
 
     struct OverlayRaster

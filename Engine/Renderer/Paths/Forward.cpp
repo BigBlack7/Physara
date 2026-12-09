@@ -1,4 +1,6 @@
 #include "Forward.hpp"
+
+#include <PickIcons/Data.hpp>
 #include "ScreenInputs.hpp"
 
 #include <algorithm>
@@ -397,7 +399,8 @@ namespace Physara::Renderer
     // 按本路实际绘制的角色收集包摘要. View 在接受新颜色时用这些摘要判断能否接续上一笔提交.
     static OpaqueProduction CollectProduction(const Detail::ForwardFrameData &view,
         const Detail::ForwardPrograms &programs, bool useAo = false, bool useContact = false,
-        bool useReflection = false, ReflectionPrograms *producers = nullptr, bool includeTransparency = false) noexcept
+        bool useReflection = false, ReflectionPrograms *producers = nullptr, bool includeTransparency = false,
+        bool includeBlend = true) noexcept
     {
         const auto needs = NeedsWithScreenEffects(view, useAo, useContact, useReflection);
         const bool composed = needs.deferredLighting;
@@ -405,9 +408,9 @@ namespace Physara::Renderer
         const bool useDeferredSurface = composed || surfaceOnly;
         OpaqueProduction production{.color = surfaceOnly ? RHI::Format::UNKNOWN : WorkingFormat, .depth = DepthFormat};
         bool beforeTransparency = true;
-        const auto store = [&](std::array<char, 64> &digest, Shader::ProductShader role)
+        const auto store = [&](std::array<char, 64> &digest, Shader::ProductShader role, bool track = true)
         {
-            if (producers && (beforeTransparency || includeTransparency))
+            if (producers && track && (beforeTransparency || includeTransparency))
             {
                 producers->set(std::size_t(role));
             }
@@ -531,7 +534,7 @@ namespace Physara::Renderer
             // blendColor 记录共享后段实际用的全灯程序, 即使前面的不透明颜色使用 Froxel 或屏幕光照.
             const auto key = Detail::GeometryRequest(0, false, false, Detail::SurfacePhase::AlphaBlend,
                 Detail::FullListProgram(view.environment.program));
-            store(production.blendColor, view.taaSample ? Shader::TaaMarkerProgram(key.role) : key.role);
+            store(production.blendColor, view.taaSample ? Shader::TaaMarkerProgram(key.role) : key.role, includeBlend);
         }
         for (const auto &batch : view.refraction.batches)
         {
@@ -1094,7 +1097,7 @@ namespace Physara::Renderer
         std::optional<ViewExtent> aoWorkExtent = std::nullopt, bool useContact = false,
         std::size_t reflectionBytes = 0, bool useFog = false, bool reactiveTaa = false,
         std::uint64_t dofBytes = 0, std::uint64_t bloomBytes = 0,
-        bool editorOverlay = false, bool selectionMask = false) noexcept
+        bool editorOverlay = false, bool selectionMask = false, bool viewportPick = false) noexcept
     {
         // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
         std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
@@ -1220,6 +1223,15 @@ namespace Physara::Renderer
             return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
                 Core::BoundedText("Editor overlay exceeds the view attachment byte budget")};
         }
+        if (editorOverlay)
+        {
+            remaining -= std::size_t(output.width) * output.height * 4 + (selectionMask ? renderPixels : 0);
+        }
+        if (viewportPick && renderPixels > remaining / 8)
+        {
+            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                Core::BoundedText("Viewport pick ID and depth exceed the view attachment budget")};
+        }
         return std::nullopt;
     }
 
@@ -1328,7 +1340,7 @@ namespace Physara::Renderer
         }
         if (!background && !effects.surfacePreview && !needs.screen.highestMip &&
             !effects.reflectionCapture && !effects.heightFog && !reactiveTaa && !effects.depthOfField && !effects.bloom &&
-            !effects.editorOverlay)
+            !effects.editorOverlay && !effects.viewportPick)
         {
             return std::nullopt;
         }
@@ -1352,7 +1364,8 @@ namespace Physara::Renderer
             layouts.render != layouts.display, needs, effects.surfacePreview, background, refractionDepth,
             data.source.layout.rect.extent, aoWork, effects.contactShadows, reflectionBytes, effects.heightFog, reactiveTaa,
             effects.depthOfField ? PostProcess::DepthOfFieldAttachmentBytes(layouts.render) : 0,
-            effects.bloom ? data.bloomPlan->AttachmentBytes() : 0, effects.editorOverlay, effects.selectionCoverage);
+            effects.bloom ? data.bloomPlan->AttachmentBytes() : 0, effects.editorOverlay, effects.selectionCoverage,
+            effects.viewportPick);
     }
 
     DepthOfFieldState ForwardFrame::DepthOfFieldForGraph(const Detail::ForwardFrameData &view,
@@ -3055,6 +3068,30 @@ namespace Physara::Renderer
     }
 
     static constexpr Detail::ShaderPipelineRequest EditorOverlayPipeline{Shader::ProductShader::EditorOverlay, 0};
+    static constexpr Detail::ShaderPipelineRequest PickIconsPipeline{Shader::ProductShader::PickIcons, 0};
+
+    /// @brief 拾取只有私有写深度的固定阶段, 复用同一布局和绕序变体.
+    static Detail::ShaderPipelineRequest PickShader(const Detail::DrawRecord &draw) noexcept
+    {
+        return {Shader::ProductShader::StaticViewportPick, SelectionShader(draw).variant};
+    }
+
+    void ForwardRenderer::RequestViewportPick(const ForwardFrame &frame, bool icons) noexcept
+    {
+        auto &demand = m_Resources->shaderDemand;
+        const auto &view = frame.m_Data->views.front();
+        for (const auto *work : std::array<const Detail::StaticDrawWork *, 2>{&view, &view.refraction})
+        {
+            for (const auto &draw : work->draws)
+            {
+                demand.Add(PickShader(draw), false);
+            }
+        }
+        if (icons)
+        {
+            demand.Add(PickIconsPipeline, false);
+        }
+    }
 
     /// @brief 计划和重画都按实际可见记录定位实体, 保持选择身份跨批处理不变.
     static bool DrawsSelection(const PreparedView &view, const Detail::DrawRecord &record,
@@ -3177,13 +3214,11 @@ namespace Physara::Renderer
         std::vector<Draw> draws;
     };
 
-    /// @brief 只声明选中几何的覆盖, 普通场景深度作为同图只读附件.
-    static TextureId AddSelectionMask(RenderGraph &graph, SceneGraphResources &versions,
-        const Detail::ForwardFrameData &frame, const Detail::ForwardPrograms &programs, TextureId depth)
+    /// @brief 覆盖类重画只读取原批次的基色、实例、对象及实际几何区间.
+    static SelectionRaster::Draw IdentityDraw(RenderGraph &graph, SceneGraphResources &versions, RasterReads &reads,
+        const Detail::StaticDrawWork &work, const Detail::DrawBatch &batch, std::size_t index,
+        RHI::GraphicsPipeline &pipeline)
     {
-        RasterReads reads;
-        SelectionRaster raster{RasterViewport(frame.source.layout.rect), {}};
-        raster.draws.reserve(frame.selectionDraws.size());
         const auto table = [&](const Detail::PageSlice &slice)
         {
             const auto &page = slice.page;
@@ -3199,30 +3234,39 @@ namespace Physara::Renderer
             reads.AddBuffer(access);
             return access;
         };
+        const auto &draw = work.draws[index];
+        const auto &material = *work.materialRows[draw.material];
+        static_cast<void>(ReadColorBuffer(graph, versions, reads, work.view->buffer, GraphUsage::ConstantBuffer));
+        static_cast<void>(ReadColorBuffer(graph, versions, reads, work.instanceBlocks[batch.instanceBlock]->buffer,
+                                         GraphUsage::ShaderRead));
+        table(draw.object->storage);
+        table(material.storage);
+        const auto &image = *material.textures.front();
+        const auto color = versions.ReadTexture(graph, image);
+        reads.textures.try_emplace(color.Identity().index, TextureAccess{color,
+            {.firstMip = image.sampling.baseMipLevel, .mipCount = image.sampling.numMipLevels}, GraphUsage::Sampled});
+        const auto command = Detail::EncodeCommand(*draw.geometry,
+            static_cast<std::uint32_t>(index % Detail::StaticAbi::DrawInstancesCapacity), 1);
+        return {geometry(draw.geometry->vertices), geometry(draw.geometry->indices), work.view->binding.Get(),
+            batch.renderables.Get(), material.binding->Get(), &pipeline,
+            RHI::DrawArguments().SetVertexCount(command.indexCount).SetStartIndexLocation(command.startIndexLocation)
+                .SetStartVertexLocation(static_cast<std::uint32_t>(command.baseVertexLocation))
+                .SetStartInstanceLocation(command.startInstanceLocation)};
+    }
+
+    /// @brief 只声明选中几何的覆盖, 普通场景深度作为同图只读附件.
+    static TextureId AddSelectionMask(RenderGraph &graph, SceneGraphResources &versions,
+        const Detail::ForwardFrameData &frame, const Detail::ForwardPrograms &programs, TextureId depth)
+    {
+        RasterReads reads;
+        SelectionRaster raster{RasterViewport(frame.source.layout.rect), {}};
+        raster.draws.reserve(frame.selectionDraws.size());
         for (const auto &selected : frame.selectionDraws)
         {
             const auto &work = *selected.work;
-            const auto &draw = work.draws[selected.draw];
-            const auto &batch = work.batches[selected.batch];
-            const auto &material = *work.materialRows[draw.material];
-            static_cast<void>(ReadColorBuffer(graph, versions, reads, work.view->buffer, GraphUsage::ConstantBuffer));
-            static_cast<void>(ReadColorBuffer(graph, versions, reads, work.instanceBlocks[batch.instanceBlock]->buffer,
-                                             GraphUsage::ShaderRead));
-            table(draw.object->storage);
-            table(material.storage);
-            const auto &image = *material.textures.front();
-            const auto color = versions.ReadTexture(graph, image);
-            reads.textures.try_emplace(color.Identity().index, TextureAccess{color,
-                {.firstMip = image.sampling.baseMipLevel, .mipCount = image.sampling.numMipLevels}, GraphUsage::Sampled});
-            // 原批次可合并多个实例. 重画只提交选中行, 首实例仍相对当前绑定的实例块计数.
-            const auto command = Detail::EncodeCommand(*draw.geometry,
-                static_cast<std::uint32_t>(selected.draw % Detail::StaticAbi::DrawInstancesCapacity), 1);
-            raster.draws.push_back({geometry(draw.geometry->vertices), geometry(draw.geometry->indices),
-                work.view->binding.Get(), batch.renderables.Get(), material.binding->Get(),
-                programs.FindPipeline(SelectionShader(draw)).Get(),
-                RHI::DrawArguments().SetVertexCount(command.indexCount).SetStartIndexLocation(command.startIndexLocation)
-                    .SetStartVertexLocation(static_cast<std::uint32_t>(command.baseVertexLocation))
-                    .SetStartInstanceLocation(command.startInstanceLocation)});
+            const auto pipeline = programs.FindPipeline(SelectionShader(work.draws[selected.draw]));
+            raster.draws.push_back(IdentityDraw(graph, versions, reads, work, work.batches[selected.batch],
+                selected.draw, *pipeline));
         }
         const auto extent = frame.source.layout.outputExtent;
         const auto target = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
@@ -3257,6 +3301,308 @@ namespace Physara::Renderer
                 return {};
             })));
         return mask;
+    }
+
+    /// @brief 一个工作实体只占一条捕获记录, 索引零始终留给清屏.
+    class PickTable
+    {
+    public:
+        explicit PickTable(std::vector<Scene::EntityHandle> &lookup) noexcept : m_Lookup(lookup) {}
+
+        /// @pre 调用者已经核对本轮所有表面和图标总数的非零容量.
+        std::uint32_t Add(Scene::EntityHandle entity)
+        {
+            const auto key = std::pair{entity.index, entity.generation};
+            const auto [item, inserted] = m_Indices.try_emplace(key, 0);
+            if (inserted)
+            {
+                m_Lookup.push_back(entity);
+                item->second = static_cast<std::uint32_t>(m_Lookup.size());
+            }
+            return item->second;
+        }
+
+    private:
+        std::vector<Scene::EntityHandle> &m_Lookup;
+        std::map<std::pair<std::uint32_t, std::uint64_t>, std::uint32_t> m_Indices;
+    };
+
+    /// @brief 复用原几何页及材质集合. 每个 Draw 另绑定同一实例块对应的拾取索引区间.
+    struct PickRaster
+    {
+        struct Draw
+        {
+            SelectionRaster::Draw geometry;
+            std::uint64_t indexOffset;
+        };
+        RHI::ViewportState viewport;
+        BufferId indices;
+        std::vector<Draw> draws;
+    };
+
+    /// @brief 拾取上传在正常图中独立计费, 旁路时重新编译实际存活的账单.
+    static BufferId UploadPickBuffer(RenderGraph &graph, std::vector<GraphUpload> &uploads,
+        std::span<const std::byte> bytes, bool vertex)
+    {
+        const auto buffer = TakeGraph(graph.CreateBuffer({.byteSize = bytes.size(),
+            .debugName = vertex ? "Viewport pick instances" : "Viewport pick controls",
+            .isVertexBuffer = vertex, .isConstantBuffer = !vertex}));
+        const auto result = TakeGraph(AddBufferUpload(graph, buffer, bytes, uploads));
+        uploads.back().source = GraphUploadSource::ViewportPick;
+        return result;
+    }
+
+    /// @brief 重放实际深度写入顺序. 保留原实例页内行号, 拾取索引从独立实例流取得.
+    static TextureId AddPickRaster(RenderGraph &graph, SceneGraphResources &versions,
+        std::vector<GraphUpload> &uploads, const Detail::ForwardFrameData &view, const SceneFrame &scene,
+        const Detail::ForwardPrograms &programs, PickGraphWork &pick, PickTable &table, RHI::ViewportState viewport)
+    {
+        const auto count = view.draws.size() + view.refraction.draws.size();
+        pick.indices.resize(count);
+        RasterReads reads;
+        PickRaster raster{viewport, {}, {}};
+        raster.draws.reserve(count);
+        const auto append = [&](const Detail::StaticDrawWork &work, RasterSurfaces surfaces, std::size_t base, bool marker)
+        {
+            for (std::size_t b = 0; b < work.batches.size(); ++b)
+            {
+                const auto &batch = work.batches[b];
+                const auto end = b + 1 < work.batches.size() ? work.batches[b + 1].firstDraw : work.draws.size();
+                for (auto i = batch.firstDraw; i < end; ++i)
+                {
+                    const auto &draw = work.draws[i];
+                    const bool core = work.materialRows[draw.material]->route == Detail::OpaqueSurfaceRoute::CoreDeferred;
+                    if (surfaces != RasterSurfaces::All && (surfaces == RasterSurfaces::Core) != core)
+                    {
+                        continue;
+                    }
+                    const auto pipeline = programs.FindPipeline(PickShader(draw));
+                    if (!pipeline)
+                    {
+                        throw GraphError{GraphErrorCode::InvalidResource, Core::BoundedText("Viewport pick Shader is not ready")};
+                    }
+                    const auto &entity = scene.objects[scene.primitives[draw.source].object].entity;
+                    auto &entry = pick.indices[base + i];
+                    entry = {table.Add(entity), std::uint32_t(marker)};
+                    // 首实例已经含页内行号. 第二路顶点缓冲只偏移到不透明或折射工作集的块首.
+                    const auto offset = base + batch.instanceBlock * Detail::StaticAbi::DrawInstancesCapacity;
+                    raster.draws.push_back({IdentityDraw(graph, versions, reads, work, batch, i, *pipeline),
+                        offset * sizeof(entry)});
+                }
+            }
+        };
+        if (view.needs.deferredLighting)
+        {
+            append(view, RasterSurfaces::Core, 0, false);
+            append(view, RasterSurfaces::Auxiliary, 0, false);
+        }
+        else
+        {
+            append(view, RasterSurfaces::All, 0, false);
+        }
+        // 折射接在最终不透明深度之后. 只有透明标记变体会丢弃零覆盖 BLEND, 普通排序 BLEND 不写深度.
+        append(view.refraction, RasterSurfaces::All, view.draws.size(), bool(view.taaSample));
+        if (count != 0)
+        {
+            raster.indices = UploadPickBuffer(graph, uploads, std::as_bytes(std::span(pick.indices)), true);
+        }
+        const auto extent = view.source.layout.outputExtent;
+        const auto id = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
+            .format = RHI::Format::R32_UINT, .debugName = "Viewport pick ID", .isRenderTarget = true}));
+        const auto depth = TakeGraph(graph.CreateTexture({.width = extent.width, .height = extent.height,
+            .format = DepthFormat, .debugName = "Viewport pick depth", .isRenderTarget = true}));
+        TextureId output;
+        static_cast<void>(TakeGraph(graph.AddPass<PickRaster>("Viewport pick ID",
+            [&](PassBuilder &builder, PickRaster &data)
+            {
+                data = std::move(raster);
+                output = builder.Write(id, GraphUsage::ColorAttachment,
+                    {.load = LoadOp::Clear, .clearValue = std::uint32_t{0}});
+                return output.IsValid() && builder.Write(depth, GraphUsage::DepthStencilAttachment,
+                    {.load = LoadOp::Clear, .clearValue = DepthStencilClear{0.f, 0}}, OpaqueDepthRange).IsValid() &&
+                    (data.draws.empty() || builder.Read(data.indices, GraphUsage::VertexBuffer)) &&
+                    DeclareRasterReads(builder, reads);
+            }, +[](PassResources &resources, const PickRaster &data, RHI::CommandList &commands) noexcept -> GraphFailure
+            {
+                if (data.draws.empty())
+                {
+                    return {};
+                }
+                auto *ids = resources.Resolve(data.indices, GraphUsage::VertexBuffer);
+                for (const auto &entry : data.draws)
+                {
+                    const auto &draw = entry.geometry;
+                    auto *vertices = resources.Resolve(draw.vertices.resource, draw.vertices.usage, draw.vertices.range);
+                    auto *indices = resources.Resolve(draw.indices.resource, draw.indices.usage, draw.indices.range);
+                    if (!ids || !vertices || !indices)
+                    {
+                        return {};
+                    }
+                    RHI::GraphicsState state;
+                    state.SetFramebuffer(resources.Framebuffer()).SetPipeline(draw.pipeline).SetViewport(data.viewport)
+                        .AddBindingSet(draw.view).AddBindingSet(draw.renderables).AddBindingSet(draw.material)
+                        .AddVertexBuffer(RHI::VertexBufferBinding().SetBuffer(vertices))
+                        .AddVertexBuffer(RHI::VertexBufferBinding().SetBuffer(ids).SetSlot(1).SetOffset(entry.indexOffset))
+                        .SetIndexBuffer(RHI::IndexBufferBinding().SetBuffer(indices).SetFormat(RHI::Format::R32_UINT));
+                    commands.SetGraphicsState(state);
+                    commands.DrawIndexed(draw.arguments);
+                }
+                return {};
+            })));
+        return output;
+    }
+
+    static TextureId AddPickIcons(RenderGraph &graph, std::vector<GraphUpload> &uploads, const ForwardOutput &source,
+        PickGraphWork &pick, PickTable &table, RHI::GraphicsPipeline &pipeline, RHI::ViewportState viewport,
+        TextureId id);
+
+    /// @brief 请求资格与实际出图参数配对后, 才进入专用 ID 图. 错误在录制前由调用者撤掉该候选.
+    static void AddPickReadback(RenderGraph &graph, SceneGraphResources &versions, std::vector<GraphUpload> &uploads,
+        const Detail::ForwardFrameData &view, const Detail::ForwardShaderGeneration &shaders, const ForwardOutput &source,
+        PickGraphWork &pick, bool ao, bool contact, bool trace)
+    {
+        const auto &request = pick.request;
+        if (!source.composite || !IsLitPreview(pick.view.preview) || pick.view.previewShadow ||
+            request.view != source.source.view || request.scene != source.source.scene ||
+            request.contentRevision != source.source.contentRevision || request.path != pick.view.opaquePath ||
+            request.cameraRevision != pick.view.cameraRevision || request.requestRevision != pick.view.requestRevision ||
+            request.shaderGeneration != shaders.generation || request.layouts.render != source.source.layout ||
+            request.layouts.display != source.displayLayout || !SamePickCamera(request.camera, source.source.camera))
+        {
+            throw GraphError{GraphErrorCode::InvalidResource, Core::BoundedText("Viewport pick source changed")};
+        }
+        const auto count = view.draws.size() + view.refraction.draws.size();
+        if (count > ForwardBufferLimit / sizeof(pick.indices.front()) ||
+            !CanEncodePickIndices(count, request.icons.size()))
+        {
+            throw GraphError{GraphErrorCode::TransientBudgetExceeded, Core::BoundedText("Viewport pick index capacity exhausted")};
+        }
+        const auto &programs = shaders.programs;
+        ReflectionPrograms producers;
+        static_cast<void>(CollectProduction(view, programs, ao, contact, trace, &producers, true, false));
+        for (const auto &program : Shader::ProductPrograms())
+        {
+            if (producers.test(std::size_t(program.key.role)) && program.vertex == "Passes/Forward/Static.vert" &&
+                !programs.MatchesSelectionCoverage(program.key.role))
+            {
+                Core::BoundedText reason("Viewport pick coverage differs from the built program ");
+                reason.Append(program.name);
+                throw GraphError{GraphErrorCode::InvalidResource, reason};
+            }
+        }
+        if (count != 0 && (!programs.FindPipeline(PickShader(view.draws.empty() ? view.refraction.draws.front() :
+            view.draws.front())) || !programs.MatchesSelectionCoverage(Shader::ProductShader::StaticViewportPick)))
+        {
+            throw GraphError{GraphErrorCode::InvalidResource, Core::BoundedText("Viewport pick Shader is unavailable or differs from the built coverage program")};
+        }
+        const auto iconProgram = request.icons.empty() ? RHI::GraphicsPipelineHandle{} : programs.FindPipeline(PickIconsPipeline);
+        if (!request.icons.empty() && (!iconProgram || !programs.MatchesSelectionCoverage(Shader::ProductShader::PickIcons) ||
+            !programs.MatchesSelectionCoverage(Shader::ProductShader::EditorOverlay)))
+        {
+            throw GraphError{GraphErrorCode::InvalidResource, Core::BoundedText("Viewport pick icon visibility program is unavailable or mismatched")};
+        }
+        const auto &camera = source.source.camera;
+        const auto pixel = PickPixel(source.source.layout.rect, request.uv, camera.jitterPixels);
+        auto viewport = RasterViewport(source.source.layout.rect);
+        const auto x = static_cast<int>(pixel[0]);
+        const auto y = static_cast<int>(pixel[1]);
+        viewport.scissorRects.front() = RHI::Rect(x, x + 1, y, y + 1);
+        pick.lookup.clear();
+        pick.copyRecorded = false;
+        PickTable table(pick.lookup);
+        auto id = AddPickRaster(graph, versions, uploads, view, pick.view.scene, programs, pick, table, viewport);
+        if (iconProgram)
+        {
+            id = AddPickIcons(graph, uploads, source, pick, table, *iconProgram, viewport, id);
+        }
+        struct PickCopy
+        {
+            TextureId source;
+            RHI::TextureSlice slice;
+            PickGraphWork *pick;
+        };
+        static_cast<void>(TakeGraph(graph.AddPass<PickCopy>("Viewport pick readback", [&](PassBuilder &builder, PickCopy &data)
+        {
+            data = {id, RHI::TextureSlice().SetOrigin(pixel[0], pixel[1]).SetSize(1, 1, 1), &pick};
+            return builder.Read(id, GraphUsage::CopySource) && builder.MarkReadback(id);
+        }, +[](PassResources &resources, const PickCopy &data, RHI::CommandList &commands) noexcept -> GraphFailure
+        {
+            if (auto *texture = resources.Resolve(data.source, GraphUsage::CopySource))
+            {
+                data.pick->copyRecorded = true;
+                commands.CopyTexture(&data.pick->staging, RHI::TextureSlice().SetSize(1, 1, 1), texture, data.slice);
+            }
+            return {};
+        })));
+    }
+
+    /// @brief 候选顺序来自输入帧的叠加, 锚点遮挡使用本图的合成深度. scissor 限定最终写入的像素.
+    struct PickIconRaster
+    {
+        RHI::GraphicsPipeline *pipeline;
+        RHI::ViewportState viewport;
+        TextureId depth;
+        BufferId controls, icons;
+        std::uint32_t count;
+    };
+
+    /// @brief 仅写已通过叠加可见性测试的 ID. 原实例顺序为重叠图标提供优先级.
+    static TextureId AddPickIcons(RenderGraph &graph, std::vector<GraphUpload> &uploads, const ForwardOutput &source,
+        PickGraphWork &pick, PickTable &table, RHI::GraphicsPipeline &pipeline, RHI::ViewportState viewport,
+        TextureId id)
+    {
+        namespace Abi = Shader::Generated::PickIcons;
+        const auto rect = [](const ViewImageRect &area)
+        {
+            return std::array{area.x, area.y, area.extent.width, area.extent.height};
+        };
+        const auto &jitter = source.source.camera.jitterPixels;
+        const Abi::PickIconControls controls{rect(source.displayLayout.rect), rect(source.source.layout.rect),
+            {static_cast<float>(jitter[0]), static_cast<float>(jitter[1]), 0, 0}};
+        const auto constants = std::as_bytes(std::span(&controls, 1));
+        pick.iconControls.assign(constants.begin(), constants.end());
+        std::vector<Abi::PickIconInstance> icons;
+        icons.reserve(pick.request.icons.size());
+        for (const auto &icon : pick.request.icons)
+        {
+            icons.push_back({icon.anchor, {table.Add(icon.entity), 0, 0, 0}});
+        }
+        const auto instances = std::as_bytes(std::span(icons));
+        pick.iconInstances.assign(instances.begin(), instances.end());
+        const auto cb = UploadPickBuffer(graph, uploads, pick.iconControls, false);
+        const auto vb = UploadPickBuffer(graph, uploads, pick.iconInstances, true);
+        TextureId output;
+        static_cast<void>(TakeGraph(graph.AddPass<PickIconRaster>("Viewport pick visible icons",
+            [&](PassBuilder &builder, PickIconRaster &data)
+            {
+                data = {&pipeline, viewport, source.composite->depth, cb, vb, static_cast<std::uint32_t>(icons.size())};
+                output = builder.Write(id, GraphUsage::ColorAttachment, {.load = LoadOp::Load});
+                return output.IsValid() && builder.Read(data.depth, GraphUsage::Sampled, OpaqueDepthRange) &&
+                    builder.Read(data.controls, GraphUsage::ConstantBuffer) && builder.Read(data.icons, GraphUsage::VertexBuffer);
+            }, +[](PassResources &resources, const PickIconRaster &data, RHI::CommandList &commands) noexcept -> GraphFailure
+            {
+                if (auto *iconsBuffer = resources.Resolve(data.icons, GraphUsage::VertexBuffer))
+                {
+                    RHI::GraphicsState state;
+                    state.SetFramebuffer(resources.Framebuffer()).SetPipeline(data.pipeline).SetViewport(data.viewport)
+                        .AddBindingSet(resources.BindingSet(0))
+                        .AddVertexBuffer(RHI::VertexBufferBinding().SetBuffer(iconsBuffer));
+                    commands.SetGraphicsState(state);
+                    commands.Draw(RHI::DrawArguments().SetVertexCount(3).SetInstanceCount(data.count));
+                }
+                return {};
+            }, +[](PassPreparation &prep, const PickIconRaster &data) -> GraphFailure
+            {
+                const auto cbItem = prep.ReadBuffer(0, data.controls, GraphUsage::ConstantBuffer);
+                const auto depth = prep.SampledTexture(2, data.depth, OpaqueDepthRange);
+                if (cbItem && depth)
+                {
+                    const std::array items{*cbItem, *depth};
+                    static_cast<void>(prep.CreateBindingSet(*data.pipeline->GetDesc().bindingLayouts.front(), items));
+                }
+                return {};
+            })));
+        return output;
     }
 
     /// @brief 命中时只读导入已接受的层组. 新组按子视图顺序写连续物理层, 每次 Write 接续上一图版本.
@@ -4188,7 +4534,7 @@ namespace Physara::Renderer
         const std::array<bool, ForwardViewCount> &selected, const PreparedSurfacePreview *preview,
         const std::array<bool, ForwardViewCount> &skipAo, const std::array<bool, ForwardViewCount> &skipContact,
         const std::array<bool, ForwardViewCount> &skipReflection, const BloomFallbacks &bloomFallback,
-        bool includeModel, bool includeEditorOverlay)
+        bool includeModel, bool includeEditorOverlay, PickGraphWork *pick)
     try
     {
         assert(m_Data && !m_Data->uploads.sealed);
@@ -4284,6 +4630,36 @@ namespace Physara::Renderer
                         catch (const GraphError &failure)
                         {
                             produced.editorOverlayFailure = failure.description;
+                        }
+                    }
+                }
+                if (index == 0 && pick && !produced.editorOverlayFailure)
+                {
+                    const ForwardRenderer::AttachmentEffects effects{
+                        .heightFog = produced.heightFogPass.IsValid(), .ambientOcclusion = ao,
+                        .contactShadows = contact, .reflectionCapture = capture, .reflectionTrace = trace,
+                        .depthOfField = produced.depthOfFieldPass.IsValid(), .bloom = produced.bloomPass.IsValid(),
+                        .editorOverlay = includeEditorOverlay, .selectionCoverage = produced.selectionCoverage.IsValid(),
+                        .viewportPick = true};
+                    if (const auto failure = ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(),
+                        view.needs, view.displaySettings, effects, preview))
+                    {
+                        output.pickFailure = failure->description;
+                    }
+                    else
+                    {
+                        try
+                        {
+                            AddPickReadback(graph, versions, uploads, view, *m_Data->shaders, produced,
+                                *pick, ao, contact, trace);
+                        }
+                        catch (const GraphError &failure)
+                        {
+                            output.pickFailure = failure.description;
+                        }
+                        catch (const std::bad_alloc &)
+                        {
+                            output.pickFailure = Core::BoundedText("Viewport pick preparation exceeded CPU storage");
                         }
                     }
                 }

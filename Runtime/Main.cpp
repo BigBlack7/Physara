@@ -30,6 +30,7 @@
 
 #include "Resources.hpp"
 #include "Frame.hpp"
+#include "PickReadbacks.hpp"
 
 namespace Physara::Runtime
 {
@@ -169,6 +170,7 @@ namespace Physara::Runtime
     {
         std::optional<bool> previousFrame;
         std::array<FrameSlot, FrameSlotCount> slots;
+        PickReadbacks picks;
         std::size_t nextSlot = 0;
         bool wasSlotBusy = false;
         bool wasUploadPending = false;
@@ -224,6 +226,8 @@ namespace Physara::Runtime
             // CPU 仍在槽忙时推进. Advance 封存 UI 并应用领域编辑, 窗口请求随后在录制前处理.
             const auto startUi = std::chrono::steady_clock::now();
             const auto frame = editor.Advance(input, &view, host.GetWindowSettings(), &assets, &statistics.Snapshot());
+            // 本轮显式选择和文档事务已经生效. 即使本轮没有可用帧槽, 也可在这里消费旧复制.
+            picks.Poll(host, editor, view, diagnostics);
             // 在下一次图准备前交接采用或取消产生的候选退出通知.
             if (const auto released = editor.TakeReleasedModelAssets())
             {
@@ -307,7 +311,7 @@ namespace Physara::Runtime
                 const auto rendered =
                     RenderFrame(host, editor, view, forward, frame, *presentation, slot, remaining, *commands,
                                 diagnostics, statistics, graphPool, editorSeconds, {}, reload,
-                                std::exchange(startupShaderFailure, std::nullopt));
+                                std::exchange(startupShaderFailure, std::nullopt), &picks);
                 if (const auto *error = std::get_if<Core::BoundedText>(&rendered))
                 {
                     PrintError(*error);

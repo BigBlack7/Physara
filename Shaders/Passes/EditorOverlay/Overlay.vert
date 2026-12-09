@@ -12,7 +12,7 @@ void main()
     vec2 canvas = vec2(controls.canvas.xy);
     vIcon = aAnchor;
     vLocal = corner * 2.0 - 1.0;
-    vec2 pixel = vIcon.w == 0.0 ? canvas * corner : vIcon.xy + 8.0 * vLocal;
+    vec2 pixel = vIcon.w == 0.0 ? canvas * corner : vIcon.xy + float(OverlayIconRadius) * vLocal;
     vec2 ndc = pixel / canvas * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
     gl_Position = vec4(ndc, 0.0, 1.0);
 }

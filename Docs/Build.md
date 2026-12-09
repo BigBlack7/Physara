@@ -87,7 +87,7 @@ Compute 包使用 `LoadRhiComputeProgram` 校验 profile 与 ABI. RHI 的 `Creat
 驱动提供下列命令, 路径参数由实际消费者指定:
 
 ```text
-PhysaraShaderBuild generate <schema> <output-directory> <stamp>
+PhysaraShaderBuild generate <schema> <output-directory> <stamp> [io-variant]
 PhysaraShaderBuild build <program> <source-root> <interface-root> <package> <depfile> <stamp>
 PhysaraShaderBuild check <package> <expected-abi>
 ```
@@ -141,6 +141,7 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 - 在 `Hierarchy` 选中一行, 在 `Inspector` 拖动 `Local Transform` 的平移、旋转或缩放, 或 Ctrl+单击数值后键入. 旋转为 XYZ 度, 缩放保留符号. `Edit > Delete` 或 Delete 删除所选子树, `Ctrl+Z` 和 `Ctrl+Y` 可撤销与重做.
 - 在 `Hierarchy` 选中实体后, 用 `Viewport` 工具栏选择 `Move`、`Rotate` 或 `Scale`, 并选用 `World` 或 `Local` 轴. 在正常场景图像上用左键拖动手柄. 松开左键提交一条编辑记录, 按 Esc 或失焦恢复拖动前的值. `Ctrl+Z` 与 `Ctrl+Y` 可撤销和重做已提交的拖动. 选择当前取景相机或其祖先时, 面板会提示改用导航或切换相机. 父级变换使结果无法以本地 TRS 表达时, 面板会显示拒绝原因.
 - 正常主视口在世界 XZ 平面显示网格, 以菱形和线框标识灯及相机, 并沿选中实体的可见表面绘制细轮廓. 标记跟随稳定取景, 受同帧场景深度和有效画面边界约束. 叠加暂不可用时可继续查看普通画面, `View Settings` 显示原因.
+- 在 `Direct Lighting` 或 `Physical Lighting` 的正常主视口单击可选择静态实体, 结果在 GPU 完成后的编辑轮次进入 `Hierarchy` 与 `Inspector`. 普通 alpha BLEND 可点击穿透, 写入场景深度的透射入口可选, 可见灯和相机图标优先. 点击背景清空选择. 启动默认的 `Base Color` 属于材质诊断, 可在视口预览菜单切换到受光画面.
 - `File` 提供 `New Scene`、`Open Scene`、`Save Scene`、`Save Scene As` 和 `Close Scene`。新建、打开、保存和另存的快捷键依次为 Ctrl+N、Ctrl+O、Ctrl+S 和 Ctrl+Shift+S。打开或另存时输入如 `Assets/Scenes/Example.scene.json` 的项目相对路径。新文档第一次保存会询问目标。新建、打开或关闭有未保存修改的场景时，可保存后继续、放弃或取消。关闭成功后回到空白未命名场景，当前布局仍可用。`Scene status` 显示当前路径、文件进度和失败原因。
 - 正常退出时，已建立的主窗口停靠布局保存到 `%LOCALAPPDATA%\Physara\imgui.ini`，下次启动在首个工作区帧恢复。布局缺失、读取失败或面板没有可用的布局记录时，相关面板使用默认停靠。布局写入失败时保留已有设置。新会话的选择、撤销历史和场景从空状态开始，可经 `File > Open Scene` 继续编辑已保存的场景。
 - 保存报告固定模型源冲突时，在 `Scene status` 使用 `Show conflicting model in Assets` 定位项目路径和源 scene。完成组级处置后重试保存。

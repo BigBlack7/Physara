@@ -10,7 +10,7 @@ vec4 EncodeColor(vec3 color, float coverage)
     bool blend = PHYSARA_FORWARD_MATERIAL.alphaMode == AlphaModeBlend;
 #ifdef PHYSARA_TAA_MARKER
     // 零覆盖的 BLEND 无颜色贡献, 也不能覆盖前序透明片元已写入的整数标记.
-    if (blend && !(coverage > 0.0))
+    if (!HasBlendCoverage(coverage))
     {
         discard;
     }

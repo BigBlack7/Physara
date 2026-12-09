@@ -1,4 +1,5 @@
 #include "Frame.hpp"
+#include "PickReadbacks.hpp"
 
 #include <algorithm>
 #include <array>
@@ -162,7 +163,7 @@ namespace Physara::Runtime
             }
         }
         const bool structuredUav = scene && host.SupportsDirectCompute();
-        const auto addScreenTarget = [&](RHI::Format format)
+        const auto addScreenTarget = [&](RHI::Format format) -> GraphTextureSupport &
         {
             auto &row = m_Textures[count++];
             row = {.format = format, .dimension = RHI::TextureDimension::Texture2D,
@@ -170,7 +171,20 @@ namespace Physara::Runtime
                 .maxDepth = 1, .maxLayers = 1, .formatSupport = host.GetDevice()->QueryFormatSupport(format),
                 .copySource = true, .copyDestination = true, .clear = true};
             row.maxSampledLayers = row.SupportsShaderRead() ? 1u : 0u;
+            return row;
         };
+        if (scene)
+        {
+            // 基线二维格式提供 ID 附件和复制能力. 同一行的 image 访问位取自该目标的独立查询.
+            const auto format = RHI::Format::R32_UINT;
+            auto &row = addScreenTarget(format);
+            const auto imageBits = RHI::FormatSupport::ShaderUavLoad | RHI::FormatSupport::ShaderUavStore |
+                                   RHI::FormatSupport::ShaderAtomic;
+            std::uint32_t maxLayers = 0;
+            const auto storage = structuredUav ? host.QueryStorageImageFormatSupport(
+                format, RHI::TextureDimension::Texture2D, maxLayers) : RHI::FormatSupport::None;
+            row.formatSupport = (row.formatSupport & ~imageBits) | (storage & imageBits);
+        }
         if (ambientOcclusion)
         {
             addScreenTarget(RHI::Format::R16_FLOAT);
@@ -220,12 +234,11 @@ namespace Physara::Runtime
                     row.maxSampledLayers = row.SupportsShaderRead() ? 1u : 0u;
                 }
             };
-            // RGBA8 和 RGBA16F 的 2D 行已有实际格式位, 补充其它二维格式及数组目标.
+            // RGBA8、RGBA16F 和 R32_UINT 的 2D 行已登记, 补充 R32_FLOAT 和数组目标.
             if (!depthHierarchy)
             {
                 addStorage(RHI::Format::R32_FLOAT, RHI::TextureDimension::Texture2D);
             }
-            addStorage(RHI::Format::R32_UINT, RHI::TextureDimension::Texture2D);
             for (const auto format : {RHI::Format::R32_FLOAT, RHI::Format::R32_UINT,
                                       RHI::Format::RGBA8_UNORM, RHI::Format::RGBA16_FLOAT})
             {
@@ -250,6 +263,7 @@ namespace Physara::Runtime
         RebuildWithoutModelAssets,
         RebuildWithoutSurfacePreview,
         RebuildWithoutEditorWork,
+        RebuildWithoutPick,
         RebuildWithoutBloom,
         RebuildWithoutAmbientOcclusion,
         RebuildWithoutContactShadows,
@@ -279,6 +293,7 @@ namespace Physara::Runtime
         bool viewportPublished = false; ///< 仅完整正常图采样并实际发布时确认输入映射.
         ViewId rejectedView; ///< 私有 Pass 失败或单路图容量拒绝所对应的 View.
         bool surfacePreviewPublished = false; ///< 仅在匹配普通主 View 的完整正常回执上成立.
+        bool overlayPresented = false; ///< 当前正常 UI 实际使用叠加色.
         Editor::GizmoPresentation gizmo = Editor::GizmoPresentation::Absent;
         bool sceneCapacityRejected = false; ///< 仅在 Open 前拒绝了场景图、资源池或上传容量.
         Editor::SurfacePreviewIssue previewFallback = Editor::SurfacePreviewIssue::None;
@@ -428,7 +443,7 @@ namespace Physara::Runtime
         const PreparedSurfacePreview *preview, Editor::SurfacePreviewIssue previewIssue,
         Platform::DeviceHost &host, std::size_t uploadChunkSize, const std::array<bool, ForwardViewCount> &skipAo,
         const std::array<bool, ForwardViewCount> &skipContact, const std::array<bool, ForwardViewCount> &skipReflection,
-        const BloomFallbacks &bloomFallback, bool includeModel, Editor::ViewportOverlay *overlay)
+        const BloomFallbacks &bloomFallback, bool includeModel, Editor::ViewportOverlay *overlay, PickGraphWork *pick)
     {
         FrameDeclaration declared;
         if (previewIssue != Editor::SurfacePreviewIssue::None)
@@ -483,7 +498,8 @@ namespace Physara::Runtime
         {
             // UI 几何已准备好, 此时才知道主视口与预览是否都有实际采样. 离屏沿自己的准备值声明.
             auto forward = slot.forward.Declare(graph, declared.uploads, selected, preview, skipAo, skipContact,
-                                                skipReflection, bloomFallback, includeModel, main && overlay);
+                                                skipReflection, bloomFallback, includeModel, main && overlay,
+                                                main ? pick : nullptr);
             if (const auto *error = std::get_if<GraphError>(&forward))
             {
                 if (!includeModel && preview && preview->NeedsSurface() && !host.HasFatalGraphicsError())
@@ -688,6 +704,7 @@ namespace Physara::Runtime
         for (const auto &upload : declared.uploads)
         {
             if (upload.source == GraphUploadSource::Other || upload.source == GraphUploadSource::EditorOverlay ||
+                upload.source == GraphUploadSource::ViewportPick ||
                 !IsLivePass(plan, upload.pass))
             {
                 continue;
@@ -1128,7 +1145,8 @@ namespace Physara::Runtime
             }
         }
         return {.status = AttemptStatus::Succeeded, .viewportPublished = published,
-                .surfacePreviewPublished = published && declared.surfacePreview.IsValid(), .gizmo = gizmo};
+                .surfacePreviewPublished = published && declared.surfacePreview.IsValid(),
+                .overlayPresented = published && declared.editorOverlay.IsValid(), .gizmo = gizmo};
     }
 
     enum class GraphAdmissionStage { Compile, Pool };
@@ -1326,9 +1344,14 @@ namespace Physara::Runtime
         const std::array<AmbientOcclusionReason, ForwardViewCount> &contactFallback,
         const std::array<AmbientOcclusionReason, ForwardViewCount> &reflectionFallback,
         const BloomFallbacks &bloomFallback, bool includeModel, Editor::ViewportOverlay *overlay, bool omitGizmo,
+        PickGraphWork *pick,
         AttemptMessages &messages)
     {
         bool opened = false;
+        const auto dropPick = [&](std::string_view reason)
+        {
+            return Failed(host, messages, AttemptStatus::RebuildWithoutPick, "Frame.ViewportPick", reason);
+        };
         const auto dropModel = [&](ViewSettingReason reason, std::string_view detail)
         {
             messages.error.emplace(detail);
@@ -1440,8 +1463,15 @@ namespace Physara::Runtime
                 slot.forward.GraphStorageBytes(selected, selectedPreview, skipAo, skipContact, skipReflection,
                                                bloomFallback, includeModel) : 0;
             const auto overlayBytes = selected[MainViewIndex] && overlay ? slot.forward.SelectionGraphBytes() + 4096 : 0;
-            if (!slot.graphArena.Reserve((prepared ? prepared->GraphStorageBytes() : 0) + 1024 + sceneBytes + overlayBytes))
+            auto *activePick = selected[MainViewIndex] ? pick : nullptr;
+            const auto pickBytes = activePick ? 4096 + slot.forward.WorkCounts().draws * 256 : 0;
+            if (!slot.graphArena.Reserve((prepared ? prepared->GraphStorageBytes() : 0) + 1024 +
+                sceneBytes + overlayBytes + pickBytes))
             {
+                if (activePick)
+                {
+                    return dropPick("Cannot reserve graph memory with viewport picking");
+                }
                 if (overlayBytes != 0)
                 {
                     return dropOverlay("Cannot reserve graph memory with editor overlay");
@@ -1452,7 +1482,7 @@ namespace Physara::Runtime
             RenderGraph graph(slot.graphArena, host.GetDevice());
             auto declaration = DeclareFrame(graph, presentation.target, outputs, prepared, slot, graphErrors,
                 selected, selectedPreview, surface.issue, host, commands.GetDesc().uploadChunkSize,
-                skipAo, skipContact, skipReflection, bloomFallback, includeModel, overlay);
+                skipAo, skipContact, skipReflection, bloomFallback, includeModel, overlay, activePick);
             // 其它图消费者的准备也属于此边界, Fatal 不能被编译或安全图覆盖.
             if (const auto *error = std::get_if<GraphError>(&declaration))
             {
@@ -1474,6 +1504,10 @@ namespace Physara::Runtime
             if (declared.overlayReason)
             {
                 return dropOverlay(declared.overlayReason->View());
+            }
+            if (activePick && declared.scene && declared.scene->pickFailure)
+            {
+                return dropPick(declared.scene->pickFailure->View());
             }
             if (declared.previewReason && declared.surfacePreviewIssue != Editor::SurfacePreviewIssue::Omitted)
             {
@@ -1552,6 +1586,10 @@ namespace Physara::Runtime
             measurements.cpu.graphCompile = SecondsSince(compileStart);
             if (const auto *error = std::get_if<GraphError>(&compiled))
             {
+                if (activePick && error->code != GraphErrorCode::LivePassesRejected)
+                {
+                    return dropPick(error->description.View());
+                }
                 if (declared.editorOverlay.IsValid() &&
                     (error->code == GraphErrorCode::TransientBudgetExceeded || error->code == GraphErrorCode::OutOfStorage))
                 {
@@ -1593,6 +1631,16 @@ namespace Physara::Runtime
             }
             const bool canReduceUploads = admission == Platform::UploadAdmission::Pending ||
                 admission == Platform::UploadAdmission::ExceedsLimit;
+            if (activePick && canReduceUploads)
+            {
+                const auto ordinary = CollectGraphUploads(plan, declared.uploads, GraphUploadSource::ViewportPick);
+                if (const auto *withoutPick = std::get_if<GraphUploadBudget>(&ordinary);
+                    withoutPick && host.CheckUploadCapacity(chunkSize, withoutPick->textures, withoutPick->buffers) ==
+                        Platform::UploadAdmission::Ready)
+                {
+                    return dropPick("Viewport pick uploads exceed the Graphics list admission");
+                }
+            }
             EditorFallback liveEditorWork;
             if (canReduceUploads)
             {
@@ -1645,6 +1693,7 @@ namespace Physara::Runtime
                 [&](const auto &upload)
                 {
                     return upload.source != GraphUploadSource::Other && upload.source != GraphUploadSource::EditorOverlay &&
+                        upload.source != GraphUploadSource::ViewportPick &&
                         IsLivePass(plan, upload.pass);
                 });
             if ((admission == Platform::UploadAdmission::Pending || admission == Platform::UploadAdmission::ExceedsLimit) &&
@@ -1687,6 +1736,10 @@ namespace Physara::Runtime
             auto reservation = graphPool.Admit(plan);
             if (const auto *error = std::get_if<GraphError>(&reservation))
             {
+                if (activePick)
+                {
+                    return dropPick(error->description.View());
+                }
                 if (declared.editorOverlay.IsValid() && (error->code == GraphErrorCode::PoolBudgetExceeded ||
                     error->code == GraphErrorCode::PoolInFlight || error->code == GraphErrorCode::PoolRetained ||
                     error->code == GraphErrorCode::PoolRecording))
@@ -2045,7 +2098,7 @@ namespace Physara::Runtime
         std::size_t remainingDiagnosticBytes, RHI::CommandList &commands, Core::Diagnostics &diagnostics,
         FrameStatistics &statistics, GraphResourcePool &graphPool, double editorSeconds,
         std::span<OffscreenViewRequest> offscreenRequests, Shader::SourceReload *reload,
-        std::optional<Shader::Failure> startupShaderFailure)
+        std::optional<Shader::Failure> startupShaderFailure, PickReadbacks *picks)
     {
         statistics.BeginGraphFrame();
         // 即使候选在准备前终止, 复用的请求也不能带回上一帧的接受票据.
@@ -2137,12 +2190,38 @@ namespace Physara::Runtime
             presentation.target.extentPixels, prepared.layouts.render.outputExtent);
         std::optional<ForwardFailure> mainFailure;
         const auto selection = editor.Selection();
+        std::optional<PickRequest> pickRequest;
+        PickReadbacks::Slot *pickSlot = nullptr;
         if (mainRequested)
         {
             mainFailure = PlanOpaqueView(host, forward, slot.forward, view, prepared, MainViewIndex);
             if (!mainFailure)
             {
                 forward.RequestEditorOverlay(slot.forward, prepared, selection);
+                if (const auto *request = picks ? editor.PendingPick() : nullptr; request && !prepared.previewShadow &&
+                    IsLitPreview(prepared.preview))
+                {
+                    auto ready = picks->Prepare(host);
+                    if (const auto *reason = std::get_if<Core::BoundedText>(&ready))
+                    {
+                        editor.DiscardPick(request->id);
+                        remember(*reason);
+                    }
+                    else if ((pickSlot = std::get<PickReadbacks::Slot *>(ready)))
+                    {
+                        try
+                        {
+                            pickRequest.emplace(*request);
+                            forward.RequestViewportPick(slot.forward, !request->icons.empty());
+                        }
+                        catch (const std::bad_alloc &)
+                        {
+                            editor.DiscardPick(request->id);
+                            remember(Core::BoundedText("Cannot freeze viewport pick request"));
+                            pickSlot = nullptr;
+                        }
+                    }
+                }
                 if (previewRequested && IsLitPreview(prepared.preview) && !prepared.previewShadow)
                 {
                     forward.RequestSurfacePreview(slot.forward, *previewMode);
@@ -2459,6 +2538,11 @@ namespace Physara::Runtime
         std::array<AmbientOcclusionReason, ForwardViewCount> aoFallback{}, contactFallback{}, reflectionFallback{};
         BloomFallbacks bloomFallback;
         bool omitGizmo = false;
+        std::optional<PickGraphWork> pickWork;
+        if (pickSlot)
+        {
+            pickWork.emplace(*pickRequest, prepared, *pickSlot->staging);
+        }
         for (;;)
         {
             // 首轮已由同槽 Ready 证明安全; 后继候选只会在无录制且旧尝试完全析构后到达.
@@ -2477,8 +2561,25 @@ namespace Physara::Runtime
             const auto attempt = TryFrame(host, editor, view, presentation, slot, commands, diagnostics, outputs, mode,
                 measurements, selectedOffscreen, graphPool, surfacePreview ? &*surfacePreview : nullptr,
                 previewReason, previewFallback, aoFallback, contactFallback, reflectionFallback, bloomFallback,
-                includeModel, overlay ? &*overlay : nullptr, omitGizmo, messages);
+                includeModel, overlay ? &*overlay : nullptr, omitGizmo, pickWork ? &*pickWork : nullptr, messages);
+            // 此处仍是原复制之后的最近一次提交. 在重组或退回旧图之前, 将成功结果或失败前缀交回读回槽.
+            if (pickWork && pickWork->copyRecorded)
+            {
+                picks->Submitted(host, editor, diagnostics, *pickSlot, slot.lastSubmission,
+                    attempt.status == AttemptStatus::Succeeded && attempt.viewportPublished,
+                    std::move(*pickRequest), std::move(pickWork->lookup));
+                pickWork.reset();
+            }
             // 准入拒绝发生在录制前, 可丢弃候选声明并沿同一帧槽重建正常图.
+            if (attempt.status == AttemptStatus::RebuildWithoutPick)
+            {
+                assert(pickWork && slot.lastSubmission == 0 && messages.error);
+                editor.DiscardPick(pickRequest->id);
+                pickWork.reset();
+                remember(messages.error);
+                slot.forward.AbandonGraphDeclaration();
+                continue;
+            }
             if (attempt.status == AttemptStatus::RebuildWithoutModelAssets)
             {
                 assert(includeModel && model && slot.lastSubmission == 0 && messages.error);
@@ -2689,7 +2790,8 @@ namespace Physara::Runtime
                 const bool safe = mode == Editor::UiFrameMode::SafeUi &&
                     (!offscreen.request || offscreen.request->submission == 0);
                 // 准备值可用不等于已显示. 只有正常合成实际采样且 View 已接受, 才交回导航命中依据.
-                editor.SetAcceptedViewport(attempt.viewportPublished ? &prepared : nullptr, view, attempt.gizmo);
+                editor.SetAcceptedViewport(attempt.viewportPublished ? &prepared : nullptr, view, attempt.gizmo,
+                    attempt.overlayPresented ? overlay->TakePickIcons() : std::vector<PickIcon>{});
                 if (attempt.viewportPublished && overlayReason)
                 {
                     ReportTicket(diagnostics, "Editor overlay omitted", slot.lastSubmission, overlayReason->View());

@@ -201,10 +201,13 @@ namespace Physara::Shader
                 return m_Cache.back().package;
             }
 
-            const auto schema = CanonicalInputPath(m_Schemas / (std::string(program.interfaceName) + ".json"));
+            // 派生角色登记原始 schema 的字节身份, 基底或变体变化都会失去缓存命中资格.
+            const bool derived = !program.interfaceSchema.empty();
+            const auto schemaName = derived ? program.interfaceSchema : program.interfaceName;
+            const auto schema = CanonicalInputPath(m_Schemas / (std::string(schemaName) + ".json"));
             const BuildInput schemaInput{schema, HashText(ReadText(schema, MaxDeclarationBytes))};
             const auto generated = m_Scratch / program.interfaceName;
-            const auto interface = GenerateInterface({schema, generated});
+            const auto interface = GenerateInterface({schema, generated, derived ? program.interfaceName : std::string_view{}});
             if (const auto *failure = std::get_if<Failure>(&interface))
             {
                 Core::BoundedText description("Engine/Shader/Interface/");

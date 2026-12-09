@@ -36,6 +36,10 @@ physara_add_shader_interface(ForwardDisplay Shader/Interface/ForwardDisplay.json
 physara_add_shader_interface(ForwardSky Shader/Interface/ForwardSky.json)
 physara_add_shader_interface(DisplayPost Shader/Interface/DisplayPost.json)
 physara_add_shader_interface(EditorOverlay Shader/Interface/EditorOverlay.json)
+physara_add_shader_interface(PickIcons Shader/Interface/PickIcons.json)
+
+# 拾取沿用静态资源布局. 此规则与源码热重载都选择同一源 schema 中的拾取 IO 派生项.
+physara_add_shader_interface(StaticViewportPick Shader/Interface/StaticForward.json DERIVED)
 physara_add_shader_interface(HeightFog Shader/Interface/HeightFog.json)
 physara_add_shader_interface(Taa Shader/Interface/Taa.json)
 physara_add_shader_interface(DepthOfField Shader/Interface/DepthOfField.json)
@@ -137,6 +141,10 @@ physara_add_shader_program(ForwardDisplay ForwardDisplay ../Shaders/Passes/Forwa
 physara_add_shader_program(EditorOverlay EditorOverlay ../Shaders/Passes/EditorOverlay/EditorOverlay.json ../Shaders PRODUCT)
 physara_add_shader_program(StaticSelectionMask StaticForward
     ../Shaders/Passes/EditorOverlay/StaticSelectionMask.json ../Shaders PRODUCT)
+physara_add_shader_program(StaticViewportPick StaticViewportPick
+    ../Shaders/Passes/EditorOverlay/StaticViewportPick.json ../Shaders PRODUCT)
+physara_add_shader_program(PickIcons PickIcons ../Shaders/Passes/EditorOverlay/PickIcons.json ../Shaders PRODUCT)
+set_property(DIRECTORY APPEND PROPERTY PHYSARA_STATIC_COVERAGE_ROLES StaticViewportPick PickIcons EditorOverlay)
 foreach(program DisplayColorGrading DisplayFxaa DisplayScale)
     physara_add_shader_program(${program} DisplayPost ../Shaders/PostProcess/${program}.json ../Shaders PRODUCT)
 endforeach()
@@ -276,7 +284,7 @@ target_link_libraries(PhysaraRenderer PUBLIC PhysaraCore PhysaraScene PhysaraRHI
     PRIVATE PhysaraShader glm filament_display)
 target_include_directories(PhysaraRenderer PRIVATE "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>")
 
-# 选中覆盖只重画与本构建已知位置及覆盖程序一致的表面. 引用值随 Renderer 编译, 不从安装包自证.
+# 轮廓与拾取重画对照本配置的程序摘要. 图标还要配对显示和拾取的遮挡程序, 参照表随 Renderer 编译.
 get_property(staticCoverageRoles DIRECTORY PROPERTY PHYSARA_STATIC_COVERAGE_ROLES)
 list(SORT staticCoverageRoles)
 set(coverageRoot "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>")
@@ -301,7 +309,8 @@ add_dependencies(PhysaraRenderer PhysaraSelectionCoverage)
 add_dependencies(PhysaraRenderer PhysaraShaderInterfaceStaticForward PhysaraShaderInterfaceForwardDisplay
     PhysaraShaderInterfaceForwardSky PhysaraShaderInterfaceDisplayPost PhysaraShaderInterfaceSurfacePreview
     PhysaraShaderInterfaceScreenSpace PhysaraShaderInterfaceHeightFog PhysaraShaderInterfaceTaa
-    PhysaraShaderInterfaceDepthOfField PhysaraShaderInterfaceBloom PhysaraShaderInterfaceEditorOverlay)
+    PhysaraShaderInterfaceDepthOfField PhysaraShaderInterfaceBloom PhysaraShaderInterfaceEditorOverlay
+    PhysaraShaderInterfaceStaticViewportPick PhysaraShaderInterfacePickIcons)
 target_compile_features(PhysaraRenderer PUBLIC cxx_std_20)
 set_target_properties(PhysaraRenderer PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(PhysaraRenderer PRIVATE /W4 /WX /utf-8 /permissive-)
@@ -320,7 +329,7 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
         StaticForwardIblShadows StaticForwardPlus StaticForwardPlusPhysical StaticForwardPlusIbl
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
-        ${surfacePreviewPrograms} EditorOverlay StaticSelectionMask
+        ${surfacePreviewPrograms} EditorOverlay StaticSelectionMask StaticViewportPick PickIcons
         ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
          ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms} ${aoColorPrograms}
          ${contactColorPrograms} ${reflectionColorPrograms} HeightFog ${taaPrograms} ${depthOfFieldPrograms} ${bloomPrograms})

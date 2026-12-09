@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "PickIcons",
+  "interface": "PickIcons",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    { "stage": "vertex", "source": "Passes/EditorOverlay/PickIcons.vert", "entry": "main" },
+    { "stage": "fragment", "source": "Passes/EditorOverlay/PickIcons.frag", "entry": "main" }
+  ],
+  "defines": []
+}

@@ -313,14 +313,60 @@ namespace Physara::Shader
         return output.str();
     }
 
+    /// @brief 先验证基础声明, 再展开并验证所选图形 IO 变体.
+    static InterfaceSchema ResolveInterface(Json document, std::string_view variant)
+    {
+        Json variants;
+        if (const auto declaration = document.find("ioVariants"); declaration != document.end())
+        {
+            if (!declaration->is_object())
+            {
+                throw BuildError(ErrorCode::InvalidInput, "Shader interface ioVariants must be an object.");
+            }
+            variants = std::move(*declaration);
+            document.erase(declaration);
+        }
+
+        // 校验原名称和原片元出口, 展开时会替换这两部分声明.
+        auto base = ParseInterfaceSchema(document);
+        if (variant.empty())
+        {
+            return base;
+        }
+        if (variants.is_null())
+        {
+            throw BuildError(ErrorCode::InvalidInput, "Shader interface is missing ioVariants for the requested variant.");
+        }
+        const auto &extra = variants.at(variant);
+        if (!extra.is_array() || base.localSize[0] != 0)
+        {
+            throw BuildError(ErrorCode::InvalidInput, "Shader interface IO variants require graphics IO arrays.");
+        }
+        auto &originalIo = document.at("io");
+        auto io = Json::array();
+        for (auto &entry : originalIo)
+        {
+            if (entry.at("stage") != "fragment" || entry.at("direction") != "out")
+            {
+                io.push_back(std::move(entry));
+            }
+        }
+        for (const auto &entry : extra)
+        {
+            io.push_back(entry);
+        }
+        originalIo = std::move(io);
+        document["name"] = variant;
+        return ParseInterfaceSchema(document);
+    }
+
     Result<GeneratedInterface> GenerateInterface(const InterfaceRequest &request) noexcept
     {
         return GuardBuild<GeneratedInterface>(
             [&]
             {
                 const auto source = ReadText(CanonicalInputPath(request.schemaPath), MaxDeclarationBytes);
-                const auto document = ParseJson(source, PathText(request.schemaPath));
-                const auto schema = ParseInterfaceSchema(document);
+                const auto schema = ResolveInterface(ParseJson(source, PathText(request.schemaPath)), request.ioVariant);
                 Json bindings = Json::array();
                 for (const auto &binding : schema.bindings)
                 {

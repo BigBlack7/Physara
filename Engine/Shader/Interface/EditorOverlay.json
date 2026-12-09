@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "EditorOverlay",
-  "uintConstants": { "OverlayIconCapacity": 4096 },
+  "uintConstants": { "OverlayIconCapacity": 4096, "OverlayIconRadius": 8 },
   "blocks": [
     { "name": "OverlayControls", "layout": "std140", "fields": [
       { "name": "viewFromStableClip", "type": "float4x4" },

@@ -48,6 +48,8 @@ namespace Physara::Shader
         SurfaceGBufferPreview,
         StaticSelectionMask,
         EditorOverlay,
+        StaticViewportPick,
+        PickIcons,
         StaticForwardIorSpecular,
         StaticForwardIorSpecularPhysical,
         StaticForwardIorSpecularIbl,
@@ -517,6 +519,7 @@ namespace Physara::Shader
         std::string_view request;
         std::string_view vertex;
         std::string_view fragment;
+        std::string_view interfaceSchema{}; ///< 派生角色的源 schema 名, 缺省使用 interfaceName.
     };
 
     /// @brief 返回进程寿命内的只读目录. 两个 Find 重载在角色或名称缺席时返回空指针.

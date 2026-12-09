@@ -330,5 +330,13 @@
     { "stage": "fragment", "direction": "out", "name": "outFlags", "location": 1, "type": "uint32" },
     { "stage": "fragment", "direction": "out", "name": "outEmission", "location": 2, "type": "float3" },
     { "stage": "fragment", "direction": "out", "name": "outNormalMaterial", "location": 3, "type": "float4" }
-  ]
+  ],
+  "ioVariants": {
+    "StaticViewportPick": [
+      { "stage": "vertex", "direction": "in", "name": "aPickEntry", "location": 7, "type": "uint2" },
+      { "stage": "vertex", "direction": "out", "name": "vPickEntry", "location": 13, "type": "uint2", "interpolation": "flat" },
+      { "stage": "fragment", "direction": "in", "name": "vPickEntry", "location": 13, "type": "uint2", "interpolation": "flat" },
+      { "stage": "fragment", "direction": "out", "name": "outPick", "location": 0, "type": "uint32" }
+    ]
+  }
 }

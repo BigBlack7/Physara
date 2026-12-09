@@ -13,6 +13,7 @@
 
 #include <Core/Error.hpp>
 #include <DeviceHost.hpp>
+#include <Renderer/Picking.hpp>
 
 #include "UiFrame.hpp"
 #include "SceneDocumentTypes.hpp"
@@ -155,8 +156,21 @@ namespace Physara::Editor
         /// @note 只保存关联布局和身份值, 无 PreparedView 或图的借用.
         /// 候选准备与实际接受分别由 SetPreparedViewport 和本入口管理, 安全 UI 不授予新命中资格.
         /// @param gizmo 本图实际提交的手柄状态. 只有可见命令随正常视口一起接受才可授予新按下资格.
+        /// @param icons UI 实际采样的叠加按绘制顺序移交锚点. 旁路叠加时传空表.
         void SetAcceptedViewport(const Renderer::PreparedView *accepted, const Renderer::View &view,
-                                 GizmoPresentation gizmo = GizmoPresentation::Absent) noexcept;
+                                 GizmoPresentation gizmo = GizmoPresentation::Absent,
+                                 std::vector<Renderer::PickIcon> icons = {}) noexcept;
+
+        /// @brief 借用仍有资格且尚未提交的点击. 替换选择, 撤销请求或退出该映射都会结束借用.
+        /// Runtime 须在跨轮保存前复制请求及其图标.
+        [[nodiscard]] const Renderer::PickRequest *PendingPick() const noexcept;
+        /// @brief 锁存本意图已得到提交, 后续轮只接受相同身份的结果.
+        void ObservePickSubmission(std::uint64_t id) noexcept;
+        /// @brief 录制、查询或视口资格失败时收束该意图, 选择保持现值.
+        void DiscardPick(std::uint64_t id) noexcept;
+        /// @brief 本轮输入处理完后应用命中或背景, 仍须匹配原请求与当前实体代.
+        [[nodiscard]] bool CompletePick(const Renderer::PickRequest &request,
+            std::optional<Scene::EntityHandle> entity, const Renderer::View &view) noexcept;
         /// @brief 将本轮逻辑窗口位置映射为左上原点的有效图像 UV. 裁掉的区域和留边返回空.
         /// @note 仅在本轮布局有匹配的正常已接受图像时可用; 输入归属由调用者另行判断.
         [[nodiscard]] std::optional<std::array<double, 2>> ViewportImageUv(double x, double y) const noexcept;

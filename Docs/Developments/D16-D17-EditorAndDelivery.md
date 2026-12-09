@@ -5,7 +5,7 @@
 <a id="dev-d16"></a>
 ## D16 · 完成编辑、持久化、读回与诊断闭环
 
-**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。[D16-T03](#d16-t03) 已验收并归档，当前工作包为 [D16-T04](#d16-t04)，待提案。
+**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。[D16-T04](#d16-t04) 已验收并归档，当前工作包为 [D16-T05](#d16-t05)，待 OpenSpec 提案。
 
 **阶段目标：** 在已接入的编辑器基础上补齐日常创作/调试流程，闭合资产变更、场景保存、GPU 结果消费和资源卸载。
 
@@ -57,13 +57,13 @@
 
 **职责位置：** Editor/Viewport、Renderer/Passes、RHI Queries/Readback。**前置：** [D16-T03](#d16-t03)。**架构依据：** [11.3](../Architecture.md#readbacks)、[2.4](../Architecture.md#viewport-input)、[8.2](../Architecture.md#geometry)。
 
-- [ ] 随首次 GPU 拾取建立 R32_UINT ID 出口与 pick-index 映射，0 为背景、1..N 查捕获表，检查容量与索引范围；复用已有静态几何/alpha 覆盖，明确 NoHit、透明选择及图标优先策略。
-- [ ] 实现 copy→close/submit→query→后续 poll→ready map，返回前验证 Scene/内容、View/generation/extent、相机版本及最新选择 requestId，不能在鼠标回调同步 ReadPixels。
-- [ ] 测试背景/越界结果、实体槽复用、删除、场景切换、resize、DPI、相机变化及连续点击/层级树选择后的迟到请求、静态实例/扩展/透射和 CPU 图标命中优先级。
+- [x] 随首次 GPU 拾取建立 R32_UINT ID 出口与 pick-index 映射，0 为背景、1..N 查捕获表，检查容量与索引范围；复用已有静态几何/alpha 覆盖，明确 NoHit、透明选择及图标优先策略。
+- [x] 实现 copy→close/submit→query→后续 poll→ready map，返回前验证 Scene/内容、View/generation/extent、相机版本及最新选择 requestId，不能在鼠标回调同步 ReadPixels。
+- [x] 测试背景/越界结果、实体槽复用、删除、场景切换、resize、DPI、相机变化及连续点击/层级树选择后的迟到请求、静态实例/扩展/透射和 CPU 图标命中优先级。
 
 **完成条件：** 点击结果只能应用于原请求仍有效的目标，没有 GPU wait 或过期身份误选。
 
-**状态** 前置 D16-T03 已验收，待提案。
+**状态** 2026-12-09 已验收并归档。 [Change 归档](../../openspec/changes/archive/2026-12-09-complete-async-gpu-picking/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-09-complete-async-gpu-picking/tasks.md#a-final-verify) · [签收问题单](../../openspec/changes/archive/2026-12-09-complete-async-gpu-picking/review-signed.md)
 
 <a id="d16-t05"></a>
 ### D16-T05 · 完成截图、query 与非阻塞结果消费
@@ -75,6 +75,8 @@
 - [ ] EXR 去预曝光并标记 scene-linear，PNG 输出正确显示编码；测试非紧密 row pitch、取消、连续请求和退出。
 
 **完成条件：** 结果消费不阻塞正常绘制，截图颜色/方向与各出口合同一致。
+
+**状态** 当前工作包，待 OpenSpec 提案。
 
 <a id="d16-t06"></a>
 ### D16-T06 · 完成模块化诊断与调试面板

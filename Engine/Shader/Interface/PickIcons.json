@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "name": "PickIcons",
+  "blocks": [
+    { "name": "PickIconControls", "layout": "std140", "fields": [
+      { "name": "displayRect", "type": "uint4" },
+      { "name": "renderRect", "type": "uint4" },
+      { "name": "jitter", "type": "float4" }
+    ] },
+    { "name": "PickIconInstance", "layout": "std430", "fields": [
+      { "name": "anchor", "type": "float4" },
+      { "name": "identity", "type": "uint4" }
+    ] }
+  ],
+  "resources": [
+    { "name": "controls", "kind": "constant-buffer", "set": 0, "slot": 0, "stages": ["fragment"], "block": "PickIconControls" },
+    { "name": "sceneDepth", "kind": "texture2d", "set": 0, "slot": 2, "stages": ["fragment"] }
+  ],
+  "io": [
+    { "stage": "vertex", "direction": "in", "name": "aAnchor", "location": 0, "type": "float4" },
+    { "stage": "vertex", "direction": "in", "name": "aIndex", "location": 1, "type": "uint32" },
+    { "stage": "vertex", "direction": "out", "name": "vAnchor", "location": 0, "type": "float4", "interpolation": "flat" },
+    { "stage": "vertex", "direction": "out", "name": "vIndex", "location": 1, "type": "uint32", "interpolation": "flat" },
+    { "stage": "fragment", "direction": "in", "name": "vAnchor", "location": 0, "type": "float4", "interpolation": "flat" },
+    { "stage": "fragment", "direction": "in", "name": "vIndex", "location": 1, "type": "uint32", "interpolation": "flat" },
+    { "stage": "fragment", "direction": "out", "name": "outPick", "location": 0, "type": "uint32" }
+  ]
+}

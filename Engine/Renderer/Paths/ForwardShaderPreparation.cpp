@@ -12,6 +12,8 @@
 #include <Bloom/Data.hpp>
 #include <DisplayPost/Data.hpp>
 #include <EditorOverlay/Data.hpp>
+#include <PickIcons/Data.hpp>
+#include <StaticViewportPick/Data.hpp>
 #include <ForwardDisplay/Data.hpp>
 #include <ForwardSky/Data.hpp>
 #include <HeightFog/Data.hpp>
@@ -998,6 +1000,8 @@ namespace Physara::Renderer::Detail
         case ProductShader::ForwardSky: return Generated::ForwardSky::AbiHash;
         case ProductShader::ForwardDisplay: return Generated::ForwardDisplay::AbiHash;
         case ProductShader::EditorOverlay: return Generated::EditorOverlay::AbiHash;
+        case ProductShader::StaticViewportPick: return Generated::StaticViewportPick::AbiHash;
+        case ProductShader::PickIcons: return Generated::PickIcons::AbiHash;
         case ProductShader::DisplayColorGrading:
         case ProductShader::DisplayFxaa:
         case ProductShader::DisplayScale: return Generated::DisplayPost::AbiHash;
@@ -1156,15 +1160,16 @@ namespace Physara::Renderer::Detail
                 checking = ShaderPipelineRequest{role, 0};
                 Reject(ViewSettingReason::ScenePipelineUnavailable, failure->context.description.View());
             }
-            if (role == ProductShader::EditorOverlay)
+            if (role == ProductShader::EditorOverlay || role == ProductShader::PickIcons)
             {
-                if (const auto failure = Shader::CheckActiveResources(*package, EditorOverlayResources()))
+                const auto expected = role == ProductShader::EditorOverlay ? EditorOverlayResources() : PickIconResources();
+                if (const auto failure = Shader::CheckActiveResources(*package, expected))
                 {
                     checking = ShaderPipelineRequest{role, 0};
                     Reject(ViewSettingReason::ScenePipelineUnavailable, failure->context.description.View());
                 }
             }
-            if (abi == StaticAbi::AbiHash)
+            if (abi == StaticAbi::AbiHash || role == ProductShader::StaticViewportPick)
             {
                 if (const auto failure = CheckStaticForwardResources(*package, role))
                 {
@@ -1240,7 +1245,7 @@ namespace Physara::Renderer::Detail
         if (!input.nextBinding)
         {
             CheckCandidatePackages(device, checking);
-            // 先预检叠加, 再继续 IOR/specular 起排列的扩展颜色角色.
+            // 目录从叠加开始依次包含拾取及扩展颜色角色. 预算耗尽时保留当前包的游标.
             input.nextBinding = std::size_t(ProductShader::EditorOverlay);
         }
 
@@ -1248,8 +1253,7 @@ namespace Physara::Renderer::Detail
         for (auto &index = *input.nextBinding; index < programs.size(); ++index)
         {
             const auto &program = programs[index];
-            if ((program.key.role != ProductShader::EditorOverlay &&
-                 program.key.role < ProductShader::StaticForwardIorSpecular) || IsScreenImage(program.key.role))
+            if (program.key.role < ProductShader::EditorOverlay || IsScreenImage(program.key.role))
             {
                 continue;
             }

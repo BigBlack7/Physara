@@ -91,6 +91,8 @@ namespace Physara::Runtime
         }
         result.forward.editorOverlay = (directory / EditorOverlayPackageRelative).lexically_normal();
         result.forward.selectionMask = (directory / StaticSelectionMaskPackageRelative).lexically_normal();
+        result.forward.staticViewportPick = (directory / StaticViewportPickPackageRelative).lexically_normal();
+        result.forward.pickIcons = (directory / PickIconsPackageRelative).lexically_normal();
         return result;
     }
 }

@@ -3,6 +3,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 
 #include <Interface/Fragment.glsl>
+#include "OverlayDepth.glsl"
 
 bool Inside(vec2 pixel, uvec4 rect)
 {
@@ -12,15 +13,7 @@ bool Inside(vec2 pixel, uvec4 rect)
 // 稳定显示样点先在有效矩形内归一. 本轮 J 只在渲染像素空间加一次.
 ivec2 SamplePixel(vec2 displayPixel)
 {
-    vec2 uv = (displayPixel - vec2(controls.displayRect.xy)) / vec2(controls.displayRect.zw);
-    ivec2 first = ivec2(controls.renderRect.xy);
-    ivec2 last = first + ivec2(controls.renderRect.zw) - 1;
-    return clamp(ivec2(floor(vec2(first) + uv * vec2(controls.renderRect.zw) + controls.jitter.xy)), first, last);
-}
-
-bool VisibleDepth(float z, ivec2 pixel)
-{
-    return z >= 0.0 && z <= 1.0 && z >= texelFetch(sceneDepth, pixel, 0).r;
+    return OverlaySamplePixel(displayPixel, controls.displayRect, controls.renderRect, controls.jitter.xy);
 }
 
 float SelectedAt(vec2 pixel)
@@ -63,7 +56,7 @@ vec3 Grid(vec3 color, vec2 pixel, ivec2 samplePixel)
         return color;
     }
     vec4 projected = controls.renderClipFromView * vec4(origin + direction * t, 1.0);
-    if (!(projected.w > 0.0 && VisibleDepth(projected.z / projected.w, samplePixel)))
+    if (!(projected.w > 0.0 && VisibleOverlayDepth(projected.z / projected.w, samplePixel)))
     {
         return color;
     }
@@ -92,7 +85,7 @@ void main()
         return;
     }
     // 整枚图标共用锚点的遮挡结果. 当前片元的位置只决定矩形裁剪和图标笔画.
-    if (!inside || !VisibleDepth(vIcon.z, SamplePixel(vIcon.xy)))
+    if (!inside || !VisibleOverlayDepth(vIcon.z, SamplePixel(vIcon.xy)))
     {
         discard;
     }

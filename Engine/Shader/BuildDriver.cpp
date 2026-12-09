@@ -79,9 +79,10 @@ namespace Physara::Shader
     // generate 发布接口与完成标记; build 先辅助文件后包; check 仅完整读取校验, 用法错误返回 2.
     static int RunBuildDriver(int count, wchar_t **arguments)
     {
-        if (count == 5 && std::wstring_view(arguments[1]) == L"generate")
+        if ((count == 5 || count == 6) && std::wstring_view(arguments[1]) == L"generate")
         {
-            const auto result = TakeResult(GenerateInterface({arguments[2], arguments[3]}));
+            const auto variant = count == 6 ? PathText(std::filesystem::path(arguments[5])) : std::string{};
+            const auto result = TakeResult(GenerateInterface({arguments[2], arguments[3], variant}));
             WriteStamp(arguments[4], result.abiHash);
             std::printf("Generated Shader interface %s, ABI %s\n", result.name.c_str(), result.abiHash.c_str());
             return 0;
@@ -150,7 +151,7 @@ namespace Physara::Shader
             return 0;
         }
         std::fputs(
-            "Usage: PhysaraShaderBuild generate <schema> <directory> <stamp>\n"
+            "Usage: PhysaraShaderBuild generate <schema> <directory> <stamp> [io-variant]\n"
             "       PhysaraShaderBuild build <program> <source-root> <interface-root> <package> <depfile> <stamp> [product-role]\n"
             "       PhysaraShaderBuild check <package> <expected-abi>\n",
             stderr);

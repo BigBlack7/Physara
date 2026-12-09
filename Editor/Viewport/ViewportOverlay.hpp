@@ -28,6 +28,9 @@ namespace Physara::Editor
         [[nodiscard]] Renderer::GraphResult<Renderer::TextureId> Declare(Renderer::RenderGraph &graph,
             const Renderer::ForwardOutput &source, std::vector<Renderer::GraphUpload> &uploads);
 
+        /// @brief 只在正常 UI 确认实际采样此合成色后移交有序锚点.
+        [[nodiscard]] std::vector<Renderer::PickIcon> TakePickIcons() noexcept;
+
     private:
         struct Data;
         explicit ViewportOverlay(std::unique_ptr<Data> data) noexcept;

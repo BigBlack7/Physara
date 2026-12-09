@@ -60,6 +60,12 @@ bool IsMaskedCoverage()
     return PHYSARA_FORWARD_MATERIAL.alphaMode == AlphaModeMask;
 }
 
+// 标记覆盖的透明配方只允许正覆盖的 BLEND 写入颜色和深度.
+bool HasBlendCoverage(float alpha)
+{
+    return PHYSARA_FORWARD_MATERIAL.alphaMode != AlphaModeBlend || alpha > 0.0;
+}
+
 // MASK 的阈值同时控制 Depth 和 Color. 恰等于阈值的片元保留.
 void ApplyCoverage(float alpha)
 {

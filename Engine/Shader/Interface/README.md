@@ -4,6 +4,8 @@
 
 接口 version 1 必需 version、name、blocks、resources、io. 可选 uintConstants 按 PascalCase 名称声明编解码共用的 uint32 常量. Compute 接口从同一声明的 `localSize` 生成三个正整数工作组轴, `io` 为空且每项仅使用 compute 可见性. 名称以 ASCII 标识符表达, interface/block 用 PascalCase, 字段和资源用 camelCase. 拒绝重复 key/身份、未知字段、C++ 保留名、固定 glslang 词法器的全部关键字/保留词汇(包括扩展词汇)及生成名称冲突. 字段前缀 physara 保留给 padding. 共享 JSON 字节入口拒绝原始 NUL, 转义仍按 JSON 解码, 不能以 NUL 前的合法前缀忽略后缀.
 
+图形源声明可用 `ioVariants` 按接口名登记派生 IO 数组. 生成器先校验完整基础声明, 包含随后会被替换的名称和片元输出. 选择变体时沿用基础数据和资源, 替换片元输出并追加变体所列阶段 IO, 再按同一套规则校验展开后的接口. 两次校验通过后才生成派生产物. `StaticViewportPick` 用此方式复用 `StaticForward` 并添加实例身份和整数输出. 正式构建与 SourceReload 都选择源文件内的同一变体. 原始声明字节参与缓存核对, 展开后的接口参与 ABI 和包验证. [静态接口声明](StaticForward.json)
+
 | 声明 | 字段与含义 |
 |---|---|
 | block | name、layout (std140/std430)、非空 fields |

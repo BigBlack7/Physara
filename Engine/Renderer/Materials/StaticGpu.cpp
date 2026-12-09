@@ -10,6 +10,8 @@
 #include <Bloom/Bindings.hpp>
 #include <DepthOfField/Bindings.hpp>
 #include <EditorOverlay/Bindings.hpp>
+#include <PickIcons/Bindings.hpp>
+#include <StaticViewportPick/Data.hpp>
 #include <ForwardSky/Bindings.hpp>
 #include <GraphicsShaderBindings.hpp>
 #include <HeightFog/Bindings.hpp>
@@ -603,7 +605,7 @@ namespace Physara::Renderer::Detail
         {
             return {}; // 与基本颜色共用完整 PerMaterial, 核心写入没有 PerPass 灯表.
         }
-        if (IsDepthRole(role) || role == ProductShader::StaticSelectionMask)
+        if (IsDepthRole(role) || role == ProductShader::StaticSelectionMask || role == ProductShader::StaticViewportPick)
         {
             return std::span(&CoverageResources, 1);
         }
@@ -701,6 +703,7 @@ namespace Physara::Renderer::Detail
         role = Shader::BaseOpaqueColor(role);
         RHI::BindingLayoutVector bindings;
         const bool color = !IsDepthRole(role) && role != ProductShader::StaticSelectionMask &&
+                           role != ProductShader::StaticViewportPick &&
                            SurfaceAttachments(role).empty() && !IsScreenGeometry(role);
         const auto lighting = color ? LightingKind(role) : LightingProgram::Legacy;
         bindings.push_back(UsesFroxels(lighting) ? PrepareFroxelViewLayout(owner) : layouts.front().Get());
@@ -720,6 +723,7 @@ namespace Physara::Renderer::Detail
                                                 const Shader::RhiProgram &program) const
     {
         const auto bindings = role == ProductShader::EditorOverlay ? OverlayBindings(owner.device) :
+            role == ProductShader::PickIcons ? PickIconsBindings(owner.device) :
             IsDeferredLighting(role) ? DeferredBindings(owner, role) : GeometryBindings(owner, role);
         if (const auto failure = RHI::CheckGraphicsShaderBindings(owner.device, *program.vertex, *program.fragment,
                                                                   bindings))
@@ -945,6 +949,14 @@ namespace Physara::Renderer::Detail
         if (key.role == ProductShader::EditorOverlay)
         {
             return OverlayPipelineSlot;
+        }
+        if (key.role == ProductShader::StaticViewportPick)
+        {
+            return PickPipelineBase + key.variant;
+        }
+        if (key.role == ProductShader::PickIcons)
+        {
+            return PickIconsPipelineSlot;
         }
         return (IsDepthRole(key.role) ? 0 : LightingIndex(key.role)) * GeometryPipelineSlots + key.variant;
     }
@@ -1186,6 +1198,8 @@ namespace Physara::Renderer::Detail
         case ProductShader::StaticShadowDepth: return shadowDepth;
         case ProductShader::StaticSelectionMask: return selectionMask;
         case ProductShader::EditorOverlay: return editorOverlay;
+        case ProductShader::StaticViewportPick: return staticViewportPick;
+        case ProductShader::PickIcons: return pickIcons;
         default: return colors[LightingIndex(role)];
         }
     }
@@ -1225,6 +1239,14 @@ namespace Physara::Renderer::Detail
         else if (key.role == ProductShader::StaticSelectionMask)
         {
             selectionMask = source.selectionMask;
+        }
+        else if (key.role == ProductShader::StaticViewportPick)
+        {
+            staticViewportPick = source.staticViewportPick;
+        }
+        else if (key.role == ProductShader::PickIcons)
+        {
+            pickIcons = source.pickIcons;
         }
         else if (Shader::IsScreenColor(key.role))
         {
@@ -1306,6 +1328,16 @@ namespace Physara::Renderer::Detail
             selectionMask = {};
             std::fill_n(pipelines.begin() + SelectionPipelineBase, GeometryPhaseSlots, RHI::GraphicsPipelineHandle{});
         }
+        else if (role == ProductShader::StaticViewportPick)
+        {
+            staticViewportPick = {};
+            std::fill_n(pipelines.begin() + PickPipelineBase, GeometryPhaseSlots, RHI::GraphicsPipelineHandle{});
+        }
+        else if (role == ProductShader::PickIcons)
+        {
+            pickIcons = {};
+            pipelines[PickIconsPipelineSlot] = nullptr;
+        }
         else if (Shader::IsScreenColor(role))
         {
             const auto index = Shader::ScreenColorIndex(role);
@@ -1376,6 +1408,13 @@ namespace Physara::Renderer::Detail
         return expected;
     }
 
+    std::span<const Shader::ExpectedActiveResources> PickIconResources() noexcept
+    {
+        static constexpr std::array<std::string_view, 2> fragment{"controls", "sceneDepth"};
+        static constexpr std::array expected{Shader::ExpectedActiveResources{Shader::Stage::Fragment, 0, fragment}};
+        return expected;
+    }
+
     void ForwardPrograms::PrepareEditorOverlay(ForwardDevice &owner, const Shader::ProductPackages &packages)
     {
         auto &pipeline = pipelines[OverlayPipelineSlot];
@@ -1411,6 +1450,61 @@ namespace Physara::Renderer::Detail
         pipeline = std::move(ready);
     }
 
+    RHI::BindingLayoutVector ForwardPrograms::PickIconsBindings(RHI::Device &device) const
+    {
+        if (!pickIconsLayout)
+        {
+            pickIconsLayout = device.CreateBindingLayout(Shader::Generated::PickIcons::MakeBindingLayouts().front());
+            if (!pickIconsLayout)
+            {
+                Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot create viewport pick icon layout");
+            }
+        }
+        return {pickIconsLayout};
+    }
+
+    void ForwardPrograms::PreparePickIcons(ForwardDevice &owner, const Shader::ProductPackages &packages)
+    {
+        namespace Abi = Shader::Generated::PickIcons;
+        auto &pipeline = pipelines[PickIconsPipelineSlot];
+        if (pipeline)
+        {
+            return;
+        }
+        auto result = LoadProductProgram(owner.device, ProductShader::PickIcons, owner.packagePaths.pickIcons,
+            packages, Abi::AbiHash, PickIconResources());
+        if (const auto *error = std::get_if<ProductProgramFailure>(&result))
+        {
+            RejectProductProgram("Viewport pick icons", *error);
+        }
+        auto program = std::get<Shader::RhiProgram>(std::move(result));
+        const std::array attributes{
+            RHI::VertexAttributeDesc{.name = "aAnchor", .format = RHI::Format::RGBA32_FLOAT,
+                .offset = offsetof(Abi::PickIconInstance, anchor), .elementStride = sizeof(Abi::PickIconInstance),
+                .isInstanced = true},
+            RHI::VertexAttributeDesc{.name = "aIndex", .format = RHI::Format::R32_UINT,
+                .offset = offsetof(Abi::PickIconInstance, identity), .elementStride = sizeof(Abi::PickIconInstance),
+                .isInstanced = true}};
+        const auto input = owner.device.CreateInputLayout(attributes.data(),
+            static_cast<std::uint32_t>(attributes.size()), program.vertex);
+        if (!input)
+        {
+            Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot create viewport pick icon input layout");
+        }
+        RHI::GraphicsPipelineDesc desc;
+        desc.SetVertexShader(program.vertex).SetFragmentShader(program.fragment).SetInputLayout(input);
+        desc.bindingLayouts = PickIconsBindings(owner.device);
+        desc.renderState.rasterState.SetCullMode(RHI::RasterCullMode::None).EnableScissor();
+        desc.renderState.depthStencilState.DisableDepthTest().DisableDepthWrite().DisableStencil();
+        auto ready = owner.device.CreateGraphicsPipeline(desc, RHI::FramebufferInfo().AddColorFormat(RHI::Format::R32_UINT));
+        if (!ready)
+        {
+            Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot create viewport pick icon pipeline");
+        }
+        pickIcons = std::move(program);
+        pipeline = std::move(ready);
+    }
+
     void ForwardPrograms::PreparePipeline(ForwardDevice &owner, ShaderPipelineRequest key,
                                           const Shader::ProductPackages &packages)
     {
@@ -1441,6 +1535,11 @@ namespace Physara::Renderer::Detail
             PrepareEditorOverlay(owner, packages);
             return;
         }
+        if (key.role == ProductShader::PickIcons)
+        {
+            PreparePickIcons(owner, packages);
+            return;
+        }
         auto &pipeline = pipelines[PipelineSlot(key)];
         if (pipeline)
         {
@@ -1453,21 +1552,24 @@ namespace Physara::Renderer::Detail
         const bool doubleSided = (raster & 2) != 0;
         const bool depthOnly = IsDepthRole(key.role);
         const bool selection = key.role == ProductShader::StaticSelectionMask;
+        const bool pick = key.role == ProductShader::StaticViewportPick;
         const bool shadow = phase == SurfacePhase::ShadowDepth;
         const auto attachments = SurfaceAttachments(key.role);
         const bool screen = IsScreenGeometry(key.role);
         const bool surface = !attachments.empty() || screen;
         const bool core = key.role == ProductShader::StaticCoreGBuffer;
         const bool screenColor = Shader::IsScreenColor(key.role);
-        const auto mode = depthOnly || surface || selection || screenColor ? 0 : LightingIndex(key.role);
-        auto &shaders = selection ? selectionMask : screenColor ? screenColors[Shader::ScreenColorIndex(key.role)] :
+        const auto mode = depthOnly || surface || selection || screenColor || pick ? 0 : LightingIndex(key.role);
+        auto &shaders = pick ? staticViewportPick : selection ? selectionMask :
+            screenColor ? screenColors[Shader::ScreenColorIndex(key.role)] :
             screen ? screenGeometry[ScreenGeometryIndex(key.role)] :
             surface ? (core ? coreGBuffer : surfaceAux) : (depthOnly ? (shadow ? shadowDepth : depth) : colors[mode]);
-        if (selection)
+        if (selection || pick)
         {
             if (!shaders.vertex)
             {
-                shaders = LoadProgram(device, key.role, paths.selectionMask, packages, StaticAbi::AbiHash);
+                shaders = LoadProgram(device, key.role, pick ? paths.staticViewportPick : paths.selectionMask, packages,
+                    pick ? Shader::Generated::StaticViewportPick::AbiHash : StaticAbi::AbiHash);
             }
         }
         else if (surface)
@@ -1492,30 +1594,36 @@ namespace Physara::Renderer::Detail
         {
             PrepareLighting(owner, key.role, packages);
         }
-        // 顶点存储仅依属性位决定, 同一格式可跨深度和颜色角色复用. 实际 Shader 输入由 Pipeline 核对.
-        if (!inputLayouts[layout])
+        // 深度和颜色共用几何页布局. 拾取另有逐实例整数流, 单独缓存带第二路输入的布局.
+        auto &inputLayout = pick ? pickInputLayouts[layout] : inputLayouts[layout];
+        if (!inputLayout)
         {
             const auto storage = StaticVertexLayout(layout);
             constexpr std::array names{"Position", "Normal", "Color", "UV0", "UV1", "Tangent", "CoatTangent"};
             constexpr std::array formats{RHI::Format::RGB32_FLOAT, RHI::Format::RGB32_FLOAT,
                 RHI::Format::RGBA32_FLOAT, RHI::Format::RG32_FLOAT, RHI::Format::RG32_FLOAT, RHI::Format::RGBA32_FLOAT,
                 RHI::Format::RGBA32_FLOAT};
-            std::array<RHI::VertexAttributeDesc, names.size()> attributes;
-            for (std::size_t i = 0; i < attributes.size(); ++i)
+            std::array<RHI::VertexAttributeDesc, names.size() + 1> attributes;
+            for (std::size_t i = 0; i < names.size(); ++i)
             {
                 attributes[i].SetName(names[i]).SetFormat(formats[i]).SetOffset(storage.offsets[i])
                     .SetElementStride(storage.stride);
             }
-            inputLayouts[layout] = device.CreateInputLayout(attributes.data(),
-                static_cast<std::uint32_t>(attributes.size()), shaders.vertex.Get());
-            if (!inputLayouts[layout])
+            if (pick)
+            {
+                attributes.back().SetName("aPickEntry").SetFormat(RHI::Format::RG32_UINT).SetBufferIndex(1)
+                    .SetElementStride(sizeof(std::array<std::uint32_t, 2>)).SetIsInstanced(true);
+            }
+            inputLayout = device.CreateInputLayout(attributes.data(),
+                static_cast<std::uint32_t>(names.size() + (pick ? 1 : 0)), shaders.vertex.Get());
+            if (!inputLayout)
             {
                 Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot prepare Forward vertex input layout");
             }
         }
         RHI::GraphicsPipelineDesc desc;
         desc.SetVertexShader(shaders.vertex.Get()).SetFragmentShader(shaders.fragment.Get())
-            .SetInputLayout(inputLayouts[layout].Get());
+            .SetInputLayout(inputLayout.Get());
         desc.bindingLayouts = GeometryBindings(owner, key.role);
         // glTF 的正面是 NDC 中的 CCW. 映射到公共左上目标坐标后为顺时针, 负 determinant 再翻转一次.
         desc.renderState.rasterState.SetFrontCounterClockwise(mirrored).EnableScissor()
@@ -1541,7 +1649,11 @@ namespace Physara::Renderer::Detail
         }
         RHI::FramebufferInfo target;
         target.SetDepthFormat(shadow ? ShadowDepthFormat : DepthFormat);
-        if (selection)
+        if (pick)
+        {
+            target.AddColorFormat(RHI::Format::R32_UINT);
+        }
+        else if (selection)
         {
             target.AddColorFormat(RHI::Format::R8_UNORM);
         }
