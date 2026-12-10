@@ -20,8 +20,7 @@ target_include_directories(spdlog SYSTEM INTERFACE spdlog/include)
 add_library(nlohmann_json INTERFACE)
 target_include_directories(nlohmann_json SYSTEM INTERFACE json/single_include)
 
-# stb 是单头实现库; 后续在实际图像解码的一个 cpp 中定义实现宏.
-# 此处不额外创建包装 cpp, 也不向其他编译单元传播实现宏.
+# stb 仅传播头文件路径. 解码和截图编码各在所属实现文件内定义对应的实现宏.
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE stb)
 
@@ -86,9 +85,15 @@ add_library(mikktspace STATIC mikktspace/mikktspace.c)
 target_include_directories(mikktspace SYSTEM PUBLIC mikktspace)
 set_target_properties(mikktspace PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 
-# TinyEXR 使用上游实现文件, 配套 miniz 仅供其内部压缩/解压使用.
-add_library(tinyexr STATIC tinyexr/tinyexr.cc tinyexr/deps/miniz/miniz.c)
-target_include_directories(tinyexr SYSTEM PUBLIC tinyexr PRIVATE tinyexr/deps/miniz)
+# 固定的 miniz 源码由 EXR 读写与 Runtime 的 PNG 压缩共用.
+add_library(miniz STATIC tinyexr/deps/miniz/miniz.c)
+target_include_directories(miniz SYSTEM PUBLIC tinyexr/deps/miniz)
+set_target_properties(miniz PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+
+# TinyEXR 使用上游实现文件. miniz 头仅供实现使用.
+add_library(tinyexr STATIC tinyexr/tinyexr.cc)
+target_include_directories(tinyexr SYSTEM PUBLIC tinyexr)
+target_link_libraries(tinyexr PRIVATE miniz)
 
 foreach(target IN ITEMS imgui imguizmo tinyexr)
     target_compile_features(${target} PRIVATE cxx_std_20)
@@ -96,7 +101,7 @@ foreach(target IN ITEMS imgui imguizmo tinyexr)
 endforeach()
 
 # 编译编码仅作用于这些第三方 target, 不设置全局编译选项.
-foreach(target IN ITEMS glfw glad imgui imguizmo tinygltf mikktspace tinyexr)
+foreach(target IN ITEMS glfw glad imgui imguizmo tinygltf mikktspace miniz tinyexr)
     target_compile_options(${target} PRIVATE /utf-8)
 endforeach()
 

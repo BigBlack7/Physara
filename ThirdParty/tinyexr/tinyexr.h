@@ -741,6 +741,7 @@ extern const char* EXRGetSpectralUnits(const EXRHeader *exr_header);
 //#include <iostream> // debug
 
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 #include <set>
@@ -9214,6 +9215,7 @@ static size_t SaveEXRNPartImageToMemory(const EXRImage* exr_images,
                     err);
     return 0;
   }
+  *memory_out = NULL;
   {
     for (unsigned int i = 0; i < num_parts; ++i) {
       if (exr_headers[i]->compression_type < 0) {
@@ -9508,13 +9510,19 @@ static size_t SaveEXRNPartImageToMemory(const EXRImage* exr_images,
   // Allocating required memory
   if (total_size == 0) { // something went wrong
     tinyexr::SetErrorMessage("Output memory size is zero", err);
-    return TINYEXR_ERROR_INVALID_DATA;
+    return 0;
   }
-  (*memory_out) = static_cast<unsigned char*>(malloc(size_t(total_size)));
+  // Physara: 输出缓冲先由编码器持有, 分配失败和组装错误均不交付指针.
+  std::unique_ptr<unsigned char, decltype(&std::free)> output(
+      static_cast<unsigned char*>(malloc(size_t(total_size))), std::free);
+  if (!output) {
+    tinyexr::SetErrorMessage("Could not allocate EXR output memory", err);
+    return 0;
+  }
 
   // Writing header
-  memcpy((*memory_out), &memory[0], memory.size());
-  unsigned char* memory_ptr = *memory_out + memory.size();
+  memcpy(output.get(), &memory[0], memory.size());
+  unsigned char* memory_ptr = output.get() + memory.size();
   size_t sum = memory.size();
 
   // Writing offset data for chunks
@@ -9529,7 +9537,7 @@ static size_t SaveEXRNPartImageToMemory(const EXRImage* exr_images,
           sum += num_bytes;
           if (sum > total_size) {
             tinyexr::SetErrorMessage("Invalid offset bytes in Tiled Part image.", err);
-            return TINYEXR_ERROR_INVALID_DATA;
+            return 0;
           }
 
           memcpy(memory_ptr,
@@ -9544,7 +9552,7 @@ static size_t SaveEXRNPartImageToMemory(const EXRImage* exr_images,
       sum += num_bytes;
       if (sum > total_size) {
         tinyexr::SetErrorMessage("Invalid offset bytes in Part image.", err);
-        return TINYEXR_ERROR_INVALID_DATA;
+        return 0;
       }
       std::vector<tinyexr::tinyexr_uint64>& offsets = offset_data[i].offsets[0][0];
       memcpy(memory_ptr, reinterpret_cast<unsigned char*>(&offsets[0]), num_bytes);
@@ -9559,7 +9567,7 @@ static size_t SaveEXRNPartImageToMemory(const EXRImage* exr_images,
         sum += 4;
         if (sum > total_size) {
           tinyexr::SetErrorMessage("Buffer overrun in reading Part image chunk data.", err);
-          return TINYEXR_ERROR_INVALID_DATA;
+          return 0;
         }
         unsigned int part_number = i;
         swap4(&part_number);
@@ -9569,7 +9577,7 @@ static size_t SaveEXRNPartImageToMemory(const EXRImage* exr_images,
       sum += data_lists[i][j].size();
       if (sum > total_size) {
         tinyexr::SetErrorMessage("Buffer overrun in reading Part image chunk data.", err);
-        return TINYEXR_ERROR_INVALID_DATA;
+        return 0;
       }
       memcpy(memory_ptr, &data_lists[i][j][0], data_lists[i][j].size());
       memory_ptr += data_lists[i][j].size();
@@ -9578,9 +9586,10 @@ static size_t SaveEXRNPartImageToMemory(const EXRImage* exr_images,
 
   if (sum != total_size) {
     tinyexr::SetErrorMessage("Corrupted Part image chunk data.", err);
-    return TINYEXR_ERROR_INVALID_DATA;
+    return 0;
   }
 
+  *memory_out = output.release();
   return size_t(total_size);  // OK
 }
 

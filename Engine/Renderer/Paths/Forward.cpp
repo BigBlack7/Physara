@@ -4674,10 +4674,12 @@ namespace Physara::Renderer
 
     void ForwardFrame::AbandonGraphDeclaration() noexcept
     {
-        assert(m_Data);
-        // 合并页的连续字节专供旧图回调借用. 保留原始逐项载荷, 下次 Declare 会重建合并页和图内版本.
-        m_Data->uploads.merged.clear();
-        m_Data->uploads.sealed = false;
+        if (m_Data)
+        {
+            // 合并页的连续字节专供旧图回调借用. 保留原始逐项载荷, 下次 Declare 会重建合并页和图内版本.
+            m_Data->uploads.merged.clear();
+            m_Data->uploads.sealed = false;
+        }
     }
 
     bool ForwardOutput::BloomExceedsAttachmentBudget(std::span<const PlannedGraphPass> livePasses) const noexcept

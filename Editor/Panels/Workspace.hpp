@@ -19,6 +19,7 @@
 #include "Session/AssetBrowser.hpp"
 #include "Session/FrameStatistics.hpp"
 #include "Session/SceneDocumentTypes.hpp"
+#include "Session/ScreenshotTypes.hpp"
 #include "Session/UiFrame.hpp"
 #include "Viewport/ViewportGizmo.hpp"
 
@@ -198,6 +199,7 @@ namespace Physara::Editor::Detail
         std::optional<AssetBrowserIntent> asset;
         std::optional<ModelSource> focusAsset;
         std::vector<BrowserAsset> thumbnailDemand;
+        ScreenshotActions screenshots;
     };
 
     /// @brief 本次布局及动作路由使用的只读借用. 会话在 UI 封存后才修改领域 owner.
@@ -226,6 +228,7 @@ namespace Physara::Editor::Detail
         bool gizmoActive;
         const std::optional<Core::BoundedText> &overlayReason;
         const std::optional<Core::BoundedText> &gizmoError;
+        const ScreenshotSnapshot *screenshots; ///< 仅本轮 Draw 借用. 无截图 owner 时省去该子菜单.
     };
 
     /// @brief 管理主窗口停靠和展示状态. 主视口显隐及比例由领域快照提供.

@@ -755,7 +755,8 @@ namespace Physara::Editor
 
     // 先封存布局, 再按本轮输入和领域状态产生事务及像素请求.
     EditorFrame EditorSession::Advance(const Platform::HostFrameInput &input, Renderer::View *view,
-        const Platform::WindowSettings *window, Asset::AssetManager *assets, const FrameStatistics *statistics)
+        const Platform::WindowSettings *window, Asset::AssetManager *assets, const FrameStatistics *statistics,
+        const ScreenshotSnapshot *screenshots)
     {
         auto &state = *m_State;
         if (state.renderer)
@@ -799,7 +800,7 @@ namespace Physara::Editor
             state.editError, state.fileError,
             state.frameDiagnostic, statistics, !discard, frozen, wasNavigating, state.surfacePreviewToken,
             assets, &state.assetBrowser, &state.thumbnails, state.gizmo.settings, wasManipulating, state.overlayReason,
-            gizmoCapacity.empty() ? state.gizmoError : std::optional{Core::BoundedText(gizmoCapacity)}};
+            gizmoCapacity.empty() ? state.gizmoError : std::optional{Core::BoundedText(gizmoCapacity)}, screenshots};
         Detail::InputClaims claims{.gizmoActive = wasManipulating, .cursorMode = input.state.cursorMode};
         if (discard)
         {
@@ -1288,6 +1289,8 @@ namespace Physara::Editor
         }
         frame.titleRequest = std::move(workspace.title);
         frame.vsyncRequest = workspace.vsync;
+        // 只交出来源或取消身份. 宿主用本轮最终文档及上面算出的视口范围推进读回.
+        frame.screenshots = workspace.screenshots;
         // 普通模式的恢复批次重建指针基线. 相对模式等 Runtime 完成实际归还.
         if (discard && inputAvailable && !frame.hostRequest)
         {

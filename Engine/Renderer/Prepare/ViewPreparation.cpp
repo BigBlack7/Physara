@@ -100,6 +100,29 @@ namespace Physara::Renderer
                                         extent}};
     }
 
+    /// @brief 两张画布沿同一相机的实际比例分别取样. 自适应透视的渲染画布填满.
+    static std::optional<ViewLayouts> ImageLayouts(const ViewportRequest &request,
+                                                   const ProjectionParameters &parameters) noexcept
+    {
+        const auto display = FitImage(request.outputExtent, parameters.aspect);
+        const auto render = parameters.fixedAspect ? FitImage(request.renderExtent, parameters.aspect) :
+            std::optional(ViewImageLayout{request.renderExtent, {0, 0, request.renderExtent}});
+        return display && render ? std::optional(ViewLayouts{*render, *display}) : std::nullopt;
+    }
+
+    std::optional<ViewLayouts> ResolveViewLayouts(const Scene::Camera &projection,
+                                                 const ViewportRequest &request) noexcept
+    {
+        if (!request.renderExtent.width || !request.renderExtent.height ||
+            !request.outputExtent.width || !request.outputExtent.height)
+        {
+            return std::nullopt;
+        }
+        const auto parameters = Parameters(projection, request.outputExtent);
+        return std::isfinite(parameters.aspect) && parameters.aspect > 0 ?
+            ImageLayouts(request, parameters) : std::nullopt;
+    }
+
     /// @brief 对矩形有效采样尺寸求 NDC 偏移和保守侧面范围, 下方像素对应 NDC 负 Y.
     static std::optional<SamplingOffsets> SampleOffsets(const CameraSampling &sampling, ViewExtent render) noexcept
     {
@@ -542,11 +565,8 @@ namespace Physara::Renderer
             result.reason = ViewSettingReason::InvalidProjection;
             return unavailable();
         }
-        // 固定投影在各栅格独立留边; 自适应透视取显示宽高比, 使用各栅格的全部像素.
-        const auto display = FitImage(request->outputExtent, parameters.aspect);
-        const auto render = parameters.fixedAspect ? FitImage(request->renderExtent, parameters.aspect) :
-            std::optional(ViewImageLayout{request->renderExtent, {0, 0, request->renderExtent}});
-        if (!display || !render)
+        const auto layouts = ImageLayouts(*request, parameters);
+        if (!layouts)
         {
             result.reason = ViewSettingReason::InvalidImageRect;
             return unavailable();
@@ -565,7 +585,7 @@ namespace Physara::Renderer
                 result.taaHistory = history;
             }
         }
-        const auto offsets = SampleOffsets(activeSampling, render->rect.extent);
+        const auto offsets = SampleOffsets(activeSampling, layouts->render.rect.extent);
         if (!offsets)
         {
             result.reason = ViewSettingReason::InvalidSampling;
@@ -632,7 +652,7 @@ namespace Physara::Renderer
         }
         result.camera = snapshot;
         result.requestedAa = document.antiAliasing;
-        result.layouts = {*render, *display};
+        result.layouts = *layouts;
         result.scene = frame;
         result.primitives = m_Primitives;
         result.lights = m_Lights;

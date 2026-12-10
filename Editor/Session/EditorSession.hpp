@@ -17,6 +17,7 @@
 
 #include "UiFrame.hpp"
 #include "SceneDocumentTypes.hpp"
+#include "ScreenshotTypes.hpp"
 
 namespace Physara::Editor
 {
@@ -34,6 +35,7 @@ namespace Physara::Editor
         /// @brief 无可测量布局时为空. 有布局但像素换算失败时, 零范围供 View 报告拒绝.
         std::optional<Renderer::ViewportRequest> viewport; ///< 本轮主 View 与可见布局匹配时发布, 单位为离屏像素.
         std::optional<Renderer::SurfacePreviewRequest> surfacePreview; ///< 只用于当前封存 UI 的会话选择.
+        ScreenshotActions screenshots; ///< 本轮菜单动作的值副本, 在宿主取得帧槽失败时也可消费.
     };
 
     /// @brief 仅在当前 CPU 编辑边界之后, 借用同一模型驻留请求及其已验证的 Scene 事务.
@@ -142,11 +144,12 @@ namespace Physara::Editor
         /// @param assets 供本轮模型和物理资源路径请求使用. 已准入的结果由 AdvanceSceneDocument 推进.
         /// @param window 可借用活动宿主的窗口设置, 供本轮菜单生成请求和显示回执.
         /// @param statistics 本次布局借用的最近正常场景统计和最近就绪的 GPU 区间. 两者各自带提交身份.
+        /// @param screenshots 借用本轮之前的截图状态, 返回值仅发布菜单意图.
         /// @return 当前 CPU 帧状态, 本轮离屏及独立宿主请求. 暂停时 hasDrawData 为 false.
         /// @note 进入下一次 Advance 即结束前一轮封存数据的借用, 并取消未确认的离屏准备值.
         [[nodiscard]] EditorFrame Advance(const Platform::HostFrameInput &input, Renderer::View *view = nullptr,
             const Platform::WindowSettings *window = nullptr, Asset::AssetManager *assets = nullptr,
-            const FrameStatistics *statistics = nullptr);
+            const FrameStatistics *statistics = nullptr, const ScreenshotSnapshot *screenshots = nullptr);
 
         /// @brief 冻结两套布局、场景身份及内容/相机版本、View 文档代和预览模式, 供正常合成匹配候选.
         /// @pre 非空输入来自本次 Advance 后的 View 准备.

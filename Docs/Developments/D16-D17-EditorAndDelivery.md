@@ -5,7 +5,7 @@
 <a id="dev-d16"></a>
 ## D16 · 完成编辑、持久化、读回与诊断闭环
 
-**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。[D16-T04](#d16-t04) 已验收并归档，当前工作包为 [D16-T05](#d16-t05)，待 OpenSpec 提案。
+**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。[D16-T05](#d16-t05) 已验收并归档，当前工作包为 [D16-T06](#d16-t06)，待提案。
 
 **阶段目标：** 在已接入的编辑器基础上补齐日常创作/调试流程，闭合资产变更、场景保存、GPU 结果消费和资源卸载。
 
@@ -70,13 +70,13 @@
 
 **职责位置：** RHI Queries/Staging、Renderer、Core jobs、Editor/Panels。**前置：** [D16-T01](#d16-t01)。**架构依据：** [11.3](../Architecture.md#readbacks)、[conventions](../Architecture.md#conventions)、[11.1](../Architecture.md#retirement)。
 
-- [ ] 完成 Event/Timer 可轮转对象与 row-pitch 正确的 staging 读取，未 ready 保持 Pending，控制在途容量。
-- [ ] 接入 SceneHDR、ViewOutput 和含 UI 窗口目标截图，copy 位于对应生产者之后；CPU 编码作业独立拥有结果。
-- [ ] EXR 去预曝光并标记 scene-linear，PNG 输出正确显示编码；测试非紧密 row pitch、取消、连续请求和退出。
+- [x] 完成 Event/Timer 可轮转对象与 row-pitch 正确的 staging 读取，未 ready 保持 Pending，控制在途容量。
+- [x] 接入 SceneHDR、ViewOutput 和含 UI 窗口目标截图，copy 位于对应生产者之后；CPU 编码作业独立拥有结果。
+- [x] EXR 去预曝光并标记 scene-linear，PNG 输出正确显示编码；测试非紧密 row pitch、取消、连续请求和退出。
 
 **完成条件：** 结果消费不阻塞正常绘制，截图颜色/方向与各出口合同一致。
 
-**状态** 当前工作包，待 OpenSpec 提案。
+**状态** 2026-12-10 已验收并归档。 [Change 归档](../../openspec/changes/archive/2026-12-10-complete-screenshots-and-async-readbacks/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-10-complete-screenshots-and-async-readbacks/tasks.md#a-final-verify) · [签收问题单](../../openspec/changes/archive/2026-12-10-complete-screenshots-and-async-readbacks/review-signed.md)
 
 <a id="d16-t06"></a>
 ### D16-T06 · 完成模块化诊断与调试面板
@@ -88,6 +88,8 @@
 - [ ] 为日志、曲线、缩略图、图摘要和查询 ring 设置容量/节流，测量面板隐藏/显示成本并避免遍历场景重算统计。
 
 **完成条件：** 诊断能解释当前成本与退路，关闭面板不会继续无谓生成昂贵展示数据。
+
+**状态** 待提案。
 
 <a id="d16-t07"></a>
 ### D16-T07 · 验证编辑全流程与关闭完整性

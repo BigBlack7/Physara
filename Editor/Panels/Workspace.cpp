@@ -1412,10 +1412,123 @@ namespace Physara::Editor::Detail
         }
     }
 
+    /// @brief 为截图动作和状态行使用同一个来源名称.
+    static const char *ScreenshotName(ScreenshotSource source) noexcept
+    {
+        switch (source)
+        {
+        case ScreenshotSource::SceneHdr: return "SceneHDR";
+        case ScreenshotSource::ViewOutput: return "ViewOutput";
+        case ScreenshotSource::FrameOutput: return "FrameOutput";
+        }
+        return "";
+    }
+
+    /// @brief 截图状态从 Runtime 只读取值, 包含仍可取消的交付阶段.
+    static const char *ScreenshotPhaseName(ScreenshotPhase phase) noexcept
+    {
+        switch (phase)
+        {
+        case ScreenshotPhase::Queued: return "Waiting for capture";
+        case ScreenshotPhase::Pending: return "Waiting for GPU";
+        case ScreenshotPhase::Writing: return "Encoding or saving";
+        case ScreenshotPhase::Cancelling: return "Cancelling";
+        case ScreenshotPhase::Saved: return "Saved";
+        case ScreenshotPhase::Cancelled: return "Cancelled";
+        case ScreenshotPhase::Stale: return "Source expired";
+        case ScreenshotPhase::Failed: return "Failed";
+        }
+        return "";
+    }
+
+    /// @brief 收集来源选择、按身份取消和最近交付. 菜单开合不改变作业寿命.
+    static void DrawScreenshots(const WorkspaceState &state, ScreenshotActions &actions)
+    {
+        if (!state.screenshots || !ImGui::BeginMenu("Capture Screenshot"))
+        {
+            return;
+        }
+        const auto &snapshot = *state.screenshots;
+        const bool hasView = state.scene && state.view && state.edits.viewportVisible &&
+                             Renderer::IsLitPreview(state.view->Preview());
+        // 已显示的诊断只用于提示. 本次图可能因灯或场景变化恢复普通受光, 最终资格由实际生产者给出.
+        const auto *shown = hasView ? state.view->CurrentScenePreview(*state.scene) : nullptr;
+        // 菜单读取本轮布局前的状态快照. 点击只产生来源意图, Runtime 在编辑生效后分配请求身份.
+        const bool canCapture = state.allowActions && !snapshot.full;
+        if (ImGui::MenuItem("SceneHDR (.exr)", nullptr, false, canCapture && hasView))
+        {
+            actions.capture = ScreenshotSource::SceneHdr;
+        }
+        if (ImGui::MenuItem("ViewOutput (.png)", nullptr, false, canCapture && hasView))
+        {
+            actions.capture = ScreenshotSource::ViewOutput;
+        }
+        if (ImGui::MenuItem("FrameOutput with UI (.png)", nullptr, false, canCapture && state.window))
+        {
+            actions.capture = ScreenshotSource::FrameOutput;
+        }
+        if (!hasView)
+        {
+            ImGui::TextDisabled("SceneHDR and ViewOutput require a visible lighting viewport.");
+        }
+        else if (shown && (shown->directionalCascades || shown->localShadow))
+        {
+            ImGui::TextDisabled("The viewport is showing a shadow diagnostic.");
+        }
+        else if (state.view->HasAcceptedTestPattern() && state.view->Settings().reason == Renderer::ViewSettingReason::None)
+        {
+            ImGui::TextDisabled("The viewport is showing a test pattern.");
+        }
+        if (snapshot.full)
+        {
+            ImGui::TextDisabled("Screenshot queue is full.");
+        }
+        if (snapshot.rejection)
+        {
+            ImGui::TextUnformatted(snapshot.rejection->View().data());
+        }
+        for (std::size_t i = 0; i < snapshot.active.size(); ++i)
+        {
+            const auto active = snapshot.active[i];
+            if (!active.id)
+            {
+                continue;
+            }
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::Text("%s #%llu: %s", ScreenshotName(active.source),
+                        static_cast<unsigned long long>(active.id), ScreenshotPhaseName(active.phase));
+            ImGui::SameLine();
+            if (state.allowActions && active.phase != ScreenshotPhase::Cancelling &&
+                active.phase != ScreenshotPhase::Failed && ImGui::SmallButton("Cancel"))
+            {
+                actions.cancel = active.id;
+            }
+            ImGui::PopID();
+        }
+        if (!snapshot.recent.empty())
+        {
+            ImGui::Separator();
+        }
+        for (const auto &result : snapshot.recent)
+        {
+            ImGui::Text("%s #%llu: %s", ScreenshotName(result.activity.source),
+                        static_cast<unsigned long long>(result.activity.id), ScreenshotPhaseName(result.activity.phase));
+            if (!result.path.empty())
+            {
+                ImGui::TextUnformatted(result.path.c_str());
+            }
+            if (!result.detail.View().empty())
+            {
+                ImGui::TextUnformatted(result.detail.View().data());
+            }
+        }
+        ImGui::EndMenu();
+    }
+
     // 使用动作表生成菜单, 由状态快照统一控制可用性.
     void Workspace::DrawActions(const WorkspaceState &state, WorkspaceFrame &frame)
     {
-        const auto menu = [&](const char *name, std::span<const CommandItem> items)
+        const auto menu = [&](const char *name, std::span<const CommandItem> items, bool file = false)
         {
             if (ImGui::BeginMenu(name))
             {
@@ -1426,10 +1539,14 @@ namespace Physara::Editor::Detail
                         Activate(item.action, state, frame);
                     }
                 }
+                if (file)
+                {
+                    DrawScreenshots(state, frame.screenshots);
+                }
                 ImGui::EndMenu();
             }
         };
-        menu("File", FileItems);
+        menu("File", FileItems, true);
         menu("Edit", EditItems);
         if (ImGui::BeginMenu("View"))
         {

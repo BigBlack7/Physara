@@ -487,6 +487,7 @@ namespace Physara::Renderer
         [[nodiscard]] std::size_t SelectionGraphBytes() const noexcept;
         /// @brief 放弃一次候选并清理可能存在的合并载荷, 保留已冻结的准备值以重新组图.
         /// @pre 旧图及其所有 CPU 借用均已销毁, 该候选尚未开放原生命令列表.
+        /// @note 纯 UI 候选可在 Forward 存储尚未建立时调用, 此时没有载荷需要撤回.
         void AbandonGraphDeclaration() noexcept;
         /// @brief 完整正常图获接受后, 分别确认全部所需写入均存活的存储代.
         /// @pre output 来自本次声明, plan 是接受的同图计划, 前缀提交不具备确认资格.

@@ -31,6 +31,7 @@
 #include "Resources.hpp"
 #include "Frame.hpp"
 #include "PickReadbacks.hpp"
+#include "ScreenshotReadbacks.hpp"
 
 namespace Physara::Runtime
 {
@@ -171,6 +172,7 @@ namespace Physara::Runtime
         std::optional<bool> previousFrame;
         std::array<FrameSlot, FrameSlotCount> slots;
         PickReadbacks picks;
+        ScreenshotReadbacks screenshots;
         std::size_t nextSlot = 0;
         bool wasSlotBusy = false;
         bool wasUploadPending = false;
@@ -225,7 +227,10 @@ namespace Physara::Runtime
 
             // CPU 仍在槽忙时推进. Advance 封存 UI 并应用领域编辑, 窗口请求随后在录制前处理.
             const auto startUi = std::chrono::steady_clock::now();
-            const auto frame = editor.Advance(input, &view, host.GetWindowSettings(), &assets, &statistics.Snapshot());
+            const auto screenshotStatus = screenshots.Snapshot();
+            const auto *windowSettings = host.GetWindowSettings();
+            const auto frame = editor.Advance(input, &view, windowSettings, &assets, &statistics.Snapshot(),
+                                              &screenshotStatus);
             // 本轮显式选择和文档事务已经生效. 即使本轮没有可用帧槽, 也可在这里消费旧复制.
             picks.Poll(host, editor, view, diagnostics);
             // 在下一次图准备前交接采用或取消产生的候选退出通知.
@@ -240,6 +245,9 @@ namespace Physara::Runtime
             }
             const auto editorElapsed = std::chrono::steady_clock::now() - startUi;
             const auto editorSeconds = std::chrono::duration<double>(editorElapsed).count();
+            // 已发布的取消及布局变化先于 Map 生效. 即使本轮没有呈现槽, 旧事件和文件结果也可推进.
+            screenshots.Advance(host, input.window, windowSettings ? windowSettings->window : Platform::WindowId{},
+                                editor.ActiveScene(), view, frame.viewport, frame.screenshots);
             if (host.HasFatalGraphicsError())
             {
                 PrintError(host.FirstGraphicsError().value_or(Core::BoundedText("Fatal UI preparation")));
@@ -311,7 +319,7 @@ namespace Physara::Runtime
                 const auto rendered =
                     RenderFrame(host, editor, view, forward, frame, *presentation, slot, remaining, *commands,
                                 diagnostics, statistics, graphPool, editorSeconds, {}, reload,
-                                std::exchange(startupShaderFailure, std::nullopt), &picks);
+                                std::exchange(startupShaderFailure, std::nullopt), &picks, &screenshots);
                 if (const auto *error = std::get_if<Core::BoundedText>(&rendered))
                 {
                     PrintError(*error);

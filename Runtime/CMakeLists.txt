@@ -2,10 +2,12 @@
 # Runtime 通过各模块的公开接口装配. GLFW 和 ImGui 头留在各自的私有实现.
 # Frame 负责一次取得内的正常/安全图和取消, Main 负责输入与有界槽调度.
 # PickReadbacks 随宿主跨帧保有 staging 和查询, 使用实际提交的完成状态交付单像素.
+# ScreenshotReadbacks 在同一宿主上轮询图像, 固定编码库只由产品的 CPU 截图实现消费.
 # FrameStatistics 随产品编译, 在录制及后续查询轮询处为 Editor 填充带票据的统计值.
 # ScreenTiming 复用产品的 RHI 设备, 在开启采集时向输出流写各 View 的区间.
 add_executable(Physara Main.cpp Frame.hpp Frame.cpp FrameStatistics.hpp FrameStatistics.cpp ScreenTiming.hpp ScreenTiming.cpp
-    Resources.hpp Resources.cpp PickReadbacks.hpp PickReadbacks.cpp)
+    Resources.hpp Resources.cpp PickReadbacks.hpp PickReadbacks.cpp
+    ScreenshotReadbacks.hpp ScreenshotReadbacks.cpp ScreenshotEncoding.hpp ScreenshotEncoding.cpp)
 
 # 从唯一包 target 取得配置产物, 生成相对实际 exe 目录的路径, 不固化本机绝对资源根.
 get_target_property(editorUiPackage PhysaraEditor PHYSARA_UI_PACKAGE)
@@ -68,8 +70,9 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Private/$<CONFIG>/RuntimeResou
     CONTENT "#pragma once\nnamespace Physara::Runtime\n{\n    inline constexpr auto EditorUiPackageRelative = \"$<PATH:RELATIVE_PATH,${editorUiPackage},$<TARGET_FILE_DIR:Physara>>\";\n${forwardResourcePaths}    inline constexpr const char *IorSpecularPackageRelatives[]{\n${iorSpecularResourcePaths}    };\n    inline constexpr const char *ClearcoatPackageRelatives[]{\n${clearcoatResourcePaths}    };\n    inline constexpr const char *SheenPackageRelatives[]{\n${sheenResourcePaths}    };\n    inline constexpr const char *AnisotropyPackageRelatives[]{\n${anisotropyResourcePaths}    };\n    inline constexpr const char *IridescencePackageRelatives[]{\n${iridescenceResourcePaths}    };\n    inline constexpr const char *RefractionPackageRelatives[]{\n${refractionResourcePaths}    };\n}\n")
 target_include_directories(Physara PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Private/$<CONFIG>")
 # Runtime 装配开发会话的 Shader 源观察, 编译依赖保持在 Shader 模块中.
+# 截图的 TinyEXR 与 stb 编码仅供 Runtime 使用, PNG 压缩复用固定的 miniz.
 target_link_libraries(Physara PRIVATE PhysaraPlatform PhysaraCore PhysaraAsset PhysaraScene PhysaraEditor PhysaraRenderer
-    PhysaraShader)
+    PhysaraShader stb tinyexr miniz)
 target_compile_features(Physara PRIVATE cxx_std_20)
 set_target_properties(Physara PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(Physara PRIVATE /W4 /WX /utf-8 /permissive-)

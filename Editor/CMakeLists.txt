@@ -9,6 +9,7 @@ physara_add_shader_program(EditorUi EditorUi "../Shaders/UI/EditorUi.json" "../S
 # 资产面板, 采用会话和缩略图沿同一 Editor 目标编译, ImGui 纹理准备留在私有实现.
 # 统计面板只消费帧快照的声明. 原生计时查询随 Runtime 的设备寿命管理.
 # Panels 只收集展示意图, ViewportNavigation 生成相机字段手势; 两者通过 Session/Commands 写领域 owner.
+# 截图菜单与 Runtime 共用 Session 的值类型, 图像编码库由 Runtime 私有链接.
 add_library(PhysaraEditor STATIC
     Commands/EditHistory.hpp
     Commands/EditHistory.cpp
@@ -17,6 +18,7 @@ add_library(PhysaraEditor STATIC
     Session/EditorSession.cpp
     Session/UiFrame.hpp
     Session/FrameStatistics.hpp
+    Session/ScreenshotTypes.hpp
     Session/ActionRouter.hpp
     Session/ActionRouter.cpp
     Session/SceneDocument.hpp

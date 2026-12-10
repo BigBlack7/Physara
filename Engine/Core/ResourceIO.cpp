@@ -569,7 +569,36 @@ namespace Physara::Core
         std::vector<FileHandle> pins;
     };
 
-    /// @brief 校验物理位置后逐级固定卷内目录, 避免同目录临时文件被路径重定向.
+    /// @brief 逐级固定已经核对的物理目录, 避免同目录临时文件被路径重定向.
+    static std::variant<WriteDirectory, ResourceFailure>
+    PinPhysicalWriteDirectory(const FileHandle &found, std::wstring actual)
+    {
+        WriteDirectory result{std::move(actual), {}};
+        constexpr std::wstring_view VolumePrefix = L"\\\\?\\Volume{";
+        const auto volumeEnd = result.path.find(L'\\', VolumePrefix.size());
+        if (!result.path.starts_with(VolumePrefix) || volumeEnd == std::wstring::npos)
+        {
+            return Fail(ResourceError::InvalidPath, "File destination requires a local volume");
+        }
+        auto part = volumeEnd;
+        do
+        {
+            part = result.path.find(L'\\', part + 1);
+            auto pin = OpenDirectory(result.path.substr(0, part), false, false);
+            if (!IsDirectory(pin.Get(), false))
+            {
+                return Fail(ResourceError::InvalidPath, "Cannot pin the resolved destination directory");
+            }
+            result.pins.push_back(std::move(pin));
+        } while (part != std::wstring::npos);
+        if (FinalPath(result.pins.back().Get()) != result.path || FinalPath(found.Get()) != result.path)
+        {
+            return Fail(ResourceError::InvalidPath, "File destination directory changed");
+        }
+        return result;
+    }
+
+    /// @brief 确认文档目标位于允许的 Assets 分类下再固定其物理目录.
     static std::variant<WriteDirectory, ResourceFailure>
     PinWriteDirectory(const std::filesystem::path &root, const ResourcePath &target)
     {
@@ -604,29 +633,7 @@ namespace Physara::Core
             return Fail(ResourceError::InvalidPath, "Document destination resolves outside its project directory");
         }
 
-        WriteDirectory result{std::move(actual), {}};
-        constexpr std::wstring_view VolumePrefix = L"\\\\?\\Volume{";
-        const auto volumeEnd = result.path.find(L'\\', VolumePrefix.size());
-        if (!result.path.starts_with(VolumePrefix) || volumeEnd == std::wstring::npos)
-        {
-            return Fail(ResourceError::InvalidPath, "Document destination requires a local volume");
-        }
-        auto part = volumeEnd;
-        do
-        {
-            part = result.path.find(L'\\', part + 1);
-            auto pin = OpenDirectory(result.path.substr(0, part), false, false);
-            if (!IsDirectory(pin.Get(), false))
-            {
-                return Fail(ResourceError::InvalidPath, "Cannot pin the resolved destination directory");
-            }
-            result.pins.push_back(std::move(pin));
-        } while (part != std::wstring::npos);
-        if (FinalPath(result.pins.back().Get()) != result.path || FinalPath(found.Get()) != result.path)
-        {
-            return Fail(ResourceError::InvalidPath, "Document destination directory changed");
-        }
-        return result;
+        return PinPhysicalWriteDirectory(found, std::move(actual));
     }
 
     /// @brief 现有文件须为普通文件. 以重解析点本身查询, 替换只操作其所在目录的叶子名字.
@@ -692,39 +699,34 @@ namespace Physara::Core
         return FileHandle(result);
     }
 
-    std::optional<ResourceFailure>
-    WriteResourceFile(const std::filesystem::path &root, const ResourcePath &target, std::span<const std::byte> data,
-                      ResourceCommit &commit, std::stop_token stop)
+    /// @brief 完整写入后以同目录一次重命名为提交点. replace 只由原文档保存入口启用.
+    static std::optional<ResourceFailure>
+    WritePinnedFile(WriteDirectory &directory, const std::filesystem::path &leaf, bool replace,
+                    std::span<const std::byte> data, ResourceCommit &commit, std::stop_token stop)
     {
         const auto cancelled = [&] { return stop.stop_requested() || commit.IsCancelled(); };
-        const auto cancelledFailure = Fail(ResourceError::Cancelled, "Document writing was cancelled");
+        const auto cancelledFailure = Fail(ResourceError::Cancelled, "File writing was cancelled");
         if (cancelled())
         {
             return cancelledFailure;
         }
-        auto opened = PinWriteDirectory(root, target);
-        if (const auto *error = std::get_if<ResourceFailure>(&opened))
+        const auto destination = directory.path + L'\\' + leaf.native();
+        if (destination.size() >= 32768 || (replace && !CanReplaceFile(destination)))
         {
-            return *error;
-        }
-        auto &directory = std::get<WriteDirectory>(opened);
-        const auto destination = directory.path + L'\\' + target.Relative().filename().native();
-        if (destination.size() >= 32768 || !CanReplaceFile(destination))
-        {
-            return Fail(ResourceError::CannotOpen, "Document destination is not a writable file entry");
+            return Fail(ResourceError::CannotOpen, "Destination is not a writable file entry");
         }
         // 使用已固定物理目录下的绝对目标. 不让 Win32 对相对重命名参数使用当前工作目录.
         // 所有分配发生在取得提交资格之前.
         std::vector<std::byte> storage(sizeof(FILE_RENAME_INFO) + destination.size() * sizeof(wchar_t));
         auto *rename = new (storage.data()) FILE_RENAME_INFO{};
-        rename->ReplaceIfExists = TRUE;
+        rename->ReplaceIfExists = replace ? TRUE : FALSE;
         rename->FileNameLength = static_cast<DWORD>(destination.size() * sizeof(wchar_t));
         std::memcpy(storage.data() + offsetof(FILE_RENAME_INFO, FileName), destination.data(), rename->FileNameLength);
 
         TemporaryFile writer(CreateTemporary(directory.path));
         if (writer.file.Get() == INVALID_HANDLE_VALUE)
         {
-            return Fail(ResourceError::CannotOpen, "Cannot create an exclusive document temporary file");
+            return Fail(ResourceError::CannotOpen, "Cannot create an exclusive temporary file");
         }
         constexpr std::size_t Chunk = 256 * 1024;
         while (!data.empty())
@@ -737,13 +739,13 @@ namespace Physara::Core
             DWORD written = 0;
             if (!WriteFile(writer.file.Get(), data.data(), bytes, &written, nullptr) || written != bytes)
             {
-                return Fail(ResourceError::IncompleteWrite, "Incomplete document temporary write");
+                return Fail(ResourceError::IncompleteWrite, "Incomplete temporary write");
             }
             data = data.subspan(bytes);
         }
         if (!FlushFileBuffers(writer.file.Get()))
         {
-            return Fail(ResourceError::IncompleteWrite, "Cannot flush the document temporary file");
+            return Fail(ResourceError::IncompleteWrite, "Cannot flush the temporary file");
         }
         TemporaryFile pending(RetainForRename(writer.file.Get()));
         if (pending.file.Get() == INVALID_HANDLE_VALUE)
@@ -753,14 +755,14 @@ namespace Physara::Core
         writer.published = true; // 临时文件清理权交给 pending.
         if (!writer.file.Close())
         {
-            return Fail(ResourceError::IncompleteWrite, "Cannot close the document writer");
+            return Fail(ResourceError::IncompleteWrite, "Cannot close the temporary file writer");
         }
         // 重命名需要在目标父目录取得写权限. 先持有一个允许该写入的目录句柄,
         // 再释放创建临时文件时的排他写限制. 临时文件仍由同一目录内的原句柄独占.
         const auto commitDirectory = OpenDirectory(directory.path, false, true);
         if (!IsDirectory(commitDirectory.Get(), false) || !directory.pins.back().Close())
         {
-            return Fail(ResourceError::IncompleteWrite, "Cannot retain the document directory for replacement");
+            return Fail(ResourceError::IncompleteWrite, "Cannot retain the destination directory for publication");
         }
         if (cancelled() || !commit.Begin())
         {
@@ -770,7 +772,7 @@ namespace Physara::Core
                                         static_cast<DWORD>(storage.size())))
         {
             const auto native = GetLastError();
-            auto failure = Fail(ResourceError::IncompleteWrite, "Cannot publish the document replacement, Win32 ");
+            auto failure = Fail(ResourceError::IncompleteWrite, "Cannot publish the completed file, Win32 ");
             std::array<char, 16> number;
             const auto text = std::to_chars(number.data(), number.data() + number.size(), native);
             failure.description.Append(std::string_view(number.data(), text.ptr));
@@ -778,5 +780,49 @@ namespace Physara::Core
         }
         pending.published = true;
         return std::nullopt;
+    }
+
+    std::optional<ResourceFailure>
+    WriteResourceFile(const std::filesystem::path &root, const ResourcePath &target, std::span<const std::byte> data,
+                      ResourceCommit &commit, std::stop_token stop)
+    {
+        if (stop.stop_requested() || commit.IsCancelled())
+        {
+            return Fail(ResourceError::Cancelled, "Document writing was cancelled");
+        }
+        auto opened = PinWriteDirectory(root, target);
+        if (const auto *error = std::get_if<ResourceFailure>(&opened))
+        {
+            return *error;
+        }
+        return WritePinnedFile(std::get<WriteDirectory>(opened), target.Relative().filename(), true,
+                               data, commit, stop);
+    }
+
+    std::optional<ResourceFailure>
+    WriteNewLocalFile(const std::filesystem::path &directory, const std::filesystem::path &leaf,
+                      std::span<const std::byte> data, ResourceCommit &commit, std::stop_token stop)
+    {
+        if (stop.stop_requested() || commit.IsCancelled())
+        {
+            return Fail(ResourceError::Cancelled, "File writing was cancelled");
+        }
+        const auto name = LocalRoot(directory);
+        if (name.empty() || leaf.has_root_path() || leaf.has_parent_path() || !IsFileComponent(leaf.native()))
+        {
+            return Fail(ResourceError::InvalidPath, "Expected a local directory and a single output file name");
+        }
+        const auto found = OpenDirectory(name, true, true);
+        if (!IsDirectory(found.Get(), true))
+        {
+            return Fail(ResourceError::CannotOpen, "Cannot open the output directory");
+        }
+        auto opened = PinPhysicalWriteDirectory(found, FinalPath(found.Get()));
+        if (const auto *error = std::get_if<ResourceFailure>(&opened))
+        {
+            return *error;
+        }
+        // 截图文件名由调用方生成. 同名冲突由最终重命名裁决, 避免预查与发布之间的竞争.
+        return WritePinnedFile(std::get<WriteDirectory>(opened), leaf, false, data, commit, stop);
     }
 }

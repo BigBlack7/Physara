@@ -152,4 +152,11 @@ namespace Physara::Core
     [[nodiscard]] std::optional<ResourceFailure>
     WriteResourceFile(const std::filesystem::path &root, const ResourcePath &target, std::span<const std::byte> data,
                       ResourceCommit &commit, std::stop_token stop = {});
+
+    /// @brief 在调用方选定的本地绝对目录发布独立文件, 保留同名文件. leaf 只接受单个文件名.
+    /// @note 同步 worker 入口. 目录须存在. 取消或失败通过独占句柄清理本次临时文件.
+    /// @return 空值表示新文件已发布. Begin 取得资格后, 同名冲突等重命名错误仍作为写入失败交回.
+    [[nodiscard]] std::optional<ResourceFailure>
+    WriteNewLocalFile(const std::filesystem::path &directory, const std::filesystem::path &leaf,
+                      std::span<const std::byte> data, ResourceCommit &commit, std::stop_token stop = {});
 }

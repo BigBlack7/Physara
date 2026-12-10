@@ -17,6 +17,11 @@
 
 namespace Physara::Renderer
 {
+    /// @brief 由同一投影计算渲染及显示栅格, 供无需提取场景的输出消费者核对布局.
+    /// @return 空画布或无法容纳有效投影矩形时返回空. 成功仅给出像素布局, 生产者由帧图确定.
+    [[nodiscard]] std::optional<ViewLayouts> ResolveViewLayouts(const Scene::Camera &projection,
+                                                               const ViewportRequest &request) noexcept;
+
     /// @brief 渲染像素中的采样位移及 profile 上界. 正方向为右、下.
     /// 各分量须有限, 上界和滤波半径非负, 实际位移的绝对值不得超过上界.
     /// 裁剪只使用上界与滤波半径, 不随实际 jitter 改变.

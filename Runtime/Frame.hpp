@@ -106,6 +106,7 @@ namespace Physara::Runtime
         bool hasFramePlan) noexcept;
 
     class PickReadbacks;
+    class ScreenshotReadbacks;
 
     /// @brief 从封存 UI 推进一次取得. Open 前容量拒绝时可去掉预览并依次准入单路场景, 最后可独立提交安全 UI.
     /// @pre slot 对应 presentation 的安全取得, commands 来自同一宿主且无活动录制.
@@ -117,6 +118,7 @@ namespace Physara::Runtime
     /// @param offscreenRequests 当前配置额外接受一路, 身份须与主 View 不同. 请求对象和 View 借用至返回.
     /// @param reload 可选开发源会话, 在原生准备前和候选切换前读取通知和当前请求.
     /// @param picks 持有跨帧的读回槽. 空指针时本次图不接收拾取请求.
+    /// @param screenshots 可选宿主截图 owner, 仅借用至本次取得结算.
     /// @return 正常或可恢复状态; 文本错误表示必须退出, 未证明完成的工作仍归 RHI/宿主收拢.
     /// @note 准备值和图的 CPU 借用在返回前结束, 已发 GPU 引用由原物理包保活.
     [[nodiscard]] std::variant<FrameStatus, Core::BoundedText> RenderFrame(
@@ -126,5 +128,6 @@ namespace Physara::Runtime
         std::size_t remainingDiagnosticBytes, RHI::CommandList &commands, Core::Diagnostics &diagnostics,
         FrameStatistics &statistics, Renderer::GraphResourcePool &graphPool, double editorSeconds,
         std::span<OffscreenViewRequest> offscreenRequests = {}, Shader::SourceReload *reload = nullptr,
-        std::optional<Shader::Failure> startupShaderFailure = {}, PickReadbacks *picks = nullptr);
+        std::optional<Shader::Failure> startupShaderFailure = {}, PickReadbacks *picks = nullptr,
+        ScreenshotReadbacks *screenshots = nullptr);
 }

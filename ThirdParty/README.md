@@ -30,6 +30,7 @@
 2026-11-06 为 D03-T02 从同一固定 commit 的 raw 源补入原样 `spirv_glsl.cpp` (SHA256 `7f211747e8e879700119baa7bdd05dc2103e70b5aec297bf751ecc5a3ba3e1c5`) 与 `spirv_glsl.hpp` (`c3580710895edfabda19e4e70efa818b42a71460451ca024b747ebfd335ca43b`). 其 Windows include 闭包完全使用已保留的 core、GLSL 枚举和标准库头; 无新的生成步骤或本地上游源码改动. GL 4.6 builtin 规则在第一方适配中实现.
 
 - stb 仅提供头文件路径。首次实现图像解码时，在实际承担该职责的一个 cpp 中定义 STB_IMAGE_IMPLEMENTATION；需要图像写出时同样只定义一次 STB_IMAGE_WRITE_IMPLEMENTATION。实现宏不放公开头，不传播到所有消费者。
+- D16-T05 沿用上表的 TinyEXR、stb 和配套 miniz。`tinyexr.h` 的 `SaveEXRNPartImageToMemory` 在成功组装后交付最终缓冲，分配失败返回零。`stb_image_write.h` 在 PNG 最终缓冲分配失败时释放已压缩数据。Runtime 使用 stb 的 `STBIW_ZLIB_COMPRESS` 接口接入 miniz 的 `mz_compress2`。两条编码路径共用同一个固定 miniz C 目标，版本和许可对应上表。 [Runtime 适配](../Runtime/ScreenshotEncoding.cpp) · [TinyEXR 快照](tinyexr/tinyexr.h) · [stb 快照](stb/stb_image_write.h)
 - TinyGLTF 3 使用 C API。模型解析与编辑器场景 JSON 是两条独立的数据入口，不通过 TinyGLTF 保存编辑器场景。
 - D06-T02 的固定 C11 适配增加 opt-in 元数据读取，保留原始 JSON 字段，推迟 URI buffer 载荷，检查 GLB 块顺序、对齐和 BIN 填充。该模式将 JSON 或 arena 分配失败返回给 Asset，并在验证前拒绝非对象条目。Asset 负责所选 scene 的依赖和范围验证。适配涉及 `tiny_gltf_v3.c`、`tiny_gltf_v3.h` 与 `tinygltf_json_c.h` 的可选分配结果输出，默认调用继续使用上游载荷解析，沿用 MIT 许可。
 - D13-T05 在同一 `tinygltf_json_c.h` 的数值节点中保留非零尾数下溢为 `double` 零的标记。原解析值和语法沿用上游，色散字段借此报告准确位置。来源与 MIT 许可沿用上表。
