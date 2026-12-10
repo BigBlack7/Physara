@@ -65,6 +65,7 @@ namespace Physara::Editor::Detail
         std::vector<std::size_t> stale;
     };
 
+    /// @brief 写入已成功替换目标. 路径和保存版本由对应的活动操作提供.
     struct SavedDocument {};
     /// @brief 带实际固定来源的保存冲突, 供 owner 定位资产面板.
     struct SaveSourceConflict
@@ -75,6 +76,7 @@ namespace Physara::Editor::Detail
     using FileResult = std::variant<std::shared_ptr<SceneOpenInputs>, RefreshSources, CandidateDocument, SavedDocument,
                                     SaveSourceConflict, Core::BoundedText>;
 
+    /// @brief 单个文件阶段的回执. 同一打开操作可依次交回读取, 刷新和候选构造结果.
     struct DocumentCompletion
     {
         std::uint64_t operation;
@@ -225,6 +227,9 @@ namespace Physara::Editor::Detail
         return {job.operation, PathError(job.path.Relative(), error.View())};
     }
 
+    /// @brief 一次保存成功后请求退出应用. 文档替换则使用自己的文件请求.
+    struct CloseWindowAfterSave {};
+
     /// @brief owner 当前唯一操作的身份和捕获版本. 等资产时拥有 open, 排入 worker 后移交它.
     struct ActiveFileOperation
     {
@@ -236,7 +241,8 @@ namespace Physara::Editor::Detail
         std::stop_source stop;
         std::shared_ptr<Core::ResourceCommit> commit;
         std::shared_ptr<SceneOpenInputs> open;
-        std::optional<SceneFileRequest> replaceAfterSave; ///< 只随匹配的保存成功终态继续.
+        // 普通保存留空. 文档替换携带下一次请求, 窗口退出只需要把决定交回 Runtime.
+        std::variant<std::monostate, SceneFileRequest, CloseWindowAfterSave> afterSave;
     };
 
     /// @brief 活动文档, 保存基线和串行操作的唯一 owner, 与 worker 的结果存储分离.
@@ -248,6 +254,7 @@ namespace Physara::Editor::Detail
             saved = Current(main);
         }
 
+        /// @brief 主 View 跨文档复用. Scene 身份区分不同文档, 两个版本分别覆盖各自的持久化内容.
         [[nodiscard]] SceneDocumentVersion Current(const Renderer::View &main) const noexcept
         {
             return {scene->Id(), scene->Versions().document, main.DocumentRevision()};
@@ -442,8 +449,28 @@ namespace Physara::Editor::Detail
         {
             return error;
         }
-        state.active->replaceAfterSave = std::move(replacement);
+        state.active->afterSave = std::move(replacement);
         return std::nullopt;
+    }
+
+    // Begin 失败时可能已有其它操作占槽. 只给本次成功捕获的快照附加退出动作.
+    std::optional<Core::BoundedText> SceneDocuments::SaveBeforeWindowClose(const std::filesystem::path &saveAs,
+        Renderer::View &view, EditHistory &history)
+    {
+        auto &state = *m_State;
+        const auto action = state.path ? SceneFileAction::Save : SceneFileAction::SaveAs;
+        if (const auto error = Begin({action, state.scene->Id(), saveAs, {}}, view, history))
+        {
+            return error;
+        }
+        state.active->afterSave = CloseWindowAfterSave{};
+        return std::nullopt;
+    }
+
+    bool SceneDocuments::SavingBeforeWindowClose() const noexcept
+    {
+        const auto &active = m_State->active;
+        return active && std::holds_alternative<CloseWindowAfterSave>(active->afterSave);
     }
 
     std::optional<Core::BoundedText> SceneDocuments::Cancel(std::uint64_t operation) noexcept
@@ -454,6 +481,7 @@ namespace Physara::Editor::Detail
             return Core::BoundedText("Scene file operation is no longer active");
         }
         auto &active = *state.active;
+        // stop 只能请求 worker 结束, 文件是否还可撤回取决于写入者与 Cancel 对提交资格的竞争.
         if (!active.commit->Cancel())
         {
             return Core::BoundedText("File replacement is already committing");
@@ -471,12 +499,12 @@ namespace Physara::Editor::Detail
         return std::nullopt;
     }
 
-    void SceneDocuments::Advance(Asset::AssetManager &assets, Renderer::View &view, EditHistory &history)
+    bool SceneDocuments::Advance(Asset::AssetManager &assets, Renderer::View &view, EditHistory &history)
     {
         auto &state = *m_State;
         if (state.stopped || !state.active || view.Id() != state.view)
         {
-            return;
+            return false;
         }
         try
         {
@@ -486,13 +514,13 @@ namespace Physara::Editor::Detail
                 // 先退还队列槽, 再核对业务身份. 取消结果只被回收, 不进入 Scene/View 安装分支.
                 if (completed->operation != active.id || active.captured.scene != state.scene->Id())
                 {
-                    return;
+                    return false;
                 }
                 if (active.phase == SceneFilePhase::Cancelling)
                 {
                     const Core::BoundedText notice("Save cancelled. Retry the original scene action.");
-                    state.Finish(active.replaceAfterSave ? &notice : nullptr);
-                    return;
+                    state.Finish(std::holds_alternative<std::monostate>(active.afterSave) ? nullptr : &notice);
+                    return false;
                 }
                 auto &result = completed->result;
                 // 仅匹配活动文件操作的回执可更新错误和恢复入口. 失败保留原保存状态及路径.
@@ -500,12 +528,12 @@ namespace Physara::Editor::Detail
                 {
                     state.Finish(&conflict->detail);
                     state.modelConflict.emplace(std::move(conflict->source));
-                    return;
+                    return false;
                 }
                 if (const auto *error = std::get_if<Core::BoundedText>(&result))
                 {
                     state.Finish(error);
-                    return;
+                    return false;
                 }
                 if (auto *input = std::get_if<std::shared_ptr<SceneOpenInputs>>(&result))
                 {
@@ -522,7 +550,7 @@ namespace Physara::Editor::Detail
                 {
                     state.Install(std::move(*opened), std::move(active.nextPath), view, history);
                     state.Finish();
-                    return;
+                    return false;
                 }
                 else
                 {
@@ -530,21 +558,25 @@ namespace Physara::Editor::Detail
                     // 记录捕获时的两个 revision, 不用届时的新值把保存期间的编辑误标为已保存.
                     state.saved = active.captured;
                     state.path = std::move(active.nextPath);
-                    auto replacement = std::move(active.replaceAfterSave);
-                    // 先结束原保存并释放串行槽. 成功保存不授权丢弃随后接受的编辑.
+                    // Finish 会销毁 active. 先取走跟进动作, 再释放串行槽供可能的下一次 Begin 使用.
+                    auto afterSave = std::move(active.afterSave);
                     state.Finish();
-                    if (replacement)
+                    if (std::holds_alternative<std::monostate>(afterSave))
                     {
-                        if (state.Current(view) != state.saved)
-                        {
-                            state.failure.emplace("Scene changed during save. Retry the original scene action.");
-                        }
-                        else
-                        {
-                            state.failure = Begin(*replacement, view, history);
-                        }
+                        return false;
                     }
-                    return;
+                    // 磁盘和另存路径已经生效. 新编辑只使后续替换或退出失效, 仍相对刚保存的版本显示修改.
+                    if (state.Current(view) != state.saved)
+                    {
+                        state.failure.emplace("Scene changed during save. Retry the original scene action.");
+                        return false;
+                    }
+                    if (const auto *replacement = std::get_if<SceneFileRequest>(&afterSave))
+                    {
+                        state.failure = Begin(*replacement, view, history);
+                        return false;
+                    }
+                    return true;
                 }
             }
             if (active.open && active.open->Advance(assets))
@@ -564,16 +596,23 @@ namespace Physara::Editor::Detail
                                               Core::BoundedText(failure.what());
             state.Finish(&error);
         }
+        return false;
+    }
+
+    void SceneDocuments::Stop() noexcept
+    {
+        auto &state = *m_State;
+        // 先封住 Begin 和 Advance. 只在赢得提交竞争时请求取消, 由 Shutdown 等待并释放仍占槽的操作.
+        if (!std::exchange(state.stopped, true) && state.active && state.active->commit->Cancel())
+        {
+            state.active->stop.request_stop();
+        }
     }
 
     void SceneDocuments::Shutdown() noexcept
     {
+        Stop();
         auto &state = *m_State;
-        state.stopped = true;
-        if (state.active && state.active->commit->Cancel())
-        {
-            state.active->stop.request_stop();
-        }
         if (state.queue)
         {
             // 已取得提交资格的写入不再观察取消, join 等待实际替换或失败结束.

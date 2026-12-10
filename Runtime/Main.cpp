@@ -162,8 +162,24 @@ namespace Physara::Runtime
         return std::nullopt;
     }
 
-    // 先判定宿主输入是否终止, 继续的轮次才依次发布 CPU 资产, 文档结果并推进 Editor/呈现.
-    // 暂停与槽忙共享发布入口和有限等待; 本函数不等待文件或资产 worker, 退出收拢由外层 owner 负责.
+    /// @brief 退出时先撤销文档和截图尚未取得的提交资格. 两个借用对象都须活到本守卫析构.
+    struct StopFileWritesOnExit
+    {
+        Editor::EditorSession &editor;
+        ScreenshotReadbacks &screenshots;
+
+        /// @brief 放弃修改时在归还窗口目标前主动调用. 正常返回或异常展开时可重复调用.
+        void Stop() const noexcept
+        {
+            editor.StopSceneFilePublication();
+            screenshots.CancelPendingWrites();
+        }
+
+        ~StopFileWritesOnExit() { Stop(); }
+    };
+
+    // 一轮有三个正常退出点. 轮询上限和干净文档在发布前结束, 匹配的保存回执在取得前结束,
+    // 放弃修改由 UI 返回, 此时可能已取得窗口目标. 暂停和槽忙仍推进文件作业及非阻塞回收.
     static int RunEditor(Platform::DeviceHost &host, Editor::EditorSession &editor, Renderer::View &view,
                          Renderer::ForwardRenderer &forward, Asset::AssetManager &assets, Core::Diagnostics &diagnostics,
                          Renderer::GraphResourcePool &graphPool, std::optional<std::uint64_t> pollLimit,
@@ -178,6 +194,7 @@ namespace Physara::Runtime
         bool wasUploadPending = false;
         // 跨帧重用逻辑列表. 每次 Open 分配本轮物理包, 由已接受的提交接管在途引用.
         auto &device = *host.GetDevice();
+        static_cast<void>(host.BeginFrameGraphicsDiagnostics());
         auto commands = device.CreateCommandList();
         if (!commands)
         {
@@ -185,6 +202,8 @@ namespace Physara::Runtime
             return 1;
         }
         FrameStatistics statistics(host, screenTiming ? stdout : nullptr);
+        // 守卫最后构造, 先于计时器的末次轮询和截图队列的阻塞析构执行.
+        const StopFileWritesOnExit stopFileWrites{editor, screenshots};
         for (;;)
         {
             if (host.HasFatalGraphicsError())
@@ -200,15 +219,38 @@ namespace Physara::Runtime
             }
             // 计数取自宿主发布, Wait 中到达的回调并入下一批. 先判退出可避免额外推进一帧.
             const auto &input = std::get<Platform::HostFrameInput>(polled);
-            if (input.window.closeRequested || (pollLimit && input.sequence >= *pollLimit))
+            if (pollLimit && input.sequence >= *pollLimit)
             {
                 return 0;
             }
+            if (input.window.closeRequested)
+            {
+                if (editor.RequestWindowClose(view))
+                {
+                    return 0;
+                }
+                // 末端复制和交换会重查 GLFW 的关闭标记. 清除它才能继续呈现提示, 本批输入快照仍是原值.
+                const Platform::HostRequest clearClose = Platform::SetCloseRequested{false};
+                if (const auto error = host.ApplyDeferredRequests(std::span(&clearClose, 1)))
+                {
+                    PrintError(Platform::DescribeHostError(*error));
+                    return 1;
+                }
+            }
             // 此时持有宿主 context 且还未打开录制. 上一提交的计时若已可读, 本轮布局即可显示.
+            static_cast<void>(host.BeginFrameGraphicsDiagnostics());
             statistics.Poll(host);
-            // CPU 发布独立于 GPU 槽. 终止轮次在上面直接退出, 不再接受新版本.
+            if (host.HasFatalGraphicsError())
+            {
+                PrintError(host.FirstGraphicsError().value_or(Core::BoundedText("Fatal timing query")));
+                return 1;
+            }
+            // 打开文档可能依赖本轮就绪的资产. 文件回执若批准退出, 后面不再取得目标或等待事件.
             assets.PublishCompleted();
-            editor.AdvanceSceneDocument(assets, view);
+            if (editor.AdvanceSceneDocument(assets, view))
+            {
+                return 0;
+            }
             auto acquired = input.window.Renderable() ? AcquireFrame(host, nextSlot) :
                             Platform::DeviceHost::PresentationAcquire{Platform::PresentationStatus::Suspended};
             if (const auto *error = std::get_if<Platform::HostError>(&acquired))
@@ -234,14 +276,48 @@ namespace Physara::Runtime
             const auto screenshotStatus = screenshots.Snapshot();
             const auto *windowSettings = host.GetWindowSettings();
             const auto startUi = std::chrono::steady_clock::now();
+            static_cast<void>(host.BeginFrameGraphicsDiagnostics());
             const auto frame = editor.Advance(input, &view, windowSettings, &assets, &statistics.Snapshot(),
                                               &screenshotStatus);
+            if (host.HasFatalGraphicsError())
+            {
+                PrintError(host.FirstGraphicsError().value_or(Core::BoundedText("Fatal UI preparation")));
+                return 1;
+            }
+            if (frame.closeWindow)
+            {
+                // 已接受放弃, 先撤销可取消写入. 尚未打开列表, 正常取得可直接归还, 槽忙时没有 token.
+                stopFileWrites.Stop();
+                if (presentation)
+                {
+                    if (const auto error = host.CancelPresentation(presentation->token))
+                    {
+                        PrintError(Platform::DescribeHostError(*error));
+                        return 1;
+                    }
+                }
+                return 0;
+            }
             const auto editorElapsed = std::chrono::steady_clock::now() - startUi;
             const auto editorSeconds = std::chrono::duration<double>(editorElapsed).count();
             // Advance 已结束对上一批快照的借用. 展示复制另计耗时, 不并入编辑和 DrawData 封存.
             statistics.UpdateDiagnostics(frame.diagnostics, diagnostics);
             // 本轮显式选择和文档事务已经生效. 即使本轮没有可用帧槽, 也可在这里消费旧复制.
             picks.Poll(host, editor, view, diagnostics);
+            // 两类读回都可能最先发现同一队列的完成故障. 在下一类请求重开诊断捕获前取走首错.
+            if (host.HasFatalGraphicsError())
+            {
+                PrintError(host.FirstGraphicsError().value_or(Core::BoundedText("Fatal viewport pick readback")));
+                return 1;
+            }
+            // 已发布的取消及布局变化先于 Map 生效. 即使本轮没有呈现槽, 旧事件和文件结果也可推进.
+            screenshots.Advance(host, input.window, windowSettings ? windowSettings->window : Platform::WindowId{},
+                                editor.ActiveScene(), view, frame.viewport, frame.screenshots);
+            if (host.HasFatalGraphicsError())
+            {
+                PrintError(host.FirstGraphicsError().value_or(Core::BoundedText("Fatal screenshot readback")));
+                return 1;
+            }
             // 在下一次图准备前交接采用或取消产生的候选退出通知.
             if (const auto released = editor.TakeReleasedModelAssets())
             {
@@ -250,15 +326,13 @@ namespace Physara::Runtime
             // 面板显隐不改变采集. 只有本轮明确交回开关值时才更新, 同轮后续录制读取新状态.
             if (frame.screenTiming)
             {
+                static_cast<void>(host.BeginFrameGraphicsDiagnostics());
                 statistics.SetScreenTiming(device, *frame.screenTiming);
-            }
-            // 已发布的取消及布局变化先于 Map 生效. 即使本轮没有呈现槽, 旧事件和文件结果也可推进.
-            screenshots.Advance(host, input.window, windowSettings ? windowSettings->window : Platform::WindowId{},
-                                editor.ActiveScene(), view, frame.viewport, frame.screenshots);
-            if (host.HasFatalGraphicsError())
-            {
-                PrintError(host.FirstGraphicsError().value_or(Core::BoundedText("Fatal UI preparation")));
-                return 1;
+                if (host.HasFatalGraphicsError())
+                {
+                    PrintError(host.FirstGraphicsError().value_or(Core::BoundedText("Fatal timing preparation")));
+                    return 1;
+                }
             }
             // Advance 内的编辑也已提交. 槽忙或窗口暂停时仍分发这批变更, 让各槽在自己的 Ready 轮次追赶.
             CollectSceneChanges(editor, slots);
@@ -362,11 +436,17 @@ namespace Physara::Runtime
             acquired = Platform::PresentationStatus::Suspended;
             // Event 证明槽可复用. 帧临时引用释放后, 在 owner context 零超时收集并排空原生删除队列.
             // 窗口暂停, 槽忙和上传背压都推进回收. 完成观察或删除失败后交显式关闭收拢.
-            const auto errors = host.CaptureRhiErrors();
+            if (host.HasFatalGraphicsError())
+            {
+                PrintError(host.FirstGraphicsError().value_or(Core::BoundedText("Fatal after frame submission")));
+                return 1;
+            }
+            // 帧结果已交回. 为本次退休单独捕获首错, 使此前已处理的帧失败不会占用回收诊断.
+            const auto errors = host.BeginFrameGraphicsDiagnostics();
             device.RunGarbageCollection();
             if (!errors.IsClear())
             {
-                PrintError(Core::BoundedText("Window Graphics retirement failed"));
+                PrintError(host.FirstGraphicsError().value_or(Core::BoundedText("Window Graphics retirement failed")));
                 return 1;
             }
             // 包退休后它持有的 FBO 和纹理已可释放, 此时按空闲上限整理池并发布新的占用值.
@@ -454,7 +534,8 @@ namespace Physara::Runtime
         }
         const auto result = RunEditor(host, editor, *view, forward, manager, diagnostics, graphPool, options.pollLimit,
                                       reload.get(), std::move(startupShaderFailure), options.screenTiming);
-        // 此时循环已结束. 收拢可能仍在编译的 CPU 作业, 此后才析构设备侧的 Forward 表.
+        // RunEditor 已取消未提交写入, 局部读回和计时对象已析构. 此处收拢源重载和文档, 再停用资产服务.
+        // 逻辑引用随后随作用域释放, 未完成的原生访问仍由 RHI 物理包保活到宿主关闭.
         reload.reset();
         editor.ShutdownSceneDocument();
         // 文件作业已收拢, ImGui context 仍然有效. 正常退出时单独报告本机布局的写入结果.

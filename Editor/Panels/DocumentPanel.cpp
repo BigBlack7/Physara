@@ -1,12 +1,14 @@
 #include "DocumentPanel.hpp"
 
 /// @file
-/// @brief 把 File 动作展开成项目路径和未保存决策, 仅向会话移交拥有型意图.
+/// @brief 将 File 动作和窗口关闭请求转为路径输入与处置选择.
+/// DrawStatus 展示文件和导入各自的进度. DrawDialog 只向当轮工作区交回自持值.
 
 #include <algorithm>
 #include <cstring>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "Workspace.hpp"
 
@@ -35,25 +37,42 @@ namespace Physara::Editor::Detail
             return;
         }
         m_Action = action == SceneFileAction::Save ? SceneFileAction::SaveAs : action;
-        m_Import = false;
         Open(document.version.scene, "Assets/Scenes/");
+    }
+
+    bool DocumentPanel::HasWindowClose() const noexcept
+    {
+        const auto *extra = m_Action ? std::get_if<AuxiliaryDialog>(&*m_Action) : nullptr;
+        return extra && *extra == AuxiliaryDialog::WindowClose;
+    }
+
+    // 原生意图可能早于可绘制的 UI 帧. 此处只选择动作, 弹窗留到 DrawDialog 的固定层级打开.
+    void DocumentPanel::RequestWindowClose(SceneDocumentVersion version)
+    {
+        if (!HasWindowClose())
+        {
+            m_Action = AuxiliaryDialog::WindowClose;
+            m_CloseVersion = version;
+            m_CloseVersionChanged = false;
+            Open(version.scene, "Assets/Scenes/");
+        }
     }
 
     void DocumentPanel::RequestImport(Scene::SceneId scene)
     {
-        m_Import = true;
-        m_Action.reset();
+        m_Action = AuxiliaryDialog::Import;
         Open(scene, "Assets/Models/");
     }
 
     // 显示标题随动作改变, ### 后的 ImGui 身份保持一致, 同时只存在一份模态草稿.
     const char *DocumentPanel::Title() const noexcept
     {
-        if (m_Import)
+        if (const auto *auxiliary = std::get_if<AuxiliaryDialog>(&*m_Action))
         {
-            return "Import Model###SceneFileDialog";
+            return *auxiliary == AuxiliaryDialog::Import ? "Import Model###SceneFileDialog" :
+                                                          "Close Window###SceneFileDialog";
         }
-        switch (m_Action.value_or(SceneFileAction::New))
+        switch (std::get<SceneFileAction>(*m_Action))
         {
         case SceneFileAction::Open: return "Open Scene###SceneFileDialog";
         case SceneFileAction::SaveAs: return "Save Scene As###SceneFileDialog";
@@ -142,15 +161,18 @@ namespace Physara::Editor::Detail
         ImGui::EndMenu();
     }
 
-    // 只在当前活动文档内使用路径草稿. 对已在途的文件工作继续显示可退出的模态.
+    // 文档可能在两次布局间完成打开. 即使旧弹窗尚未显示, 也要让会话知道关闭目标已失效.
     void DocumentPanel::DrawDialog(const SceneDocumentStatus *document, bool allowActions, WorkspaceFrame &frame)
     {
-        if (!m_Action && !m_Import)
+        if (!m_Action)
         {
             return;
         }
         const char *title = Title();
-        const bool opening = m_OpenNext && document && document->version.scene == m_Scene;
+        const bool closing = HasWindowClose();
+        const bool matches = document && document->version.scene == m_Scene;
+        frame.staleWindowClose = closing && !matches;
+        const bool opening = m_OpenNext && matches;
         if (opening)
         {
             ImGui::OpenPopup(title);
@@ -159,31 +181,46 @@ namespace Physara::Editor::Detail
         if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
         {
             m_Action.reset();
-            m_Import = false;
             return;
         }
-        if (!document || document->version.scene != m_Scene ||
-            (allowActions && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
+        if (!matches || (allowActions && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
         {
             ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
             m_Action.reset();
-            m_Import = false;
             return;
         }
-        const auto action = m_Action.value_or(SceneFileAction::New);
-        const bool replacing = !m_Import && ReplacesScene(action);
-        // 以本轮实际版本确认处置, 不把打开模态时的 dirty 或路径长期缓存为领域状态.
-        const bool dirty = replacing && document->modified;
+        const auto *file = std::get_if<SceneFileAction>(&*m_Action);
+        const bool importing = !file && !closing;
+        const bool refreshed = closing && m_CloseVersion != document->version;
+        if (refreshed)
+        {
+            // ImGui 按控件 ID 跨帧配对按下与释放. 只撤销关闭按钮的捕获, 保留路径输入的焦点和草稿.
+            // 下方同时禁用本轮确认, 防止键盘激活直接作用于刷新后的版本.
+            const auto active = ImGui::GetActiveID();
+            if (active == ImGui::GetID("Save and Close") || active == ImGui::GetID("Discard") ||
+                active == ImGui::GetID("Close"))
+            {
+                ImGui::ClearActiveID();
+            }
+            m_CloseVersion = document->version;
+            m_CloseVersionChanged = true;
+        }
+        if (closing && m_CloseVersionChanged)
+        {
+            ImGui::TextUnformatted("The scene changed. Confirm the current version before closing.");
+        }
+        // 普通保存在等待期间也可能成功. 此时提示改为 Close, 仍需用户明确选择才产生窗口意图.
+        const bool dirty = (closing || (file && ReplacesScene(*file))) && document->modified;
         const bool busy = document->operation != 0 &&
-            !(m_Import && (document->phase == SceneFilePhase::Saving || document->phase == SceneFilePhase::Cancelling));
+            !(importing && (document->phase == SceneFilePhase::Saving || document->phase == SceneFilePhase::Cancelling));
         ImGui::BeginDisabled(!allowActions || busy);
-        if (m_Import || action == SceneFileAction::Open || action == SceneFileAction::SaveAs)
+        if (importing || (file && (*file == SceneFileAction::Open || *file == SceneFileAction::SaveAs)))
         {
             ImGui::SetNextItemWidth(360.0f);
             ImGui::InputText("Project-relative path", m_Path.data(), m_Path.size());
         }
-        if (m_Import)
+        if (importing)
         {
             ImGui::InputText("Source scene (optional)", m_SourceScene.data(), m_SourceScene.size(),
                              ImGuiInputTextFlags_CharsDecimal);
@@ -192,38 +229,62 @@ namespace Physara::Editor::Detail
                 frame.import = ImportIntent{m_Scene, m_Path.data(), m_SourceScene.data()};
             }
         }
-        else if (dirty)
+        else if (dirty || closing)
         {
             // 替换意图的目标与当前未命名场景的保存目标分开. Open 后继续时两个路径可能不同.
-            ImGui::TextUnformatted("The current scene has unsaved changes.");
+            if (dirty)
+            {
+                ImGui::TextUnformatted("The current scene has unsaved changes.");
+            }
             if (!document->path)
             {
                 ImGui::SetNextItemWidth(360.0f);
                 ImGui::InputText("Save to", m_SavePath.data(), m_SavePath.size());
             }
-            if (ImGui::Button("Save and Continue"))
+            ImGui::BeginDisabled(refreshed);
+            if (ImGui::Button(closing ? "Save and Close" : "Save and Continue"))
             {
-                frame.file = FileIntent{document->version, action, ReplaceDecision::Save, m_Path.data(),
-                                        m_SavePath.data()};
+                if (closing)
+                {
+                    frame.windowClose = WindowCloseIntent{m_CloseVersion, std::string(m_SavePath.data())};
+                }
+                else
+                {
+                    frame.file = FileIntent{document->version, *file, ReplaceDecision::Save, m_Path.data(),
+                                            m_SavePath.data()};
+                }
             }
-            ImGui::SameLine();
-            if (ImGui::Button("Discard"))
-            {
-                frame.file = FileIntent{document->version, action, ReplaceDecision::Discard, m_Path.data()};
-            }
+            ImGui::EndDisabled();
         }
-        else if (ImGui::Button(action == SceneFileAction::SaveAs ? "Save" : action == SceneFileAction::Open ? "Open" :
-                               action == SceneFileAction::Close ? "Close" : "New"))
+        else if (ImGui::Button(*file == SceneFileAction::SaveAs ? "Save" : *file == SceneFileAction::Open ? "Open" :
+                               *file == SceneFileAction::Close ? "Close" : "New"))
         {
-            frame.file = FileIntent{document->version, action, ReplaceDecision::None, m_Path.data()};
+            frame.file = FileIntent{document->version, *file, ReplaceDecision::None, m_Path.data()};
         }
         ImGui::EndDisabled();
+        if (dirty || closing)
+        {
+            // 文件槽被占用时不能再排一次保存或替换. 放弃并退出仍可选, 在途写入另由提交边界裁决.
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!allowActions || (busy && !closing) || refreshed);
+            if (ImGui::Button(closing && !dirty ? "Close" : "Discard"))
+            {
+                if (closing)
+                {
+                    frame.windowClose = WindowCloseIntent{m_CloseVersion, std::nullopt};
+                }
+                else
+                {
+                    frame.file = FileIntent{document->version, *file, ReplaceDecision::Discard, m_Path.data()};
+                }
+            }
+            ImGui::EndDisabled();
+        }
         ImGui::SameLine();
-        if ((allowActions && ImGui::Button("Cancel")) || frame.file || frame.import)
+        if ((allowActions && ImGui::Button("Cancel")) || frame.file || frame.import || frame.windowClose)
         {
             ImGui::CloseCurrentPopup();
             m_Action.reset();
-            m_Import = false;
         }
         ImGui::EndPopup();
     }

@@ -19,6 +19,14 @@ namespace Physara::RHI::OpenGL
     {
     }
 
+    // 无有效 sync 或等待明确失败也会丢失完成证明. 此时没有可登记的 GL 错误码, 保留原有健康事实.
+    void OpenGLDevice::FailCompletion(const char *operation, const char *reason, std::source_location location) noexcept
+    {
+        m_WorkFailed = true;
+        m_Phase = Phase::Faulted;
+        Report(operation, reason, nullptr, GL_NO_ERROR, location, MessageSeverity::Fatal);
+    }
+
     bool OpenGLDevice::CheckCompletionFence(GLsync sync, const char *operation) noexcept
     {
         if (!CheckNative(operation))
@@ -32,7 +40,7 @@ namespace Physara::RHI::OpenGL
         }
         if (!valid)
         {
-            Report(operation, "NativeFailure: no valid completion fence");
+            FailCompletion(operation, "NativeFailure: no valid completion fence");
         }
         return valid;
     }
@@ -94,8 +102,6 @@ namespace Physara::RHI::OpenGL
         ++m_Submissions->count;
         if (!CheckCompletionFence(record.sync, "ExecuteCommandLists.Fence"))
         {
-            m_WorkFailed = true;
-            m_Phase = Phase::Faulted;
             return 0;
         }
         glFlush();
@@ -237,8 +243,6 @@ namespace Physara::RHI::OpenGL
         }
         if (!CheckCompletionFence(record.sync, "RetireOrphan.Fence"))
         {
-            m_WorkFailed = true;
-            m_Phase = Phase::Faulted;
             return false;
         }
         glFlush();
@@ -250,6 +254,7 @@ namespace Physara::RHI::OpenGL
         return true;
     }
 
+    // 多次短等共用调用方的截止时间. 超时仍可稍后观察, 原生错误或 WAIT_FAILED 则停止正常退休.
     bool OpenGLDevice::WaitSync(GLsync sync, std::chrono::steady_clock::time_point deadline)
     {
         for (;;)
@@ -263,15 +268,13 @@ namespace Physara::RHI::OpenGL
             }
             const auto timeout = std::min<GLuint64>(GLuint64(remaining), 1'000'000);
             const auto status = glClientWaitSync(sync, 0, timeout);
-            const bool queried = CheckNative("WaitForCompletion");
-            if (!queried || status == GL_WAIT_FAILED)
+            if (!CheckNative("WaitForCompletion"))
             {
-                m_WorkFailed = true;
-                m_Phase = Phase::Faulted;
-                if (queried)
-                {
-                    Report("WaitForCompletion", "NativeFailure: completion wait failed");
-                }
+                return false;
+            }
+            if (status == GL_WAIT_FAILED)
+            {
+                FailCompletion("WaitForCompletion", "NativeFailure: completion wait failed");
                 return false;
             }
             if (status == GL_ALREADY_SIGNALED || status == GL_CONDITION_SATISFIED)
@@ -308,15 +311,13 @@ namespace Physara::RHI::OpenGL
             else
             {
                 const auto status = glClientWaitSync(record.sync, 0, 0);
-                const bool queried = CheckNative("RunGarbageCollection.Poll");
-                if (!queried || status == GL_WAIT_FAILED)
+                if (!CheckNative("RunGarbageCollection.Poll"))
                 {
-                    m_WorkFailed = true;
-                    m_Phase = Phase::Faulted;
-                    if (queried)
-                    {
-                        Report("RunGarbageCollection.Poll", "NativeFailure: completion poll failed");
-                    }
+                    return false;
+                }
+                if (status == GL_WAIT_FAILED)
+                {
+                    FailCompletion("RunGarbageCollection.Poll", "NativeFailure: completion poll failed");
                     return false;
                 }
                 complete = status == GL_ALREADY_SIGNALED || status == GL_CONDITION_SATISFIED;
@@ -384,8 +385,6 @@ namespace Physara::RHI::OpenGL
         const auto sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         if (!CheckCompletionFence(sync, "WaitForIdle.Fence"))
         {
-            m_WorkFailed = true;
-            m_Phase = Phase::Faulted;
             return false;
         }
         glFlush();
@@ -469,6 +468,7 @@ namespace Physara::RHI::OpenGL
         {
             return DrainResult::InvalidState;
         }
+        // 先记住进入关闭前是否已经丢失完成证明. 下方的 CollectWork 也可能在退出等待中首次失败.
         const bool faulted = m_Phase == Phase::Faulted || m_WorkFailed;
         m_Phase = Phase::Draining;
         if (nativeAvailable)
@@ -489,6 +489,12 @@ namespace Physara::RHI::OpenGL
                 // 只在关闭且无可靠 fence 时使用一次全流收拢. 驱动调用本身无硬实时保证.
                 glFinish();
                 nativeAvailable = CheckNative("DrainDeviceWork.ExitFinish") && m_NativeUsable;
+                if (nativeAvailable)
+                {
+                    // 此前的等待故障已由退出收拢处理. 进入删除阶段, 仍保留首错和失败锁存.
+                    // 后续清理若再次置 Faulted, 余下原生对象由 context 销毁收回.
+                    m_Phase = Phase::Draining;
+                }
                 // 再次失败后由 owner 销毁 context. 不重试 GL, 不推进 completed ID 或 tracker metadata.
             }
         }
@@ -526,7 +532,7 @@ namespace Physara::RHI::OpenGL
         // 包依赖已退休后才释放唯一 VAO/清除 FBO, 随后排空 wrapper 的原生删除记录.
         // 设备自有 dummy sampler 没有 wrapper/反向引用, 与普通退休记录一起在正确 context 收拢.
         m_ContextState.Shutdown(*this, nativeAvailable);
-        nativeAvailable = nativeAvailable && m_NativeUsable;
+        nativeAvailable = nativeAvailable && m_NativeUsable && m_Phase != Phase::Faulted;
         ReleaseAllocation(std::move(m_DummySampler), true);
         Drain(nativeAvailable);
         // 原生删除失败或 context 不可用时, 剩余名字交确切 context 的最终销毁, 不恢复 Active 预算.

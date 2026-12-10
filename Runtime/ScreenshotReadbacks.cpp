@@ -31,7 +31,17 @@ namespace Physara::Runtime
 
     ScreenshotReadbacks::~ScreenshotReadbacks()
     {
-        // 停止发布后撤销尚未取得文件提交资格的任务. 已取得资格的写入仍由 worker 完整收束.
+        CancelPendingWrites();
+        if (m_Jobs)
+        {
+            m_Jobs->Shutdown();
+        }
+        // staging 引用随后随槽释放. 尚未退休的物理读回由原 RHI 包继续持有.
+    }
+
+    // 可在其它队列开始等待前单独执行. 这里只竞争文件发布资格, 不交付结果或提前释放 GPU 端点.
+    void ScreenshotReadbacks::CancelPendingWrites() noexcept
+    {
         for (auto &slot : m_Slots)
         {
             if (slot.commit)
@@ -39,11 +49,6 @@ namespace Physara::Runtime
                 static_cast<void>(slot.commit->Cancel());
             }
         }
-        if (m_Jobs)
-        {
-            m_Jobs->Shutdown();
-        }
-        // staging 引用随后随槽释放. 尚未退休的物理读回由原 RHI 包继续持有.
     }
 
     Editor::ScreenshotSnapshot ScreenshotReadbacks::Snapshot() const noexcept
@@ -579,7 +584,8 @@ namespace Physara::Runtime
             {
                 continue;
             }
-            const auto errors = host.CaptureRhiErrors();
+            // 区分本次完成故障和前一个已结束的截图请求, 保留触发退出的原生原因.
+            const auto errors = host.BeginFrameGraphicsDiagnostics();
             const bool ready = device.PollEventQuery(slot.endpoint.event);
             if (ready && errors.IsClear())
             {

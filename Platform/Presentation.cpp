@@ -93,11 +93,14 @@ namespace Physara::Platform::Detail
         auto &slot = presentation.slots[slotIndex];
         if (slot.lastSubmission != 0)
         {
+            // 每次观察都独立捕获正文. false 且无新错误才是 Pending, 失败时须在关闭重开捕获前复制首错.
+            state.rhiMessages.BeginCapture();
             const bool complete = device.PollEventQuery(slot.event);
             if (!RhiSucceeded(state, before))
             {
                 presentation.stopped = true;
-                return PresentationError(state, "Presentation completion observation failed");
+                const auto &first = state.rhiMessages.First();
+                return PresentationError(state, first ? first->View() : "Presentation completion observation failed");
             }
             if (!complete)
             {

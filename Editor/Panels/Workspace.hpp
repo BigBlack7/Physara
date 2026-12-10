@@ -199,6 +199,9 @@ namespace Physara::Editor::Detail
         std::optional<Platform::SetWindowVSync> vsync;
         std::optional<std::uint64_t> cancelDocument; ///< 本轮看到的文件操作编号, 会话接受时再次核对资格.
         std::optional<FileIntent> file;
+        // 窗口处置独立于 Close Scene. 文档已换代时只报告失效, 取消则两个字段都保持默认值.
+        std::optional<WindowCloseIntent> windowClose;
+        bool staleWindowClose = false; ///< 对话框等待期间活动文档已替换.
         std::optional<ImportIntent> import;
         std::optional<std::uint64_t> cancelImport;
         // 面板可见性用于首次目录刷新. 缩略图需求只覆盖本轮生成的可见行.
@@ -252,15 +255,22 @@ namespace Physara::Editor::Detail
         void ApplyShortcut(const Platform::InputEvent &event, const InputClaims &claims, const WorkspaceState &state,
                            WorkspaceFrame &frame);
         void EndRotationInput() noexcept { m_ScenePanels.EndRotationInput(); }
+        /// @brief 文件模态共用快捷键门控. HasWindowClose 只覆盖提示阶段, 保存跟进另由文件操作持有.
         [[nodiscard]] bool HasFileDialog() const noexcept { return m_Documents.HasDialog(); }
+        [[nodiscard]] bool HasWindowClose() const noexcept { return m_Documents.HasWindowClose(); }
+        /// @brief 在 UI 帧外登记关闭目标. Draw 在可交互时将选择交回会话, 不在此处操作宿主窗口.
+        void RequestWindowClose(SceneDocumentVersion version) { m_Documents.RequestWindowClose(version); }
         /// @brief 保存主视口和预览同时接受时的回执. 当前通道切换或临时不可用不改写该历史值.
         void ConfirmSurfacePreview(const SurfacePreviewStatus &status) noexcept { m_SurfaceStatus = status; }
 
     private:
+        /// @brief 普通面板取本地显隐值, 主视口的显隐改动通过编辑历史提交.
         [[nodiscard]] bool Visible(ActionId action, EditState edits) const noexcept;
         void SetVisible(ActionId action, bool visible, WorkspaceFrame &frame);
+        /// @brief 菜单与快捷键共用文档冻结, 文件忙和手势占用条件. 领域动作交给会话应用.
         [[nodiscard]] static bool CanActivate(ActionId action, const WorkspaceState &state) noexcept;
         void Activate(ActionId action, const WorkspaceState &state, WorkspaceFrame &frame);
+        /// @brief 绘制文件, 编辑及面板入口. 窗口参数另向宿主提交, 预览只交出本帧的采样需求.
         void DrawActions(const WorkspaceState &state, WorkspaceFrame &frame);
         void DrawWindowMenu(const Platform::WindowSettings *window, WorkspaceFrame &frame, bool allowActions);
         void DrawSurfacePreview(const WorkspaceState &state, WorkspaceFrame &frame);

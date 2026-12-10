@@ -60,6 +60,7 @@ namespace Physara::Runtime
         editor.AcknowledgeSceneRenderChanges();
     }
 
+    // 只跳过仍在等待的槽. 取得失败时原样交回宿主错误, 避免轮转到其它槽掩盖完成观察失败.
     Platform::DeviceHost::PresentationAcquire AcquireFrame(Platform::DeviceHost &host, std::size_t &next)
     {
         for (std::size_t offset = 0; offset < FrameSlotCount; ++offset)
@@ -901,17 +902,6 @@ namespace Physara::Runtime
         const auto afterGraph = host.ReadGraphicsCounts();
         const auto native = measure ? afterGraph - before : RHI::GraphicsOperationCounts{};
         measurements.statistics.GraphStorageCreated(afterGraph - graphStorageBefore);
-        if (timer.query)
-        {
-            // 保留正常录制的配对义务. 失败候选即使有完整区间也只获得退休资格.
-            const auto end = host.CaptureRhiErrors();
-            commands.EndTimerQuery(timer.query);
-            if (!end.IsClear())
-            {
-                measurements.statistics.FailTimer(timer);
-                timer = {.state = Editor::GpuIntervalState::Failed, .reportWhole = timer.reportWhole};
-            }
-        }
         ViewId rejectedView;
         if (const auto *error = std::get_if<GraphError>(&executed))
         {
@@ -931,7 +921,26 @@ namespace Physara::Runtime
         }
         if (!errors.IsClear() && !failure)
         {
-            failure.emplace("Graphics execution reported an error");
+            failure = DescribeFrameFailure(host, "Frame.Execute", "Graphics execution reported an error");
+        }
+        if (timer.query)
+        {
+            // 图执行结果已复制. 普通失败仍须配对终点, Fatal 时不再发命令, 未配对的起点随原包收拢.
+            // 终点失败只在没有更早图错误时成为主因. 失败区间不发布测量值.
+            const auto end = host.CaptureRhiErrors();
+            if (!host.HasFatalGraphicsError())
+            {
+                commands.EndTimerQuery(timer.query);
+            }
+            if (!end.IsClear())
+            {
+                if (!failure)
+                {
+                    failure = DescribeFrameFailure(host, "Frame.TimerEnd", "Cannot finish the whole-frame GPU interval");
+                }
+                measurements.statistics.FailTimer(timer);
+                timer = {.state = Editor::GpuIntervalState::Failed, .reportWhole = timer.reportWhole};
+            }
         }
         if (host.HasFatalGraphicsError())
         {
@@ -1136,6 +1145,7 @@ namespace Physara::Runtime
         // 已发布的场景颜色按本次票据登记整图计时. 只有失败前缀时, 已发查询交回计时池等待回收.
         // Present 失败会直接返回, 所以在交换前完成登记. 交换结果和等待耗时在下方另行发布.
         measurements.statistics.FinishTimer(timer, measuredSource ? &*measuredSource : nullptr);
+        // Present 只结算窗口交换. 即使它失败, 上面登记的计时仍按原票据轮询或在关闭时给出终态.
         const auto result = host.Present(presentation.token, hostError);
         // 安全 UI 也可能交换窗口. 先登记实际尝试, 只有下方的正常场景才可更新场景统计.
         measurements.statistics.PublishPresent(result);
@@ -2346,15 +2356,20 @@ namespace Physara::Runtime
                 static_cast<void>(diagnostics.Write(Core::Severity::Error, error->View()));
             }
         };
+        // 有些准备阶段只通过宿主回调报告错误. 没有已保存的主因时, 在关闭重开捕获前取走当前正文.
+        // 此处撤销交互映射, 已经接受的 View 颜色和在途包仍归各自的持有者.
         const auto stop = [&]() -> std::variant<FrameStatus, Core::BoundedText>
         {
+            if (!primary)
+            {
+                remember(host.FirstGraphicsError());
+            }
             editor.SetAcceptedViewport(nullptr, view);
             editor.ReportFrameOutcome(Editor::FrameRecovery::Stopped, primary, additional);
             return primary.value_or(Core::BoundedText("Graphics work requires controlled shutdown"));
         };
         if (host.HasFatalGraphicsError())
         {
-            remember(host.FirstGraphicsError());
             return stop();
         }
         // 本轮事务已提交且同槽已 Ready. 在图尝试外准备, 安全 UI 和上传重试不再读取 Scene.

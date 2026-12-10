@@ -52,6 +52,9 @@ namespace Physara::Runtime
     public:
         ScreenshotReadbacks();
         ~ScreenshotReadbacks();
+        /// @brief 撤销未取得提交资格的截图写入. Runtime 停止接单及发布后, 在等待任何 worker 前调用.
+        /// @note 已进入提交的写入保留实际结果. worker 由析构收拢.
+        void CancelPendingWrites() noexcept;
         /// @brief 分别统计活动请求, 在途复制和两份字节预算. 空闲端点仍占 staging, 编码时仍保留 CPU 额度.
         [[nodiscard]] Editor::ScreenshotCapacityStatistics Statistics() const noexcept;
 
@@ -121,16 +124,21 @@ namespace Physara::Runtime
             Core::BoundedText reason;
         };
 
+        /// @brief 只登记目标和请求身份, 实际取源和 staging 准入等到 Declare.
         void Accept(Editor::ScreenshotSource source, const std::optional<ViewTarget> &view,
                     const WindowTarget &window) noexcept;
+        /// @brief 撤销仍可取消的请求. 已发复制等票据退休, 已进入文件提交的写入等待实际结果.
         void Cancel(Slot &slot, Editor::ScreenshotPhase state) noexcept;
+        /// @brief 发布一次终态并释放请求额度, 已安全退休的端点可留在槽中复用.
         void Finish(Slot &slot, Editor::ScreenshotResult result) noexcept;
         void Finish(Slot &slot, Editor::ScreenshotPhase state, Core::BoundedText reason = {}) noexcept;
+        /// @brief 取回文件结果并轮询实际复制. Fatal 后保留当前错误供 Runtime 在继续准备前读取.
         void Poll(Platform::DeviceHost &host) noexcept;
 
         /// @brief 取已退休的匹配端点或在截图额度内创建新端点. false 且无正文表示暂时忙.
         [[nodiscard]] bool PrepareEndpoint(Platform::DeviceHost &host, Slot &slot, RHI::Format format,
             Renderer::ViewExtent extent, std::size_t bytes, std::optional<Core::BoundedText> &error);
+        /// @brief 将完成且仍有效的读回复制为自持像素. 解除映射并检查成功后才排入编码队列.
         void CopyToJob(Platform::DeviceHost &host, Slot &slot) noexcept;
 
         std::array<Slot, Capacity> m_Slots;

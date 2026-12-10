@@ -33,14 +33,15 @@ namespace Physara::RHI::OpenGL
     }
 
     void OpenGLDevice::Report(const char *operation, const char *reason, const char *resource, GLenum nativeError,
-                              std::source_location location) const noexcept
+                              std::source_location location, MessageSeverity severity) const noexcept
     {
         char message[1024]{};
         std::snprintf(message, sizeof(message), "OpenGL.%s: %s; resource=%s; native=0x%x [%s:%u]", operation, reason,
                       resource ? resource : "<none>", nativeError, location.file_name(), location.line());
-        m_Desc.messageCallback->Message(MessageSeverity::Error, message);
+        m_Desc.messageCallback->Message(severity, message);
     }
 
+    // 收尾可放宽 Active 阶段限制, 但仍须在所属线程持有可用的原 context.
     bool OpenGLDevice::RequireContext(const char *operation, bool allowFaulted) const noexcept
     {
         if (std::this_thread::get_id() != m_OwnerThread)
@@ -66,6 +67,7 @@ namespace Physara::RHI::OpenGL
         return true;
     }
 
+    // 设备首码保留到关闭. 本次操作的正文另交给宿主, 让调用方能在自己的诊断区间定位失败.
     void OpenGLDevice::NativeFailure(const char *operation, GLenum error, const char *resource,
                                      std::source_location location) noexcept
     {
@@ -83,7 +85,8 @@ namespace Physara::RHI::OpenGL
         {
             m_NativeUsable = false;
         }
-        Report(operation, "NativeFailure", resource, error, location);
+        // Faulted 设备已拒绝新工作. 即使错误先由异步查询观察到, 宿主也必须停止运行并按真实健康状态收拢.
+        Report(operation, "NativeFailure", resource, error, location, MessageSeverity::Fatal);
     }
 
     bool OpenGLDevice::CheckNative(const char *operation, GLuint object, const char *label,
@@ -371,6 +374,7 @@ namespace Physara::RHI::OpenGL
 
 
 
+    // 只在完整初始化后发布根引用. 失败时交回首个原生码, 未发布的状态由工厂与宿主分别清理.
     DeviceHandle CreateDevice(const DeviceDesc &desc, std::uint32_t *nativeError)
     {
         if (nativeError != nullptr)
@@ -485,6 +489,7 @@ namespace Physara::RHI::OpenGL
         return native ? native->GraphicsCounts() : GraphicsOperationCounts{};
     }
 
+    // 以下入口只读创建设备时的能力快照. 外来设备没有可供本后端使用的格式或维度上限.
     FormatSupport QueryCubeFormatSupport(Device *device, Format format, std::uint32_t &maxEdge) noexcept
     {
         const auto *native = dynamic_cast<const OpenGLDevice *>(device);

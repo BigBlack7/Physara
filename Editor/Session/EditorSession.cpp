@@ -550,15 +550,35 @@ namespace Physara::Editor
         return true;
     }
 
-    // 文件结果可能替换整个 Scene. 先处理该边界, 再让导入按新活动身份决定提交或退役.
-    void EditorSession::AdvanceSceneDocument(Asset::AssetManager &assets, Renderer::View &view)
+    // 提示由工作区持有. 用户选择保存后, 文件操作接管等待状态, 两阶段都只消费一次关闭请求.
+    bool EditorSession::RequestWindowClose(const Renderer::View &view)
+    {
+        auto &state = *m_State;
+        if (state.workspace.HasWindowClose() || (state.documents && state.documents->SavingBeforeWindowClose()))
+        {
+            return false;
+        }
+        const auto document = SceneStatus(view);
+        if (!document || !document->modified)
+        {
+            return true;
+        }
+        state.workspace.RequestWindowClose(document->version);
+        return false;
+    }
+
+    // 文件结果可能替换整个 Scene 或确认退出. 只有继续的轮次才允许实例或物理编辑发布.
+    bool EditorSession::AdvanceSceneDocument(Asset::AssetManager &assets, Renderer::View &view)
     {
         auto &state = *m_State;
         if (state.documents)
         {
             const auto before = state.documents->Active().Id();
             const auto wasFrozen = state.documents->Frozen();
-            state.documents->Advance(assets, view, *state.edits);
+            if (state.documents->Advance(assets, view, *state.edits))
+            {
+                return true;
+            }
             state.ObserveDocumentReplacement(before, wasFrozen);
             const auto frozen = state.documents->Frozen();
             if (state.documents->MainView() == view.Id())
@@ -573,6 +593,7 @@ namespace Physara::Editor
                 state.RetireSelection();
             }
         }
+        return false;
     }
 
     std::optional<ModelAssetPreparation> EditorSession::AcquireModelAssets() noexcept
@@ -591,8 +612,17 @@ namespace Physara::Editor
         return m_State->assetBrowser.TakeReleased();
     }
 
+    void EditorSession::StopSceneFilePublication() noexcept
+    {
+        if (m_State->documents)
+        {
+            m_State->documents->Stop();
+        }
+    }
+
     void EditorSession::ShutdownSceneDocument() noexcept
     {
+        StopSceneFilePublication();
         m_State->modelImport.Retire();
         m_State->assetBrowser.Shutdown();
         m_State->physicalEdits.Reset();
@@ -1251,8 +1281,32 @@ namespace Physara::Editor
                     }
                 }
             }
+            if (workspace.staleWindowClose)
+            {
+                state.fileError.emplace("The active scene changed. Request window close again.");
+            }
+            // 提示先验证控件使用的版本. 此处防止布局之后接受的同批编辑被先前的选择覆盖.
+            // 保存分支只移交跟进意图. 放弃分支直接通知 Runtime, 活动 Scene 仍由会话持有至退出.
+            if (view && workspace.windowClose)
+            {
+                const auto &intent = *workspace.windowClose;
+                const auto current = SceneStatus(*view);
+                if (!current || current->version != intent.version)
+                {
+                    state.fileError.emplace("The active scene changed. Request window close again.");
+                }
+                else if (intent.savePath)
+                {
+                    state.fileError = state.documents->SaveBeforeWindowClose(DraftPath(*intent.savePath), *view,
+                                                                            *state.edits);
+                }
+                else
+                {
+                    frame.closeWindow = true;
+                }
+            }
             // New/Close 可在调用内销毁本帧借用的 Scene. 此处是旧快照的最后使用边界.
-            if (view && (workspace.file || workspace.import || workspace.cancelDocument || workspace.cancelImport))
+            else if (view && (workspace.file || workspace.import || workspace.cancelDocument || workspace.cancelImport))
             {
                 try
                 {
@@ -1273,7 +1327,7 @@ namespace Physara::Editor
         {
             frame.hostRequest = Platform::SetCursorMode{Platform::CursorMode::Normal};
         }
-        // Inspector 按布局时的比例核对准备. 编辑意图可能改变比例或显隐, 所以在此独立于相机输入捕获重算请求.
+        // 文件动作可能已替换 Scene, 此后从会话重取活动对象. 视口范围用本轮编辑后的比例和显隐重算.
         if (view && history.Snapshot().viewportVisible)
         {
             state.viewportRequest = state.viewport.Request(state.viewportLayout, input.window, view->Settings());

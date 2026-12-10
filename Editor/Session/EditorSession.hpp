@@ -25,11 +25,13 @@ namespace Physara::Editor
     struct FrameStatistics;
 
     /// @brief 一次 Advance 的值结果. 暂停轮次也可以请求归还光标.
+    /// closeWindow 优先于 hasDrawData 和其余请求. 确认退出的批次可能已经封存 UI, 不再用于录制.
     struct EditorFrame
     {
         std::optional<bool> screenTiming; ///< 统计面板的采集请求, 由宿主在同一轮消费.
         DiagnosticsDemand diagnostics; ///< 本次布局的值请求. 即使未取得帧槽, 也可更新日志等 CPU 展示.
         bool hasDrawData = false; ///< 本轮是否封存了新帧, 暂停期间为 false.
+        bool closeWindow = false; ///< 本轮已确认退出. Runtime 归还尚未录制的呈现取得并停止推进.
         /// @brief 请求相对捕获或归还. 只有归还成功后在等待或轮询前通知会话.
         std::optional<Platform::HostRequest> hostRequest;
         std::optional<Platform::SetWindowTitle> titleRequest; ///< 本轮确认的标题, 消费前保有正文.
@@ -81,7 +83,7 @@ namespace Physara::Editor
         [[nodiscard]] std::optional<Core::BoundedText>
             AttachSceneDocument(std::filesystem::path root, std::unique_ptr<Scene::Scene> scene,
                                 const Renderer::View &view);
-        /// @brief 返回活动 Scene 的只读借用, 成功 New/Open 或会话销毁后失效; 未接入时为空.
+        /// @brief 返回活动 Scene 的只读借用. New, Open 或 Close Scene 成功及会话销毁后失效, 未接入时为空.
         [[nodiscard]] const Scene::Scene *ActiveScene() const noexcept;
         /// @brief 结束本次活动文档的变更分发, 后续事务从当前内容代开始累积.
         /// @pre Runtime 已将同一活动 Scene 的变更转给全部槽, 包括尚未取得的槽.
@@ -123,9 +125,15 @@ namespace Physara::Editor
         [[nodiscard]] const SceneImportStatus &ImportStatus() const noexcept;
         /// @brief 取消匹配的实例意图, 其它消费者可继续使用共享解码结果.
         [[nodiscard]] bool CancelModelImport(std::uint64_t operation) noexcept;
+        /// @brief 解释原生关闭意图. 干净文档可立即退出, 未保存文档等待工作区决策.
+        /// @pre 已接入文档时传入其主 View. Runtime 在推进当轮文件结果及 UI 之前调用.
+        /// @return false 时宿主应清除原生关闭标记并继续运行; 重复关闭保留已提示或正在保存的决定.
+        /// 后续放弃由 EditorFrame::closeWindow 交回, 保存后退出由 AdvanceSceneDocument 交回.
+        [[nodiscard]] bool RequestWindowClose(const Renderer::View &view);
         /// @brief 在资产发布后推进文档, 模型实例和待应用的纹理或环境来源, 窗口暂停时也可调用.
         /// @note 先处理文档替换与冻结, 再将仍属于活动 Scene 的候选交给共享编辑历史. 活动手势期间等待.
-        void AdvanceSceneDocument(Asset::AssetManager &assets, Renderer::View &view);
+        /// @return 仅当窗口等待的保存成功且文档仍为捕获版本时返回 true. Runtime 应在取得帧槽前退出.
+        bool AdvanceSceneDocument(Asset::AssetManager &assets, Renderer::View &view);
         /// @brief 将模型候选借给持有安全槽的 Runtime. 候选退出后由 TakeReleasedModelAssets 交回原请求.
         [[nodiscard]] std::optional<ModelAssetPreparation> AcquireModelAssets() noexcept;
         /// @brief 发布匹配请求的完整接受或本轮等待/失败原因.
@@ -133,7 +141,9 @@ namespace Physara::Editor
                                Core::BoundedText detail = {}) noexcept;
         /// @brief 提交、取消或计划变化后, 在下一次正常准备之前转交退休动作.
         [[nodiscard]] std::optional<ReleasedModelPreparation> TakeReleasedModelAssets() noexcept;
-        /// @brief 所有退出路径在销毁发布目标前收拢后台文件任务.
+        /// @brief 停止文档操作和结果发布, 撤销未取得提交资格的写入. 须在等待其它作业前调用.
+        void StopSceneFilePublication() noexcept;
+        /// @brief 停止并等待文档 worker, 同时退役会话对模型和交互的请求.
         void ShutdownSceneDocument() noexcept;
         /// @brief 正常退出时提交本机工作区停靠设置. 失败不影响场景文档或 Runtime 的退出结果.
         [[nodiscard]] std::optional<Core::BoundedText> SaveWorkspaceLayout() const noexcept;
@@ -147,7 +157,7 @@ namespace Physara::Editor
         /// @param window 可借用活动宿主的窗口设置, 供本轮菜单生成请求和显示回执.
         /// @param statistics 仅在本次布局借用. 宿主轮次, 已接受场景, 异步区间和图明细各有自己的身份.
         /// @param screenshots 借用本轮之前的截图状态, 返回值仅发布菜单意图.
-        /// @return 当前 CPU 帧状态, 本轮离屏及独立宿主请求. 暂停时 hasDrawData 为 false.
+        /// @return 当前 CPU 帧状态, 本轮离屏及独立宿主请求. 暂停时保留待显示的关闭提示, hasDrawData 为 false.
         /// @note 进入下一次 Advance 即结束前一轮封存数据的借用, 并取消未确认的离屏准备值.
         [[nodiscard]] EditorFrame Advance(const Platform::HostFrameInput &input, Renderer::View *view = nullptr,
             const Platform::WindowSettings *window = nullptr, Asset::AssetManager *assets = nullptr,

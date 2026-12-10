@@ -5,7 +5,7 @@
 <a id="dev-d16"></a>
 ## D16 · 完成编辑、持久化、读回与诊断闭环
 
-**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。[D16-T06](#d16-t06) 已验收并归档，当前工作包 [D16-T07](#d16-t07) 待 OpenSpec 提案。
+**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。[D16-T07](#d16-t07) 于 2026-12-11 验收并归档，[D16 阶段出口](#d16-exit) 已通过。
 
 **阶段目标：** 在已接入的编辑器基础上补齐日常创作/调试流程，闭合资产变更、场景保存、GPU 结果消费和资源卸载。
 
@@ -96,22 +96,28 @@
 
 **职责位置：** Editor、Engine/Asset、Renderer、Platform。**前置：** [D16-T01](#d16-t01)、[D16-T02](#d16-t02)、[D16-T03](#d16-t03)、[D16-T04](#d16-t04)、[D16-T05](#d16-t05)、[D16-T06](#d16-t06)。**架构依据：** [12.1](../Architecture.md#tests)、[11.5](../Architecture.md#shutdown)、[12.4](../Architecture.md#feature-closure)。
 
-- [ ] 固定打开、导航、编辑材质/灯/静态物体、切路径/效果、拾取、截图、保存和重开的用户操作序列。
-- [ ] 在加载/重载/查询在途时关闭，先停止接单再取消/join，再完成 GPU/Editor/Renderer/Device/context 的逆依赖释放。
-- [ ] 测试未保存关闭取消、部分初始化、主图/fallback 与 fence 创建/查询失败；分别覆盖可用 context 上 Fatal 的 GPU 收拢和真实设备失效退出，检查引用/原生对象/线程均退出。
+- [x] 固定打开、导航、编辑材质/灯/静态物体、切路径/效果、拾取、截图、保存和重开的用户操作序列。
+- [x] 在加载/重载/查询在途时关闭，先停止接单再取消/join，再完成 GPU/Editor/Renderer/Device/context 的逆依赖释放。
+- [x] 测试未保存关闭取消、部分初始化、主图/fallback 与 fence 创建/查询失败；分别覆盖可用 context 上 Fatal 的 GPU 收拢和真实设备失效退出，检查引用/原生对象/线程均退出。
 
 **完成条件：** 完整编辑器是渲染器的可用前端，失败与关闭路径与正常功能同样闭环。
 
-**状态** 待 OpenSpec 提案。
+**状态** 2026-12-11 已验收并归档。 [Change 归档](../../openspec/changes/archive/2026-12-11-verify-editor-workflow-and-shutdown/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-11-verify-editor-workflow-and-shutdown/tasks.md#a-final-verify) · [签收问题单](../../openspec/changes/archive/2026-12-11-verify-editor-workflow-and-shutdown/review-signed.md)
 
-**D16 阶段出口：** 可以完成打开→编辑→撤销→保存→重开；重导入与拾取/截图均异步且抗失效，面板隐藏成本和统计预算可测。
+<a id="d16-exit"></a>
+
+**D16 阶段出口** 2026-12-11 通过。已验收打开、编辑、撤销、保存与重开，兼容重导入与异步拾取、截图的发布和失效，以及诊断面板隐藏成本与统计预算。 [阶段出口证据](../../openspec/changes/archive/2026-12-11-verify-editor-workflow-and-shutdown/tasks.md#a-final-verify)
 
 <a id="dev-d17"></a>
 ## D17 · 完成 OpenGL 基线验收与可复用性能基准
 
-**性质：** 基线。**入口：** [D16](#dev-d16) 的阶段出口通过。
+**性质：** 基线。**入口：** [D16 阶段出口](#d16-exit) 已于 2026-12-11 通过。
 
 **阶段目标：** 对已逐步验证的系统执行整体交付验收，确认支持矩阵、可重建运行包、质量与资源预算。
+
+<a id="d17-development-tier"></a>
+
+**A 开发档位建议 M（GPT-6.2 Astra，high）。** T01 的实际能力矩阵约束 T02 的同入口采样和 T04 的连续运行验收。T03 的画质与成本比较需要沿同一渲染链核对，T05 又依赖 T01 与 T04 的结果来冻结运行包输入和支持范围。实际调度由维护者确定。 [开发档位](AgentModels.md#development-tier) · [能力合同](../Architecture.md#capabilities) · [运行时测量](../Architecture.md#benchmark)
 
 <a id="d17-t01"></a>
 ### D17-T01 · 审计全模块合同与 native conformance
@@ -123,6 +129,8 @@
 - [ ] 核对所有 profile、格式、绑定 limits、三路径和 None/FXAA/TAA，未支持项保持明确能力结果。
 
 **完成条件：** 交付能力与真实证据一致，未解决关键正确性/寿命问题不被性能工作掩盖。
+
+**状态** 待提案。
 
 <a id="d17-t02"></a>
 ### D17-T02 · 完成同一 Runtime 的性能采样流程

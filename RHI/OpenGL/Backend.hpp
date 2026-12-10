@@ -161,13 +161,17 @@ namespace Physara::RHI::OpenGL
         [[nodiscard]] bool CheckNative(const char *operation, GLuint object = 0, const char *label = nullptr,
                                        std::source_location location = std::source_location::current()) noexcept;
         /// @brief 以固定栈缓冲组合操作, 资源与原生错误, 同步交给借用的消息回调.
+        /// @param severity 默认 Error 用于操作拒绝. 已锁存停止的故障用 Fatal 通知宿主, context 健康另行判断.
+        /// @note 本函数只转发诊断. 调用者在回调前更新设备阶段及相关完成状态.
         void Report(const char *operation, const char *reason, const char *resource = nullptr,
                     GLenum nativeError = GL_NO_ERROR,
-                    std::source_location location = std::source_location::current()) const noexcept;
+                    std::source_location location = std::source_location::current(),
+                    MessageSeverity severity = MessageSeverity::Error) const noexcept;
         /// @brief 未发布分配可在所属 context 回滚; 已发布对象仅入删除 FIFO, 不等待 GPU.
         void ReleaseAllocation(std::unique_ptr<NativeDeletion> record, bool published) noexcept;
         /// @brief 只读查询指定格式/target 的能力, 非法或未映射项返回零能力, 不调用 GL.
         [[nodiscard]] const FormatCaps &GetFormatCaps(Format format, TextureDimension dimension) const noexcept;
+        /// @brief 按实际纹理目标收窄清除, 上传和复制等操作的可用范围.
         [[nodiscard]] TransferFormatSupport GetTransferFormatSupport(Format format, TextureDimension dimension)
             const noexcept;
         [[nodiscard]] const DeviceCaps &GetCaps() const noexcept
@@ -190,6 +194,8 @@ namespace Physara::RHI::OpenGL
         bool BindTextureMemory(Texture *texture, Heap *heap, uint64_t offset) override;
         TextureHandle CreateHandleForNativeTexture(ObjectType objectType, Object texture,
                                                    const TextureDesc &desc) override;
+        /// @brief 建立固定 CPU 访问方向的 staging. Map 借用指定区域和实际行距, 成功后须配对 Unmap.
+        /// 仍由物理包占用的存储不能映射. 读回还须由已接受复制的真实退休结果授予读取资格.
         StagingTextureHandle CreateStagingTexture(const TextureDesc &d, CpuAccessMode cpuAccess) override;
         void *MapStagingTexture(StagingTexture *tex, const TextureSlice &slice, CpuAccessMode cpuAccess,
                                 size_t *outRowPitch) override;
@@ -223,6 +229,7 @@ namespace Physara::RHI::OpenGL
         /// @brief 捕获 Graphics 最后已接受 ID; 非零旧快照须先 Reset, 拒绝时保留原快照.
         void SetEventQuery(EventQuery *query, CommandQueue queue) override;
         /// @brief 非阻塞观察捕获前缀. 零快照表示没有需观察的已接受提交.
+        /// @return false 须结合同次诊断区分等待和失败. 丢失完成证明会通知宿主停止, 不推进未完成的票据.
         /// @note 观察可退休已完成的包. wrapper 的原生删除 FIFO 由 RunGarbageCollection 或关闭处理.
         bool PollEventQuery(EventQuery *query) override;
         /// @brief 只等捕获前缀, 共用单次五秒期限; 超时诊断后保留身份/未完成引用.
@@ -269,10 +276,14 @@ namespace Physara::RHI::OpenGL
         MemoryRequirements GetAccelStructMemoryRequirements(RT::AccelStruct *as) override;
         RT::Cluster::OperationSizeInfo GetClusterOperationSizeInfo(const RT::Cluster::OperationParams &params) override;
         bool BindAccelStructMemory(RT::AccelStruct *as, Heap *heap, uint64_t offset) override;
+        /// @brief 创建逻辑列表, 每次 Open 独占一个物理包. 逻辑列表释放后, 已发访问仍由设备收拢.
         CommandListHandle CreateCommandList(const CommandListParameters &params = CommandListParameters()) override;
+        /// @brief 接受已闭合的即时列表. 非零票据覆盖同批所有包, 完成需另行观察.
+        /// @return 空批次或失败返回零. fence 或 flush 失败时, 零票据不能用作释放已发访问的依据.
         uint64_t ExecuteCommandLists(CommandList *const *pCommandLists, size_t numCommandLists,
                                      CommandQueue executionQueue = CommandQueue::Graphics) override;
         void QueueWaitForCommandList(CommandQueue waitQueue, CommandQueue executionQueue, uint64_t instance) override;
+        /// @brief 用临时 fence 有限等待当前命令流. 超时保留未完成工作, 不替代退出时的设备收拢.
         bool WaitForIdle() override;
         CommandListLifetimeTrackerHandle CreateCommandListLifetimeTracker(CommandQueue executionQueue) override;
         /// @brief 零超时收集已完成的工作, 并在 owning context 排空已交接的原生删除节点.
@@ -348,6 +359,9 @@ namespace Physara::RHI::OpenGL
         [[nodiscard]] bool WaitSync(GLsync sync, std::chrono::steady_clock::time_point deadline);
         /// @brief 同时检查 GL 错误和 sync 的实际有效性, 零 fence 不表示完成.
         [[nodiscard]] bool CheckCompletionFence(GLsync sync, const char *operation) noexcept;
+        /// @brief GL 未提供可靠完成证明且没有错误码时锁存停止. 原生 context 健康仍由 loss/reset 事实决定.
+        void FailCompletion(const char *operation, const char *reason,
+                            std::source_location location = std::source_location::current()) noexcept;
         /// @brief 优先使用本包尾部, 再借同容量的空闲 chunk 或新建映射, 按设备总额度准入.
         /// @param requiredAlignment 消费命令对区段起点的额外字节对齐, push 写取 UBO 的对齐值.
         [[nodiscard]] bool AllocateUpload(UploadWorkPacket &packet, std::size_t size, UploadSlice &slice,

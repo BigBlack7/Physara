@@ -18,6 +18,7 @@ namespace Physara::Runtime
         return {m_Slots.size(), static_cast<std::size_t>(inFlight), m_Skipped, m_Failed};
     }
 
+    // 空指针表示所有槽都在途. 空闲槽首次使用时成对建立单像素存储与观察者, 失败不留下半个端点.
     std::variant<PickReadbacks::Slot *, Core::BoundedText> PickReadbacks::Prepare(Platform::DeviceHost &host)
     {
         const auto found = std::ranges::find(m_Slots, std::uint64_t{}, &Slot::ticket);
@@ -77,6 +78,7 @@ namespace Physara::Runtime
         static_cast<void>(log.Write(Core::Severity::Error, "Viewport pick copy has no accepted result"));
     }
 
+    // 逐槽观察原票据. 普通失败只撤销该请求, Fatal 后跳过其余槽, 由 Runtime 读取触发停止的正文.
     void PickReadbacks::Poll(Platform::DeviceHost &host, Editor::EditorSession &editor, const Renderer::View &view,
         Core::Diagnostics &log) noexcept
     {
@@ -87,7 +89,8 @@ namespace Physara::Runtime
             {
                 continue;
             }
-            const auto errors = host.CaptureRhiErrors();
+            // 错误和 Pending 都可能返回 false. 先核对本次诊断, 只有无错的 Pending 能保留观察资格.
+            const auto errors = host.BeginFrameGraphicsDiagnostics();
             const bool ready = device.PollEventQuery(slot.event);
             if (!errors.IsClear())
             {

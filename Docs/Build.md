@@ -133,7 +133,7 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 
 普通帧取消会继续处理输入和资源退休; 已开始执行的失败不再追加安全图, 不复制或交换无效颜色. 可合法提交的失败前缀按真实票据保活, 对应窗口目标在完成后换代, 后续安全帧可继续. Fatal、无法关闭或可靠提交/观察的工作以及末端复制失败转受控退出. 可恢复帧错误本身不使正常关闭返回 1. [失败与恢复合同](../openspec/changes/archive/2026-11-15-handle-frame-graph-failures/proposal.md)
 
-槽全忙时继续处理输入和有限事件等待. 最小化或 framebuffer 为零时清理交互并暂停新帧. 关闭请求和达到计数上限的 poll 在生成下一份 UI 数据前进入退出, 最后一次 GPU 使用按设备的完成与关闭协议收拢. [阶段计划](Developments/D03-D05-FramePipeline.md#d04-t04)
+槽全忙时继续处理输入和有限事件等待. 最小化或 framebuffer 为零时清理交互并暂停新帧. 达到 poll 上限或收到已确认的窗口关闭后停止新录制, 最后一次 GPU 使用按设备的完成与关闭协议收拢. [阶段计划](Developments/D03-D05-FramePipeline.md#d04-t04)
 
 - 将 glTF/GLB 及其依赖放在实际 exe 同级的 `Assets/Models`, 并建立用于保存的 `Assets/Scenes` 目录. 选择 `File > Import Model`, 输入如 `Assets/Models/Example/Example.gltf` 的项目相对路径. 可选字段指定文件内的 scene 下标. `Scene status` 显示导入进度、已实例化状态、支持说明及取消入口. 视口的 Pending 和有效画面另外确认 GPU 工作.
 - 在 `View > Assets` 打开资产面板，按路径或类型筛选模型、纹理和环境。选中来源后可加载、实例化或卸载。卸载会归还登记容量，场景已固定的资产随原实例继续可用。已加载的可见项可显示缩略图。
@@ -144,6 +144,7 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 - 在 `Direct Lighting` 或 `Physical Lighting` 的正常主视口单击可选择静态实体, 结果在 GPU 完成后的编辑轮次进入 `Hierarchy` 与 `Inspector`. 普通 alpha BLEND 可点击穿透, 写入场景深度的透射入口可选, 可见灯和相机图标优先. 点击背景清空选择. 启动默认的 `Base Color` 属于材质诊断, 可在视口预览菜单切换到受光画面.
 - 在 `File > Capture Screenshot` 选择 `SceneHDR (.exr)`、`ViewOutput (.png)` 或 `FrameOutput with UI (.png)`。SceneHDR 导出有效渲染矩形内的场景线性 RGB，取截图当帧场景合成色并去除预曝光。ViewOutput 保存干净视口画布和留边。前两项需要普通受光输出，视口显示测试图或阴影诊断时可用 FrameOutput 保存含该画面和实际 UI 的窗口客户区。菜单显示在途请求、取消入口、保存路径和失败原因，成功文件写入 `%LOCALAPPDATA%\Physara\Screenshots\`。 [截图工作包](Developments/D16-D17-EditorAndDelivery.md#d16-t05)
 - `File` 提供 `New Scene`、`Open Scene`、`Save Scene`、`Save Scene As` 和 `Close Scene`。新建、打开、保存和另存的快捷键依次为 Ctrl+N、Ctrl+O、Ctrl+S 和 Ctrl+Shift+S。打开或另存时输入如 `Assets/Scenes/Example.scene.json` 的项目相对路径。新文档第一次保存会询问目标。新建、打开或关闭有未保存修改的场景时，可保存后继续、放弃或取消。关闭成功后回到空白未命名场景，当前布局仍可用。`Scene status` 显示当前路径、文件进度和失败原因。
+- 点击主窗口关闭按钮时，有未保存修改会显示 `Save and Close`、`Discard` 和 `Cancel`。提示期间文档版本更新时，请重新确认。保存当前版本成功后退出，首次保存时填写场景路径。取消保留会话和编辑，保存失败或保存期间又有修改时可在 `Scene status` 查看结果并重试。 [窗口关闭合同](Architecture.md#shutdown)
 - 正常退出时，已建立的主窗口停靠布局保存到 `%LOCALAPPDATA%\Physara\imgui.ini`，下次启动在首个工作区帧恢复。布局缺失、读取失败或面板没有可用的布局记录时，相关面板使用默认停靠。布局写入失败时保留已有设置。新会话的选择、撤销历史和场景从空状态开始，可经 `File > Open Scene` 继续编辑已保存的场景。
 - 保存报告固定模型源冲突时，在 `Scene status` 使用 `Show conflicting model in Assets` 定位项目路径和源 scene。完成组级处置后重试保存。
 - 在 `View Settings` 选择导航或场景相机, 调整 `Preview` 与 `Render scale` (0.50x 至 1.00x). `Requested` 显示请求比例, `Effective` 显示最后确认的比例与显示画布像素尺寸. 在有效导航图像内按住右键用鼠标和 WASD/QE 飞行, Alt+左键环绕, 中键平移. 按 Esc 可取消尚未结束的手势. 如需同时看图与参数, 将 `Viewport` 和 `View Settings` 停靠在不同区域.
