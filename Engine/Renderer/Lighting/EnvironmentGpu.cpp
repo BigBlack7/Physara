@@ -94,6 +94,10 @@ namespace Physara::Renderer::Detail
             uploads.ReserveWrites(bytes, 1);
             auto entry = CreateEnvironmentTexture(device, {.width = DfgEdge, .height = DfgEdge, .format = RHI::Format::RGBA16_FLOAT, .debugName = "Shared core DFG", .initialState = TextureBoundary, .keepInitialState = true}, bytes);
             uploads.environmentTextures.push_back({entry, {}, data});
+            if (device.dfgTexture)
+            {
+                device.dfgTexture->MarkRetiring();
+            }
             device.dfgTexture = std::move(entry);
         }
         device.Use(*device.dfgTexture);
@@ -133,6 +137,11 @@ namespace Physara::Renderer::Detail
             .mipLevels = mips, .format = RHI::Format::RGBA32_FLOAT, .dimension = RHI::TextureDimension::TextureCube,
             .debugName = name, .initialState = TextureBoundary, .keepInitialState = true}, bytes);
         uploads.environmentTextures.push_back({entry, data, {}, role});
+        // 先让新代取得完整的上传来源. 替换同键旧代时, 仍在使用它的帧继续持有存储和额度.
+        if (const auto previous = device.environmentTextures.find({key, role}); previous != device.environmentTextures.end())
+        {
+            previous->second.texture->MarkRetiring();
+        }
         return device.environmentTextures.insert_or_assign({key, role}, ResidentEnvironment{entry, data->sh})
             .first->second;
     }

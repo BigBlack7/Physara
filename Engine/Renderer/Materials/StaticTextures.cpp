@@ -163,6 +163,11 @@ namespace Physara::Renderer::Detail
         auto texture = PrepareImage(device, uploads, image.width, image.height, std::as_bytes(image.Pixels()),
                                     std::get<3>(key) == Asset::ImageDomain::Srgb, std::get<4>(key),
                                     std::move(reusable));
+        // 准备可能淘汰旧缓存项. 重新查找实际被替换且仍由引用保活的旧代.
+        if (const auto previous = device.textures.find(key); previous != device.textures.end() && previous->second != texture)
+        {
+            previous->second->MarkRetiring();
+        }
         device.textures.insert_or_assign(key, texture);
         return texture;
     }
@@ -173,8 +178,14 @@ namespace Physara::Renderer::Detail
         {
             constexpr std::array white{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
             auto reusable = device.white && !device.white->uploadRecorded ? device.white : nullptr;
-            device.white = PrepareImage(device, uploads, 1, 1, white, false, false, std::move(reusable),
+            auto texture = PrepareImage(device, uploads, 1, 1, white, false, false, std::move(reusable),
                                         ResidentStorage::CoverageWhite);
+            // 未录制的白图可原地补传. 只有另建存储时, 被替换的旧代才转入待退休账目.
+            if (device.white && device.white != texture)
+            {
+                device.white->MarkRetiring();
+            }
+            device.white = std::move(texture);
             return device.white;
         }
         device.Use(*device.white);

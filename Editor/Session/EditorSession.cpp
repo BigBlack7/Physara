@@ -814,7 +814,7 @@ namespace Physara::Editor
             const bool popupBefore = ImGui::IsPopupOpen(nullptr, allPopups);
             // 保留布局前的占用, 防止文本或弹窗在本帧释放后, 同批按键又触发领域快捷键.
             const bool keyboardBefore = popupBefore || ImGui::IsAnyItemActive() || ImGui::GetIO().WantTextInput;
-            workspace = state.workspace.Draw(snapshot, state.viewport);
+            workspace = state.workspace.Draw(snapshot, state.viewport, input.window);
             claims.blockingPopup = popupBefore || ImGui::IsPopupOpen(nullptr, allPopups);
             const bool active = ImGui::IsAnyItemActive();
             claims.uiKeyboard = keyboardBefore || active || ImGui::GetIO().WantTextInput;
@@ -836,6 +836,8 @@ namespace Physara::Editor
             state.surfacePreviewImage = workspace.surfacePreviewImage;
             frame.surfacePreview = workspace.surfacePreview;
             frame.screenTiming = workspace.screenTiming;
+            // 此处只交回本轮需求. Runtime 在 Advance 返回后才能替换布局刚刚借用的日志和图明细.
+            frame.diagnostics = workspace.diagnostics;
             frame.hasDrawData = state.drawData != nullptr;
             if (state.drawData)
             {
@@ -1271,7 +1273,7 @@ namespace Physara::Editor
         {
             frame.hostRequest = Platform::SetCursorMode{Platform::CursorMode::Normal};
         }
-        // 使用当轮最终比例及显隐生成像素请求, 与是否正在捕获相机输入分开处理.
+        // Inspector 按布局时的比例核对准备. 编辑意图可能改变比例或显隐, 所以在此独立于相机输入捕获重算请求.
         if (view && history.Snapshot().viewportVisible)
         {
             state.viewportRequest = state.viewport.Request(state.viewportLayout, input.window, view->Settings());
@@ -1436,6 +1438,14 @@ namespace Physara::Editor
         }
         const auto *color = outputs.Color();
         const auto &layout = state.viewportLayout;
+        if (surface.reason.empty() && state.surfacePreviewImage.list)
+        {
+            // 图像拟合等早退可能只给出枚举. 确认视口有实际像素读者后才解释该状态, 避免关窗后沿用旧原因.
+            const auto reason = outputs.UnavailableReason();
+            surface.reason = reason != Renderer::ViewSettingReason::None && state.viewportRequest &&
+                HasViewportSample(extentPixels) ? Detail::ViewStatus(reason) :
+                "Surface preview requires a matching visible scene viewport";
+        }
         if (!color || mode != UiFrameMode::Normal)
         {
             // 占位与只读旧颜色都没有本轮图像输入资格.
@@ -1444,6 +1454,7 @@ namespace Physara::Editor
         if (mode == UiFrameMode::SafeUi)
         {
             // 旧输出可以沿用旧布局. 除本会话的 View 和颜色角色外, 池对象还须有可接入的录制状态.
+            // 预览只带入本次候选的占位原因. 旧颜色没有可供本图重新采样的预览子资源.
             if (!outputs.IsRetained() || (color &&
                 (color->view != state.viewport.Id() ||
                  color->role != Renderer::ViewOutputRole::DisplayColor || !color->HasReadableColor())))
@@ -1452,7 +1463,7 @@ namespace Physara::Editor
             }
             return state.renderer->Prepare(*state.drawData, extentPixels, arena, outputs, layout.image,
                                            state.displayStatus, mode,
-                                           state.surfacePreviewImage, {{}, "Surface preview unavailable in safe UI"});
+                                           state.surfacePreviewImage, {.reason = surface.reason});
         }
         if (outputs.IsRetained() || (color &&
             (!state.viewportRequest || !state.preparedViewport || color->view != state.viewportRequest->view ||
@@ -1463,7 +1474,7 @@ namespace Physara::Editor
             state.imageInput.reset();
             return state.renderer->Prepare(*state.drawData, extentPixels, arena, {}, layout.image,
                                            state.displayStatus, mode,
-                                           state.surfacePreviewImage, {});
+                                           state.surfacePreviewImage, {.reason = surface.reason});
         }
         auto *gizmo = color && color->scene ? state.gizmo.Geometry(*color->scene, color->layout, state.selection) : nullptr;
         return state.renderer->Prepare(*state.drawData, extentPixels, arena, outputs, layout.image,

@@ -60,6 +60,20 @@ namespace Physara::Runtime
         return result;
     }
 
+    Editor::ScreenshotCapacityStatistics ScreenshotReadbacks::Statistics() const noexcept
+    {
+        Editor::ScreenshotCapacityStatistics result{.requests = {m_Slots.size(), 0, m_Deferred, m_Failed},
+                                                       .byteBudget = TotalLimit};
+        for (const auto &slot : m_Slots)
+        {
+            result.requests.inFlight += slot.activity.id != 0;
+            result.gpuInFlight += slot.image.submission != 0;
+            result.stagingBytes += slot.endpoint.bytes;
+            result.rawBytes += slot.rawBytes;
+        }
+        return result;
+    }
+
     /// @brief 只在有主 View 截图消费者时复算共同的栅格合同, 无需场景提取或帧槽.
     static std::optional<Renderer::ViewLayouts> CurrentLayouts(const Scene::Scene &scene,
         const Renderer::View &view, const Renderer::ViewportRequest &area) noexcept
@@ -187,6 +201,7 @@ namespace Physara::Runtime
     void ScreenshotReadbacks::Finish(Slot &slot, Editor::ScreenshotResult result) noexcept
     {
         assert(result.activity.id == slot.activity.id);
+        m_Failed += result.activity.phase == ScreenshotPhase::Failed;
         m_RecentCount = std::min(m_Recent.size(), m_RecentCount + 1);
         std::move_backward(m_Recent.begin(), m_Recent.begin() + m_RecentCount - 1,
                            m_Recent.begin() + m_RecentCount);
@@ -428,6 +443,8 @@ namespace Physara::Runtime
                 return error;
             }
             // 暂忙只跳过这笔. 保留身份和端点寿命, 继续核对后面的合格请求.
+            // 按实际遇到额度不足的尝试计数. 同一请求在重建候选时仍可能再次等待.
+            ++m_Deferred;
             copy.slot.reset();
         }
         return {};

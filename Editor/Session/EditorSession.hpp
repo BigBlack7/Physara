@@ -16,6 +16,7 @@
 #include <Renderer/Picking.hpp>
 
 #include "UiFrame.hpp"
+#include "Diagnostics.hpp"
 #include "SceneDocumentTypes.hpp"
 #include "ScreenshotTypes.hpp"
 
@@ -27,6 +28,7 @@ namespace Physara::Editor
     struct EditorFrame
     {
         std::optional<bool> screenTiming; ///< 统计面板的采集请求, 由宿主在同一轮消费.
+        DiagnosticsDemand diagnostics; ///< 本次布局的值请求. 即使未取得帧槽, 也可更新日志等 CPU 展示.
         bool hasDrawData = false; ///< 本轮是否封存了新帧, 暂停期间为 false.
         /// @brief 请求相对捕获或归还. 只有归还成功后在等待或轮询前通知会话.
         std::optional<Platform::HostRequest> hostRequest;
@@ -143,7 +145,7 @@ namespace Physara::Editor
         /// 缺省或身份失配时仍可封存 UI, 可见视口由合成器显示占位.
         /// @param assets 供本轮模型和物理资源路径请求使用. 已准入的结果由 AdvanceSceneDocument 推进.
         /// @param window 可借用活动宿主的窗口设置, 供本轮菜单生成请求和显示回执.
-        /// @param statistics 本次布局借用的最近正常场景统计和最近就绪的 GPU 区间. 两者各自带提交身份.
+        /// @param statistics 仅在本次布局借用. 宿主轮次, 已接受场景, 异步区间和图明细各有自己的身份.
         /// @param screenshots 借用本轮之前的截图状态, 返回值仅发布菜单意图.
         /// @return 当前 CPU 帧状态, 本轮离屏及独立宿主请求. 暂停时 hasDrawData 为 false.
         /// @note 进入下一次 Advance 即结束前一轮封存数据的借用, 并取消未确认的离屏准备值.

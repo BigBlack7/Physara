@@ -813,7 +813,17 @@ namespace Physara::Editor::Detail
                     image.PushClipRect({clip.x, clip.y}, {clip.z, clip.w});
                     image.AddImage(ImTextureRef(surfaceImage.token), surfaceImage.origin, fitted->end);
                     image.PopClipRect();
-                    if (surface.level)
+                    if (surface.typed)
+                    {
+                        // 使用本候选的转换尺寸和 View 颜色代. 此时尚无提交票据, 历史票据由工作区另行展示.
+                        const auto &typed = *surface.typed;
+                        char text[128];
+                        std::snprintf(text, sizeof(text), "%u x %u -> %u x %u / source rev %llu / View frame %llu",
+                            typed.source.width, typed.source.height, typed.output.width, typed.output.height,
+                            typed.revision, static_cast<unsigned long long>(bindings.output->generation));
+                        surfaceImage.DrawLabel(image, clip, text, true);
+                    }
+                    else if (surface.level)
                     {
                         // 预览的尺寸与 View 帧号随图像进入同一 UI 候选. 未交付图像时不绘制此标签.
                         const auto &level = *surface.level;

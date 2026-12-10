@@ -71,6 +71,7 @@ namespace Physara::Editor::Detail
         return ready(assets.Status(id));
     }
 
+    /// @brief 从三类固定版本提取同一缓存键字段. 尚无可用版本时返回零代, 本轮不派发作业.
     [[nodiscard]] static Asset::ContentRevision Revision(const ThumbnailSource &source) noexcept
     {
         return std::visit([](const auto &record) { return record ? record->revision : Asset::ContentRevision{}; },
@@ -226,6 +227,11 @@ namespace Physara::Editor::Detail
 
     AssetThumbnails::AssetThumbnails() : m_State(std::make_unique<State>()) {}
     AssetThumbnails::~AssetThumbnails() = default;
+
+    AssetThumbnails::Budget AssetThumbnails::Statistics() const noexcept
+    {
+        return {m_State->cache.size(), ThumbnailEntries, m_State->pending.size(), ThumbnailJobs, ThumbnailEdge};
+    }
 
     void AssetThumbnails::BeginFrame(UiRenderer *renderer, const Asset::AssetManager *assets) noexcept
     {

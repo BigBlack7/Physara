@@ -36,6 +36,9 @@ namespace Physara::Editor::Detail
         Panel{ActionId::ToggleViewSettings, "View Settings", "View Settings###Physara.ViewSettings", nullptr},
         Panel{ActionId::ToggleStatistics, "Frame Statistics", "Frame Statistics###Physara.FrameStatistics", nullptr},
         Panel{ActionId::ToggleAssets, "Assets", "Assets###Physara.Assets", nullptr},
+        Panel{ActionId::ToggleLog, "Log", "Log###Physara.Log", nullptr},
+        Panel{ActionId::ToggleRenderGraph, "Render Graph", "Render Graph###Physara.RenderGraph", nullptr},
+        Panel{ActionId::ToggleResources, "Resources", "Resources###Physara.Resources", nullptr},
         Panel{ActionId::ToggleViewport, "Viewport", "Viewport###Physara.Viewport", nullptr}};
 
     constexpr auto Control = static_cast<unsigned>(Platform::Modifier::Control);
@@ -105,7 +108,7 @@ namespace Physara::Editor::Detail
     }
 
     /// @brief CPU 阴影准备的状态及额度用语. 其结果可与上一接受场景同时显示.
-    static const char *ShadowStatus(Renderer::ShadowPlanReason reason) noexcept
+    const char *ShadowStatus(Renderer::ShadowPlanReason reason) noexcept
     {
         using enum Renderer::ShadowPlanReason;
         switch (reason)
@@ -164,7 +167,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    static const char *ShadowFilterName(Renderer::ShadowFilter filter) noexcept
+    const char *ShadowFilterName(Renderer::ShadowFilter filter) noexcept
     {
         return filter == Renderer::ShadowFilter::Hard ? "Hard" : "PCF 3x3";
     }
@@ -445,339 +448,6 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 显示单次共享提取和各 View 的实际裁剪, 状态及开销来自同一正常提交.
-    static void DrawPreparationStatistics(const ScenePreparationStatistics &data)
-    {
-        constexpr const char *extraction[]{"Skipped", "Reused", "Updated", "Rebuilt"};
-        ImGui::Text("Slot %zu / structure %llu / extraction %s %.3f ms", data.slot,
-                    static_cast<unsigned long long>(data.structureRevision),
-                    extraction[static_cast<std::size_t>(data.extraction.mode)], data.extraction.seconds * 1000);
-        ImGui::Text("Scene records: objects %zu / primitives %zu / lights %zu",
-                    data.extraction.objects, data.extraction.primitives, data.extraction.lights);
-        ImGui::Text("Static encodes: objects %zu / materials %zu / lights %zu",
-                    data.encodings.objects, data.encodings.materials, data.encodings.lights);
-        for (const auto &view : data.views)
-        {
-            if (view.view.IsValid())
-            {
-                ImGui::Text("View #%llu %s / cull %.3f ms / primitives %zu of %zu / lights %zu of %zu",
-                            static_cast<unsigned long long>(view.view.generation),
-                            view.accepted ? "accepted" : "prepared", view.seconds * 1000,
-                            view.visiblePrimitives, view.primitiveCandidates, view.visibleLights, view.lightCandidates);
-            }
-        }
-        ImGui::Text("Graph Forward uploads: static %zu / %zu B, view data %zu / %zu B",
-                    data.staticUploads.writes, data.staticUploads.bytes, data.viewUploads.writes, data.viewUploads.bytes);
-        ImGui::Text("Graph Forward instance and command uploads: %zu writes / %zu B",
-                    data.drawUploads.writes, data.drawUploads.bytes);
-        ImGui::Text("Payload arena: peak %zu of %zu B / %zu growths",
-                    data.payload.highWater, data.payload.capacity, data.payload.growths);
-        ImGui::Text("Graph arena: peak %zu of %zu B / %zu growths",
-                    data.graph.highWater, data.graph.capacity, data.graph.growths);
-    }
-
-    /// @brief 当期图和池来自值快照, 可以在首个正常场景前显示安全图或准入压力.
-    static void DrawGraphStatistics(const FrameStatistics &stats)
-    {
-        // 池的总量与峰值覆盖整个设备会话. 下方图规模和原生创建数只覆盖最近一张已编译的图.
-        const auto &pool = stats.graphPool;
-        const auto bytes = [](std::uint64_t value) { return static_cast<unsigned long long>(value); };
-        ImGui::Text("Graph pool: %zu / %zu objects, %llu / %llu logical B",
-                    pool.used.objects, pool.limit.objects, bytes(pool.used.bytes), bytes(pool.limit.bytes));
-        ImGui::Text("Peak: %zu objects / %llu B; idle limit: %zu / %llu B",
-                    pool.highWater.objects, bytes(pool.highWater.bytes), pool.idleLimit.objects, bytes(pool.idleLimit.bytes));
-        ImGui::Text("Reserved: %zu / %llu B; in flight: %zu / %llu B", pool.reserved.objects,
-                    bytes(pool.reserved.bytes), pool.inFlight.objects, bytes(pool.inFlight.bytes));
-        ImGui::Text("Retained: %zu / %llu B; idle: %zu / %llu B", pool.retained.objects, bytes(pool.retained.bytes),
-                    pool.idle.objects, bytes(pool.idle.bytes));
-        ImGui::Text("Pool hits %llu / created %llu / evicted %llu / denied %llu",
-                    bytes(pool.hits), bytes(pool.created), bytes(pool.evicted), bytes(pool.rejected));
-        if (stats.latestGraph)
-        {
-            const auto &graph = *stats.latestGraph;
-            ImGui::Text("Graph %llu (%s) / %s %llu", bytes(graph.generation), graph.safeUi ? "safe UI" : "normal",
-                        graph.accepted ? "accepted ticket" : graph.submission ? "prefix ticket" : "no ticket",
-                        bytes(graph.submission));
-            ImGui::Text("Passes declared %zu / live %zu / culled %zu; imports %zu / exports %zu",
-                        graph.declared, graph.live, graph.declared - graph.live, graph.imports, graph.exports);
-            ImGui::Text("Physical slots %zu / %llu logical B; native storage creates %llu texture / %llu buffer",
-                        graph.slots, bytes(graph.plannedBytes), bytes(graph.nativeTextures), bytes(graph.nativeBuffers));
-        }
-        if (stats.graphPressure)
-        {
-            const auto reason = stats.graphPressure->View();
-            ImGui::TextWrapped("%.*s", static_cast<int>(reason.size()), reason.data());
-        }
-        ImGui::Separator();
-    }
-
-    // 面板只读取 Runtime 已复制的准备计数和失败原因. 下方的场景代与票据取自独立的提交快照.
-    static void DrawShaderStatistics(const FrameStatistics &stats)
-    {
-        using Renderer::ShaderPreparationState;
-        const auto &shader = stats.shader;
-        const auto &cpu = stats.shaderCpu;
-        const auto counts = [](auto value) { return static_cast<unsigned long long>(value); };
-        const char *status = shader.state == ShaderPreparationState::Active ? "Active" :
-            (shader.state == ShaderPreparationState::Failed ? "Failed" : "Pending");
-        ImGui::Text("Shader active %llu / request %llu %s", counts(shader.active), counts(shader.request), status);
-        ImGui::Text("Programs %zu / Pipeline demand %zu / step %zu of %zu", Shader::ProductShaderCount,
-                    shader.demand, shader.started, shader.budget);
-        // 目录数按产品角色计. 实际设备上的失败角色和原因在下方读取, 当前帧的需求另按 Pipeline 键计数.
-        ImGui::Text("Opaque extension color roles: %zu (OPAQUE / MASK, single sample)",
-            Shader::IorSpecularProgramCount + Shader::ClearcoatProgramCount + Shader::SheenProgramCount +
-            Shader::AnisotropyProgramCount + Shader::IridescenceProgramCount);
-        ImGui::Text("Pipeline cache %zu / %zu, hits %llu, created %llu, native preparation CPU %.3f ms",
-                    shader.inCache, shader.cacheLimit, counts(shader.nativeHits), counts(shader.nativeCreated),
-                    shader.nativeSeconds * 1000);
-        if (shader.request)
-        {
-            ImGui::Text("CPU packages %zu / %zu, bytes %zu / %zu, hits %llu",
-                cpu.entries, cpu.limit.entries, cpu.bytes, cpu.limit.bytes, counts(cpu.hits));
-            ImGui::Text("Package attempts %llu / %.3f ms, GLSL stages %llu / %.3f ms",
-                counts(cpu.builds), cpu.buildSeconds * 1000, counts(cpu.compilation.stages),
-                cpu.compilation.seconds * 1000);
-            if (cpu.discarded)
-            {
-                ImGui::Text("Superseded shader results %llu", counts(cpu.discarded));
-            }
-        }
-        if (shader.reason)
-        {
-            if (const auto *program = Shader::FindProductProgram(shader.role))
-            {
-                ImGui::Text("%.*s / variant %u", static_cast<int>(program->name.size()), program->name.data(),
-                            program->key.physicalLighting);
-            }
-            const auto reason = shader.reason->View();
-            ImGui::PushTextWrapPos();
-            ImGui::TextUnformatted(reason.data(), reason.data() + reason.size());
-            ImGui::PopTextWrapPos();
-        }
-    }
-
-    /// @brief 显示每路 CPU 规划和最近接受的阴影工作. 接受票据来自对应 View 的场景颜色.
-    static void DrawShadowStatistics(const FrameStatistics &statistics)
-    {
-        for (const auto &shadow : statistics.shadows)
-        {
-            if (!shadow)
-            {
-                continue;
-            }
-            const auto &plan = shadow->plan;
-            ImGui::Text("CPU shadows / View #%llu / Scene #%llu: %s",
-                        static_cast<unsigned long long>(shadow->view.generation),
-                        static_cast<unsigned long long>(plan.scene.generation), ShadowStatus(plan.reason));
-            if (!plan.enabled)
-            {
-                continue;
-            }
-            if (plan.reason == Renderer::ShadowPlanReason::ViewUnavailable)
-            {
-                ImGui::TextUnformatted(ViewStatus(shadow->viewReason));
-            }
-            ImGui::Text("Request %llu / plan %llu / allocation %llu",
-                        static_cast<unsigned long long>(plan.requestRevision),
-                        static_cast<unsigned long long>(plan.planRevision),
-                        static_cast<unsigned long long>(plan.allocationRevision));
-            ImGui::Text("%s / %u requested / %u planned texels", ShadowFilterName(plan.filter),
-                        plan.requestedEdge, plan.effectiveEdge);
-            if (plan.qualityReason != Renderer::ShadowPlanReason::Planned)
-            {
-                // 降档时 Budget 指单层所需的逻辑字节. 下方逐灯拒绝仍可能来自层数上限.
-                const auto *reason = plan.qualityReason == Renderer::ShadowPlanReason::Budget ?
-                    "Logical byte budget" : ShadowStatus(plan.qualityReason);
-                ImGui::Text("Lower resolution: %s", reason);
-            }
-            ImGui::Text("%u regions / %u layer span of %u / %llu of %llu logical B",
-                        plan.regions, plan.layerSpan, plan.layerLimit, static_cast<unsigned long long>(plan.logicalBytes),
-                        static_cast<unsigned long long>(plan.byteLimit));
-            ImGui::Text("Directional cascades: %u (%s)", plan.directionalCascades,
-                        ShadowStatus(plan.directionalReason));
-            ImGui::Text("%zu lights planned / %u dirty / %u released%s", plan.plannedLights, plan.dirtyRegions,
-                        plan.releasedRegions, plan.reused ? " / cache hit" : "");
-            for (std::size_t reason = 0; reason < plan.unallocated.size(); ++reason)
-            {
-                if (plan.unallocated[reason] != 0)
-                {
-                    ImGui::Text("%zu lights: %s", plan.unallocated[reason],
-                                ShadowStatus(static_cast<Renderer::ShadowPlanReason>(reason)));
-                }
-            }
-        }
-        for (const auto &entry : statistics.acceptedShadows)
-        {
-            if (!entry)
-            {
-                continue;
-            }
-            ImGui::Text("Accepted shadows / View #%llu / Scene #%llu / ticket %llu",
-                        static_cast<unsigned long long>(entry->view.generation),
-                        static_cast<unsigned long long>(entry->scene.generation),
-                        static_cast<unsigned long long>(entry->submission));
-            if (const auto &work = entry->work)
-            {
-                ImGui::Text("  %s / %s / %u texels / %u groups / %u layers",
-                            work->diagnostic ? "Diagnostic" : "Lighting", ShadowFilterName(work->filter),
-                            work->edge, work->groups, work->layers);
-                ImGui::Text("  %u produced / %u reused / %zu depth batches / %llu array B", work->producedLayers,
-                            work->reusedLayers, work->drawBatches, static_cast<unsigned long long>(work->logicalBytes));
-            }
-            else
-            {
-                ImGui::TextUnformatted("  No shadow consumption");
-            }
-        }
-    }
-
-    /// @brief 显示各 View 本轮的 CPU 分箱结果与后续交付失败原因. 退路行数按单次查询计, 上传另按票据显示.
-    static void DrawFroxelStatistics(const FrameStatistics &statistics)
-    {
-        for (const auto &entry : statistics.froxels)
-        {
-            if (!entry)
-            {
-                continue;
-            }
-            const auto &plan = entry->plan;
-            ImGui::Text("CPU Froxel / View #%llu / Scene #%llu: %s",
-                        static_cast<unsigned long long>(entry->view.generation),
-                        static_cast<unsigned long long>(plan.scene.generation), Renderer::FroxelStatusName(entry->status));
-            if (entry->status == Renderer::FroxelStatus::ViewUnavailable)
-            {
-                ImGui::TextUnformatted(ViewStatus(entry->viewReason));
-            }
-            if (entry->deliveryFailure)
-            {
-                ImGui::TextWrapped("%s", entry->deliveryFailure->View().data());
-            }
-            ImGui::Text("%u of %u index entries / %u overflow of %u cells",
-                        plan.indexCount, plan.indexBudget, plan.overflowCellCount, plan.cellCount);
-            if (plan.fallbackLocalCount)
-            {
-                ImGui::Text("%zu local light rows per fallback query", *plan.fallbackLocalCount);
-            }
-        }
-    }
-
-    /// @brief 展示最近一次场景提交. 表面, 批次和参数记录取自 source.view, 原生调用数还包括同图 UI 等消费者.
-    /// GPU 时长可以稍后就绪, 使用它自己的场景和票据标注. 复选框只向宿主提交采集意图.
-    static void DrawFrameStatistics(const WorkspaceState &state, WorkspaceFrame &actions)
-    {
-        if (state.statistics)
-        {
-            bool capture = state.statistics->screenTiming;
-            if (ImGui::Checkbox("Capture screen GPU timings to stdout", &capture))
-            {
-                actions.screenTiming = capture;
-            }
-            // CPU 计划和图准入可以早于首个接受场景, 因此先显示它们, 再判断是否已有场景票据.
-            DrawGraphStatistics(*state.statistics);
-            DrawShaderStatistics(*state.statistics);
-            DrawShadowStatistics(*state.statistics);
-            DrawFroxelStatistics(*state.statistics);
-        }
-        if (!state.statistics || !state.statistics->latestScene)
-        {
-            ImGui::TextUnformatted("Awaiting accepted scene frame");
-            return;
-        }
-        const auto &frame = *state.statistics->latestScene;
-        const auto &source = frame.source;
-        // 只接受附加出口的帧也属于当前文档. 场景标签取自 Scene 身份, View 和票据取自这次提交.
-        const bool current = state.scene && source.scene == state.scene->Id();
-        ImGui::Text("%s scene #%llu / View #%llu / ticket %llu", current ? "Accepted" : "Previous",
-                    static_cast<unsigned long long>(source.scene.generation),
-                    static_cast<unsigned long long>(source.view.generation),
-                    static_cast<unsigned long long>(source.submission));
-        ImGui::Text("Accepted shader generation %llu", static_cast<unsigned long long>(source.shaderGeneration));
-        ImGui::Text("%s / %s / %s", source.localShadow ? LocalShadowPreviewName(source.localShadow->kind) :
-                    source.directionalCascades ? "Directional CSM" :
-                    PreviewNames[static_cast<std::size_t>(source.preview)],
-                    source.display.profile == Renderer::DisplayProfile::AcesSdr ? "Filament ACES SDR" : "Linear clamp",
-                    AaNames[static_cast<std::size_t>(source.display.antiAliasing)]);
-        ImGui::Text("Render %u x %u / Output %u x %u", source.render.outputExtent.width,
-                    source.render.outputExtent.height, source.displayLayout.outputExtent.width,
-                    source.displayLayout.outputExtent.height);
-        ImGui::Text("CPU (ms) UI %.3f / Scene & View %.3f", frame.cpu.ui * 1000, frame.cpu.scenePreparation * 1000);
-        ImGui::Text("CPU (ms) graph declare %.3f / compile %.3f / execute %.3f", frame.cpu.graphDeclare * 1000,
-                    frame.cpu.graphCompile * 1000, frame.cpu.graphExecute * 1000);
-        DrawPreparationStatistics(frame.preparation);
-        if (frame.presentWaitSeconds)
-        {
-            ImGui::Text("Present wait (ms) %.3f", *frame.presentWaitSeconds * 1000);
-        }
-        else
-        {
-            ImGui::TextUnformatted("Window exchange skipped");
-        }
-        ImGui::Text("View surfaces %zu / lights %zu", frame.forward.draws, frame.forward.lights);
-        const auto &opaque = frame.opaque;
-        ImGui::Text("%s logical attachment bytes / depth %llu / working color %llu",
-            OpaquePathNames[std::size_t(source.opaquePath)], static_cast<unsigned long long>(opaque.depthBytes),
-            static_cast<unsigned long long>(opaque.workingColorBytes));
-        ImGui::Text("G0 %llu / G1 %llu / G2 %llu / G3 %llu / preview %llu B",
-            static_cast<unsigned long long>(opaque.gbufferBytes[0]), static_cast<unsigned long long>(opaque.gbufferBytes[1]),
-            static_cast<unsigned long long>(opaque.gbufferBytes[2]), static_cast<unsigned long long>(opaque.gbufferBytes[3]),
-            static_cast<unsigned long long>(opaque.previewBytes));
-        ImGui::Text("Opaque + sky logical accesses / read %llu / write %llu B",
-            static_cast<unsigned long long>(opaque.readBytes), static_cast<unsigned long long>(opaque.writeBytes));
-        if (opaque.surfaceCount)
-        {
-            const double scale = 100.0 / double(opaque.surfaceCount);
-            ImGui::Text("ForwardExtension %zu / %.2f%%, Unlit %zu / %.2f%% of %zu surfaces",
-                opaque.extensionCount, double(opaque.extensionCount) * scale,
-                opaque.unlitCount, double(opaque.unlitCount) * scale, opaque.surfaceCount);
-        }
-        else
-        {
-            ImGui::TextUnformatted("Route proportions unavailable for an empty opaque work set");
-        }
-        ImGui::Text("Depth: %zu batches / %zu records. Color: %zu batches / %zu records",
-                    frame.forward.depth.batches, frame.forward.depth.records,
-                    frame.forward.color.batches, frame.forward.color.records);
-        ImGui::Text("Graph: %zu passes / %llu native draws / %llu binds / %llu barriers",
-                    frame.livePasses,
-                    static_cast<unsigned long long>(frame.native.draws),
-                    static_cast<unsigned long long>(frame.native.bindings),
-                    static_cast<unsigned long long>(frame.native.barriers));
-        ImGui::Text("Graph native uploads %llu / %llu bytes", static_cast<unsigned long long>(frame.native.uploads),
-                    static_cast<unsigned long long>(frame.native.uploadBytes));
-        ImGui::Text("Forward cache: geometry %zu / textures %zu / materials %zu / environment %zu",
-                    frame.residency.geometry, frame.residency.textures, frame.residency.materials,
-                    frame.residency.environment);
-        // 待退休区间仍占用页容量. 总空闲字节可分布在多页, 最大空洞表示单次连续分配的上界.
-        const auto &resident = frame.residency;
-        ImGui::Text("Geometry: %zu pages, %zu used / %zu free B, %zu retiring / largest gap %zu B",
-                    resident.geometryPages, resident.geometryUsedBytes, resident.geometryPageBytes -
-                    resident.geometryUsedBytes, resident.geometryRetiringBytes, resident.largestGeometryGap);
-        ImGui::Text("Object pages %zu B / material pages %zu B / material hits %llu of %llu / generation %llu",
-                    resident.objectPageBytes, resident.materialPageBytes,
-                    static_cast<unsigned long long>(resident.materialHits),
-                    static_cast<unsigned long long>(resident.materialRequests),
-                    static_cast<unsigned long long>(resident.materialGeneration));
-        ImGui::Text("Texture %zu B / Environment %zu B / samplers %zu",
-                    resident.textureBytes, resident.environmentBytes, resident.samplerEntries);
-        const auto &mapping = frame.uploadStorage;
-        ImGui::Text("Upload pool %llu of %llu B / available %llu B / peak %llu B / volatile %llu B",
-                    static_cast<unsigned long long>(mapping.capacity), static_cast<unsigned long long>(mapping.limit),
-                    static_cast<unsigned long long>(mapping.available), static_cast<unsigned long long>(mapping.highWater),
-                    static_cast<unsigned long long>(mapping.volatileCapacity));
-        ImGui::Text("Upload chunks %llu new / %llu reused / prepared %zu writes (%zu B)",
-                    static_cast<unsigned long long>(frame.native.uploadChunksAllocated),
-                    static_cast<unsigned long long>(frame.native.uploadChunksReused),
-                    frame.preparation.uploadDemand.writes, frame.preparation.uploadDemand.bytes);
-        constexpr const char *timingStates[]{"Unavailable", "Skipped - query capacity", "Pending", "Ready", "Failed"};
-        ImGui::Text("GPU graph (scene + UI): %s", timingStates[static_cast<std::size_t>(frame.gpu)]);
-        // 面板可能先看到新场景票据, 后收到旧区间的时长. 两行分别使用各自快照中的身份.
-        if (const auto &gpu = state.statistics->latestGpu)
-        {
-            ImGui::Text("GPU %.3f ms / Scene #%llu / ticket %llu", gpu->seconds * 1000,
-                        static_cast<unsigned long long>(gpu->source.scene.generation),
-                        static_cast<unsigned long long>(gpu->source.submission));
-        }
-    }
 
     /// @brief 选择器读取文档请求, 档位标签和帧号取自同一份已接受的颜色计划.
     /// 没有合格体积 Draw 的普通帧也有票据, 其计划中的色散档位为空.
@@ -1397,6 +1067,9 @@ namespace Physara::Editor::Detail
         case ToggleViewSettings:
         case ToggleStatistics:
         case ToggleAssets:
+        case ToggleLog:
+        case ToggleRenderGraph:
+        case ToggleResources:
         case ToggleViewport:
             SetVisible(action, !Visible(action, state.edits), frame);
             break;
@@ -1565,6 +1238,7 @@ namespace Physara::Editor::Detail
     }
 
     /// @brief 封存诊断画布和已接受的历史回执. 当帧图像的比例及占位由 UI 准备决定.
+    // 保留会话选择和最近回执. 这里只预留画布, 实际裁剪, 资源资格和当前图像由后续 UI 准备确定.
     void Workspace::DrawSurfacePreview(const WorkspaceState &state, WorkspaceFrame &frame)
     {
         if (!m_SurfaceVisible || !state.surfacePreviewToken.IsValid())
@@ -1578,14 +1252,27 @@ namespace Physara::Editor::Detail
             using enum Renderer::SurfacePreviewMode;
             static constexpr const char *Channels[]{"Reverse-Z depth", "Base color", "Material AO (G0)",
                 "World normal", "Perceptual roughness", "Metallic", "Pre-exposed emission", "Surface route",
-                "Reverse-Z hierarchy", "Screen AO"};
+                "Reverse-Z hierarchy", "Screen AO", "TAA Validity", "Environment Face", "Directional Shadow Layer"};
             ImGui::BeginDisabled(!state.allowActions);
             ImGui::Combo("Channel", &m_SurfaceChannel, Channels, IM_ARRAYSIZE(Channels));
             const auto mode = static_cast<Renderer::SurfacePreviewMode>(m_SurfaceChannel);
+            std::uint32_t subresource = 0;
             if (mode == DepthHierarchy)
             {
                 ImGui::InputInt("Mip", &m_SurfaceMip);
                 m_SurfaceMip = std::max(0, m_SurfaceMip);
+            }
+            else if (mode == EnvironmentFace)
+            {
+                constexpr const char *faces[]{"+X", "-X", "+Y", "-Y", "+Z", "-Z"};
+                ImGui::Combo("Cube face", &m_EnvironmentFace, faces, IM_ARRAYSIZE(faces));
+                subresource = static_cast<std::uint32_t>(m_EnvironmentFace);
+            }
+            else if (mode == DirectionalShadowLayer)
+            {
+                ImGui::InputInt("Cascade", &m_ShadowCascade);
+                m_ShadowCascade = std::max(0, m_ShadowCascade);
+                subresource = static_cast<std::uint32_t>(m_ShadowCascade);
             }
             ImGui::EndDisabled();
             const auto mip = static_cast<std::uint32_t>(m_SurfaceMip);
@@ -1609,27 +1296,53 @@ namespace Physara::Editor::Detail
             {
                 ImGui::TextUnformatted("Indirect visibility, 1 = unoccluded");
             }
+            else if (mode == TaaValidity)
+            {
+                ImGui::TextUnformatted("R8_UINT / R coverage, G reactive, B reliable");
+            }
+            else if (mode == EnvironmentFace)
+            {
+                ImGui::TextUnformatted("Linear environment cube / mip 0 / x / (1 + x)");
+            }
+            else if (mode == DirectionalShadowLayer)
+            {
+                ImGui::TextUnformatted("D32 array / device depth, clear and far = 1");
+            }
+            // 旧票据只能说明同一选项上次显示了什么. 当前画布直接使用本轮绑定或本轮的占位原因.
             if (m_SurfaceStatus && m_SurfaceStatus->mode == mode &&
-                (mode != DepthHierarchy || m_SurfaceStatus->mip == mip))
+                (mode != DepthHierarchy || m_SurfaceStatus->mip == mip) &&
+                (!m_SurfaceStatus->typed || m_SurfaceStatus->typed->selection == subresource))
             {
                 ImGui::TextWrapped("Previous accepted preview: %s / View frame %llu / ticket %llu",
                     OpaquePathNames[std::size_t(m_SurfaceStatus->path)],
                     static_cast<unsigned long long>(m_SurfaceStatus->viewGeneration),
                     static_cast<unsigned long long>(m_SurfaceStatus->submission));
+                if (const auto &typed = m_SurfaceStatus->typed)
+                {
+                    ImGui::TextWrapped("Scene #%llu / View #%llu / mip %u, layer %u / source rev %llu",
+                        m_SurfaceStatus->scene.generation, m_SurfaceStatus->view.generation, typed->range.firstMip,
+                        typed->range.firstLayer, typed->revision);
+                    if (typed->light.generation)
+                    {
+                        ImGui::Text("Light %u:%llu / allocation %llu", typed->light.index, typed->light.generation,
+                                    typed->allocationGeneration);
+                    }
+                }
             }
 
             const auto size = ImGui::GetContentRegionAvail();
             if (size.x > 0.f && size.y > 0.f)
             {
                 frame.surfacePreviewImage = ViewportImage::Reserve(EncodeUiTexture(state.surfacePreviewToken), size);
-                frame.surfacePreview = Renderer::SurfacePreviewRequest{mode, mip};
+                frame.surfacePreview = Renderer::SurfacePreviewRequest{mode, mip, subresource};
             }
         }
         ImGui::End();
     }
 
     // 布局和诊断只读. 封存后由会话应用字段、文件和视口意图.
-    WorkspaceFrame Workspace::Draw(const WorkspaceState &state, const Viewport &viewport)
+    WorkspaceFrame Workspace::Draw(const WorkspaceState &state, const Viewport &viewport,
+                                   const Platform::WindowState &window)
     {
         WorkspaceFrame frame;
         const auto *acceptedPreview = state.view ? state.view->AcceptedScenePreview() : nullptr;
@@ -1701,7 +1414,7 @@ namespace Physara::Editor::Detail
         };
         // 面板显隐由本轮快照决定. 每个可见窗口用稳定 ID 恢复停靠, 首次出现时才请求主停靠区.
         const auto dock = ImGui::DockSpaceOverViewport();
-        bool inspectorDrawn = false;
+        const char *inspectorWindow = nullptr;
         for (const auto &panel : Panels)
         {
             bool visible = Visible(panel.action, state.edits);
@@ -1752,32 +1465,22 @@ namespace Physara::Editor::Detail
                     m_ScenePanels.DrawHierarchy(state.scene, state.selection, state.allowActions, frame);
                     break;
                 case ActionId::ToggleStatistics:
-                    DrawFrameStatistics(state, frame);
+                    m_Diagnostics.Draw(DiagnosticPanel::Statistics, state, frame);
+                    break;
+                case ActionId::ToggleLog:
+                    m_Diagnostics.Draw(DiagnosticPanel::Log, state, frame);
+                    break;
+                case ActionId::ToggleRenderGraph:
+                    m_Diagnostics.Draw(DiagnosticPanel::Graph, state, frame);
+                    break;
+                case ActionId::ToggleResources:
+                    m_Diagnostics.Draw(DiagnosticPanel::Resources, state, frame);
                     break;
                 case ActionId::ToggleAssets:
                     m_Assets.Draw(state, frame);
                     break;
                 case ActionId::ToggleInspector:
-                    inspectorDrawn = true;
-                    m_ScenePanels.DrawInspector(state.scene, state.selection, allowEdits, frame);
-                    if (state.scene)
-                    {
-                        DrawPhysicalInspector(*state.scene, state.selection, state.physicalResource,
-                                              allowEdits && state.view, frame, state.view);
-                    }
-                    if (state.view)
-                    {
-                        const auto &last = state.view->LastRenderedScene();
-                        ImGui::TextWrapped("Scene output - %s", ViewStatus(state.view->Settings().reason));
-                        if (last && last->environment)
-                        {
-                            const bool currentScene = state.scene && last->scene == state.scene->Id();
-                            const auto *label = currentScene ? "Last scene environment" : "Previous scene environment";
-                            DrawEnvironmentSummary(label, *last->environment);
-                        }
-                        ScenePanels::DrawExposure(state.scene, *state.view, allowEdits, frame);
-                    }
-                    drawEditError();
+                    inspectorWindow = panel.window;
                     break;
                 case ActionId::ToggleViewSettings:
                     if (state.overlayReason)
@@ -1871,6 +1574,38 @@ namespace Physara::Editor::Detail
             {
                 SetVisible(panel.action, false, frame);
             }
+        }
+        bool inspectorDrawn = false;
+        if (inspectorWindow)
+        {
+            // 第一次 Begin 决定停靠顺序和开关状态. 在同一帧向该窗口追加控件, 让 Inspector 读到刚测得的视口.
+            // 首次未展开或已关闭时不会进入这里, 下方仍按未绘制处理旋转输入.
+            inspectorDrawn = ImGui::Begin(inspectorWindow);
+            if (inspectorDrawn)
+            {
+                m_ScenePanels.DrawInspector(state.scene, state.selection, allowEdits, frame);
+                if (state.scene)
+                {
+                    const auto request = state.view ? viewport.Request(frame.viewport, window, state.view->Settings()) :
+                                                      std::nullopt;
+                    DrawPhysicalInspector(*state.scene, state.selection, state.physicalResource,
+                                          allowEdits && state.view, frame, state.view, state.statistics, request);
+                }
+                if (state.view)
+                {
+                    const auto &last = state.view->LastRenderedScene();
+                    ImGui::TextWrapped("Scene output - %s", ViewStatus(state.view->Settings().reason));
+                    if (last && last->environment)
+                    {
+                        const bool currentScene = state.scene && last->scene == state.scene->Id();
+                        const auto *label = currentScene ? "Last scene environment" : "Previous scene environment";
+                        DrawEnvironmentSummary(label, *last->environment);
+                    }
+                    ScenePanels::DrawExposure(state.scene, *state.view, allowEdits, frame);
+                }
+                drawEditError();
+            }
+            ImGui::End();
         }
         if (!inspectorDrawn)
         {

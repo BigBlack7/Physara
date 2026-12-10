@@ -88,14 +88,18 @@ namespace Physara::Editor
     };
 
     /// @brief 当前候选的栅格, 图像元数据及占位原因. reason 只借用到本次 Prepare 返回.
+    /// 显式传入空 reason 时, EditorSession 才按本轮视口可见性和候选状态补齐占位文字. 非空正文只在本次尝试有效.
+    /// 类型化通道按转换后的 raster 拟合图像, typed 另带源尺寸. 失败时只尝试提交标签, 几何或上传额度不足可省略.
     struct SurfacePreviewInput
     {
         Renderer::ViewExtent raster;
         std::string_view reason = "Waiting for the matching surface";
         SurfacePreviewIssue issue = SurfacePreviewIssue::Unavailable;
         std::optional<SurfacePreviewLevel> level;
+        std::optional<Renderer::TypedPreviewInfo> typed;
     };
 
+    /// @brief 返回固定额度提示. 其它状态由具体失败正文或当前图像解释.
     [[nodiscard]] constexpr std::string_view SurfacePreviewCapacityMessage(SurfacePreviewIssue issue) noexcept
     {
         switch (issue)
@@ -115,6 +119,9 @@ namespace Physara::Editor
         std::uint32_t mip{};
         Renderer::ViewExtent mipExtent; ///< 所选层级或最终 AO 的像素尺寸, 其它通道为零.
         std::uint64_t viewGeneration{}; ///< 同一正常颜色代, 对应图像标签所用的 View 帧号.
+        Scene::SceneId scene;
+        Renderer::ViewId view;
+        std::optional<Renderer::TypedPreviewInfo> typed;
     };
 
     /// @brief 当前槽使用期的解析表. Reset 只可在结束候选图或同槽真实完成后调用.

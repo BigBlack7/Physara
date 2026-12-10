@@ -3,6 +3,7 @@
 /// @file
 /// @brief 从已有固定 CPU 代准备资产预览, 由正常 UI 图上传、采样和退休.
 
+#include <cstddef>
 #include <memory>
 #include <span>
 
@@ -17,6 +18,15 @@ namespace Physara::Editor::Detail
     class AssetThumbnails
     {
     public:
+        /// @brief 展示条目和同代待办的用量. 已发 GPU 引用仍由 UI renderer 退休.
+        struct Budget
+        {
+            std::size_t entries, entryLimit, pending, jobLimit;
+            int maxEdge;
+        };
+
+        /// @brief 在 UI 线程读取缓存项和仍登记的作业数. 空像素占位也占一个缓存项.
+        [[nodiscard]] Budget Statistics() const noexcept;
         AssetThumbnails();
         ~AssetThumbnails();
         AssetThumbnails(const AssetThumbnails &) = delete;

@@ -12,11 +12,18 @@
 
 namespace Physara::Runtime
 {
+    Editor::OperationPoolStatistics PickReadbacks::Statistics() const noexcept
+    {
+        const auto inFlight = std::ranges::count_if(m_Slots, [](const Slot &slot) { return slot.ticket != 0; });
+        return {m_Slots.size(), static_cast<std::size_t>(inFlight), m_Skipped, m_Failed};
+    }
+
     std::variant<PickReadbacks::Slot *, Core::BoundedText> PickReadbacks::Prepare(Platform::DeviceHost &host)
     {
         const auto found = std::ranges::find(m_Slots, std::uint64_t{}, &Slot::ticket);
         if (found == m_Slots.end())
         {
+            ++m_Skipped;
             return static_cast<Slot *>(nullptr);
         }
         auto &slot = *found;
@@ -29,6 +36,7 @@ namespace Physara::Runtime
             auto event = staging && errors.IsClear() ? device.CreateEventQuery() : RHI::EventQueryHandle{};
             if (!event || !errors.IsClear())
             {
+                ++m_Failed;
                 return Core::BoundedText("Cannot prepare viewport pick staging and EventQuery");
             }
             slot.staging = std::move(staging);
@@ -60,6 +68,7 @@ namespace Physara::Runtime
             }
         }
         editor.DiscardPick(request.id);
+        ++m_Failed;
         if (!slot.ticket)
         {
             // 可能已经发出原生 Copy. 旧端点交由原包或受控退出收拢, 下一次只能取得新端点.
@@ -82,6 +91,7 @@ namespace Physara::Runtime
             const bool ready = device.PollEventQuery(slot.event);
             if (!errors.IsClear())
             {
+                ++m_Failed;
                 if (slot.request)
                 {
                     editor.DiscardPick(slot.request->id);
@@ -111,11 +121,13 @@ namespace Physara::Runtime
                 }
                 if (!bytes || pitch < sizeof(index) || !errors.IsClear())
                 {
+                    ++m_Failed;
                     editor.DiscardPick(slot.request->id);
                     static_cast<void>(log.Write(Core::Severity::Error, "Viewport pick staging read failed"));
                 }
                 else if (index > slot.lookup.size())
                 {
+                    ++m_Failed;
                     editor.DiscardPick(slot.request->id);
                     static_cast<void>(log.Write(Core::Severity::Error, "Viewport pick index is outside its captured table"));
                 }

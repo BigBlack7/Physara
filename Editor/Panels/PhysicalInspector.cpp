@@ -903,9 +903,63 @@ namespace Physara::Editor::Detail
         }
     }
 
+    /// @brief 将当前选择交给下一次灯光准备. 本轮读取已发布的 CPU 结果和同一实体的最近受光回执.
+    static void DrawLightInspection(const Scene::Scene &scene, Scene::EntityHandle light, const Renderer::View &view,
+                                    const FrameStatistics &statistics, WorkspaceFrame &frame,
+                                    const std::optional<Renderer::ViewportRequest> &viewport)
+    {
+        frame.diagnostics.light = light;
+        const auto matches = [&](const LightInspection &status)
+        {
+            return status.scene == scene.Id() && status.view == view.Id() && status.light == light;
+        };
+        // 相机实体的世界变换可只推进 Scene 相机代. 空相机请求表示导航, 与找不到所请求的实体分开判断.
+        const auto cameraSource = view.DocumentRequests().cameraEntityId;
+        const auto camera = cameraSource ? scene.Find(*cameraSource) : std::nullopt;
+        const auto &current = statistics.light;
+        const bool sameLight = current && matches(*current);
+        // 显示画布决定自适应宽高比. 渲染像素范围和会话模式也会改变相机的稳定裁剪边界.
+        // View Settings 在本轮先写入意图, 会话要等布局结束才更新 View. 选中当帧就按新模式判断旧结果.
+        const auto preview = frame.preview.value_or(view.Preview());
+        const bool samePreparation = sameLight && viewport && current->preview == preview &&
+            current->renderExtent == viewport->renderExtent && current->outputExtent == viewport->outputExtent &&
+            current->contentRevision == scene.Versions().renderContent &&
+            current->documentRevision == view.DocumentRevision() &&
+            current->sceneCameraRevision == scene.Versions().camera && current->cameraRevision == view.CameraRevision() &&
+            current->camera == camera && (!cameraSource || camera) &&
+            current->shadowRevision == view.ShadowRequestRevision();
+        if (samePreparation && current->visible)
+        {
+            if (*current->visible)
+            {
+                ImGui::Text("Light prepared / shadows %s / host round %llu", ShadowStatus(current->shadowReason),
+                            current->sequence);
+            }
+            else
+            {
+                ImGui::Text("Light outside the prepared View / host round %llu", current->sequence);
+            }
+        }
+        else
+        {
+            // 旧可见集的输入已失效时, 等待与当前请求匹配的准备. 历史票据单独展示.
+            const auto reason = sameLight && current->visible ? Renderer::ViewSettingReason::None :
+                                view.Settings().reason;
+            ImGui::TextWrapped("Light prep - %s", reason == Renderer::ViewSettingReason::None ?
+                               "Pending - matching owner snapshot" : ViewStatus(reason));
+        }
+        // 同一实体的新请求可能尚未提交. 历史行保留其自己的票据, 只说明当时是否绑定了该灯的影图.
+        if (const auto &accepted = statistics.acceptedLight; accepted && matches(*accepted))
+        {
+            ImGui::Text("Last accepted light / ticket %llu / %s", accepted->ticket,
+                        accepted->sampledShadow ? "shadow lookup bound" : "no shadow lookup for this light");
+        }
+    }
+
     void DrawPhysicalInspector(const Scene::Scene &scene, std::optional<Scene::EntityHandle> selected,
                                const PhysicalResourceStatus &resource, bool allowEdits, WorkspaceFrame &frame,
-                               const Renderer::View *view)
+                               const Renderer::View *view, const FrameStatistics *statistics,
+                               const std::optional<Renderer::ViewportRequest> &viewport)
     {
         PushIdentity(scene.Id().generation);
         ImGui::BeginDisabled(!allowEdits);
@@ -915,6 +969,10 @@ namespace Physara::Editor::Detail
             if (entity->record.properties.light)
             {
                 DrawLight(*selected, *entity->record.properties.light, frame);
+                if (view && statistics && ImGui::IsRectVisible({1.f, ImGui::GetTextLineHeightWithSpacing()}))
+                {
+                    DrawLightInspection(scene, *selected, *view, *statistics, frame, viewport);
+                }
             }
             if (entity->model)
             {

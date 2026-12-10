@@ -37,13 +37,19 @@ namespace Physara::Renderer::Detail
     }
 
     /// @brief 保留超限发生位置和预算口径, 供待处理状态及诊断使用.
-    [[noreturn]] static void RejectCapacity(ViewSettingReason reason, const char *resource,
-                                           std::size_t requested, std::size_t retained, std::size_t limit)
+    static ForwardFailure CapacityFailure(ViewSettingReason reason, const char *resource,
+                                          std::size_t requested, std::size_t retained, std::size_t limit) noexcept
     {
         char description[144];
         std::snprintf(description, sizeof(description), "%s: requested=%zu retained=%zu limit=%zu",
                       resource, requested, retained, limit);
-        Reject(reason, description);
+        return {reason, Core::BoundedText(description)};
+    }
+
+    [[noreturn]] static void RejectCapacity(ViewSettingReason reason, const char *resource,
+                                           std::size_t requested, std::size_t retained, std::size_t limit)
+    {
+        throw CapacityFailure(reason, resource, requested, retained, limit);
     }
 
     Allocation::Allocation(std::shared_ptr<ResidencyCapacity> quota, std::size_t size, bool paged) noexcept
@@ -51,12 +57,39 @@ namespace Physara::Renderer::Detail
     {
         capacity->bytes += chargedBytes;
         ++capacity->entries;
+        capacity->peak.bytes = std::max(capacity->peak.bytes, capacity->bytes);
+        capacity->peak.entries = std::max(capacity->peak.entries, capacity->entries);
     }
 
     Allocation::~Allocation()
     {
         capacity->bytes -= chargedBytes;
         --capacity->entries;
+        if (retiring)
+        {
+            capacity->retiring.bytes -= chargedBytes;
+            --capacity->retiring.entries;
+        }
+    }
+
+    void Allocation::MarkRetiring() noexcept
+    {
+        assert(!retiring);
+        retiring = true;
+        capacity->retiring.bytes += chargedBytes;
+        ++capacity->retiring.entries;
+    }
+
+    ResidentMaterialBinding::ResidentMaterialBinding(std::shared_ptr<ResidencyCapacity> quota,
+                                                     RHI::BindingSetHandle handle) noexcept
+        : capacity(std::move(quota)), binding(std::move(handle))
+    {
+        ++capacity->materialBindingEntries;
+    }
+
+    ResidentMaterialBinding::~ResidentMaterialBinding()
+    {
+        --capacity->materialBindingEntries;
     }
 
     bool Allocation::UsedSince(std::uint64_t preparation) const noexcept
@@ -75,6 +108,7 @@ namespace Physara::Renderer::Detail
           largestGap(static_cast<std::size_t>(buffer->GetDesc().byteSize))
     {
         capacity->bytes += buffer->GetDesc().byteSize;
+        capacity->peak.bytes = std::max(capacity->peak.bytes, capacity->bytes);
     }
 
     BufferPage::~BufferPage()
@@ -136,6 +170,7 @@ namespace Physara::Renderer::Detail
         if (existing->retiring)
         {
             retiringBytes -= static_cast<std::size_t>(range.byteSize);
+            capacity->retiringPageBytes -= static_cast<std::size_t>(range.byteSize);
         }
         const auto next = occupied.erase(existing);
         const auto end = next == occupied.end() ? buffer->GetDesc().byteSize : next->range.byteOffset;
@@ -150,6 +185,7 @@ namespace Physara::Renderer::Detail
         assert(existing != occupied.end() && existing->range == range && !existing->retiring);
         existing->retiring = true;
         retiringBytes += static_cast<std::size_t>(range.byteSize);
+        capacity->retiringPageBytes += static_cast<std::size_t>(range.byteSize);
     }
 
     PageSlice::~PageSlice()
@@ -168,6 +204,7 @@ namespace Physara::Renderer::Detail
 
     void GeometryRef::Retire() noexcept
     {
+        MarkRetiring();
         vertices.Retire();
         indices.Retire();
     }
@@ -1713,13 +1750,18 @@ namespace Physara::Renderer::Detail
         }
     }
 
-    void ForwardDevice::Begin()
+    void ForwardDevice::Begin(std::uint64_t &residencyBegin)
     {
         if (!Core::AdvanceGeneration(stamp))
         {
             Reject(ViewSettingReason::SceneResidencyLimit, "Forward preparation identity exhausted");
         }
         frameBegin = stamp;
+        if (residencyBegin == 0)
+        {
+            residencyBegin = frameBegin;
+            residencyPressure.reset();
+        }
         std::erase_if(materialBindings, [](const auto &entry) { return entry.second.expired(); });
     }
 
@@ -1742,12 +1784,18 @@ namespace Physara::Renderer::Detail
             {
                 return false;
             }
+            entry.second.resident->MarkRetiring();
             entry.second.resident->storage.Retire();
             return true;
         });
         std::erase_if(device.textures, [&](const auto &entry)
         {
-            return !std::get<0>(entry.first) && removed(std::get<1>(entry.first));
+            if (std::get<0>(entry.first) || !removed(std::get<1>(entry.first)))
+            {
+                return false;
+            }
+            entry.second->MarkRetiring();
+            return true;
         });
     }
 
@@ -1791,14 +1839,14 @@ namespace Physara::Renderer::Detail
         EraseModelStorage(*this, [&](const AssetVersionKey &key) { return key == version; });
     }
 
-    void ForwardDevice::BeginView(std::size_t index, ResidencyDemand peerResidency)
+    void ForwardDevice::BeginView(std::size_t index, ResidencyDemand peerResidency, ViewId view)
     {
         // frameBegin 对两路相同. 每路另取一个 stamp, 让共享资源在各自的工作集预算中各计一次.
         if (!Core::AdvanceGeneration(stamp))
         {
             Reject(ViewSettingReason::SceneResidencyLimit, "Forward view preparation identity exhausted");
         }
-        viewBudgets[index] = {stamp};
+        viewBudgets[index] = {.stamp = stamp, .view = view};
         ResumeView(index, peerResidency);
     }
 
@@ -1814,18 +1862,18 @@ namespace Physara::Renderer::Detail
         return entry.accepted || entry.UsedSince(frameBegin);
     }
 
-    /// @brief 新分配和缓存命中共用同一 View 工作集预算.
-    static void CheckViewCapacity(std::size_t bytes, std::size_t usedBytes, std::size_t usedEntries)
+    void ForwardDevice::CheckViewCapacity(std::size_t bytes)
     {
-        if (usedEntries == FrameResidentEntries)
+        const auto &used = viewBudgets[preparingView];
+        if (used.entries == FrameResidentEntries)
         {
-            RejectCapacity(ViewSettingReason::SceneResidencyLimit, "Forward view residency entries",
-                           1, usedEntries, FrameResidentEntries);
+            RejectResidency(ViewSettingReason::SceneResidencyLimit, "Forward view residency entries",
+                            1, used.entries, FrameResidentEntries);
         }
-        if (bytes > FrameResidentBytes - usedBytes)
+        if (bytes > FrameResidentBytes - used.bytes)
         {
-            RejectCapacity(ViewSettingReason::SceneResidencyLimit, "Forward view residency bytes",
-                           bytes, usedBytes, FrameResidentBytes);
+            RejectResidency(ViewSettingReason::SceneResidencyLimit, "Forward view residency bytes",
+                            bytes, used.bytes, FrameResidentBytes);
         }
     }
 
@@ -1835,7 +1883,7 @@ namespace Physara::Renderer::Detail
         auto &lastUse = entry.lastUse[preparingView];
         if (lastUse != budget.stamp)
         {
-            CheckViewCapacity(entry.bytes, budget.bytes, budget.entries);
+            CheckViewCapacity(entry.bytes);
             lastUse = budget.stamp;
             budget.bytes += entry.bytes;
             ++budget.entries;
@@ -1875,8 +1923,7 @@ namespace Physara::Renderer::Detail
     void ForwardDevice::Reserve(std::size_t bytes, ResidentStorage storage)
     {
         // 单 View 超限无法靠等待消除. 仅全缓存被其它引用占用时报告 Pending.
-        const auto &budget = viewBudgets[preparingView];
-        CheckViewCapacity(bytes, budget.bytes, budget.entries);
+        CheckViewCapacity(bytes);
         if (storage == ResidentStorage::CoverageWhite)
         {
             assert(bytes == CoverageWhiteBytes);
@@ -1901,6 +1948,36 @@ namespace Physara::Renderer::Detail
         const auto entries = ResidentEntries - capacity->entries;
         return {bytes - std::min(bytes, reserved.bytes + (whitePending ? CoverageWhiteBytes : 0)),
                 entries - std::min(entries, reserved.entries + std::size_t(whitePending))};
+    }
+
+    ForwardResidencyBudget ForwardDevice::ResidencyBudget(std::uint64_t residencyBegin) const noexcept
+    {
+        ForwardResidencyBudget result{.charged = {capacity->bytes, capacity->entries},
+            .limit = {ResidentBytes, ResidentEntries}, .peak = capacity->peak, .retiring = capacity->retiring,
+            .retiringPageBytes = capacity->retiringPageBytes, .viewLimit = {FrameResidentBytes, FrameResidentEntries}};
+        if (residencyBegin == 0)
+        {
+            return result;
+        }
+        // 单路撤销会清空帧内 Draw, 但已发生的驻留申请仍属于本轮. 用起始代排除本轮未参与准备的 View.
+        result.pressure = residencyPressure;
+        for (std::size_t index = 0; index < result.views.size(); ++index)
+        {
+            const auto &budget = viewBudgets[index];
+            if (budget.stamp > residencyBegin)
+            {
+                result.views[index] = {budget.view, {budget.bytes, budget.entries}};
+            }
+        }
+        return result;
+    }
+
+    void ForwardDevice::RejectResidency(ViewSettingReason reason, const char *resource,
+                                       std::size_t requested, std::size_t retained, std::size_t limit)
+    {
+        const auto failure = CapacityFailure(reason, resource, requested, retained, limit);
+        residencyPressure = ForwardResidencyBudget::Pressure{viewBudgets[preparingView].view, reason, failure.description};
+        throw failure;
     }
 
     /// @brief 给本次实际消耗的维度补齐对端预留. 同一可用白图由所有消费者共享, 仅计一个物理对象.
@@ -2037,21 +2114,21 @@ namespace Physara::Renderer::Detail
                     const ModelResidencyFloor floor(*this);
                     if (demand.entries > ResidentEntries - floor.allocations.size())
                     {
-                        RejectCapacity(ViewSettingReason::SceneResidencyLimit, "Active and candidate model entries",
+                        RejectResidency(ViewSettingReason::SceneResidencyLimit, "Active and candidate model entries",
                                        demand.entries, floor.allocations.size(), ResidentEntries);
                     }
                     if (demand.bytes > ResidentBytes - floor.bytes)
                     {
-                        RejectCapacity(ViewSettingReason::SceneResidencyLimit, "Active and candidate model bytes",
+                        RejectResidency(ViewSettingReason::SceneResidencyLimit, "Active and candidate model bytes",
                                        demand.bytes, floor.bytes, ResidentBytes);
                     }
                 }
                 if (demand.entries > ResidentEntries - capacity->entries)
                 {
-                    RejectCapacity(ViewSettingReason::SceneResidencyPending, "Forward residency entries pending",
+                    RejectResidency(ViewSettingReason::SceneResidencyPending, "Forward residency entries pending",
                                    demand.entries, capacity->entries, ResidentEntries);
                 }
-                RejectCapacity(ViewSettingReason::SceneResidencyPending, "Forward residency bytes pending",
+                RejectResidency(ViewSettingReason::SceneResidencyPending, "Forward residency bytes pending",
                                demand.bytes, capacity->bytes, ResidentBytes);
             }
         }
@@ -2112,11 +2189,11 @@ namespace Physara::Renderer::Detail
                                 floor.CanClaim(*page, bytes, alignment);
                         }))
                     {
-                        RejectCapacity(ViewSettingReason::SceneResidencyLimit, "Active and candidate model pages",
+                        RejectResidency(ViewSettingReason::SceneResidencyLimit, "Active and candidate model pages",
                                        totalRequired, floor.bytes, ResidentBytes);
                     }
                 }
-                RejectCapacity(ViewSettingReason::SceneResidencyPending, "Forward page bytes pending",
+                RejectResidency(ViewSettingReason::SceneResidencyPending, "Forward page bytes pending",
                                totalRequired, capacity->bytes, ResidentBytes);
             }
         }

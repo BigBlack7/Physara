@@ -5,14 +5,22 @@
 
 #include "Commands/PhysicalEdits.hpp"
 
+namespace Physara::Editor
+{
+    struct FrameStatistics;
+}
+
 namespace Physara::Editor::Detail
 {
     struct WorkspaceFrame;
 
     /// @brief 环境和来源状态在无实体选择时也可用. 材质槽只在当前实体的源网格上展开.
-    /// view 可为空. 提供时分别读取当前显示帧和同场景最后一次清漆受光票据, 两者可来自不同提交.
+    /// view 可为空. 提供时按实例, 固定模型版本和 Primitive 核对实际参绘角色及跳过原因.
+    /// 同时提供 statistics 时, 可见的灯检查区登记所选实体, 用当轮 viewport 核对准备并保留历史票据.
+    /// @param viewport 未取得图像区域时为空, 此时同一目标的旧票据仍可作为历史显示.
     /// @note 调用期间借用 Scene 和资源状态. 确认的字段和路径随 frame 返回, 由会话封存布局后应用.
     void DrawPhysicalInspector(const Scene::Scene &scene, std::optional<Scene::EntityHandle> selected,
                                const PhysicalResourceStatus &resource, bool allowEdits, WorkspaceFrame &frame,
-                               const Renderer::View *view = nullptr);
+                               const Renderer::View *view, const FrameStatistics *statistics,
+                               const std::optional<Renderer::ViewportRequest> &viewport);
 }

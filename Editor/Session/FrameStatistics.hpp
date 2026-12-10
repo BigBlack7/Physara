@@ -9,14 +9,49 @@
 #include <optional>
 
 #include <GraphicsStatistics.hpp>
+#include <Presentation.hpp>
 #include <Renderer/Paths/Forward.hpp>
 #include <Renderer/Prepare/ViewPreparation.hpp>
 #include <Renderer/RenderGraph/GraphResourcePool.hpp>
+
+#include "Diagnostics.hpp"
 
 namespace Physara::Editor
 {
     /// @brief 当前提交的计时状态. Skipped 表示已有查询全在用, Unavailable 表示设备未提供可用查询.
     enum class GpuIntervalState { Unavailable, Skipped, Pending, Ready, Failed };
+
+    /// @brief 有限事件等待按本轮宿主状态分类. 上传暂忙仍属于已取得 FrameSlot 的轮次.
+    enum class HostWaitKind : std::size_t { Pacing, SlotBusy, Suspended, UploadPending, Count };
+
+    /// @brief 本轮取得与各等待类别的最近样本. 所有时间均为 CPU 单调秒.
+    struct HostIterationStatistics
+    {
+        struct Wait
+        {
+            std::uint64_t sequence{};
+            double seconds{};
+        };
+
+        std::uint64_t sequence{}, slotBusyRounds{};
+        std::size_t slotCapacity = Platform::MaxPresentationSlots;
+        HostWaitKind acquisition = HostWaitKind::Suspended;
+        std::array<Wait, static_cast<std::size_t>(HostWaitKind::Count)> latestWait;
+    };
+
+    /// @brief 等待、顺延及失败由各池的原操作更新. inFlight 涵盖仅供退休的工作.
+    struct OperationPoolStatistics
+    {
+        std::size_t capacity{}, inFlight{};
+        std::uint64_t skipped{}, failed{};
+    };
+
+    /// @brief 截图请求占用与两份独立的逻辑像素容量. GPU 在途是请求占用的一部分.
+    struct ScreenshotCapacityStatistics
+    {
+        OperationPoolStatistics requests;
+        std::size_t gpuInFlight{}, stagingBytes{}, rawBytes{}, byteBudget{};
+    };
 
     /// @brief 标识一次正常场景的完整提交. 基础预览请求与实际阴影诊断各有标识.
     /// 路径, 显示设置和两个布局均来自已接受的颜色. 计时器按值保留这份身份, 查询完成时仍归原票据.
@@ -49,6 +84,7 @@ namespace Physara::Editor
         double graphCompile{};
         double graphExecute{};
         double graphDeclare{};
+        double uiAdvance{}; ///< ui 中的 EditorSession::Advance 子区间, 含编辑事务和 DrawData 封存.
     };
 
     /// @brief 一路实际完成的裁剪及其输出确认, 暂停或无匹配布局不产生裁剪记录.
@@ -59,6 +95,7 @@ namespace Physara::Editor
         std::size_t primitiveCandidates{}, visiblePrimitives{};
         std::size_t lightCandidates{}, visibleLights{};
         bool accepted{};
+        double prepareSeconds{}, drawBuildSeconds{}; ///< 所属场景准备区间的子区间, prepare 包含裁剪.
     };
 
     /// @brief 单个 arena 的容量和历史峰值以字节计, growths 累计该槽存续期间成功扩容的次数.
@@ -86,6 +123,7 @@ namespace Physara::Editor
         /// 封存前两路合计的原始需求. 各来源的写入只计最终计划中的存活写 Pass.
         ForwardUploadStatistics uploadDemand;
         FrameArenaStatistics payload, graph;
+        std::array<Renderer::DrawArrayUsage, Renderer::ForwardViewCount> opaqueDraws;
     };
 
     /// @brief 一路 View 最近一次正常接受的场景及其阴影工作. work 缺席表示该颜色没有消费阴影.
@@ -135,11 +173,40 @@ namespace Physara::Editor
     /// @brief 最近编译结果的有界摘要. 安全图与失败前缀可以有提交身份, 不覆盖正常场景快照.
     struct GraphFrameSummary
     {
-        /// 图代来自编译器. submission 为零表示尚无接受票据, 非零时还须按 accepted 区分有效图与前缀.
+        /// generation 沿用构图时分配的身份. submission 为零表示尚无提交票据, 非零时再由 accepted 区分接受和前缀.
         std::uint64_t generation{}, plannedBytes{}, submission{};
         std::size_t declared{}, live{}, imports{}, exports{}, slots{};
         std::uint64_t nativeTextures{}, nativeBuffers{}; ///< 此图执行区间内实际新建的原生存储数.
         bool safeUi{}, accepted{};
+    };
+
+    enum class GraphAdmissionStage : std::uint8_t { Reserve, Declare, Attachments, Seal, Compile, Upload, Pool };
+    enum class GraphAdmissionStatus : std::uint8_t { Rejected, Capacity, Waiting };
+
+    /// @brief 某宿主轮次中的一次尝试. 预留失败时尚未构图, generation 为零.
+    struct GraphAttemptIdentity
+    {
+        std::uint64_t sequence{}, attempt{}, generation{};
+        bool operator==(const GraphAttemptIdentity &) const = default;
+    };
+
+    /// @brief 独立于最近编译和图明细. 重建成功时仍可定位发生过的准入拒绝.
+    struct GraphAdmissionRejection
+    {
+        GraphAttemptIdentity source;
+        GraphAdmissionStage stage;
+        GraphAdmissionStatus status;
+        Core::BoundedText reason;
+    };
+
+    /// @brief 保留原候选和仅撤去预览的实际对照. admitted 只确认录制前准入, 提交票据单独记录.
+    struct GraphPreviewComparison
+    {
+        GraphAdmissionRejection withPreview;
+        GraphAttemptIdentity withoutPreview;
+        std::optional<GraphAdmissionRejection> comparisonFailure;
+        std::uint64_t submission{};
+        bool admitted{};
     };
 
     /// @brief 一路 View 最近完成的 CPU 阴影准备. 包含当前布局原因, 与场景接受票据无关.
@@ -165,6 +232,25 @@ namespace Physara::Editor
         std::optional<Core::BoundedText> deliveryFailure;
     };
 
+    /// @brief 选中灯的 CPU 规划及最近一次接受记录共用此值类型. sequence 标记准备轮次.
+    /// visible 缺值表示未取得可见集, false 表示已裁剪出局. sampledShadow 只在有提交票据时有意义.
+    struct LightInspection
+    {
+        Scene::EntityHandle light;
+        Scene::SceneId scene;
+        Renderer::ViewId view;
+        std::uint64_t contentRevision{}, documentRevision{}, shadowRevision{}, sequence{}, ticket{};
+        Renderer::PreviewMode preview = Renderer::PreviewMode::BaseColor; ///< 冻结的会话模式, 决定裁剪使用的采样范围.
+        /// 准备时冻结的相机身份和代. 实体相机位姿可在内容与 View 文档均不变时更新.
+        std::uint64_t cameraRevision{}, sceneCameraRevision{};
+        std::optional<Scene::EntityHandle> camera;
+        /// 两张画布的像素范围. 调整窗口时请求代可不变, 裁剪仍需核对这次投影和采样所用的范围.
+        Renderer::ViewExtent renderExtent, outputExtent;
+        std::optional<bool> visible;
+        Renderer::ShadowPlanReason shadowReason = Renderer::ShadowPlanReason::ViewUnavailable;
+        bool sampledShadow{};
+    };
+
     /// @brief 场景, 计时, 图准入和灯光准备分别发布. 当前准备可先于首次场景提交出现.
     /// 读取 CPU 规划时按各路自身的 Scene 和 View 定位, latestScene 带此前被接受的提交身份.
     struct FrameStatistics
@@ -172,9 +258,28 @@ namespace Physara::Editor
         bool screenTiming{}; ///< 当前是否为屏幕效果新建采样, 已提交的结果可在关闭后到达.
         std::optional<SceneFrameStatistics> latestScene;
         std::optional<SceneGpuInterval> latestGpu;
+        /// 本轮已就绪的全部整图区间, 与 latestGpu 的最大票据选择独立.
+        std::array<std::optional<SceneGpuInterval>, Platform::MaxPresentationSlots> resolvedGpu;
+        HostIterationStatistics host;
+        std::optional<Platform::PresentationResult> latestPresent; ///< 最近实际交换, 含安全 UI 的交换票据.
+        OperationPoolStatistics wholeTimers, passTimers, picks;
+        ScreenshotCapacityStatistics screenshots;
+        DiagnosticsPresentationStatistics diagnostics;
+        DiagnosticHistory history;
+        std::optional<Core::DiagnosticSnapshot> log;
+        std::optional<Core::BoundedText> logFailure;
+        std::optional<GraphDetails> graphDetails;
+        bool graphDetailsUnavailable{};
+        // light 随本轮准备替换或清空. acceptedLight 只随匹配的正常受光票据更新, 可能属于先前选择.
+        std::optional<LightInspection> light, acceptedLight;
         std::optional<GraphFrameSummary> latestGraph;
+        // 本次窗口取得内的最近拒绝和最近一组预览对照. 两者各带尝试身份, 与 latestGraph 可以来自不同候选.
+        std::optional<GraphAdmissionRejection> graphRejection;
+        std::optional<GraphPreviewComparison> previewComparison;
         Renderer::GraphPoolStatistics graphPool;
         std::optional<Core::BoundedText> graphPressure;
+        Renderer::ForwardResidencyBudget residencyBudget;
+        std::uint64_t residencySequence{}; ///< 当前驻留账本的准备轮次, 独立于旧场景票据.
         Renderer::ShaderPreparationStatistics shader;
         Shader::ReloadStatistics shaderCpu;
         std::array<std::optional<ViewShadowStatistics>, 2> shadows; ///< 主 View 和本轮附加 View 的当前规划.

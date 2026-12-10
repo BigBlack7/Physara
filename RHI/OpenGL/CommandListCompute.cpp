@@ -243,6 +243,8 @@ namespace Physara::RHI::OpenGL
         }
         // 原生调用只在这里发出一次. 包持有可能已发的前缀, 成功后再把本次访问发布给后继命令.
         glDispatchCompute(x, y, z);
+        // 计量已经发出的调用. 空网格和录制前拒绝都在到达这里之前返回.
+        ++m_Device->m_CommandCounts.dispatches;
         packet->issuedWork = true;
         if (m_Device->CheckNative(Operation))
         {

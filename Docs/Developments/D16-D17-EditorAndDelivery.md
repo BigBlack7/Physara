@@ -5,7 +5,7 @@
 <a id="dev-d16"></a>
 ## D16 · 完成编辑、持久化、读回与诊断闭环
 
-**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。[D16-T05](#d16-t05) 已验收并归档，当前工作包为 [D16-T06](#d16-t06)，待提案。
+**性质：** 基线。**入口：** [D15 阶段出口](D14-D15-ImagePipeline.md#d15-exit) 已于 2026-12-06 通过。[D16-T06](#d16-t06) 已验收并归档，当前工作包 [D16-T07](#d16-t07) 待 OpenSpec 提案。
 
 **阶段目标：** 在已接入的编辑器基础上补齐日常创作/调试流程，闭合资产变更、场景保存、GPU 结果消费和资源卸载。
 
@@ -83,13 +83,13 @@
 
 **职责位置：** Editor/Diagnostics/Panels、Core/Renderer/RHI 统计 owner。**前置：** [D16-T04](#d16-t04)、[D16-T05](#d16-t05)。**架构依据：** [11.4](../Architecture.md#diagnostics)、[10.1](../Architecture.md#editor-output)、[12.2](../Architecture.md#benchmark)。
 
-- [ ] 提供 CPU/GPU、FrameSlot 背压、PresentWait、Draw/bind/upload/barrier、缓存/图/资源及 Froxel/路由等只读快照。
-- [ ] 完善材质/灯/相机/效果面板和 typed preview，显示 Pending/失败/有效配置；统计事实由真实 owner 发布。
-- [ ] 为日志、曲线、缩略图、图摘要和查询 ring 设置容量/节流，测量面板隐藏/显示成本并避免遍历场景重算统计。
+- [x] 提供 CPU/GPU、FrameSlot 背压、PresentWait、Draw/bind/upload/barrier、缓存/图/资源及 Froxel/路由等只读快照。
+- [x] 完善材质/灯/相机/效果面板和 typed preview，显示 Pending/失败/有效配置。统计事实由真实 owner 发布。
+- [x] 为日志、曲线、缩略图、图摘要和查询 ring 设置容量/节流，测量面板隐藏/显示成本并避免遍历场景重算统计。
 
 **完成条件：** 诊断能解释当前成本与退路，关闭面板不会继续无谓生成昂贵展示数据。
 
-**状态** 待提案。
+**状态** 2026-12-10 已验收并归档。 [Change 归档](../../openspec/changes/archive/2026-12-10-complete-editor-diagnostics-and-debug-panels/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-10-complete-editor-diagnostics-and-debug-panels/tasks.md#a-final-verify) · [签收问题单](../../openspec/changes/archive/2026-12-10-complete-editor-diagnostics-and-debug-panels/review-signed.md)
 
 <a id="d16-t07"></a>
 ### D16-T07 · 验证编辑全流程与关闭完整性
@@ -101,6 +101,8 @@
 - [ ] 测试未保存关闭取消、部分初始化、主图/fallback 与 fence 创建/查询失败；分别覆盖可用 context 上 Fatal 的 GPU 收拢和真实设备失效退出，检查引用/原生对象/线程均退出。
 
 **完成条件：** 完整编辑器是渲染器的可用前端，失败与关闭路径与正常功能同样闭环。
+
+**状态** 待 OpenSpec 提案。
 
 **D16 阶段出口：** 可以完成打开→编辑→撤销→保存→重开；重导入与拾取/截图均异步且抗失效，面板隐藏成本和统计预算可测。
 

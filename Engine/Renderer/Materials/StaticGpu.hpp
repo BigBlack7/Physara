@@ -79,6 +79,9 @@ namespace Physara::Renderer::Detail
         std::size_t entries = 0;
         std::size_t textureBytes = 0;
         std::size_t environmentBytes = 0;
+        ResidencyUsage peak, retiring;
+        std::size_t retiringPageBytes{}; ///< 仍在页内的待退区间, 仅说明占用构成, 不再叠加到设备字节.
+        std::size_t materialBindingEntries{};
     };
 
     /// @brief 尚未分配的设备驻留需求. 字节数是物理容量, 条目数按 Allocation 对象计.
@@ -102,12 +105,16 @@ namespace Physara::Renderer::Detail
         Allocation &operator=(const Allocation &) = delete;
         /// @brief 判断任一路是否自本次共享批开始使用了该代.
         [[nodiscard]] bool UsedSince(std::uint64_t preparation) const noexcept;
+        /// @brief 退出缓存后仍由帧或写入持有, 实际析构才归还记账.
+        /// @pre 每代仅在失去缓存命中资格时登记一次. 分页代还须分别标记其占用的区间.
+        void MarkRetiring() noexcept;
 
         std::shared_ptr<ResidencyCapacity> capacity;
         std::size_t bytes;
         std::size_t chargedBytes; ///< 分页资源的物理容量只由页计入设备账目.
         std::array<std::uint64_t, ForwardViewCount + 1> lastUse{}; ///< 各 View 及模型候选的最近准备代.
         bool accepted = false;
+        bool retiring{};
     };
 
     /// @brief 兼容用途的物理页及其已出租区间. 空洞可用于新代, 活区间不迁移.
@@ -261,6 +268,15 @@ namespace Physara::Renderer::Detail
     /// @brief 保活期间唯一的视图及 sampler 组合. 仅用于查找相等组合, 不是绘制排序值.
     using SamplingKey = std::array<std::uintptr_t, 2 * Scene::MaterialSlotCount>;
     using MaterialBinding = std::shared_ptr<const RHI::BindingSetHandle>;
+
+    /// @brief 绑定缓存保存弱引用. MaterialBinding 通过别名共享此对象, 最后一个强引用释放时扣回集合数.
+    struct ResidentMaterialBinding
+    {
+        ResidentMaterialBinding(std::shared_ptr<ResidencyCapacity> quota, RHI::BindingSetHandle handle) noexcept;
+        ~ResidentMaterialBinding();
+        std::shared_ptr<ResidencyCapacity> capacity;
+        RHI::BindingSetHandle binding;
+    };
 
     /// @brief 冻结有效材质的表面路由. MASK 的覆盖规则独立于路由.
     enum class OpaqueSurfaceRoute : std::uint8_t { CoreDeferred, Unlit, OpaqueForwardExtension, Refractive };
@@ -623,6 +639,8 @@ namespace Physara::Renderer::Detail
         std::vector<std::shared_ptr<MaterialRow>> materialRows;
         std::shared_ptr<ResidentTexture> opaqueDepthTexture; ///< 保活当前预深度或诊断绑定的白图.
         std::vector<DrawRecord> draws;
+        // 每个工作集独立累计最大记录数和追加引发的扩容次数. 主路统计只读取本路不透明数组.
+        std::size_t drawHighWater{}, drawGrowths{};
         std::vector<DrawBatch> batches;
         std::vector<std::shared_ptr<DrawBuffer>> instanceBlocks; ///< 每块从行 0 起索引, 长度固定为生成接口的容量.
         std::shared_ptr<DrawBuffer> indirect; ///< 本 View 各批次的参数按顺序紧排, 跨块延续记录下标.
@@ -668,6 +686,8 @@ namespace Physara::Renderer::Detail
     {
         ForwardFrameData(UploadBatch &batch, ForwardEncodingCounts &counts) noexcept :
             StaticDrawWork(batch, counts), blend(batch, counts), refraction(batch, counts) {}
+
+        double drawBuildSeconds{}; ///< 可见绘制项收集至批次缓冲整理的 CPU 秒数, 不含后续光照准备.
 
         /// @brief 在已准备的可见材质中查找需要辅助深度和前向颜色的表面.
         [[nodiscard]] bool HasAuxiliarySurface() const noexcept
@@ -773,6 +793,7 @@ namespace Physara::Renderer::Detail
         std::shared_ptr<const ForwardShaderGeneration> shaders; ///< 保留本槽已冻结的原生代直至真实完成.
         std::shared_ptr<PreparedModelAssets> modelAssets; ///< 本槽保有准备代直到原工作退休.
         std::bitset<ForwardViewCount> planned; ///< 本路资源和工作集已准备, 等候 FinishView 绑定选定代.
+        std::uint64_t residencyBegin{}; ///< 本轮首个驻留准备代. 放弃候选不清掉已经发生的压力.
         bool begun = false;
         bool hasPreparedView = false;
     };
@@ -927,21 +948,23 @@ namespace Physara::Renderer::Detail
         void PublishShaders(std::uint64_t request, std::optional<Shader::ReloadResult> result) noexcept;
         /// @brief 将上下文首个错误附加到本轮刚失败的原生工作, 供同一诊断快照读取.
         void RecordShaderDiagnostic(const Core::BoundedText &reason) noexcept;
-        /// @brief 分配共享图候选的准备代.
-        void Begin();
+        /// @brief 分配共享图候选的准备代. 本轮首次准备时开始独立的驻留诊断区间.
+        void Begin(std::uint64_t &residencyBegin);
         /// @brief 按当前 SceneFrame 的完整模型版本表撤销旧几何代的命中资格.
         /// @note 空模型表撤销全部几何目录项, 在途 Draw 继续持有页区间直到其槽安全释放.
         void ObserveGeometry(const SceneFrame &scene);
         /// @brief 撤销已无活动来源的静态缓存命中资格. 现有帧槽继续保有实际代.
         void RetireModel(const AssetVersionKey &version) noexcept;
         /// @brief 开始独立 View 的工作集记账, 为其它已规划策略保留尚待分配的容量.
-        void BeginView(std::size_t index, ResidencyDemand protectedResidency);
+        void BeginView(std::size_t index, ResidencyDemand protectedResidency, ViewId view = {});
         /// @brief 回到先前已规划的同一路, 继续使用去重记录, 并按此轮仍有效的对端需求更新分配上限.
         void ResumeView(std::size_t index, ResidencyDemand peerResidency) noexcept;
         /// @brief 检查该代是否已接受或已在本轮登记使用. 共用待写代的调用方须确保本批已持有生产者.
         [[nodiscard]] bool Current(const Allocation &entry) const noexcept;
         /// @brief 每代每轮只计一次工作集占用, 超出单 View 硬预算时抛 ForwardFailure.
         void Use(Allocation &entry);
+        /// @brief 新分配和缓存命中共用同一工作集准入及诊断.
+        void CheckViewCapacity(std::size_t bytes);
         /// @brief 分配前核对单 View 及全缓存容量, 尝试淘汰空闲代, 仍受占用时返回等待错误.
         void Reserve(std::size_t bytes, ResidentStorage storage = ResidentStorage::Standalone);
         /// @brief 核对一组未分配的设备驻留需求, 包括其它有效计划需要保留的余量.
@@ -949,6 +972,11 @@ namespace Physara::Renderer::Detail
         void CheckDeviceResidency(ResidencyDemand demand);
         /// @brief 扣除实际存储和有效预留后, 返回可供新申请使用的设备字节数和条目数. 不驱逐缓存.
         [[nodiscard]] std::pair<std::size_t, std::size_t> AvailableResidency(ResidencyDemand reserved) const noexcept;
+        /// @brief 按本轮起始代过滤各路工作集. 起始代为零时只返回设备账目和上限, 不沿用上一轮拒因.
+        [[nodiscard]] ForwardResidencyBudget ResidencyBudget(std::uint64_t residencyBegin) const noexcept;
+        /// @brief 冻结本轮实际拒绝的额度与请求, 再沿原准备失败路径交付.
+        [[noreturn]] void RejectResidency(ViewSettingReason reason, const char *resource,
+                                         std::size_t requested, std::size_t retained, std::size_t limit);
         /// @brief 当前步骤是否须为其它有效 View 保留设备容量.
         [[nodiscard]] bool HasProtectedResidency() const noexcept
         {
@@ -999,6 +1027,7 @@ namespace Physara::Renderer::Detail
             std::uint64_t stamp{};
             std::size_t bytes{};
             std::size_t entries{};
+            ViewId view;
         };
         std::array<ViewBudget, ForwardViewCount + 1> viewBudgets;
         std::size_t preparingView = 0;
@@ -1007,6 +1036,8 @@ namespace Physara::Renderer::Detail
         std::uint64_t materialRequests = 0;
         std::uint64_t materialHits = 0;
         std::uint64_t materialGeneration = 0;
+        std::uint64_t materialBindingRequests{}, materialBindingHits{}, materialBindingGeneration{};
+        std::optional<ForwardResidencyBudget::Pressure> residencyPressure;
         std::uint64_t pageOrdinal = 0;
         std::vector<std::shared_ptr<BufferPage>> pages = std::vector<std::shared_ptr<BufferPage>>(0);
         std::map<GeometryKey, std::shared_ptr<GeometryRef>> geometry;

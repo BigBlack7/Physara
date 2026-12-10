@@ -46,6 +46,10 @@ namespace Physara::Shader
         DeferredLightingIblShadows,
         SurfaceDepthPreview,
         SurfaceGBufferPreview,
+        // 类型化角色在预览表内连续排列, 对应 TypedPreview 的 t0, t1, t2. 面和层由图视图选择.
+        TaaValidityPreview,
+        EnvironmentFacePreview,
+        ShadowLayerPreview,
         StaticSelectionMask,
         EditorOverlay,
         StaticViewportPick,

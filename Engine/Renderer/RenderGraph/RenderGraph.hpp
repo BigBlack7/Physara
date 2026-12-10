@@ -283,6 +283,8 @@ namespace Physara::Renderer
         [[nodiscard]] const std::deque<BufferDeclaration> &Buffers() const noexcept { return m_Buffers; }
         [[nodiscard]] std::span<const GraphExport> Exports() const noexcept { return m_Exports; }
         [[nodiscard]] const std::deque<PassDeclaration> &Passes() const noexcept { return m_Passes; }
+        /// @brief 构图时即取得身份, 即使声明或编译被拒绝仍可用作诊断关联.
+        [[nodiscard]] std::uint64_t Generation() const noexcept { return m_Generation; }
 
     private:
         friend class PassBuilder;

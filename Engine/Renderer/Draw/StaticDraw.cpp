@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -373,8 +374,10 @@ namespace Physara::Renderer::Detail
         sampling[0] = reinterpret_cast<std::uintptr_t>(&base);
         sampling[1] = reinterpret_cast<std::uintptr_t>(baseSampler);
         auto &cached = device.materialBindings[{row.storage.page->ordinal, sampling}];
+        ++device.materialBindingRequests;
         if (auto binding = cached.lock())
         {
+            ++device.materialBindingHits;
             return binding;
         }
         // 集合绑定整张材质页. 即使实例的数值行不同, 页和采样组合相同时也可共用该集合.
@@ -408,8 +411,11 @@ namespace Physara::Renderer::Detail
         {
             Reject(ViewSettingReason::ScenePreparationFailed, failureReason);
         }
-        auto shared = std::make_shared<RHI::BindingSetHandle>(std::move(binding));
+        // 别名指向句柄, 控制块持有计数对象. 缓存里的弱引用失效后, 目录项本身不再占用集合计数.
+        auto owner = std::make_shared<ResidentMaterialBinding>(device.capacity, std::move(binding));
+        MaterialBinding shared(owner, std::addressof(owner->binding));
         cached = shared;
+        ++device.materialBindingGeneration;
         return shared;
     }
 
@@ -504,6 +510,7 @@ namespace Physara::Renderer::Detail
         uploads.Add(row, row->storage, std::as_bytes(std::span(&values, 1)));
         if (const auto previous = device.materials.find(key); previous != device.materials.end())
         {
+            previous->second.resident->MarkRetiring();
             previous->second.resident->storage.Retire();
         }
         device.materials.insert_or_assign(key, MaterialEntry{revision, geometry, row});
@@ -1117,6 +1124,7 @@ namespace Physara::Renderer::Detail
             frame.uploads.Add(instance, instance->storage, std::as_bytes(std::span(&encoded, 1)));
             if (const auto previous = device.objects.find(objectKey); previous != device.objects.end())
             {
+                previous->second.resident->MarkRetiring();
                 previous->second.resident->storage.Retire();
             }
             device.objects.insert_or_assign(objectKey, ObjectRow{object.transformRevision, instance});
@@ -1163,12 +1171,15 @@ namespace Physara::Renderer::Detail
         const auto &iors = frame.materialRows[slot->second]->values.dispersionIorEndpoints;
         const auto dispersion = color == MaterialColorProfile::Volume && iors[0] != iors[1] ?
             std::optional{view.requestedDispersion} : std::nullopt;
+        const auto capacity = frame.draws.capacity();
         frame.draws.push_back({std::get<std::shared_ptr<GeometryRef>>(std::move(geometry)), std::move(instance),
             slot->second, {}, {}, {}, static_cast<std::uint32_t>(
                 GeometryRequest(attributes, mirror, doubleSided, drawPhase, LightingProgram::Legacy).variant +
                 std::size_t(color) * GeometryPipelineSlots),
             -z, index, attributes, mirror, doubleSided, color, litColor && requirements.iorSpecularBase,
             volumeFallback, dispersion});
+        frame.drawGrowths += frame.draws.capacity() > capacity;
+        frame.drawHighWater = std::max(frame.drawHighWater, frame.draws.size());
     }
 
     /// @brief 核心和阴影按状态排序, 采样集合按首次可见顺序编号.
@@ -2081,6 +2092,7 @@ namespace Physara::Renderer::Detail
     void PlanDraws(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view, PreviewMode mode,
                    const ShadowLightPlan *shadowLight)
     {
+        const auto begin = std::chrono::steady_clock::now();
         // 先收集几何和材质写入, 据实际可绘项选择后续灯表和 View 常量. 各路准备结束后统一封存.
         std::map<MaterialRow *, std::size_t> rows;
         const auto phase = ColorPhase(frame.needs);
@@ -2149,6 +2161,8 @@ namespace Physara::Renderer::Detail
         TrimDrawBuffers(device, frame, std::span(frame.indirectArguments).size_bytes());
         TrimDrawBuffers(device, frame.blend, blendValues.size());
         TrimDrawBuffers(device, frame.refraction, refractionValues.size());
+        // 此处结束三类可见绘制的构建区间. 后续灯表, 环境和阴影 caster 准备仍计入外层场景时间.
+        frame.drawBuildSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
         if (!hasDraws && frame.degradation)
         {
             throw ForwardFailure{ViewSettingReason::SceneUnsupported, *frame.degradation};

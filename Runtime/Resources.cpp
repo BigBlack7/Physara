@@ -57,8 +57,12 @@ namespace Physara::Runtime
                                   (directory / DeferredLightingShadowsPackageRelative).lexically_normal(),
                                   (directory / DeferredLightingPhysicalShadowsPackageRelative).lexically_normal(),
                                   (directory / DeferredLightingIblShadowsPackageRelative).lexically_normal()},
+                                 // 顺序与 SurfacePreviewIndex 一致. 类型化通道各有独立的片元程序包.
                                  {(directory / SurfaceDepthPreviewPackageRelative).lexically_normal(),
-                                  (directory / SurfaceGBufferPreviewPackageRelative).lexically_normal()}}};
+                                  (directory / SurfaceGBufferPreviewPackageRelative).lexically_normal(),
+                                  (directory / TaaValidityPreviewPackageRelative).lexically_normal(),
+                                  (directory / EnvironmentFacePreviewPackageRelative).lexically_normal(),
+                                  (directory / ShadowLayerPreviewPackageRelative).lexically_normal()}}};
         static_assert(std::size(IorSpecularPackageRelatives) == Shader::IorSpecularProgramCount);
         for (std::size_t i = 0; i < result.forward.iorSpecularColors.size(); ++i)
         {

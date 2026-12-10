@@ -12,6 +12,7 @@
 #include <Core/Diagnostics.hpp>
 #include <DeviceHost.hpp>
 #include <Renderer/Picking.hpp>
+#include <Session/FrameStatistics.hpp>
 
 namespace Physara::Editor
 {
@@ -46,8 +47,11 @@ namespace Physara::Runtime
         /// @brief 后续轮处理输入后轮询. 只有可靠完成的匹配复制可读, 结果仍由会话验证.
         void Poll(Platform::DeviceHost &host, Editor::EditorSession &editor, const Renderer::View &view,
             Core::Diagnostics &log) noexcept;
+        /// @brief 统计仍占用端点的提交, 包括只待退休的前缀. 满池暂缓按 Prepare 调用计次.
+        [[nodiscard]] Editor::OperationPoolStatistics Statistics() const noexcept;
 
     private:
         std::array<Slot, Platform::MaxPresentationSlots> m_Slots;
+        std::uint64_t m_Skipped{}, m_Failed{};
     };
 }

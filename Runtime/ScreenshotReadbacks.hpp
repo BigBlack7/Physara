@@ -10,6 +10,7 @@
 
 #include <Core/Jobs.hpp>
 #include <Renderer/RenderGraph/RenderGraph.hpp>
+#include <Session/FrameStatistics.hpp>
 
 #include "ScreenshotEncoding.hpp"
 
@@ -51,6 +52,8 @@ namespace Physara::Runtime
     public:
         ScreenshotReadbacks();
         ~ScreenshotReadbacks();
+        /// @brief 分别统计活动请求, 在途复制和两份字节预算. 空闲端点仍占 staging, 编码时仍保留 CPU 额度.
+        [[nodiscard]] Editor::ScreenshotCapacityStatistics Statistics() const noexcept;
 
         /// @brief 借用有界状态. Advance 或帧处理前结束借用.
         [[nodiscard]] Editor::ScreenshotSnapshot Snapshot() const noexcept;
@@ -135,6 +138,7 @@ namespace Physara::Runtime
         std::size_t m_RecentCount{};
         std::optional<Core::BoundedText> m_Rejection;
         std::uint64_t m_LastId{};
+        std::uint64_t m_Deferred{}, m_Failed{};
         std::filesystem::path m_Directory;
         std::unique_ptr<Queue> m_Jobs;
     };

@@ -445,5 +445,19 @@ namespace Physara::Editor::Detail
         const auto *projection = entity && entity->record.properties.camera ? &*entity->record.properties.camera :
             nullptr;
         DrawPhysicalCamera(scene, projection, view, allowEdits, frame, true);
+        // 实体相机的投影和位姿可独立于 View 文档换代. 历史曝光和裁剪面始终从同一张已接受颜色读取.
+        if (const auto &accepted = view.LastRenderedScene())
+        {
+            const bool matches = scene && accepted->scene == scene->Id() &&
+                accepted->documentRevision == view.DocumentRevision() && accepted->camera.entity == handle &&
+                accepted->camera.sceneCameraRevision == scene->Versions().camera && (!source || handle);
+            const auto &camera = accepted->camera;
+            ImGui::TextWrapped("%s %s / %s / Scene #%llu / View #%llu / ticket %llu",
+                matches ? "Accepted camera" : "Previous camera", camera.entity ? "scene camera" : "navigation camera",
+                camera.orthographic ? "Orthographic" : "Perspective", accepted->scene.generation,
+                view.Id().generation, accepted->submission);
+            ImGui::Text("Accepted EV100 %.3f / pre-exposure %.6g / near %.4g m", camera.exposure.ev100,
+                        double(camera.exposure.preExposure), camera.nearPlane);
+        }
     }
 }

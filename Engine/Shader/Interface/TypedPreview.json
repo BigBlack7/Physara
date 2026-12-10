@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "name": "TypedPreview",
+  "blocks": [
+    {
+      "name": "TypedPreviewMapping",
+      "layout": "std140",
+      "fields": [
+        {
+          "name": "sourceRect",
+          "type": "uint4"
+        },
+        {
+          "name": "outputRect",
+          "type": "uint4"
+        }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "name": "typedPreviewMapping",
+      "kind": "constant-buffer",
+      "set": 0,
+      "slot": 0,
+      "stages": [
+        "fragment"
+      ],
+      "block": "TypedPreviewMapping"
+    },
+    {
+      "name": "typedValidity",
+      "kind": "texture2d-uint",
+      "set": 0,
+      "slot": 0,
+      "stages": [
+        "fragment"
+      ]
+    },
+    {
+      "name": "typedEnvironment",
+      "kind": "texture2d",
+      "set": 0,
+      "slot": 1,
+      "stages": [
+        "fragment"
+      ]
+    },
+    {
+      "name": "typedShadow",
+      "kind": "texture2d-array",
+      "set": 0,
+      "slot": 2,
+      "stages": [
+        "fragment"
+      ]
+    }
+  ],
+  "io": [
+    {
+      "stage": "fragment",
+      "direction": "out",
+      "name": "outColor",
+      "location": 0,
+      "type": "float4"
+    }
+  ]
+}

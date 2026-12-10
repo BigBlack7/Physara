@@ -8,6 +8,7 @@
 
 #include <DeviceHost.hpp>
 #include <Renderer/Paths/Forward.hpp>
+#include <Session/FrameStatistics.hpp>
 
 namespace Physara::Runtime
 {
@@ -32,6 +33,16 @@ namespace Physara::Runtime
         void Poll(Platform::DeviceHost &host);
         /// @brief 输出一笔整图终态, 供消费者按原票据关联各分项. 只有 ready 携带秒数, 零秒也是有效读数.
         void Whole(std::uint64_t ticket, const char *state, std::optional<double> seconds = {});
+        /// @brief 按宿主轮次单独输出实际等待. 槽忙或暂停时可以没有对应的正常提交.
+        void HostWait(std::uint64_t sequence, Editor::HostWaitKind kind, double seconds) noexcept;
+        /// @brief 按正常场景票据输出 CPU 秒数, 原生操作计数和本轮展示工作. uiAdvance 是 ui 的子区间.
+        void SceneFrame(const Editor::SceneFrameStatistics &frame, std::uint64_t sequence,
+                        const Editor::DiagnosticsPresentationStatistics &diagnostics) noexcept;
+        /// @brief 当前可用查询总数及待轮询数, 另附累计的满池跳采和失败次数.
+        [[nodiscard]] Editor::OperationPoolStatistics Statistics() const noexcept
+        {
+            return {m_Usable, m_Pending, m_Skipped, m_Failed};
+        }
 
     private:
         using Output = Renderer::ForwardOutput;
@@ -74,6 +85,7 @@ namespace Physara::Runtime
         std::array<Interval, Capacity> m_Intervals{};
         std::array<ViewWork, Renderer::ForwardViewCount> m_Views{};
         std::size_t m_Cursor{}, m_Pending{}, m_Usable{};
+        std::uint64_t m_Skipped{}, m_Failed{};
         bool m_QueryFailed{};
         std::FILE &m_Output;
     };

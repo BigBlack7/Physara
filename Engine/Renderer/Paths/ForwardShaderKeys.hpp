@@ -21,7 +21,7 @@ namespace Physara::Renderer::Detail
 
     // 每张表按属性位, 绕序/剔面及表面阶段编址. 两个深度角色共用首张表.
     // 核心及辅助表面各占一阶段. 随后的屏幕照明区以角色为下标, 无顶点布局和绕序变体.
-    // 深度和 GBuffer 预览各占一个屏幕槽. 设备计数上界还涵盖天空和四个显示阶段的两种目标格式.
+    // 深度, GBuffer 和三种类型化预览各占一个槽. 天空及显示阶段的目标格式另计.
     inline constexpr std::size_t GeometryLayoutCount = 16;
     inline constexpr std::size_t GeometryPhaseSlots = GeometryLayoutCount * 4;
     inline constexpr std::size_t GeometryPipelineSlots = GeometryPhaseSlots * std::size_t(SurfacePhase::Count);
@@ -45,7 +45,8 @@ namespace Physara::Renderer::Detail
     inline constexpr std::size_t DeferredPipelineBase = ReadOnlyCompactPipelineBase + GeometryPhaseSlots;
     inline constexpr std::size_t DeferredLightingCount = 6;
     inline constexpr std::size_t SurfacePreviewPipelineBase = DeferredPipelineBase + DeferredLightingCount;
-    inline constexpr std::size_t SurfacePreviewRoleCount = 2;
+    inline constexpr std::size_t SurfacePreviewRoleCount =
+        std::size_t(Shader::ProductShader::ShadowLayerPreview) - std::size_t(Shader::ProductShader::SurfaceDepthPreview) + 1;
     inline constexpr std::size_t ScreenImagePipelineBase = SurfacePreviewPipelineBase + SurfacePreviewRoleCount;
     // 从深度层级到 Bloom 合成的全屏角色按产品枚举连续占槽, 后续透明标记角色使用几何配方.
     inline constexpr auto LastScreenImageRole = Shader::ProductShader::BloomComposite;
@@ -102,9 +103,22 @@ namespace Physara::Renderer::Detail
     }
     static_assert(DeferredLightingIndex(Shader::ProductShader::DeferredLightingIblShadows) + 1 == DeferredLightingCount);
 
+    /// @brief 与包路径表共用连续的预览角色区间. 层级深度和 AO 由 ScreenImage 表管理.
     [[nodiscard]] constexpr bool IsSurfacePreview(Shader::ProductShader role) noexcept
     {
-        return role == Shader::ProductShader::SurfaceDepthPreview || role == Shader::ProductShader::SurfaceGBufferPreview;
+        return role >= Shader::ProductShader::SurfaceDepthPreview && role <= Shader::ProductShader::ShadowLayerPreview;
+    }
+
+    [[nodiscard]] constexpr bool IsTypedPreview(Shader::ProductShader role) noexcept
+    {
+        return role >= Shader::ProductShader::TaaValidityPreview && role <= Shader::ProductShader::ShadowLayerPreview;
+    }
+
+    /// @brief 把类型化角色映射到 TypedPreview 接口的纹理槽, 不含前两个普通预览角色.
+    /// @pre IsTypedPreview(role) 成立. 映射常量在三个角色中均使用 b0.
+    [[nodiscard]] constexpr std::uint32_t TypedPreviewSlot(Shader::ProductShader role) noexcept
+    {
+        return std::uint32_t(role) - std::uint32_t(Shader::ProductShader::TaaValidityPreview);
     }
 
     [[nodiscard]] constexpr std::size_t SurfacePreviewIndex(Shader::ProductShader role) noexcept
@@ -182,6 +196,7 @@ namespace Physara::Renderer::Detail
         bool reflectionHistory{}; ///< 历史颜色, 深度与两帧变换始终成组绑定.
     };
 
+    /// @brief 给出每种全屏程序真正读取的资源子集, 用来裁剪共享接口中的未使用绑定.
     [[nodiscard]] constexpr ScreenImageBindings ScreenImageInputs(Shader::ProductShader role) noexcept
     {
         using Shader::ProductShader;

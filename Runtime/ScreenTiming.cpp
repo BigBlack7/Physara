@@ -126,6 +126,7 @@ namespace Physara::Runtime
             {
                 if (!recording.TryBeginTimer(*slot.query.Get()))
                 {
+                    ++m_Failed;
                     return nullptr;
                 }
                 slot.pass = pass;
@@ -136,6 +137,7 @@ namespace Physara::Runtime
                 return slot.query.Get();
             }
         }
+        ++m_Skipped;
         return nullptr;
     }
 
@@ -244,12 +246,42 @@ namespace Physara::Runtime
             {
                 slot.query.Reset();
                 --m_Usable;
+                ++m_Failed;
                 m_QueryFailed = true;
             }
             slot.pass = {};
             slot.ticket = 0;
             --m_Pending;
         }
+    }
+
+    void ScreenTiming::HostWait(std::uint64_t sequence, Editor::HostWaitKind kind, double seconds) noexcept
+    {
+        std::fprintf(&m_Output, "host-wait,%llu,%zu,%.12g\n", sequence, static_cast<std::size_t>(kind), seconds);
+    }
+
+    void ScreenTiming::SceneFrame(const Editor::SceneFrameStatistics &frame, std::uint64_t sequence,
+                                  const Editor::DiagnosticsPresentationStatistics &diagnostics) noexcept
+    {
+        const auto &cpu = frame.cpu;
+        const auto &native = frame.native;
+        const auto &source = frame.source;
+        // sequence 用于关联同轮宿主等待. GPU 结果可以乱序到达, 消费方按 submission 与整图区间配对.
+        std::fprintf(&m_Output, "scene-frame,%llu,%llu,%llu,%u,%u,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g,"
+                     "%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,",
+                     sequence, source.submission, source.view.generation, unsigned(source.opaquePath),
+                     unsigned(source.display.antiAliasing), cpu.uiAdvance, cpu.ui, cpu.scenePreparation,
+                     cpu.graphDeclare, cpu.graphCompile, cpu.graphExecute, native.draws, native.dispatches,
+                     native.bindings, native.uploads, native.uploadBytes, native.barriers, native.textureStorages,
+                     native.bufferStorages);
+        // 这一列留空表示没有交换尝试. 实测零秒仍输出数值, 不能作为缺样处理.
+        if (frame.presentWaitSeconds)
+        {
+            std::fprintf(&m_Output, "%.12g", *frame.presentWaitSeconds);
+        }
+        std::fprintf(&m_Output, ",%zu,%zu,%llu,%llu,%.12g,%.12g,%zu\n", diagnostics.demand.panelBuilds,
+                     diagnostics.demand.textRefreshes, diagnostics.logReads, diagnostics.graphCaptures,
+                     diagnostics.demand.seconds, diagnostics.snapshotSeconds, frame.livePasses);
     }
 
     void ScreenTiming::Whole(std::uint64_t ticket, const char *state, std::optional<double> seconds)

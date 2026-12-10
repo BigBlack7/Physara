@@ -44,16 +44,57 @@ namespace Physara::Runtime
         /// @brief 无法安全复用时释放池引用. RHI 保留已登记到包中的资源直至退休.
         void FailTimer(TimerReservation timer) noexcept;
         /// @brief 在录制开始前轮询待处理区间, 就绪后读取秒数. 同轮可回收多组查询.
-        /// @note latestGpu 只保留有效结果中提交票据最大的一组. 逐轮读取快照可能跳过已经就绪的较早区间.
+        /// @note resolvedGpu 交付本轮全部有效结果, latestGpu 保留最大票据的单项显示值.
         void Poll(Platform::DeviceHost &host);
 
         /// @brief 发布已接受场景的值快照. 之前票据的就绪 GPU 区间沿自己的身份保留.
-        void Publish(Editor::SceneFrameStatistics frame) noexcept { m_Stats.latestScene = frame; }
-        /// @brief 每次窗口取得重新记录首个容量原因. 同一次取得内重建安全图时保留主候选原因.
-        void BeginGraphFrame() noexcept { m_Stats.graphPressure.reset(); }
+        void Publish(Editor::SceneFrameStatistics frame) noexcept;
+        /// @brief 记录本轮取得状态. 所有帧槽均忙时每轮只计一次, 与逐槽尝试次数无关.
+        void BeginIteration(std::uint64_t sequence, Editor::HostWaitKind acquisition) noexcept;
+        /// @brief 记录该轮实际完成的事件等待. 已取得槽的轮次也可能因上传暂忙而等待.
+        void FinishWait(Editor::HostWaitKind kind, double seconds) noexcept;
+        /// @brief 仅交换尝试更新窗口等待. 取得被取消或跳过交换时保留前一次样本.
+        void PublishPresent(Platform::PresentationResult result) noexcept;
+        /// @brief 消费本轮实际可见需求, 日志和值明细各有自己的最短刷新间隔.
+        void UpdateDiagnostics(Editor::DiagnosticsDemand demand, const Core::Diagnostics &log) noexcept;
+        /// @brief 仅从本轮选中的已准入计划采样; 调用点在命令列表 Open 之前.
+        void CaptureGraphDetails(const Renderer::RenderGraph &graph, const Renderer::CompiledGraphPlan &plan) noexcept;
+        /// @brief 仅为仍匹配当前选择的 Inspector 请求复制主路 CPU 裁剪和阴影规划. 接受票据由 AcceptLight 另行确认.
+        void PublishLight(const Renderer::PreparedView &view, std::optional<Scene::EntityHandle> selected) noexcept;
+        /// @brief 用同次正常主路颜色和实际采样层补充历史票据. 无匹配准备时保留先前结果.
+        void AcceptLight(const Editor::SceneFrameIdentity &source,
+                         const Renderer::CameraSnapshot &camera,
+                         const Renderer::PreparedShadowHistory &history) noexcept;
+        /// @brief 在本轮编辑器输入前发布两个读回池的占用, 本轮新增与退休在下一次采样可见.
+        void PublishReadbacks(Editor::OperationPoolStatistics picks,
+                              Editor::ScreenshotCapacityStatistics screenshots) noexcept
+        {
+            m_Stats.picks = picks;
+            m_Stats.screenshots = screenshots;
+        }
+        /// @brief 每次窗口取得重新开始准入记录. 最后编译和采样的图各自保留旧代.
+        void BeginGraphFrame() noexcept;
+        /// @brief 同次取得可重建不同候选, 即使在生成图代前失败也有尝试身份.
+        void BeginGraphAttempt() noexcept;
+        void SetGraphGeneration(std::uint64_t generation) noexcept { m_GraphAttempt.generation = generation; }
+        /// @brief 复制当前候选的阶段和拒因. 后继拒绝可替换此项, 已配对的预览对照持有独立副本.
+        void RejectGraph(Editor::GraphAdmissionStage stage, Editor::GraphAdmissionStatus status,
+                         std::string_view reason) noexcept;
+        /// @brief 借用刚结束候选的拒因. 若本次没有登记拒绝, 旧候选的记录仍仅供诊断展示.
+        /// @return 只在当前尝试的记录仍匹配时返回指针. 开始下一次尝试或替换拒绝记录前须复制所需内容.
+        [[nodiscard]] const Editor::GraphAdmissionRejection *CurrentGraphRejection() const noexcept;
+        /// @brief 只在对照结束后发布配对结果, 比较失败时保留它自己的首因.
+        void ComparePreview(const Editor::GraphAdmissionRejection &original,
+                            bool admitted, std::uint64_t submission) noexcept;
         /// @brief 编译成功就登记候选. 其后才可为这张图补充原生创建数和宿主回执.
         void PublishGraph(Editor::GraphFrameSummary graph) noexcept { m_Stats.latestGraph = graph; }
         void PublishPool(Renderer::GraphPoolStatistics pool) noexcept { m_Stats.graphPool = pool; }
+        /// @brief 准备结束后即发布驻留账本. 后继安全图不覆盖本轮用量和最近一次驻留拒绝.
+        void PublishResidencyBudget(Renderer::ForwardResidencyBudget budget) noexcept
+        {
+            m_Stats.residencyBudget = budget;
+            m_Stats.residencySequence = m_Stats.host.sequence;
+        }
         /// @brief 图尝试前替换主路和附加路的规划摘要. offscreen 缺席时清空旧项.
         /// 后续图取消或仅接受安全 UI 时, 仍可在 Snapshot 中按 View 身份读取此次 CPU 结果.
         void PublishShadows(Editor::ViewShadowStatistics main,
@@ -84,6 +125,7 @@ namespace Physara::Runtime
             m_Stats.shader = native;
             m_Stats.shaderCpu = cpu;
         }
+        /// @brief 保留本次取得首次上报的压力正文, 避免重建的后继图覆盖原始原因.
         void ReportPoolPressure(const Core::BoundedText &reason) noexcept
         {
             if (!m_Stats.graphPressure)
@@ -96,7 +138,13 @@ namespace Physara::Runtime
         {
             m_Stats.latestGraph->submission = ticket;
             m_Stats.latestGraph->accepted = accepted;
+            if (auto &details = m_Stats.graphDetails; details && details->generation == m_Stats.latestGraph->generation)
+            {
+                details->ticket = ticket;
+                details->accepted = accepted;
+            }
         }
+        /// @brief 为当前编译摘要补记图执行区间内实际新建的纹理和缓冲存储.
         void GraphStorageCreated(RHI::GraphicsOperationCounts native) noexcept
         {
             m_Stats.latestGraph->nativeTextures = native.textureStorages;
@@ -116,7 +164,10 @@ namespace Physara::Runtime
         std::array<Interval, Platform::MaxPresentationSlots> m_Intervals;
         Platform::DeviceHost &m_Host;
         std::unique_ptr<ScreenTiming> m_ScreenTiming;
+        std::chrono::steady_clock::time_point m_NextLog{}, m_NextGraph{};
+        bool m_HistoryPaused = true;
         bool m_QueryFailed{};
+        Editor::GraphAttemptIdentity m_GraphAttempt;
         Editor::FrameStatistics m_Stats;
     };
 }

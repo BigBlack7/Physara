@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "ShadowLayerPreview",
+  "interface": "TypedPreview",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    { "stage": "vertex", "source": "Passes/Forward/Display.vert", "entry": "main" },
+    { "stage": "fragment", "source": "Passes/SurfacePreview/ShadowLayer.frag", "entry": "main" }
+  ],
+  "defines": []
+}

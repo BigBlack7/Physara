@@ -13,6 +13,7 @@
 
 #include "Commands/EditHistory.hpp"
 #include "Commands/PhysicalEdits.hpp"
+#include "Diagnostics/Panels.hpp"
 #include "AssetPanel.hpp"
 #include "DocumentPanel.hpp"
 #include "ScenePanels.hpp"
@@ -30,6 +31,8 @@ namespace Physara::Editor::Detail
 
     /// @brief 将 View 的准备和拒绝状态转换为设置面板与 Inspector 共用的标签.
     [[nodiscard]] const char *ViewStatus(Renderer::ViewSettingReason reason) noexcept;
+    [[nodiscard]] const char *ShadowStatus(Renderer::ShadowPlanReason reason) noexcept;
+    [[nodiscard]] const char *ShadowFilterName(Renderer::ShadowFilter filter) noexcept;
 
     /// @brief 菜单及快捷键的共享动作. 主视口之前的序号索引本地面板展示状态.
     enum class ActionId : std::uint8_t
@@ -39,6 +42,9 @@ namespace Physara::Editor::Detail
         ToggleViewSettings,
         ToggleStatistics,
         ToggleAssets,
+        ToggleLog,
+        ToggleRenderGraph,
+        ToggleResources,
         ToggleViewport,
         NewScene,
         OpenScene,
@@ -160,6 +166,7 @@ namespace Physara::Editor::Detail
     struct WorkspaceFrame
     {
         std::optional<bool> screenTiming; ///< 用户本轮确认的分项采集请求.
+        DiagnosticsDemand diagnostics;
         ViewportLayout viewport;
         // 仅在工具栏选项变化时交给会话. 已开始的手势持有其自己的操作与轴空间.
         std::optional<GizmoSettings> gizmo;
@@ -237,13 +244,16 @@ namespace Physara::Editor::Detail
     {
     public:
         /// @brief 在当前 ImGui 帧构建菜单, 控件及可见面板.
-        [[nodiscard]] WorkspaceFrame Draw(const WorkspaceState &state, const Viewport &viewport);
+        /// @param window 本轮输入携带的窗口度量. 与视口使用同一逻辑尺寸和帧缓冲比例核对灯光准备.
+        [[nodiscard]] WorkspaceFrame Draw(const WorkspaceState &state, const Viewport &viewport,
+                                          const Platform::WindowState &window);
 
         /// @brief 从当轮有资格的 Press 生成动作. 会话依发布顺序调用并应用意图.
         void ApplyShortcut(const Platform::InputEvent &event, const InputClaims &claims, const WorkspaceState &state,
                            WorkspaceFrame &frame);
         void EndRotationInput() noexcept { m_ScenePanels.EndRotationInput(); }
         [[nodiscard]] bool HasFileDialog() const noexcept { return m_Documents.HasDialog(); }
+        /// @brief 保存主视口和预览同时接受时的回执. 当前通道切换或临时不可用不改写该历史值.
         void ConfirmSurfacePreview(const SurfacePreviewStatus &status) noexcept { m_SurfaceStatus = status; }
 
     private:
@@ -255,7 +265,8 @@ namespace Physara::Editor::Detail
         void DrawWindowMenu(const Platform::WindowSettings *window, WorkspaceFrame &frame, bool allowActions);
         void DrawSurfacePreview(const WorkspaceState &state, WorkspaceFrame &frame);
 
-        std::array<bool, 5> m_Visible{true, true, true, false, false}; ///< 本会话的辅助面板显隐.
+        std::array<bool, static_cast<std::size_t>(ActionId::ToggleViewport)> m_Visible{true, true, true};
+        DiagnosticsPanels m_Diagnostics;
         ScenePanels m_ScenePanels;
         DocumentPanel m_Documents;
         AssetPanel m_Assets;
@@ -265,6 +276,7 @@ namespace Physara::Editor::Detail
         bool m_SurfaceVisible = false;
         int m_SurfaceChannel = 0; ///< ImGui combo 的序号与固定预览通道顺序一致.
         int m_SurfaceMip = 0; ///< 当前用户选择. 由实际渲染矩形校验, 尺寸变化时保留请求.
+        int m_EnvironmentFace{}, m_ShadowCascade{};
         std::optional<SurfacePreviewStatus> m_SurfaceStatus;
     };
 }

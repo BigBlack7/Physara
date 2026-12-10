@@ -45,6 +45,7 @@ physara_add_shader_interface(Taa Shader/Interface/Taa.json)
 physara_add_shader_interface(DepthOfField Shader/Interface/DepthOfField.json)
 physara_add_shader_interface(Bloom Shader/Interface/Bloom.json)
 physara_add_shader_interface(SurfacePreview Shader/Interface/SurfacePreview.json)
+physara_add_shader_interface(TypedPreview Shader/Interface/TypedPreview.json)
 physara_add_shader_program(StaticForward StaticForward ../Shaders/Passes/Forward/StaticForward.json ../Shaders PRODUCT)
 # 核心表面共用现有顶点和材质 ABI, 片元入口写四个固定类型附件.
 physara_add_shader_program(StaticCoreGBuffer StaticForward ../Shaders/Passes/GBuffer/StaticCoreGBuffer.json ../Shaders PRODUCT)
@@ -187,6 +188,11 @@ set(surfacePreviewPrograms SurfaceDepthPreview SurfaceGBufferPreview)
 foreach(program IN LISTS surfacePreviewPrograms)
     physara_add_shader_program(${program} SurfacePreview ../Shaders/Passes/SurfacePreview/${program}.json ../Shaders PRODUCT)
 endforeach()
+# 资源预览各自声明原生产资源的采样类型, 共享图内线性颜色转换接口.
+set(typedPreviewPrograms TaaValidityPreview EnvironmentFacePreview ShadowLayerPreview)
+foreach(program IN LISTS typedPreviewPrograms)
+    physara_add_shader_program(${program} TypedPreview ../Shaders/Passes/SurfacePreview/${program}.json ../Shaders PRODUCT)
+endforeach()
 physara_add_shader_interface(ScreenSpace Shader/Interface/ScreenSpace.json)
 # 全屏角色共用 ScreenSpace 接口. SSR 的两种追踪入口分别读取紧凑表面或 GBuffer, 并共用 Gaussian 程序.
 set(screenImagePrograms ScreenDepthBase ScreenDepthBaseGBuffer ScreenDepthReduce ScreenDepthMipPreview ScreenSurfacePreview
@@ -308,6 +314,7 @@ add_dependencies(PhysaraRenderer PhysaraSelectionCoverage)
 
 add_dependencies(PhysaraRenderer PhysaraShaderInterfaceStaticForward PhysaraShaderInterfaceForwardDisplay
     PhysaraShaderInterfaceForwardSky PhysaraShaderInterfaceDisplayPost PhysaraShaderInterfaceSurfacePreview
+    PhysaraShaderInterfaceTypedPreview
     PhysaraShaderInterfaceScreenSpace PhysaraShaderInterfaceHeightFog PhysaraShaderInterfaceTaa
     PhysaraShaderInterfaceDepthOfField PhysaraShaderInterfaceBloom PhysaraShaderInterfaceEditorOverlay
     PhysaraShaderInterfaceStaticViewportPick PhysaraShaderInterfacePickIcons)
@@ -329,7 +336,7 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
         StaticForwardIblShadows StaticForwardPlus StaticForwardPlusPhysical StaticForwardPlusIbl
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
-        ${surfacePreviewPrograms} EditorOverlay StaticSelectionMask StaticViewportPick PickIcons
+        ${surfacePreviewPrograms} ${typedPreviewPrograms} EditorOverlay StaticSelectionMask StaticViewportPick PickIcons
         ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
          ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms} ${aoColorPrograms}
          ${contactColorPrograms} ${reflectionColorPrograms} HeightFog ${taaPrograms} ${depthOfFieldPrograms} ${bloomPrograms})

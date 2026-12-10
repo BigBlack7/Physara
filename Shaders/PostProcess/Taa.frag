@@ -2,12 +2,10 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
 #include <Interface/Fragment.glsl>
+#include <Source/PostProcess/TaaValidity.glsl>
 
 // 在稳定栅格重建雾后的预曝光 HDR. 每个整数标记同时描述 raw 深度点及同索引的稳定色 texel.
 // 重投影后两者可落在不同位置. 深度点检查低两位, 稳定色双线性抽头分别检查第 2 位.
-const uint RawCoverage = 1u;
-const uint RawReactive = 2u;
-const uint StableReliable = 4u;
 const float MaxHdr = 65504.0;
 
 float MaxChannel(vec3 value)

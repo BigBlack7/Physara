@@ -224,13 +224,22 @@ namespace Physara::Runtime
             }
             wasSlotBusy = slotBusy;
             const auto *presentation = std::get_if<Platform::PresentationFrame>(&acquired);
+            using Editor::HostWaitKind;
+            auto waitKind = presentation ? HostWaitKind::Pacing :
+                slotBusy ? HostWaitKind::SlotBusy : HostWaitKind::Suspended;
+            statistics.BeginIteration(input.sequence, waitKind);
+            statistics.PublishReadbacks(picks.Statistics(), screenshots.Statistics());
 
             // CPU 仍在槽忙时推进. Advance 封存 UI 并应用领域编辑, 窗口请求随后在录制前处理.
-            const auto startUi = std::chrono::steady_clock::now();
             const auto screenshotStatus = screenshots.Snapshot();
             const auto *windowSettings = host.GetWindowSettings();
+            const auto startUi = std::chrono::steady_clock::now();
             const auto frame = editor.Advance(input, &view, windowSettings, &assets, &statistics.Snapshot(),
                                               &screenshotStatus);
+            const auto editorElapsed = std::chrono::steady_clock::now() - startUi;
+            const auto editorSeconds = std::chrono::duration<double>(editorElapsed).count();
+            // Advance 已结束对上一批快照的借用. 展示复制另计耗时, 不并入编辑和 DrawData 封存.
+            statistics.UpdateDiagnostics(frame.diagnostics, diagnostics);
             // 本轮显式选择和文档事务已经生效. 即使本轮没有可用帧槽, 也可在这里消费旧复制.
             picks.Poll(host, editor, view, diagnostics);
             // 在下一次图准备前交接采用或取消产生的候选退出通知.
@@ -243,8 +252,6 @@ namespace Physara::Runtime
             {
                 statistics.SetScreenTiming(device, *frame.screenTiming);
             }
-            const auto editorElapsed = std::chrono::steady_clock::now() - startUi;
-            const auto editorSeconds = std::chrono::duration<double>(editorElapsed).count();
             // 已发布的取消及布局变化先于 Map 生效. 即使本轮没有呈现槽, 旧事件和文件结果也可推进.
             screenshots.Advance(host, input.window, windowSettings ? windowSettings->window : Platform::WindowId{},
                                 editor.ActiveScene(), view, frame.viewport, frame.screenshots);
@@ -327,6 +334,10 @@ namespace Physara::Runtime
                 }
                 // SafeUi 和 Cancelled 都已处理本次取得. 保持同一事件/退休节奏, 不把已处理帧错误当成退出失败.
                 const bool uploadPending = std::get<FrameStatus>(rendered) == FrameStatus::UploadPending;
+                if (uploadPending)
+                {
+                    waitKind = HostWaitKind::UploadPending;
+                }
                 if (uploadPending && !wasUploadPending)
                 {
                     static_cast<void>(diagnostics.Write(Core::Severity::Info,
@@ -362,11 +373,15 @@ namespace Physara::Runtime
             graphPool.Collect();
             statistics.PublishPool(graphPool.Statistics());
             // 有限等待把收到的回调留给下一次 poll. 正常, 槽忙及暂停轮次共用这条入口.
+            // 记录调用的实际时长. 事件可以提前唤醒宿主, 不能用传入的超时时间代替读数.
+            const auto waitStart = std::chrono::steady_clock::now();
             if (auto error = host.WaitForEvents(0.05))
             {
                 PrintError(Platform::DescribeHostError(*error));
                 return 1;
             }
+            statistics.FinishWait(waitKind,
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - waitStart).count());
         }
     }
 

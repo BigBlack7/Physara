@@ -4,7 +4,7 @@
 # PickReadbacks 随宿主跨帧保有 staging 和查询, 使用实际提交的完成状态交付单像素.
 # ScreenshotReadbacks 在同一宿主上轮询图像, 固定编码库只由产品的 CPU 截图实现消费.
 # FrameStatistics 随产品编译, 在录制及后续查询轮询处为 Editor 填充带票据的统计值.
-# ScreenTiming 复用产品的 RHI 设备, 在开启采集时向输出流写各 View 的区间.
+# ScreenTiming 复用产品的 RHI 设备. 开启采集时输出宿主等待, 正常图样本及各 View 的分项区间.
 add_executable(Physara Main.cpp Frame.hpp Frame.cpp FrameStatistics.hpp FrameStatistics.cpp ScreenTiming.hpp ScreenTiming.cpp
     Resources.hpp Resources.cpp PickReadbacks.hpp PickReadbacks.cpp
     ScreenshotReadbacks.hpp ScreenshotReadbacks.cpp ScreenshotEncoding.hpp ScreenshotEncoding.cpp)
@@ -29,6 +29,7 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows
         DeferredLighting DeferredLightingPhysical DeferredLightingIbl DeferredLightingShadows
         DeferredLightingPhysicalShadows DeferredLightingIblShadows SurfaceDepthPreview SurfaceGBufferPreview
+        TaaValidityPreview EnvironmentFacePreview ShadowLayerPreview
         EditorOverlay StaticSelectionMask StaticViewportPick PickIcons
         ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms} ${iridescencePrograms}
         ${refractionPrograms} ${screenPrograms})

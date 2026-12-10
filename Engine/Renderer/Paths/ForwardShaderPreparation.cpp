@@ -21,6 +21,7 @@
 #include <ScreenSpace/Data.hpp>
 #include <Shader/Package.hpp>
 #include <SurfacePreview/Data.hpp>
+#include <TypedPreview/Data.hpp>
 
 #include "../Materials/StaticGpu.hpp"
 
@@ -569,7 +570,7 @@ namespace Physara::Renderer::Detail
         return CheckReflectionSampling(package, colorRole);
     }
 
-    /// @brief 核对深度或混合 MRT 的精确片元配方, 包括整数采样及预览色输出. 未选中的热包也须通过.
+    /// @brief 按角色校验深度, 混合 MRT 和类型化预览的活动资源及唯一颜色输出. 热重载也检查未选中的角色.
     static std::optional<Shader::Failure> CheckSurfacePreviewResources(const Shader::ShaderPackage &package,
                                                                        ProductShader role) noexcept
     {
@@ -579,7 +580,12 @@ namespace Physara::Renderer::Detail
         static constexpr std::array<std::string_view, 1> Depth{"previewDepth"};
         static constexpr std::array<std::string_view, 5> GBuffer{
             "previewG0", "previewG1", "previewG2", "previewG3", "previewControls"};
-        const auto names = depth ? std::span<const std::string_view>(Depth) : std::span<const std::string_view>(GBuffer);
+        // 三种类型化程序共用 ABI, 每个片元入口只应激活映射常量和对应槽的一张纹理.
+        constexpr std::array<std::string_view, 3> inputs{"typedValidity", "typedEnvironment", "typedShadow"};
+        const bool typed = IsTypedPreview(role);
+        const std::array<std::string_view, 2> typedNames{"typedPreviewMapping", typed ? inputs[TypedPreviewSlot(role)] : ""};
+        const auto names = typed ? std::span<const std::string_view>(typedNames) :
+            depth ? std::span<const std::string_view>(Depth) : std::span<const std::string_view>(GBuffer);
         const std::array expected{Shader::ExpectedActiveResources{Stage::Vertex, 0, {}},
                                   Shader::ExpectedActiveResources{Stage::Fragment, 0, names}};
         if (const auto failure = Shader::CheckActiveResources(package, expected))
@@ -598,8 +604,9 @@ namespace Physara::Renderer::Detail
             }
             for (const auto &resource : module.resources)
             {
-                const auto kind = resource.name == "previewG3" ? Kind::Texture2DUInt :
-                    resource.name == "previewControls" ? Kind::ConstantBuffer : Kind::Texture2D;
+                const auto kind = resource.name == "previewG3" || resource.name == "typedValidity" ? Kind::Texture2DUInt :
+                    resource.name == "previewControls" || resource.name == "typedPreviewMapping" ? Kind::ConstantBuffer :
+                    resource.name == "typedShadow" ? Kind::Texture2DArray : Kind::Texture2D;
                 if (resource.kind != kind || resource.set != 0)
                 {
                     Core::BoundedText detail("Surface preview has an incompatible active resource: ");
@@ -1007,6 +1014,9 @@ namespace Physara::Renderer::Detail
         case ProductShader::DisplayScale: return Generated::DisplayPost::AbiHash;
         case ProductShader::SurfaceDepthPreview:
         case ProductShader::SurfaceGBufferPreview: return Generated::SurfacePreview::AbiHash;
+        case ProductShader::TaaValidityPreview:
+        case ProductShader::EnvironmentFacePreview:
+        case ProductShader::ShadowLayerPreview: return Generated::TypedPreview::AbiHash;
         default: return StaticAbi::AbiHash;
         }
     }

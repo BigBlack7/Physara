@@ -433,14 +433,37 @@ namespace Physara::Renderer
     /// @brief 主 View 表面诊断的单一通道. 共同表面通道及层级可由三条不透明路径交付.
     enum class SurfacePreviewMode : std::uint8_t
     {
-        Depth, BaseColor, Occlusion, Normal, Roughness, Metallic, Emission, Route, DepthHierarchy, ScreenAo
+        Depth, BaseColor, Occlusion, Normal, Roughness, Metallic, Emission, Route, DepthHierarchy, ScreenAo,
+        TaaValidity, EnvironmentFace, DirectionalShadowLayer
     };
 
-    /// @brief 表面诊断是会话请求. mip 只在 DepthHierarchy 通道使用, 在实际渲染矩形上检查.
+    /// @brief 这三个通道按生产者的纹理类型取样, 各自只转换一个明确的子资源.
+    [[nodiscard]] constexpr bool IsTypedSurfacePreview(SurfacePreviewMode mode) noexcept
+    {
+        return mode >= SurfacePreviewMode::TaaValidity && mode <= SurfacePreviewMode::DirectionalShadowLayer;
+    }
+
+    /// @brief mip 只用于层级深度. subresource 为环境面或方向灯级联的选择.
     struct SurfacePreviewRequest
     {
         SurfacePreviewMode mode{};
         std::uint32_t mip{};
+        std::uint32_t subresource{};
+    };
+
+    /// @brief 记录一种类型化预览的源画布, 采样范围和缩放后的输出画布. 尺寸均以像素计.
+    /// revision 分别取场景内容代, 环境资产内容代或阴影区域所需的内容代, 须结合通道和提交身份解释.
+    /// 阴影的 selection 是请求的级联序号, range.firstLayer 是本次实际数组层. 仅阴影使用灯和分配代.
+    /// 此值不保活图资源. 重新构图时须从该图的 ForwardOutput 取得源版本.
+    struct TypedPreviewInfo
+    {
+        RHI::Format format;
+        ViewExtent source, output;
+        TextureRange range;
+        std::uint64_t revision{};
+        Scene::EntityHandle light;
+        std::uint64_t allocationGeneration{};
+        std::uint32_t selection{};
     };
 
     /// @brief 视口 token 持有的颜色角色. 测试图和场景色共享普通角色, 表面诊断有独立的帧内来源.

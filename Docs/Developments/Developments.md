@@ -7,7 +7,7 @@
 <a id="current-stage"></a>
 ## 当前阶段
 
-当前阶段为 [D16 · 完成编辑、持久化、读回与诊断闭环](D16-D17-EditorAndDelivery.md#dev-d16)。D16-T05 已于 2026-12-10 验收并归档，当前工作包为 [D16-T06 · 完成模块化诊断与调试面板](D16-D17-EditorAndDelivery.md#d16-t06)，待提案。 [D16-T05 归档](../../openspec/changes/archive/2026-12-10-complete-screenshots-and-async-readbacks/tasks.md#archive-closeout) · [D16-T04 归档](../../openspec/changes/archive/2026-12-09-complete-async-gpu-picking/tasks.md#archive-closeout) · [D16-T03 归档](../../openspec/changes/archive/2026-12-07-complete-viewport-gizmo-and-editor-overlays/tasks.md#archive-closeout) · [D16 开发档位建议](D16-D17-EditorAndDelivery.md#d16-development-tier)
+当前阶段为 [D16 · 完成编辑、持久化、读回与诊断闭环](D16-D17-EditorAndDelivery.md#dev-d16)。D16-T06 已于 2026-12-10 验收并归档。当前工作包 [D16-T07 · 验证编辑全流程与关闭完整性](D16-D17-EditorAndDelivery.md#d16-t07) 待 OpenSpec 提案。 [D16-T06 归档](../../openspec/changes/archive/2026-12-10-complete-editor-diagnostics-and-debug-panels/tasks.md#archive-closeout) · [D16-T05 归档](../../openspec/changes/archive/2026-12-10-complete-screenshots-and-async-readbacks/tasks.md#archive-closeout) · [D16-T04 归档](../../openspec/changes/archive/2026-12-09-complete-async-gpu-picking/tasks.md#archive-closeout) · [D16-T03 归档](../../openspec/changes/archive/2026-12-07-complete-viewport-gizmo-and-editor-overlays/tasks.md#archive-closeout) · [D16 开发档位建议](D16-D17-EditorAndDelivery.md#d16-development-tier)
 
 [D16-T02 · 完善 JSON 场景持久化与工作区恢复](D16-D17-EditorAndDelivery.md#d16-t02) 已于 2026-12-07 验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-07-complete-scene-persistence-and-workspace-restore/tasks.md#a-final-verify) · [规格同步与归档](../../openspec/changes/archive/2026-12-07-complete-scene-persistence-and-workspace-restore/tasks.md#archive-closeout)
 

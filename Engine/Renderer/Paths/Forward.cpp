@@ -134,6 +134,7 @@ namespace Physara::Renderer
         work.depthBytes = attachmentBytes[0];
         work.workingColorBytes = attachmentBytes[1];
         std::copy_n(attachmentBytes.begin() + 2, gbufferCount, work.gbufferBytes.begin());
+        // 预览颜色可能小于主画布. 从图描述取实际字节, 预览转换本身在下方的不透明统计边界之外.
         work.previewBytes = bytes(preview);
 
         for (const auto &pass : plan.passes)
@@ -212,6 +213,7 @@ namespace Physara::Renderer
     static void ResetDrawWork(Detail::StaticDrawWork &work) noexcept
     {
         work.batches.clear();
+        // 清除本轮记录时保留 vector 容量及其历史计数, 下次取得同一槽后继续累计.
         work.draws.clear();
         work.materialRows.clear();
         work.opaqueDepthTexture.reset();
@@ -288,6 +290,7 @@ namespace Physara::Renderer
         view.displayReserved = false;
         view.production = {};
         view.layerDraws.reset();
+        view.drawBuildSeconds = 0.0;
         view.preparationStamp = 0;
     }
 
@@ -303,6 +306,7 @@ namespace Physara::Renderer
                 ResetView(view);
             }
             m_Data->begun = false;
+            m_Data->residencyBegin = 0;
             m_Data->hasPreparedView = false;
             m_Data->planned.reset();
             m_Data->shaders.reset();
@@ -320,6 +324,17 @@ namespace Physara::Renderer
         assert(m_Data);
         const auto &shadow = m_Data->views[index].shadow;
         return shadow ? &shadow->depth : nullptr;
+    }
+
+    DrawArrayUsage ForwardFrame::OpaqueDrawStorage(std::size_t index) const noexcept
+    {
+        const auto &view = m_Data->views[index];
+        return {view.draws.size(), view.draws.capacity(), view.drawHighWater, view.drawGrowths};
+    }
+
+    double ForwardFrame::DrawBuildSeconds(std::size_t index) const noexcept
+    {
+        return m_Data->views[index].drawBuildSeconds;
     }
 
     const PreparedShadowHistory &ForwardFrame::PreparedShadows(std::size_t index) const noexcept
@@ -1009,7 +1024,7 @@ namespace Physara::Renderer
         {
             if (!storage.begun)
             {
-                device.Begin();
+                device.Begin(storage.residencyBegin);
                 storage.begun = true;
             }
             device.BeginView(Detail::ModelPreparation, {});
@@ -1070,6 +1085,10 @@ namespace Physara::Renderer
         result.materialRequests = cache.materialRequests;
         result.materialHits = cache.materialHits;
         result.materialGeneration = cache.materialGeneration;
+        result.materialBindingEntries = cache.capacity->materialBindingEntries;
+        result.materialBindingRequests = cache.materialBindingRequests;
+        result.materialBindingHits = cache.materialBindingHits;
+        result.materialBindingGeneration = cache.materialBindingGeneration;
         for (const auto &page : cache.pages)
         {
             const auto bytes = static_cast<std::size_t>(page->buffer->GetDesc().byteSize);
@@ -1089,7 +1108,14 @@ namespace Physara::Renderer
         return result;
     }
 
+    ForwardResidencyBudget ForwardRenderer::ResidencyBudget(const ForwardFrame &frame) const noexcept
+    {
+        return m_Resources ? m_Resources->ResidencyBudget(frame.m_Data ? frame.m_Data->residencyBegin : 0) :
+                             ForwardResidencyBudget{};
+    }
+
     /// @brief 核算已校验尺寸上的单路附件预算. 背景 mip 链和折射额外写入的 D32 分别按需求计费.
+    /// @param surfacePreview 传统预览随主画布逐像素计费. 类型化预览只通过 typedPreviewBytes 扣除实际颜色字节.
     static std::optional<ForwardFailure> CheckAttachmentBytes(ViewExtent render, ViewExtent output,
         DisplaySettings display, bool resample, ViewResourceNeeds needs, bool surfacePreview,
         std::optional<ViewExtent> refractionSource = std::nullopt, bool refractionDepth = false,
@@ -1097,7 +1123,8 @@ namespace Physara::Renderer
         std::optional<ViewExtent> aoWorkExtent = std::nullopt, bool useContact = false,
         std::size_t reflectionBytes = 0, bool useFog = false, bool reactiveTaa = false,
         std::uint64_t dofBytes = 0, std::uint64_t bloomBytes = 0,
-        bool editorOverlay = false, bool selectionMask = false, bool viewportPick = false) noexcept
+        bool editorOverlay = false, bool selectionMask = false, bool viewportPick = false,
+        std::size_t typedPreviewBytes = 0) noexcept
     {
         // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
         std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
@@ -1125,6 +1152,12 @@ namespace Physara::Renderer
         }
         const auto renderPixels = std::size_t(render.width) * render.height;
         auto remaining = ForwardAttachmentBudget - renderPixels * renderBytesPerPixel;
+        if (typedPreviewBytes > remaining)
+        {
+            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                Core::BoundedText("Typed preview color exceeds the view attachment byte budget")};
+        }
+        remaining -= typedPreviewBytes;
         if (reflectionBytes > remaining)
         {
             return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
@@ -1331,14 +1364,22 @@ namespace Physara::Renderer
             effects.ambientOcclusion ? std::optional{data.aoPlan->highestMip} : std::nullopt,
             effects.contactShadows || effects.reflectionTrace);
         needs.screen.ssrEligibility |= effects.reflectionTrace;
+        std::size_t typedPreviewBytes = 0;
         if (preview)
         {
-            // 任意可见预览都有自己的颜色. 表面和层级则由普通图与预览共用一次.
-            effects.surfacePreview = true;
+            // 传统预览按主画布计费. 类型化颜色的实际尺寸由准备器限制为最多 512 x 512.
+            if (const auto &typed = preview->Typed())
+            {
+                typedPreviewBytes = std::size_t(typed->output.width) * typed->output.height * 4;
+            }
+            else
+            {
+                effects.surfacePreview = true;
+            }
             needs.screen.surface |= preview->NeedsSurface();
             needs.screen.highestMip = std::max(needs.screen.highestMip, preview->HierarchyMip());
         }
-        if (!background && !effects.surfacePreview && !needs.screen.highestMip &&
+        if (!background && !effects.surfacePreview && typedPreviewBytes == 0 && !needs.screen.highestMip &&
             !effects.reflectionCapture && !effects.heightFog && !reactiveTaa && !effects.depthOfField && !effects.bloom &&
             !effects.editorOverlay && !effects.viewportPick)
         {
@@ -1365,7 +1406,7 @@ namespace Physara::Renderer
             data.source.layout.rect.extent, aoWork, effects.contactShadows, reflectionBytes, effects.heightFog, reactiveTaa,
             effects.depthOfField ? PostProcess::DepthOfFieldAttachmentBytes(layouts.render) : 0,
             effects.bloom ? data.bloomPlan->AttachmentBytes() : 0, effects.editorOverlay, effects.selectionCoverage,
-            effects.viewportPick);
+            effects.viewportPick, typedPreviewBytes);
     }
 
     DepthOfFieldState ForwardFrame::DepthOfFieldForGraph(const Detail::ForwardFrameData &view,
@@ -1396,6 +1437,11 @@ namespace Physara::Renderer
         if (bloomFallback)
         {
             return {depthOfField, {*bloomFallback}};
+        }
+        // 类型化预览晚于普通镜头效果准入. 若组合超限, Runtime 先尝试撤去预览, 保留普通镜头组合.
+        if (preview && preview->Typed())
+        {
+            preview = nullptr;
         }
         ForwardRenderer::AttachmentEffects effects{.heightFog = view.heightFogControls.has_value(),
             .ambientOcclusion = ao, .contactShadows = contact,
@@ -1742,7 +1788,7 @@ namespace Physara::Renderer
         if (!frame.m_Data->begun)
         {
             m_Resources->ObserveGeometry(view.scene);
-            m_Resources->Begin();
+            m_Resources->Begin(frame.m_Data->residencyBegin);
             frame.m_Data->begun = true;
         }
         auto &data = frame.m_Data->views[index];
@@ -1773,7 +1819,7 @@ namespace Physara::Renderer
             data.taaDispersion = view.requestedDispersion;
             data.taaHistory = view.taaHistory;
         }
-        m_Resources->BeginView(index, PendingEffectiveResidency(*frame.m_Data, index));
+        m_Resources->BeginView(index, PendingEffectiveResidency(*frame.m_Data, index), view.view);
         data.preparationStamp = m_Resources->viewBudgets[index].stamp;
         Detail::PlanDraws(*m_Resources, data, view, mode, needs.surfaceOnly ? nullptr : view.previewShadow);
         if (data.taaSample)
@@ -3654,13 +3700,14 @@ namespace Physara::Renderer
     };
 
     /// @brief 在有效矩形内加载上一版工作色, 以目的 alpha 混入天空. 保留已有的深度版本.
-    static void AddSky(RenderGraph &graph, SceneGraphResources &resources, const Detail::ForwardFrameData &frame,
-                       TextureId &color)
+    /// @return 本次天空实际读取的 cube 版本, 供同图预览取单面. 未绘制天空时返回无效身份.
+    static TextureId AddSky(RenderGraph &graph, SceneGraphResources &resources, const Detail::ForwardFrameData &frame,
+                          TextureId &color)
     {
         const auto &environment = frame.environment;
         if (!environment.sky)
         {
-            return;
+            return {};
         }
         const auto &view = environment.skyConstants->buffer;
         const auto cube = resources.ReadTexture(graph, *environment.sky);
@@ -3693,6 +3740,7 @@ namespace Physara::Renderer
                 }
                 return std::nullopt;
             })));
+        return cube;
     }
 
     /// @brief 从透明前的工作色复制有效图像, 供同图消费者读取独立的线性 HDR mip 链.
@@ -4432,7 +4480,7 @@ namespace Physara::Renderer
             output.shadowBytes = frame.shadow->depth.LogicalBytes();
         }
         strategy.shadeOpaque(graph, versions, frame, output, workingColor, froxels, programs);
-        AddSky(graph, versions, frame, workingColor);
+        output.skySource = AddSky(graph, versions, frame, workingColor);
         output.lastOpaquePass = graph.Passes().back().id;
         if (capture)
         {
@@ -4601,26 +4649,40 @@ namespace Physara::Renderer
                     lens.depthOfField, lens.bloom);
                 output.views[index]->bloomExceedsBudgetWithBackground = lens.bloomExceedsBudgetWithBackground;
                 auto &produced = *output.views[index];
-                if (index == 0 && includeEditorOverlay && produced.composite)
+                if (index != 0)
+                {
+                    continue;
+                }
+                // 只为主路叠加编辑与拾取成本. 每次检查都沿用已声明的普通效果, 便于单独比较预览开销.
+                const bool typed = preview && preview->Typed();
+                ForwardRenderer::AttachmentEffects effects{
+                    .heightFog = produced.heightFogPass.IsValid(), .ambientOcclusion = ao,
+                    .contactShadows = contact, .reflectionCapture = capture, .reflectionTrace = trace,
+                    .depthOfField = produced.depthOfFieldPass.IsValid(), .bloom = produced.bloomPass.IsValid()};
+                const auto checkAttachments = [&]()
+                {
+                    return ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(), view.needs,
+                        view.displaySettings, effects, preview);
+                };
+                if (includeEditorOverlay && produced.composite)
                 {
                     const auto &programs = m_Data->shaders->programs;
                     if (!view.selectionDraws.empty())
                     {
                         produced.selectionCoverageFailure = SelectionCoverageFailure(view, programs, ao, contact, trace);
                     }
-                    const bool paintSelection = !view.selectionDraws.empty() && !produced.selectionCoverageFailure;
-                    const ForwardRenderer::AttachmentEffects effects{
-                        .heightFog = produced.heightFogPass.IsValid(),
-                        .ambientOcclusion = ao, .contactShadows = contact, .reflectionCapture = capture,
-                        .reflectionTrace = trace, .depthOfField = produced.depthOfFieldPass.IsValid(),
-                        .bloom = produced.bloomPass.IsValid(), .editorOverlay = true,
-                        .selectionCoverage = paintSelection};
-                    if (const auto failure = ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(),
-                        view.needs, view.displaySettings, effects, preview))
+                    effects.editorOverlay = true;
+                    effects.selectionCoverage = !view.selectionDraws.empty() && !produced.selectionCoverageFailure;
+                    if (const auto failure = checkAttachments())
                     {
+                        if (typed)
+                        {
+                            output.previewAttachmentFailure = failure->description;
+                            return output;
+                        }
                         produced.editorOverlayFailure = failure->description;
                     }
-                    else if (paintSelection)
+                    else if (effects.selectionCoverage)
                     {
                         try
                         {
@@ -4633,17 +4695,18 @@ namespace Physara::Renderer
                         }
                     }
                 }
-                if (index == 0 && pick && !produced.editorOverlayFailure)
+                if (pick && !produced.editorOverlayFailure)
                 {
-                    const ForwardRenderer::AttachmentEffects effects{
-                        .heightFog = produced.heightFogPass.IsValid(), .ambientOcclusion = ao,
-                        .contactShadows = contact, .reflectionCapture = capture, .reflectionTrace = trace,
-                        .depthOfField = produced.depthOfFieldPass.IsValid(), .bloom = produced.bloomPass.IsValid(),
-                        .editorOverlay = includeEditorOverlay, .selectionCoverage = produced.selectionCoverage.IsValid(),
-                        .viewportPick = true};
-                    if (const auto failure = ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(),
-                        view.needs, view.displaySettings, effects, preview))
+                    effects.editorOverlay = includeEditorOverlay;
+                    effects.selectionCoverage = produced.selectionCoverage.IsValid();
+                    effects.viewportPick = true;
+                    if (const auto failure = checkAttachments())
                     {
+                        if (typed)
+                        {
+                            output.previewAttachmentFailure = failure->description;
+                            return output;
+                        }
                         output.pickFailure = failure->description;
                     }
                     else
@@ -4660,6 +4723,26 @@ namespace Physara::Renderer
                         catch (const std::bad_alloc &)
                         {
                             output.pickFailure = Core::BoundedText("Viewport pick preparation exceeded CPU storage");
+                        }
+                    }
+                }
+                if (typed && !produced.editorOverlayFailure && !output.pickFailure)
+                {
+                    if (!effects.editorOverlay && !effects.viewportPick)
+                    {
+                        if (const auto failure = checkAttachments())
+                        {
+                            output.previewAttachmentFailure = failure->description;
+                            return output;
+                        }
+                    }
+                    // 无折射批次时, 独立背景的读者可能被裁剪. 将组合超限的原因留给编译期的存活检查.
+                    if (produced.refractionBackground && view.refraction.batches.empty())
+                    {
+                        effects.explicitRefractionBackground = true;
+                        if (const auto failure = checkAttachments())
+                        {
+                            output.previewBackgroundFailure = failure->description;
                         }
                     }
                 }

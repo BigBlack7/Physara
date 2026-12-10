@@ -52,7 +52,7 @@ namespace Physara::Renderer
         std::filesystem::path coreGBuffer;
         std::filesystem::path surfaceAux;
         std::array<std::filesystem::path, 6> deferredColors; ///< 与前向 Froxel 受光角色的次序一致.
-        std::array<std::filesystem::path, 2> surfacePreviews; ///< 主 D32 与最终 GBuffer 的预览配方.
+        std::array<std::filesystem::path, 5> surfacePreviews; ///< 与表面及类型化资源预览的产品角色同序.
         /// @brief 由 IorSpecularProgramIndex 寻址. Deferred 的扩展颜色和 Forward+ 共用 Froxel 组的包.
         std::array<std::filesystem::path, Shader::IorSpecularProgramCount> iorSpecularColors{};
         /// @brief 清漆包沿同一光照顺序覆盖全灯与 Froxel, 其基底由材质行选择.
@@ -223,6 +223,7 @@ namespace Physara::Renderer
     {
         std::optional<CoreGBufferOutput> coreGBuffer;
         TextureId opaqueDepth; ///< 透明前的主 Reverse-Z 深度. 独立请求的 GBuffer 有自己的配对 depth.
+        TextureId skySource; ///< 普通天空实际使用的线性环境 cube 版本, 沿同一个图导入及上传.
         TextureId selectionCoverage; ///< 当前主视口编辑读者专用, 与同图配对 D32 共栅格.
         std::optional<Core::BoundedText> selectionCoverageFailure; ///< 无法证明重画覆盖时仅省去轮廓.
         std::optional<Core::BoundedText> editorOverlayFailure; ///< 录制前独立撤去叠加并保留物理计划的原因.
@@ -313,17 +314,27 @@ namespace Physara::Renderer
         [[nodiscard]] std::optional<std::uint32_t> HierarchyMip() const noexcept;
         /// @brief 层级通道接受的实际 mip 尺寸, 其它通道为空尺寸.
         [[nodiscard]] ViewExtent MipExtent() const noexcept { return m_MipExtent; }
+        /// @brief 借用当前通道的源范围和输出尺寸. 普通表面, 层级深度和 AO 不使用此映射.
+        [[nodiscard]] const std::optional<TypedPreviewInfo> &Typed() const noexcept { return m_Typed; }
 
     private:
         friend class ForwardRenderer;
         PreparedSurfacePreview(SurfacePreviewRequest request, RHI::GraphicsPipelineHandle pipeline,
                                bool compact, ViewExtent mipExtent) noexcept;
+        PreparedSurfacePreview(SurfacePreviewRequest request, RHI::GraphicsPipelineHandle pipeline,
+                               TypedPreviewInfo info, ViewImageRect source) noexcept;
+        /// @brief 在同图生产者之后声明映射常量和转换. 返回新颜色的写后版本, 由 UI 建立读取依赖.
+        [[nodiscard]] GraphResult<TextureId> DeclareTyped(RenderGraph &graph, const ForwardOutput &source,
+                                                         std::vector<GraphUpload> &uploads) const;
 
         SurfacePreviewRequest m_Request;
         RHI::GraphicsPipelineHandle m_Pipeline;
         std::array<std::byte, 16> m_Controls{};
         bool m_Compact;
         ViewExtent m_MipExtent;
+        std::optional<TypedPreviewInfo> m_Typed;
+        ViewImageRect m_TypedRect;
+        std::array<std::byte, 32> m_TypedControls{};
     };
 
     namespace Detail
@@ -355,6 +366,9 @@ namespace Physara::Renderer
         std::array<std::optional<ForwardOutput>, ForwardViewCount> views;
         std::uint64_t modelRequest{}; ///< 本图交付的模型驻留请求, 零表示未声明.
         std::optional<Core::BoundedText> pickFailure; ///< 只拒绝当前拾取, 调用方在 Open 前重组.
+        /// 同一次图尝试内的附件拒绝. Runtime 保留消费者, 撤去类型化预览后再做准入对照.
+        std::optional<Core::BoundedText> previewAttachmentFailure;
+        std::optional<Core::BoundedText> previewBackgroundFailure; ///< 仅当独立背景的基础 Pass 存活时生效.
 
         /// @brief 查找本图中私有子图或独占写入的 View. 共享写入与外部 Pass 返回空身份.
         [[nodiscard]] ViewId PassOwner(PassId pass) const noexcept;
@@ -401,6 +415,13 @@ namespace Physara::Renderer
         std::size_t lights{};
     };
 
+    /// @brief 同槽同一路不透明 Draw 数组的记录数和容量. 峰值与扩容次数在该槽重复取得时保留.
+    /// 每次追加引起的容量增长计一次, 与实际发出的绘制批次数分开统计.
+    struct DrawArrayUsage
+    {
+        std::size_t size{}, capacity{}, highWater{}, growths{};
+    };
+
     /// @brief 设备级 Forward 缓存快照. 几何已用字节包含标为待退休的区间, 最大空洞取单页的连续空闲长度.
     /// @note 材质请求和命中按设备累计, materialGeneration 在发布新材质行时推进.
     struct ForwardResidencyCounts
@@ -413,6 +434,39 @@ namespace Physara::Renderer
         std::size_t largestGeometryGap{}, objectPageBytes{}, materialPageBytes{};
         std::size_t textureBytes{}, environmentBytes{}, samplerEntries{};
         std::uint64_t materialRequests{}, materialHits{}, materialGeneration{};
+        /// 计入仍有强引用的绑定集合. 同页的不同材质行可共用一个集合, 绑定查找和命中单独累计.
+        std::size_t materialBindingEntries{};
+        std::uint64_t materialBindingRequests{}, materialBindingHits{}, materialBindingGeneration{};
+    };
+
+    /// @brief 驻留准入的字节和条目. 设备按物理容量, 单 View 按每代实际引用的逻辑工作集.
+    struct ResidencyUsage
+    {
+        std::size_t bytes{}, entries{};
+    };
+
+    /// @brief 当前驻留账本. 已撤销的代在最后一次引用释放前继续计入设备额度.
+    struct ForwardResidencyBudget
+    {
+        struct ViewWorkSet
+        {
+            ViewId view;
+            ResidencyUsage used;
+        };
+
+        struct Pressure
+        {
+            ViewId view; ///< 空值表示模型候选.
+            ViewSettingReason reason;
+            Core::BoundedText detail;
+        };
+
+        ResidencyUsage charged, limit, peak;
+        ResidencyUsage retiring; ///< 仍计费的已撤销缓存代. 字节仅计独立存储, 页容量另计.
+        std::size_t retiringPageBytes{}; ///< 仍占用已计费页的逻辑区间字节.
+        ResidencyUsage viewLimit;
+        std::array<ViewWorkSet, ForwardViewCount> views;
+        std::optional<Pressure> pressure; ///< 本轮最近一次驻留拒绝. 重试可替换工作集用量, 拒绝正文仍记录当时的数值.
     };
 
     /// @brief 槽拥有的 Draw 和上传快照. Draw 及其 RHI 引用持续保活至槽取得安全复用证明.
@@ -451,6 +505,11 @@ namespace Physara::Renderer
             const RenderGraph &graph, const CompiledGraphPlan &plan, TextureId preview = {}) const noexcept;
         /// @brief 汇总自本槽 Reset 起两路实际执行的编码. 命中已编码的共享行时计数保持原值.
         [[nodiscard]] ForwardEncodingCounts EncodingCounts() const noexcept;
+        /// @brief 读取指定 View 的不透明数组, 不含折射, 混合和各层阴影工作集.
+        /// @pre 本槽已建立工作集, index 是本次主路或离屏路的有效下标.
+        [[nodiscard]] DrawArrayUsage OpaqueDrawStorage(std::size_t index) const noexcept;
+        /// @brief 同一槽位最近完成的可见绘制项准备和分批用时, 单位为秒. Reset 后尚未完成时为零.
+        [[nodiscard]] double DrawBuildSeconds(std::size_t index) const noexcept;
         /// @brief 封存前拥有的写入需求, 包含之后可能不进入存活计划的写入.
         [[nodiscard]] std::pair<std::size_t, std::size_t> UploadDemand() const noexcept;
         /// @brief 查询仍在规划中、已获得准入且尚待物化的有效策略预留.
@@ -587,7 +646,7 @@ namespace Physara::Renderer
             DisplaySettings display, bool resample, ViewResourceNeeds needs = {}, std::uint32_t samples = 1,
             bool surfacePreview = false) const noexcept;
 
-        /// @brief 主 View 成功 PlanView 后, 按有效及待选路径登记此通道实际可用的可选键.
+        /// @brief 主 View 成功 PlanView 后登记可选程序键. 类型化通道的源资格留到选路后判断.
         /// @pre 本轮尚未推进 Shader 准备. frame 的主 View 及 request 须与收尾时相同.
         void RequestSurfacePreview(const ForwardFrame &frame, SurfacePreviewRequest request) noexcept;
         /// @brief 选代前登记当前主视口使用的叠加及选中表面角色. 同一帧收尾复用该选择.
@@ -635,6 +694,8 @@ namespace Physara::Renderer
             std::size_t index) const noexcept;
         /// @brief 在设备 owner 线程读取目录条目数, 物理存储占用和材质复用计数. 首次准备前各项为零.
         [[nodiscard]] ForwardResidencyCounts ResidencyCounts() const noexcept;
+        /// @brief 本轮实际驻留账本与失败, 独立于最近已接受图的历史缓存计数.
+        [[nodiscard]] ForwardResidencyBudget ResidencyBudget(const ForwardFrame &frame) const noexcept;
         /// @brief 初始化会话的原生设备身份和额度, 在首帧准备前调用.
         void SetShaderPreparationLimits(Core::BoundedText deviceIdentity, ShaderPreparationLimits limits) noexcept;
         /// @brief 在 context owner 的帧前轮次推进已登记的原生需求及当前源码候选, 不切换有效代.
