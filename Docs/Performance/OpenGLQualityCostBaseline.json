@@ -1,0 +1,1365 @@
+{
+  "schemaVersion": 1,
+  "builds": {
+    "base": "9cf9d4b1e3b87896def522c43dbb0a6e78d6cffe",
+    "source": {
+      "Shaders/Passes/GBuffer/Core.frag": "c00743ed10b61b45846a670d735169277549b0f47b834203cacac0fd9f4ff5c6"
+    },
+    "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+    "coreShaderSha256": "bd37403488edb1e1e357688bf65306f1345a16429b60a694a72811827e5b5fdd",
+    "coreShaderContentHash": "1c47937ece828626eb2f385d012f982f843c435663558b18701460bdfb36eb1c",
+    "measurementCoreShaderSha256": "4e3b07bb3a5e5271d49f9e3f74ae0e283134ec63ad8c3d9bf391abbc3207efe6",
+    "measurementCoreShaderContentHash": "b3d79a1966b69db0301798cf59e9629988aca0c1daf91bacc1abac982c358ef6",
+    "coreStageCodes": [
+      "ea096f93d7d566ac1f16406a71262506975a4a60ff2555d1d1e7a461cbbeb719",
+      "5e8560c5d5d295d810ffec03f90b1143919d95b0568854952497cf2136eb7eeb"
+    ],
+    "coreAbi": "0b07cf798b5ba8b014f6bc7c9be284530cfee68c336067b073e67dac1a22d617",
+    "originalCoreShaderSha256": "8b155f35397ad3e4e1b95fcd9980cca9d965e7049024e5013b5bc9e9d9458ad0",
+    "originalCoreShaderContentHash": "c08a2aa3aaec48ffa6cb66c9122e8d1af077cbad42968388aab4bac0de4cbb44"
+  },
+  "referenceAssetSha256": {
+    "Scenes/ForwardReference.scene.json": "da5a26a3e365d3e9c0f6ca4532099ac25f62cc94bbdc77cbbd2a9132521c22d0",
+    "Models/ForwardReference/Reference.gltf": "f976c234a38aeb607be9f5ebc0647f826dedf4c6d0ac3bec0a898a3999d72f90",
+    "Models/ForwardReference/Geometry.bin": "ef2c9b2d386c9645b61c2bbfb3176af7b165ca55ced9fee5548c14bb31c5facb",
+    "Environments/ForwardReference.exr": "8d5e5c29f59a35a5d14239829e7c434ebba01bdad065c88d8b98b76c260108cf"
+  },
+  "generatedModels": {
+    "Display.glb": {
+      "jsonSha256": "87745cb7cadcd85012c521f78958aff95b56b24fe24a168d47f6051aaa6f955d",
+      "binSha256": "64e5a6f58b480dc30115cd2513ddffb303f9525c2a5a8311c79875257deed69e",
+      "sha256": "797ca3eb67c9c88bda312c2ed821e525552e6568f0e028f707199d8e0812ce1f",
+      "sourceVersion": "4b22940870a845cf18a47ebed2df154760cddcd03d53f9c7b7ac23638c623094"
+    },
+    "Extension.glb": {
+      "jsonSha256": "0f7407c2c763a75527db4e6a1a62dbdb8844640948738c8430e0ebe7710dbdd9",
+      "binSha256": "b8c508ee4d4c278ed096e4a8fefa4cd10379d68bc0152f21ed6ab32d483d4a6a",
+      "sha256": "8e915f2dbd7d1e1d563d3da89ec8b0ce7e62db69a7f593574545cbc73245c9ea",
+      "sourceVersion": "fbf96e7545f3f71dd81a4617a3bad4a08b27a41c460b82094a08894a92a60b63"
+    },
+    "Panel.glb": {
+      "jsonSha256": "880419c1e4f19ba0bc7bdce6ec250800f00d16617d758814563fc0cd3752991f",
+      "binSha256": "3308e1b2a1de460460632e796cd0ea9e11fd16ee52a6a9a75e1af4c5418300b8",
+      "sha256": "a2ae6ed784a14f677bb9c198a66d80ca1043a915dff7ac015b71bd345494d51a",
+      "sourceVersion": "3fa1774ac6ba226b04df47a07d4046e2bbe1732568a123381251e7872b060312"
+    },
+    "Relief256.glb": {
+      "jsonSha256": "956aceb21b8a79b34534325cb4cc28be951c34b129f90be23783540b60f28ae3",
+      "binSha256": "9ffaad90bbdd6db17cdc0bc55a229b46d67d812a1c85bcacb9fea97504c57e88",
+      "sha256": "ce0b5a212f2f01eebace56cb8781fea3cc01cdb9e62d93c866b013776e2ebff7",
+      "sourceVersion": "a657fbae49b3345a341dcf31f724c59ad3c5629723f9fcb7428c8838efd01bd3"
+    },
+    "Relief32.glb": {
+      "jsonSha256": "9a559bf3c46e1bba4084bd95698d154e60149052aa941c8ea455ff6c115616cb",
+      "binSha256": "0425cb9d0cdf0a24ba561cb890c5f6bc08115b06c7c55329d0bdfe9890278d4e",
+      "sha256": "ce4b4f9330fd505d0b8992f92bf1f969a0f88301d215605e42c88158cd126c0c",
+      "sourceVersion": "a0e90d524662deb8e7bed085448b29daf183e43df4760c74db313c9e8c090c40"
+    },
+    "Transparency.glb": {
+      "jsonSha256": "554fb6dcde09cf8b1c6b1987f4b1ccee6272a63bc1c3d7c21521179270943dbd",
+      "binSha256": "a33fd797f2de49ec718b99c07ab4d90d474e3fec9787a1cccee6b563022617b2",
+      "sha256": "84bb9e17d91882b2117bd7b0f5ca6987dc7c8569f53bfaba5c809b261a27caeb",
+      "sourceVersion": "99443388e8c67dcf1dbb09a698bf5b20bc7d5661f6ae1c6c0d4a4831bf699506"
+    },
+    "TransparencyThin.glb": {
+      "jsonSha256": "b0d57f9b1a1e81dbb87b0911b21ef2f6fdcdfc818b8913b4361884df3f7045e7",
+      "binSha256": "a33fd797f2de49ec718b99c07ab4d90d474e3fec9787a1cccee6b563022617b2",
+      "sha256": "d27d291776710f4c69ffad2997d18f2b43776f844e424f05fa0432fbf7dd9b09",
+      "sourceVersion": "96345b52d1c78ff0886b3b6569c5b2e6e27c0f38031ba68f8f0421fcc734171f"
+    }
+  },
+  "fixtures": {
+    "Display-fxaa": {
+      "canonicalJsonSha256": "32bda3d47cae8595a2e81fcebe01175da047029f1f6893adc13241d0732831b0",
+      "sceneSha256": "d5498a0946721c92a04d419d831142f80bb7c9d5861a33c502ca0ddeac4d529f",
+      "models": {
+        "Assets/Models/D17T03/Display.glb": "4b22940870a845cf18a47ebed2df154760cddcd03d53f9c7b7ac23638c623094"
+      }
+    },
+    "Display-none-control": {
+      "canonicalJsonSha256": "e739af3d0bd3c05cc184b3a27a39a6bfe6422a4df623217fc1b5eaa452dd476c",
+      "sceneSha256": "87393f9b859e7a36e9c248903c074a3f5839e7f150bb60bbb16da3df31711aa3",
+      "models": {
+        "Assets/Models/D17T03/Display.glb": "4b22940870a845cf18a47ebed2df154760cddcd03d53f9c7b7ac23638c623094"
+      }
+    },
+    "Extension-deferred": {
+      "canonicalJsonSha256": "5c9226c75a72595802a15cccce5c312b4db60cd04b21dbd548f31d046440f3ee",
+      "sceneSha256": "c512510208dd1329524fee25b0198527d75a530fb71126b096594f19391aa3fc",
+      "models": {
+        "Assets/Models/D17T03/Extension.glb": "fbf96e7545f3f71dd81a4617a3bad4a08b27a41c460b82094a08894a92a60b63"
+      }
+    },
+    "Extension-forward": {
+      "canonicalJsonSha256": "3ec80263fccb401a983950adfba3fc1ffff763f2fc5db6c7a7ca785937d340d5",
+      "sceneSha256": "bf9b50777040ee84ca99310af48bda355ae5fb779d4d4f99002f4b5b063d47c5",
+      "models": {
+        "Assets/Models/D17T03/Extension.glb": "fbf96e7545f3f71dd81a4617a3bad4a08b27a41c460b82094a08894a92a60b63"
+      }
+    },
+    "Extension-forward-plus": {
+      "canonicalJsonSha256": "8759fe9531dfaa1a8ee6546ad312f5c35123c96bf9a177a995948f948937a80a",
+      "sceneSha256": "86c1c18a8535eaea37d91b339d44c96c716a22cc390bd89b9eb7e100c400e5ff",
+      "models": {
+        "Assets/Models/D17T03/Extension.glb": "fbf96e7545f3f71dd81a4617a3bad4a08b27a41c460b82094a08894a92a60b63"
+      }
+    },
+    "Geometry-256": {
+      "canonicalJsonSha256": "00de2ff41e76d7b6422375343633f255518f1b2c6db23b0d5f77d168552aaa3b",
+      "sceneSha256": "18aa957eac0f7b5188500c4993e90d91333a20607dcc7f3c773a121a1c128df6",
+      "models": {
+        "Assets/Models/D17T03/Relief256.glb": "a657fbae49b3345a341dcf31f724c59ad3c5629723f9fcb7428c8838efd01bd3"
+      }
+    },
+    "Geometry-32": {
+      "canonicalJsonSha256": "7ef8b9cfe41d47f106069ed8936ac03a43926e6a00e9098fb7974fd8f7cbe602",
+      "sceneSha256": "fc56c7e47743f359e329d0a6352a6f93712dd40e8248ada57ed90f383ddeebc8",
+      "models": {
+        "Assets/Models/D17T03/Relief32.glb": "a0e90d524662deb8e7bed085448b29daf183e43df4760c74db313c9e8c090c40"
+      }
+    },
+    "Instances-1": {
+      "canonicalJsonSha256": "4247f4bcb828ee024ccb6fd394115f0182abbdef66b292e0c6de50501b2a18b0",
+      "sceneSha256": "b866eeca80fe20ba40f340d514be096b3eb57c25e4f62ce8bf1287dbdd9920b8",
+      "models": {
+        "Assets/Models/D17T03/Panel.glb": "3fa1774ac6ba226b04df47a07d4046e2bbe1732568a123381251e7872b060312"
+      }
+    },
+    "Instances-256": {
+      "canonicalJsonSha256": "0e8585f010dbc8d1466242cf2293309dbc34f9a1b8963609d8d48d461a5b4283",
+      "sceneSha256": "c7a60e439a93aefa486cdd54a5107001822a5fbb6fad8948ba1d6d3c0e3d4028",
+      "models": {
+        "Assets/Models/D17T03/Panel.glb": "3fa1774ac6ba226b04df47a07d4046e2bbe1732568a123381251e7872b060312"
+      }
+    },
+    "Lights32-deferred": {
+      "canonicalJsonSha256": "709958a321b1602b34c4734b271bb636ae7ebd7e66d728dfff8d8cb072f23145",
+      "sceneSha256": "f6f8f1c781df33ffaa29193b8ff3acb5e260f6e13ca12b592bd95e378b7655b2",
+      "models": {
+        "Assets/Models/D17T03/Panel.glb": "3fa1774ac6ba226b04df47a07d4046e2bbe1732568a123381251e7872b060312"
+      }
+    },
+    "Lights32-forward": {
+      "canonicalJsonSha256": "3385bec39b61dd526141b47a70066989ead108ab6260961eb26b5296d73ece8c",
+      "sceneSha256": "8f982797a0e4eb302587c4970329945931c541aeac92bb8494ee5528a3ca7a1c",
+      "models": {
+        "Assets/Models/D17T03/Panel.glb": "3fa1774ac6ba226b04df47a07d4046e2bbe1732568a123381251e7872b060312"
+      }
+    },
+    "Lights32-forward-plus": {
+      "canonicalJsonSha256": "4525380d834d44bf8ea3d079454e1d50c1672380d969df1e134be7d51f4aeed2",
+      "sceneSha256": "f6a4994d77acfbadca875c4aaf139b7cc627e940c28ea101b8fa3e382c5a6d37",
+      "models": {
+        "Assets/Models/D17T03/Panel.glb": "3fa1774ac6ba226b04df47a07d4046e2bbe1732568a123381251e7872b060312"
+      }
+    },
+    "Lights83-deferred": {
+      "canonicalJsonSha256": "8d319bd1d549df2b81f5ef3a05d0238601b99379aab8877813b6972acf068182",
+      "sceneSha256": "87f568fdc6c73255ccee82b6e9245a54edc32fe7849b73fd825152f72b74cabd",
+      "models": {
+        "Assets/Models/ForwardReference/Reference.gltf": "19bc38d466634badb6be69ccd70f5be73d79dfe9c0bda7f5c5a51d6ef1495700"
+      }
+    },
+    "Lights83-forward": {
+      "canonicalJsonSha256": "158a04f20ea3cc94646f6f93d5acf841c5d75488340ff4b0a34e2fe6d38981aa",
+      "sceneSha256": "d0d94c9a8a2e9061c9f092be68eeb2ae9409518f82af39433c3b010ad8abd1f5",
+      "models": {
+        "Assets/Models/ForwardReference/Reference.gltf": "19bc38d466634badb6be69ccd70f5be73d79dfe9c0bda7f5c5a51d6ef1495700"
+      }
+    },
+    "Lights83-forward-plus": {
+      "canonicalJsonSha256": "b8f77c5a59bd455e8884a7cd1cd83491c477c386c1e090b35af742cbc5cf5248",
+      "sceneSha256": "ec9cb68b06ee450afda23db460f47b56d803a3566b486526a7b723dd55a22f1f",
+      "models": {
+        "Assets/Models/ForwardReference/Reference.gltf": "19bc38d466634badb6be69ccd70f5be73d79dfe9c0bda7f5c5a51d6ef1495700"
+      }
+    },
+    "Transparency-deferred": {
+      "canonicalJsonSha256": "229075b1bb82709221e8843f964ce6714cdf664798aee5463e7bba83f8acfe23",
+      "sceneSha256": "fb9ecbc268f2ff8df2c0eaed6a612fc5f0289f76e755ba3fb96cec2bd81cf046",
+      "models": {
+        "Assets/Models/D17T03/Transparency.glb": "99443388e8c67dcf1dbb09a698bf5b20bc7d5661f6ae1c6c0d4a4831bf699506"
+      }
+    },
+    "Transparency-forward": {
+      "canonicalJsonSha256": "011d8ec2e1c1dde9abb07d38499491919ea481d0b1d3c345d194724a0dbb2d8d",
+      "sceneSha256": "e89ff610dfa71cf1de26889951456f03772d911a6a6037e1252504bc59edec48",
+      "models": {
+        "Assets/Models/D17T03/Transparency.glb": "99443388e8c67dcf1dbb09a698bf5b20bc7d5661f6ae1c6c0d4a4831bf699506"
+      }
+    },
+    "Transparency-forward-plus": {
+      "canonicalJsonSha256": "c43f43e1136fadb395206e7b78de4bdd170609991357af4d0101e6e9cfa6a332",
+      "sceneSha256": "92de1e4772236023079b3f03a195591b4c53d2a1d46f057504e454e84909d91d",
+      "models": {
+        "Assets/Models/D17T03/Transparency.glb": "99443388e8c67dcf1dbb09a698bf5b20bc7d5661f6ae1c6c0d4a4831bf699506"
+      }
+    },
+    "Transparency-thin-control": {
+      "canonicalJsonSha256": "a5e43f98aa357a23d2a13816262ec7f73da29a152b4f2ba60e57cc9d1535fb07",
+      "sceneSha256": "73595ee26b45943c18541c4bfd008b569b79e65b31769e9417d2528479b88576",
+      "models": {
+        "Assets/Models/D17T03/TransparencyThin.glb": "96345b52d1c78ff0886b3b6569c5b2e6e27c0f38031ba68f8f0421fcc734171f"
+      }
+    },
+    "ForwardReference": {
+      "sceneSha256": "da5a26a3e365d3e9c0f6ca4532099ac25f62cc94bbdc77cbbd2a9132521c22d0",
+      "canonicalJsonSha256": "95dcd2c516a1bd7a6cfc65470d74e71f2730580a8ac0e6645fb0a13b385efa20"
+    }
+  },
+  "quality": {
+    "preregistered": {
+      "readback": "pre-exposed scene-linear RGBA16F, matching representative raw Reverse-Z D32, clean view SRGBA8; native top-left storage",
+      "hdrAbs": 0.000244140625,
+      "hdrRel": 0.01,
+      "depthAbs": 2e-06,
+      "qualityDisplayCodeAbs": 3,
+      "geometricEdges": {
+        "radiusPixels": 1,
+        "depthDiscontinuity": 0.001,
+        "coverageAlpha": 0.5
+      },
+      "reference": {
+        "receiverWorld": [
+          -2.5,
+          -1.2
+        ],
+        "emitterWorld": [
+          0,
+          -1.65
+        ],
+        "emitterRGB": [
+          2.5,
+          0.625,
+          0.25
+        ],
+        "emitterAbs": 0.008,
+        "meterTicks": [
+          [
+            -3,
+            -2.14
+          ],
+          [
+            -2,
+            -2.14
+          ]
+        ],
+        "meterLinear": [
+          0.08,
+          0.24,
+          0.14
+        ],
+        "skyWorld": [
+          3.82,
+          2.78
+        ],
+        "skyUnitRGB": [
+          1,
+          0.75,
+          1
+        ],
+        "skyUnitAbs": 0.012,
+        "environmentIntensity": 16
+      },
+      "instances": {
+        "gap": [
+          0,
+          -0.15
+        ],
+        "corners": [
+          [
+            -3.3,
+            -2.25
+          ],
+          [
+            3.3,
+            2.25
+          ]
+        ],
+        "center": [
+          0.22,
+          0.15
+        ],
+        "controlHalfExtent": [
+          3.52,
+          2.4
+        ],
+        "gridCellHalfExtent": [
+          0.198,
+          0.135
+        ],
+        "gridPitch": [
+          0.44,
+          0.3
+        ]
+      },
+      "geometry": {
+        "halfExtent": [
+          3.52,
+          2.4
+        ],
+        "xKnots": [
+          -3.52,
+          -1.76,
+          0,
+          1.76,
+          3.52
+        ],
+        "zKnots": [
+          0,
+          0.32,
+          -0.2,
+          0.4,
+          0
+        ],
+        "world": [
+          [
+            -2.8,
+            0.2
+          ],
+          [
+            -0.9,
+            -0.35
+          ],
+          [
+            0.82,
+            0.4
+          ],
+          [
+            2.8,
+            -0.6
+          ]
+        ],
+        "indexCounts": [
+          6144,
+          393216
+        ]
+      },
+      "lightProbes": {
+        "limited": [
+          -3.6,
+          -2.625,
+          -5.1
+        ],
+        "fallback": [
+          -2.5,
+          -1.2,
+          0
+        ],
+        "limitedDepth": 0.745
+      },
+      "extension": {
+        "pairedCenters": [
+          [
+            0.8,
+            -0.9
+          ],
+          [
+            2,
+            -0.9
+          ],
+          [
+            0.8,
+            0.7
+          ],
+          [
+            2,
+            0.7
+          ]
+        ],
+        "pairedSignalMin": 1e-05,
+        "unlitCenter": [
+          2.9,
+          2.1
+        ],
+        "unlitLinear": [
+          0.1,
+          0.7,
+          0.8
+        ],
+        "unlitAbs": 5e-06
+      },
+      "transparency": {
+        "blendBothWorld": [
+          1.03,
+          0.1
+        ],
+        "throughGlassWorld": [
+          -0.83,
+          0.3
+        ],
+        "stripeHalfExtent": 3.48,
+        "stripeWidth": 0.58,
+        "stripeColors": [
+          [
+            0.11,
+            0.35,
+            0.65
+          ],
+          [
+            0.65,
+            0.31,
+            0.09
+          ]
+        ],
+        "farColor": [
+          0.1,
+          0.23,
+          0.79
+        ],
+        "farAlpha": 0.25,
+        "nearColor": [
+          0.83,
+          0.14,
+          0.08
+        ],
+        "nearAlpha": 0.5,
+        "stableBlendAbs": 8e-06,
+        "minimumThicknessSignal": 5e-05,
+        "glassHalfThickness": 0.18,
+        "glassCenter": [
+          -0.6,
+          -0.25,
+          0
+        ],
+        "glassRotationYDegrees": 16
+      },
+      "display": {
+        "triangle": [
+          [
+            -2.8,
+            -1.4
+          ],
+          [
+            2.65,
+            -1.1
+          ],
+          [
+            -1.9,
+            1.6
+          ]
+        ],
+        "backdropHalfExtent": [
+          3.75,
+          2
+        ],
+        "foreground": [
+          -0.9,
+          -0.1
+        ],
+        "plateau": [
+          -3.31,
+          -1.68
+        ],
+        "border": [
+          3.92,
+          2.15
+        ],
+        "edgeMaxDistancePx": 6,
+        "effectiveRenderMin": [
+          1920,
+          1080
+        ],
+        "triangleLinear": [
+          0.94,
+          0.12,
+          0.038
+        ],
+        "minFxaaChangedPixels": 50
+      },
+      "freeze": {
+        "warmAccepted": 120,
+        "samplesAccepted": 240,
+        "requestedSwapInterval": 0,
+        "orderedCoverage": "small, instances, geometry, finite lights, overflow lights, opaque extension, transparency, display low/high"
+      }
+    },
+    "calibration": {
+      "unlit": {
+        "initialDevCheck": "Fixed 0.000255 tolerance assumed one 16-bit spacing valid across all RGB channels",
+        "retainedPrecheck": [
+          0.0999755859375,
+          0.69970703125,
+          0.7998046875
+        ],
+        "declaredFactors": [
+          0.1,
+          0.7,
+          0.8
+        ],
+        "resolvedCheck": "Each positive linear factor preserves its own KHR_materials_unlit value within one native RGBA16F step at its exponent plus the predeclared scalar arithmetic error. The preregistered full comparison bound remains unchanged."
+      },
+      "cameraExposure": {
+        "input": "1/307.2",
+        "encoding": "promoted IEEE-754 binary32",
+        "acceptedPreExposure": 0.0032552082557231188,
+        "observation": "Compare the receipt to the reference rounded once to the renderer's actual FP32 multiplier."
+      },
+      "blend": {
+        "declaredArithmeticError": 8e-06,
+        "storageErrorAllowance": 0.0006,
+        "source": "Two ordered writes to half-float plus a half-float opaque background; use the captured background and the known float input factors to compute over. Reversed ordering requires over 0.04 error in at least one channel."
+      }
+    },
+    "continuousArea": {
+      "outerRimPixels": 1,
+      "edgeNeighborOffsets": [
+        [
+          0,
+          -1
+        ],
+        [
+          -1,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "minimumFractionExclusive": 0.8
+    }
+  },
+  "timedRuns": {
+    "reference-a": {
+      "group": "small",
+      "fixture": "ForwardReference",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/reference-a/report.json",
+        "sha256": "72d3276bbed8252a50c6fdaefa6929c7a6db8c9f53b210e6fce3c940c539fbbd",
+        "sceneSha256": "da5a26a3e365d3e9c0f6ca4532099ac25f62cc94bbdc77cbbd2a9132521c22d0",
+        "frozenInputsSha256": "e1b8e1318116cde4df96c0ffa5c393b04bbd9ed26653974f23030079cd1bbb18",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/reference-a/witness.json",
+        "sha256": "c3247b8e09a2b63a465ec1fb2624158e413afa5204caf4334904ca2f90699ae0",
+        "ticket": 258,
+        "reportSha256": "372daa8d5009750df42bb0f439239eb707c793fd2b0a0e7e793be4b527be647a"
+      }
+    },
+    "reference-b": {
+      "group": "small",
+      "fixture": "ForwardReference",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/reference-b/report.json",
+        "sha256": "e19242d2bb48d9a5ad690f99ba67d1f4ff2b36add47211c7a3e3e17787ad2081",
+        "sceneSha256": "da5a26a3e365d3e9c0f6ca4532099ac25f62cc94bbdc77cbbd2a9132521c22d0",
+        "frozenInputsSha256": "e1b8e1318116cde4df96c0ffa5c393b04bbd9ed26653974f23030079cd1bbb18",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/reference-a/witness.json",
+        "sha256": "c3247b8e09a2b63a465ec1fb2624158e413afa5204caf4334904ca2f90699ae0",
+        "ticket": 258,
+        "reportSha256": "372daa8d5009750df42bb0f439239eb707c793fd2b0a0e7e793be4b527be647a"
+      }
+    },
+    "instances-1": {
+      "group": "instances",
+      "fixture": "Instances-1",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/instances-1/report.json",
+        "sha256": "132ee4743d74ab93b8fbd293f81cbc61ea31c363007ce6c36dd95c364b6b7878",
+        "sceneSha256": "b866eeca80fe20ba40f340d514be096b3eb57c25e4f62ce8bf1287dbdd9920b8",
+        "frozenInputsSha256": "93b997b085a6630b37d04e38575331180a2389c7156fa1c4af0754d055ddfc4c",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/instances-1/witness.json",
+        "sha256": "cc3e68c2f8ffd622faa21abf82019895b9dffcce38feff94e9146cbf503718e4",
+        "ticket": 17,
+        "reportSha256": "303a7a43fbab13df17dca4defe62ff902b3a115655d0cea8c453789831fc3d01"
+      }
+    },
+    "instances-256": {
+      "group": "instances",
+      "fixture": "Instances-256",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/instances-256/report.json",
+        "sha256": "058162eea95fe7d24944f053ea2ec9f9fd2beaefd8ab6515ddb57a1d2ae0bcd5",
+        "sceneSha256": "c7a60e439a93aefa486cdd54a5107001822a5fbb6fad8948ba1d6d3c0e3d4028",
+        "frozenInputsSha256": "f7ddff233a1be8f5c5779dfca129e97c02d6aea7765d1718a3a150209e5cb436",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/instances-256/witness.json",
+        "sha256": "8fce74c4e254c704fdb7f96a0a04736387058666481693362a2d4b44f23257d7",
+        "ticket": 17,
+        "reportSha256": "50d6bd42ac4e883f9492d7a518bbf1b511ff0f3fe266b30c66838c3405270708"
+      }
+    },
+    "geometry-32": {
+      "group": "geometry",
+      "fixture": "Geometry-32",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/geometry-32/report.json",
+        "sha256": "2a36ac9d45d963ef8720de1bb2bde6a63932cfd3b991b193fde1dd19bf55753f",
+        "sceneSha256": "fc56c7e47743f359e329d0a6352a6f93712dd40e8248ada57ed90f383ddeebc8",
+        "frozenInputsSha256": "51ea46349278a4a23d15343b28a09b8dd3b545e04f9fa96c6902768e6adc9eb5",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/geometry-32/witness.json",
+        "sha256": "8fce74c4e254c704fdb7f96a0a04736387058666481693362a2d4b44f23257d7",
+        "ticket": 17,
+        "reportSha256": "553df35599cd55b7c598b1a4c73f26d09c63f326037e0cd918b242ec61a4120a"
+      }
+    },
+    "geometry-256": {
+      "group": "geometry",
+      "fixture": "Geometry-256",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/geometry-256/report.json",
+        "sha256": "f136056f7dbe6cb23d15a6ff50fcbac764427b2453cf8b36dbef814e823f29d5",
+        "sceneSha256": "18aa957eac0f7b5188500c4993e90d91333a20607dcc7f3c773a121a1c128df6",
+        "frozenInputsSha256": "04d6201b8782519b6e89643e5434075752c5d807803a1f793771864c69d95dc5",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/geometry-256/witness.json",
+        "sha256": "3211ae739d57d3941c49c31ed0c00222e682173299572370b7511bc85a1fad66",
+        "ticket": 18,
+        "reportSha256": "fc1c353ca25f26766df47fbec0f294c7b04c37b6ecd7fd06f10dce6571a59d73"
+      }
+    },
+    "lights32-forward": {
+      "group": "Lights32",
+      "fixture": "Lights32-forward",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/lights32-forward/report.json",
+        "sha256": "b458174e2b1f813c7a1b14538cd1753ec1ee1a59cb4b6a6a2f3df17d93ddd40c",
+        "sceneSha256": "8f982797a0e4eb302587c4970329945931c541aeac92bb8494ee5528a3ca7a1c",
+        "frozenInputsSha256": "393f0a1ef406fdf95e50e944c49f8cc7a034eb49dbcc484bd8905ac303fc8c19",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/lights32-forward/witness.json",
+        "sha256": "1017c0426a95da07428fc644aca8c6e9511e46c82b4b94b2fb06c4f60ab8d7c7",
+        "ticket": 17,
+        "reportSha256": "93d5b2c9b09d482d608a28c1395eaddae1b581995679b4aecd4293ebbdbcf676"
+      }
+    },
+    "lights32-forward-plus": {
+      "group": "Lights32",
+      "fixture": "Lights32-forward-plus",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/lights32-forward-plus/report.json",
+        "sha256": "52f1a7f26bcff27c132057762cf0fff4eb646f38b7070ae1fd74911d3b4e8326",
+        "sceneSha256": "f6a4994d77acfbadca875c4aaf139b7cc627e940c28ea101b8fa3e382c5a6d37",
+        "frozenInputsSha256": "b5d550f22d79da9d4c42d8351461cac98f90398d4ee5817fcfbe8f59f4507932",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/lights32-forward-plus/witness.json",
+        "sha256": "d386a19683eb5a63226d3d8037d1f0d693690632e1adcea1627bd1115a186cb7",
+        "ticket": 17,
+        "reportSha256": "ffdbf0a0969ab77b8a9a8fdc43088d238b0b83ad3eca2ee18b2181adb5584412"
+      }
+    },
+    "lights32-deferred": {
+      "group": "Lights32",
+      "fixture": "Lights32-deferred",
+      "use": "precisionReplay",
+      "formal": {
+        "path": "build/artifacts/d17-t03/precision-final/runs/lights32-deferred/report.json",
+        "sha256": "de55abde8cc0e0a755189b88221fcc538a4007523acbbd7cde389417cdbc7ad2",
+        "sceneSha256": "f6f8f1c781df33ffaa29193b8ff3acb5e260f6e13ca12b592bd95e378b7655b2",
+        "frozenInputsSha256": "87e75a32c65ea4718686f67659e25b61b668adb9712d033afbc5395d6989a172",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": "b3d79a1966b69db0301798cf59e9629988aca0c1daf91bacc1abac982c358ef6"
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/precision-final/capture/lights32-deferred/witness.json",
+        "sha256": "baa70e77da5ec81c55bca2b485ba913934bcdaadead443b2ce385dd08e23bb6a",
+        "ticket": 17,
+        "reportSha256": "e73bb7587918a062caea1bac21f6247197fa75ff291dddfed3f3f66e714001d1"
+      }
+    },
+    "lights83-forward": {
+      "group": "Lights83",
+      "fixture": "Lights83-forward",
+      "use": "precisionReplay",
+      "formal": {
+        "path": "build/artifacts/d17-t03/precision-final/runs/lights83-forward/report.json",
+        "sha256": "3ec41062e17441abde9bed1aa6b1d026455c85f5c39ac19291c575dfaadd75d4",
+        "sceneSha256": "d0d94c9a8a2e9061c9f092be68eeb2ae9409518f82af39433c3b010ad8abd1f5",
+        "frozenInputsSha256": "b592abb79d0999eb0b87afab4036e36ccf7ba66b4902fac91e83cbb693277f21",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/precision-final/capture/lights83-forward/witness.json",
+        "sha256": "26e67c1f2690821653000556a8d0514de9aba4c9a69eba5ce2db2728a3af3c92",
+        "ticket": 17,
+        "reportSha256": "197f5a6dd8ab9ac19cdf2240eb5450d2898a444003a6c26ea138374bbd313f4f"
+      }
+    },
+    "lights83-forward-plus": {
+      "group": "Lights83",
+      "fixture": "Lights83-forward-plus",
+      "use": "precisionReplay",
+      "formal": {
+        "path": "build/artifacts/d17-t03/precision-final/runs/lights83-forward-plus/report.json",
+        "sha256": "ff80b25c7bc87c94d7bc4b20909bf269467e7ae3c147841126266bc45e163104",
+        "sceneSha256": "ec9cb68b06ee450afda23db460f47b56d803a3566b486526a7b723dd55a22f1f",
+        "frozenInputsSha256": "a521fbec0445a4c5a673c4da361080bc5f33bae3d6a80193afbc6e298f3630a4",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/precision-final/capture/lights83-forward-plus/witness.json",
+        "sha256": "22d3070845601c67f315393d7828b9915e27fee8a11bf1e1a58617585847c517",
+        "ticket": 15,
+        "reportSha256": "7d9c95fd0f76bee9e2e1475c2f1132b91658d022f27fc42045121f6b945c8ac1"
+      }
+    },
+    "lights83-deferred": {
+      "group": "Lights83",
+      "fixture": "Lights83-deferred",
+      "use": "precisionReplay",
+      "formal": {
+        "path": "build/artifacts/d17-t03/precision-final/runs/lights83-deferred/report.json",
+        "sha256": "085f9f4d5768942d9576c6fdaa6242dc676c01659ca9a0be5bbbee29ca0ab490",
+        "sceneSha256": "87f568fdc6c73255ccee82b6e9245a54edc32fe7849b73fd825152f72b74cabd",
+        "frozenInputsSha256": "6d7c8258cda7ed566ccdc041cf36fb86a3cbc0015f110d517268eb05e13a55dc",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": "b3d79a1966b69db0301798cf59e9629988aca0c1daf91bacc1abac982c358ef6"
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/precision-final/capture/lights83-deferred/witness.json",
+        "sha256": "8ff75b00efc4a09c790834b49e173022b19e450ce034cf3610c6cec1c39cdaa7",
+        "ticket": 18,
+        "reportSha256": "38c1c55902e8bebe9c2f4dcd4f0088fcafe125d7df5cea5185f136cac5fea107"
+      }
+    },
+    "extension-forward": {
+      "group": "Extension",
+      "fixture": "Extension-forward",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/extension-forward/report.json",
+        "sha256": "8552f5e6fa3a2160551b14a3a424d1a4b40a283797ad7115019e4a6298948063",
+        "sceneSha256": "bf9b50777040ee84ca99310af48bda355ae5fb779d4d4f99002f4b5b063d47c5",
+        "frozenInputsSha256": "416ca1981e7255b7c16431596605c5f0eac8a3841e1ec2e099d8d4d2a3f541b0",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/extension-forward/witness.json",
+        "sha256": "c22119b5fc4650db18569b98cbf341cc28f6402f5956df5a0e8dc8b433d14f75",
+        "ticket": 18,
+        "reportSha256": "f10c7d756dd2474444f5dddfbb7d72571768add543fba20d08060693e2267dfd"
+      }
+    },
+    "extension-forward-plus": {
+      "group": "Extension",
+      "fixture": "Extension-forward-plus",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/extension-forward-plus/report.json",
+        "sha256": "fdc5931b418fb122d090d41b7f661b5728f7be3aac38c8fcd5e82ce35cd5feae",
+        "sceneSha256": "86c1c18a8535eaea37d91b339d44c96c716a22cc390bd89b9eb7e100c400e5ff",
+        "frozenInputsSha256": "2510020207aa46fca5e94cf39cb985d881bad3bca19250fadb11d5ce0032fdba",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/extension-forward-plus/witness.json",
+        "sha256": "a523f23bbb8275cafc84f72b79ff899467556d9c75f1d153ac765d6da7fe98d6",
+        "ticket": 18,
+        "reportSha256": "85342ca77edb1c99f0fda73ad2474dbfb6074aa6de6453b187f0d531905cd276"
+      }
+    },
+    "extension-deferred": {
+      "group": "Extension",
+      "fixture": "Extension-deferred",
+      "use": "precisionReplay",
+      "formal": {
+        "path": "build/artifacts/d17-t03/precision-final/runs/extension-deferred/report.json",
+        "sha256": "7c96c16fffb82fded826d056bab4187be1f7b192e8d4000f5655393aa25b5769",
+        "sceneSha256": "c512510208dd1329524fee25b0198527d75a530fb71126b096594f19391aa3fc",
+        "frozenInputsSha256": "5092137fee21ffee9a4d966147d8a4ab73041c96045913997e1295f1f98d1650",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": "b3d79a1966b69db0301798cf59e9629988aca0c1daf91bacc1abac982c358ef6"
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/precision-final/capture/extension-deferred/witness.json",
+        "sha256": "e77003e8fd8d3b383857f079970dae349adc30d444906917bcd6848825916840",
+        "ticket": 21,
+        "reportSha256": "4ab91da6594da746454061edfdfbe642b8cad29f150c210017e5adc132c42f3b"
+      }
+    },
+    "transparency-forward": {
+      "group": "Transparency",
+      "fixture": "Transparency-forward",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/transparency-forward/report.json",
+        "sha256": "9aaaca463bf44075ec5f1b28125c8e2166b7dfc13fe83b9a7509ead5c68dbf89",
+        "sceneSha256": "e89ff610dfa71cf1de26889951456f03772d911a6a6037e1252504bc59edec48",
+        "frozenInputsSha256": "4950ce30d2c701a16809092fb5866ee188ddcea8c403dd0977ad22dc14fe7f52",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/transparency-forward/witness.json",
+        "sha256": "b645a7e454a0e1bf6f83ff99a27ba24c0b8173cdaa9b232a6855f4946b9eed21",
+        "ticket": 19,
+        "reportSha256": "e447283446d137439e8278ed8068189d7c517288ab59ee30c49dc6fdb423786b"
+      }
+    },
+    "transparency-forward-plus": {
+      "group": "Transparency",
+      "fixture": "Transparency-forward-plus",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/transparency-forward-plus/report.json",
+        "sha256": "65c6fe3bbef0df41fc8ce0738cbfe6c0d70eee4a54265b782be204212a2dc2d6",
+        "sceneSha256": "92de1e4772236023079b3f03a195591b4c53d2a1d46f057504e454e84909d91d",
+        "frozenInputsSha256": "ddcb7cc1bb821b7dd649cb6cc8e10a72ed0e4a61be2ff82135dbb6bf00cbbc31",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/transparency-forward-plus/witness.json",
+        "sha256": "1f1931f9d149057e3c1f1d2ad3472a850f68b08984cdb683edac0f766dce3787",
+        "ticket": 19,
+        "reportSha256": "7524eb3a6b14230ea409769fa14689bf26ed92873a0b05828d59f99e238faefb"
+      }
+    },
+    "transparency-deferred": {
+      "group": "Transparency",
+      "fixture": "Transparency-deferred",
+      "use": "precisionReplay",
+      "formal": {
+        "path": "build/artifacts/d17-t03/precision-final/runs/transparency-deferred/report.json",
+        "sha256": "18d8fbe697d8e335227aa72db63a8d3ede2d827f6d934a3073112f6539d24891",
+        "sceneSha256": "fb9ecbc268f2ff8df2c0eaed6a612fc5f0289f76e755ba3fb96cec2bd81cf046",
+        "frozenInputsSha256": "fff0225c60a7283cde068e1ebf0f73f554ef074e4a524155ba508045d34fd758",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/precision-final/capture/transparency-deferred/witness.json",
+        "sha256": "1db56a0fe7c9e96e79d3b0a618b9fec0dd7f46987f4d4de38feaa9517c4b75f3",
+        "ticket": 20,
+        "reportSha256": "1ae9505701f24f98cd2b8fe263c7fc799c7c85d18add02b474ee9e5313a57313"
+      }
+    },
+    "display-low": {
+      "group": "display",
+      "fixture": "Display-fxaa",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/display-low/report.json",
+        "sha256": "5e71ca6c2c75cfa943460e6276e885ecaf5decca0b1d3b4d865625474b4ea35a",
+        "sceneSha256": "d5498a0946721c92a04d419d831142f80bb7c9d5861a33c502ca0ddeac4d529f",
+        "frozenInputsSha256": "ccd491357907c7b83ac81d136a164d4cf6e7482ce804b85e65462db9d78d593c",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/display-low/witness.json",
+        "sha256": "1652476e3aefbcbc778853880b4f651099ecebdc0358bbe2335cbb385731a56b",
+        "ticket": 17,
+        "reportSha256": "06ba24e95d890dc1e1280d0caa4c55f26b04edff61575be07027a902d071b8fc"
+      }
+    },
+    "display-high": {
+      "group": "display",
+      "fixture": "Display-fxaa",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/display-high/report.json",
+        "sha256": "2113404b442d7690c150bea03a4dc6b37a0fbf1dced2c7cef1060fbe4305207e",
+        "sceneSha256": "d5498a0946721c92a04d419d831142f80bb7c9d5861a33c502ca0ddeac4d529f",
+        "frozenInputsSha256": "e98eca1fe701689a081393de03a8db977ce9ef3c6d1eb8a1c9f9fa578f68c55f",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/display-high/witness.json",
+        "sha256": "310563431340b64aeb9bb2ff2b3805949f0916119c5affcec85e513b92ce5a08",
+        "ticket": 18,
+        "reportSha256": "e2a6b91f42b8fd41451e46430737e8295c909fbf9e6b1ec2514418c5b8088ef0"
+      }
+    },
+    "lights83-forward-repeat": {
+      "group": "Lights83",
+      "fixture": "Lights83-forward",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/lights83-forward-repeat/report.json",
+        "sha256": "6e72312fe48d6c4463b4005cf961c26d4fb191618dc7b9b57c6c59f3ed768b30",
+        "sceneSha256": "d0d94c9a8a2e9061c9f092be68eeb2ae9409518f82af39433c3b010ad8abd1f5",
+        "frozenInputsSha256": "b592abb79d0999eb0b87afab4036e36ccf7ba66b4902fac91e83cbb693277f21",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/precision-final/capture/lights83-forward/witness.json",
+        "sha256": "26e67c1f2690821653000556a8d0514de9aba4c9a69eba5ce2db2728a3af3c92",
+        "ticket": 17,
+        "reportSha256": "197f5a6dd8ab9ac19cdf2240eb5450d2898a444003a6c26ea138374bbd313f4f"
+      }
+    },
+    "lights83-forward-plus-repeat": {
+      "group": "Lights83",
+      "fixture": "Lights83-forward-plus",
+      "use": "originalMatched",
+      "formal": {
+        "path": "build/artifacts/d17-t03/runs/lights83-forward-plus-repeat/report.json",
+        "sha256": "54fe6693054da5eba6309c82e0fdebb6d335767f406ff51050ad4d9ccfc20617",
+        "sceneSha256": "ec9cb68b06ee450afda23db460f47b56d803a3566b486526a7b723dd55a22f1f",
+        "frozenInputsSha256": "a521fbec0445a4c5a673c4da361080bc5f33bae3d6a80193afbc6e298f3630a4",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/precision-final/capture/lights83-forward-plus/witness.json",
+        "sha256": "22d3070845601c67f315393d7828b9915e27fee8a11bf1e1a58617585847c517",
+        "ticket": 15,
+        "reportSha256": "7d9c95fd0f76bee9e2e1475c2f1132b91658d022f27fc42045121f6b945c8ac1"
+      }
+    },
+    "lights32-deferred-repeat": {
+      "group": "Lights32",
+      "fixture": "Lights32-deferred",
+      "use": "precisionReplay",
+      "formal": {
+        "path": "build/artifacts/d17-t03/precision-final/runs/lights32-deferred-repeat/report.json",
+        "sha256": "48643fb60acb3bfb00cf2e58609b783efa2a778b492ed22b74a90a29d5f2939d",
+        "sceneSha256": "f6f8f1c781df33ffaa29193b8ff3acb5e260f6e13ca12b592bd95e378b7655b2",
+        "frozenInputsSha256": "87e75a32c65ea4718686f67659e25b61b668adb9712d033afbc5395d6989a172",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": "b3d79a1966b69db0301798cf59e9629988aca0c1daf91bacc1abac982c358ef6"
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/precision-final/capture/lights32-deferred/witness.json",
+        "sha256": "baa70e77da5ec81c55bca2b485ba913934bcdaadead443b2ce385dd08e23bb6a",
+        "ticket": 17,
+        "reportSha256": "e73bb7587918a062caea1bac21f6247197fa75ff291dddfed3f3f66e714001d1"
+      }
+    },
+    "lights32-deferred-original-a": {
+      "group": "Lights32",
+      "fixture": "Lights32-deferred",
+      "use": "original32QualityQualifiedControl",
+      "formal": {
+        "path": "build/artifacts/d17-t03/precision-final/runs/lights32-deferred-original-a/report.json",
+        "sha256": "a0f67bbcf40e16dd983ae0905dee5fe88207059b050c2af2f784dc11b333e479",
+        "sceneSha256": "f6f8f1c781df33ffaa29193b8ff3acb5e260f6e13ca12b592bd95e378b7655b2",
+        "frozenInputsSha256": "d8c5f128ecd5de61e8e5a427c819092945fa792ce8dd045c2408bf80448c48df",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": "c08a2aa3aaec48ffa6cb66c9122e8d1af077cbad42968388aab4bac0de4cbb44"
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/lights32-deferred/witness.json",
+        "sha256": "88e47654fd23cdc4d48d92e41f82d4ae23a80bc2c425f0ea169d4957502e8dbc",
+        "ticket": 17,
+        "reportSha256": "e7080104f4e1e3ba0e334c8d51487812e549c6dd2f42b19f9c1b60aad5260b2a"
+      }
+    },
+    "lights32-deferred-original-b": {
+      "group": "Lights32",
+      "fixture": "Lights32-deferred",
+      "use": "original32QualityQualifiedControl",
+      "formal": {
+        "path": "build/artifacts/d17-t03/precision-final/runs/lights32-deferred-original-b/report.json",
+        "sha256": "f2f76dfe6d019c9abee2265144924ba762a9c7fa9e6ee38a5cc3ab86a5dd9fa5",
+        "sceneSha256": "f6f8f1c781df33ffaa29193b8ff3acb5e260f6e13ca12b592bd95e378b7655b2",
+        "frozenInputsSha256": "d8c5f128ecd5de61e8e5a427c819092945fa792ce8dd045c2408bf80448c48df",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": "c08a2aa3aaec48ffa6cb66c9122e8d1af077cbad42968388aab4bac0de4cbb44"
+        }
+      },
+      "colorCapture": {
+        "path": "build/artifacts/d17-t03/capture/lights32-deferred/witness.json",
+        "sha256": "88e47654fd23cdc4d48d92e41f82d4ae23a80bc2c425f0ea169d4957502e8dbc",
+        "ticket": 17,
+        "reportSha256": "e7080104f4e1e3ba0e334c8d51487812e549c6dd2f42b19f9c1b60aad5260b2a"
+      }
+    }
+  },
+  "firstPassSuperseded": {
+    "lights32-deferred": {
+      "identity": {
+        "path": "build/artifacts/d17-t03/runs/lights32-deferred/report.json",
+        "sha256": "32ba755e5df591198bfb8df9d6594bf4acc6e31ae3a63fb3c6f61ffe2cfc1faa",
+        "sceneSha256": "f6f8f1c781df33ffaa29193b8ff3acb5e260f6e13ca12b592bd95e378b7655b2",
+        "frozenInputsSha256": "d8c5f128ecd5de61e8e5a427c819092945fa792ce8dd045c2408bf80448c48df",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": "c08a2aa3aaec48ffa6cb66c9122e8d1af077cbad42968388aab4bac0de4cbb44"
+        }
+      },
+      "quality": "QualifiedHistorical"
+    },
+    "lights83-forward": {
+      "identity": {
+        "path": "build/artifacts/d17-t03/runs/lights83-forward/report.json",
+        "sha256": "4118c8b2ebf70164b62cb4ac5351eb3d030760ca28f5da35abc8aad0b9380f9d",
+        "sceneSha256": "d0d94c9a8a2e9061c9f092be68eeb2ae9409518f82af39433c3b010ad8abd1f5",
+        "frozenInputsSha256": "b592abb79d0999eb0b87afab4036e36ccf7ba66b4902fac91e83cbb693277f21",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "quality": "QualifiedHistorical"
+    },
+    "lights83-forward-plus": {
+      "identity": {
+        "path": "build/artifacts/d17-t03/runs/lights83-forward-plus/report.json",
+        "sha256": "e4764408e7785004e2c0b132b10996e7531271adcb74941a58bd6155f799dfe7",
+        "sceneSha256": "ec9cb68b06ee450afda23db460f47b56d803a3566b486526a7b723dd55a22f1f",
+        "frozenInputsSha256": "a521fbec0445a4c5a673c4da361080bc5f33bae3d6a80193afbc6e298f3630a4",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "quality": "QualifiedHistorical"
+    },
+    "lights83-deferred": {
+      "identity": {
+        "path": "build/artifacts/d17-t03/runs/lights83-deferred/report.json",
+        "sha256": "e4c634b3379872486b3c9c72ca469fe1dc8d2b7b4ffe926d15047343f9d7548c",
+        "sceneSha256": "87f568fdc6c73255ccee82b6e9245a54edc32fe7849b73fd825152f72b74cabd",
+        "frozenInputsSha256": "922caa952e09dd22fdd7ff5b19e7ab7377320404444802428bede3450263ec11",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": "c08a2aa3aaec48ffa6cb66c9122e8d1af077cbad42968388aab4bac0de4cbb44"
+        }
+      },
+      "quality": "HDRGateFailed"
+    },
+    "extension-deferred": {
+      "identity": {
+        "path": "build/artifacts/d17-t03/runs/extension-deferred/report.json",
+        "sha256": "66572124bce60443cf0471caccd21169f1d6a559396e598c46d38aa45d7e57df",
+        "sceneSha256": "c512510208dd1329524fee25b0198527d75a530fb71126b096594f19391aa3fc",
+        "frozenInputsSha256": "2e732b03804ed8dce727bf728647bf1d2b04b48f50af4440a17822dc32ff5ee3",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": "c08a2aa3aaec48ffa6cb66c9122e8d1af077cbad42968388aab4bac0de4cbb44"
+        }
+      },
+      "quality": "QualifiedHistorical"
+    },
+    "transparency-deferred": {
+      "identity": {
+        "path": "build/artifacts/d17-t03/runs/transparency-deferred/report.json",
+        "sha256": "2db5a2956f5908b6ffff9034f1725611e91c5a34246e82f7e69076d4b167155b",
+        "sceneSha256": "fb9ecbc268f2ff8df2c0eaed6a612fc5f0289f76e755ba3fb96cec2bd81cf046",
+        "frozenInputsSha256": "fff0225c60a7283cde068e1ebf0f73f554ef074e4a524155ba508045d34fd758",
+        "candidate": {
+          "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+          "coreGBufferContentSha256": null
+        }
+      },
+      "quality": "QualifiedHistorical"
+    }
+  },
+  "annotationVerificationOnly": {
+    "lights32-deferred": {
+      "path": "build/artifacts/d17-t03/a-correction-1/runs/lights32-deferred/report.json",
+      "sha256": "8088e8baf8bbf9f28c521dc4fd7acd5294f41b8b4b45284117579c349dc5ddba",
+      "sceneSha256": "f6f8f1c781df33ffaa29193b8ff3acb5e260f6e13ca12b592bd95e378b7655b2",
+      "frozenInputsSha256": "e15d4e0c056fd85974a13eeac85518ed9c5442d07f120d730454513020511006",
+      "candidate": {
+        "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+        "coreGBufferContentSha256": "1c47937ece828626eb2f385d012f982f843c435663558b18701460bdfb36eb1c"
+      },
+      "capture": {
+        "path": "build/artifacts/d17-t03/a-correction-1/capture/lights32-deferred/witness.json",
+        "sha256": "707bc348dc4ca3fe56c7aa612678de00018518fb2d377e5d84378df000765062"
+      }
+    },
+    "lights83-deferred": {
+      "path": "build/artifacts/d17-t03/a-correction-1/runs/lights83-deferred/report.json",
+      "sha256": "ae5b9c87458b5c300c033514e29d14216aaa199cbbb633cdc8c5a5237d8bc83d",
+      "sceneSha256": "87f568fdc6c73255ccee82b6e9245a54edc32fe7849b73fd825152f72b74cabd",
+      "frozenInputsSha256": "b9a0f5aadc84c654ef851d775c60bb0ba8c9cb318b52df6f0afe9588d7af7891",
+      "candidate": {
+        "exeSha256": "f2b17debba7f9f4a35546566b01cad197f46c17ab0d09ddcf57841baf8138e17",
+        "coreGBufferContentSha256": "1c47937ece828626eb2f385d012f982f843c435663558b18701460bdfb36eb1c"
+      },
+      "capture": {
+        "path": "build/artifacts/d17-t03/a-correction-1/capture/lights83-deferred/witness.json",
+        "sha256": "eca724ecc4c918dd0689a5a2a7e9b72121bb77cfb3d47724b6f33c0b67ec1842"
+      }
+    }
+  },
+  "froxelBranchObservation": {
+    "path": "build/artifacts/d17-t03/a-correction-1/route-audit.json",
+    "sha256": "f13804ab525f50a33a6f9f4b7be1bbb3dcfa731209c04db8f2f974f6b7b3551b",
+    "rows": {
+      "routes32-forward-plus": {
+        "raster": [
+          203,
+          0,
+          857,
+          643
+        ],
+        "counts": {
+          "background": 32516,
+          "unlit": 0,
+          "finite": 518535,
+          "overflow": 0,
+          "invalid": 0
+        },
+        "litReceivers": 518535,
+        "fullTable": 0,
+        "fullTablePercent": 0.0,
+        "totalPathTraversalsLocalRows": 0,
+        "representative": {
+          "pixel": [
+            245,
+            602
+          ],
+          "classification": "finite",
+          "cellReceipt": {
+            "cell": 3889,
+            "count": 3,
+            "overflow": false,
+            "pixel": [
+              245.85000610351562,
+              602.8125
+            ],
+            "world": [
+              -3.6,
+              -2.625,
+              -5.1
+            ]
+          }
+        },
+        "ticket": 20,
+        "reportSha256": "44322f20f80fd23257bba1a893183cc51e2a9817a64c518270841a970ee17d89",
+        "witnessSha256": "d4cc780407e4a77ac0d55c88e74060516ffda76fd37b79006ab6aa3b2ad98115",
+        "routeMapSha256": "b56db75be6c35cd769da9a0d59894a9c2e3ba64ab6f87987f4144d8ed3041050",
+        "normalReportSha256": "ffdbf0a0969ab77b8a9a8fdc43088d238b0b83ad3eca2ee18b2181adb5584412",
+        "normalHdrRgbDepthDisplayIdentical": true,
+        "matchedCoreAndUnlitAgainstG3": false
+      },
+      "routes32-deferred": {
+        "raster": [
+          203,
+          0,
+          857,
+          643
+        ],
+        "counts": {
+          "background": 32516,
+          "unlit": 0,
+          "finite": 518535,
+          "overflow": 0,
+          "invalid": 0
+        },
+        "litReceivers": 518535,
+        "fullTable": 0,
+        "fullTablePercent": 0.0,
+        "totalPathTraversalsLocalRows": 0,
+        "representative": {
+          "pixel": [
+            245,
+            602
+          ],
+          "classification": "finite",
+          "cellReceipt": {
+            "cell": 3889,
+            "count": 3,
+            "overflow": false,
+            "pixel": [
+              245.85000610351562,
+              602.8125
+            ],
+            "world": [
+              -3.6,
+              -2.625,
+              -5.1
+            ]
+          }
+        },
+        "ticket": 22,
+        "reportSha256": "c50eebe04b7f912b18bbdc8691fb127d910915c4946c74cd8ab265a7f49d7302",
+        "witnessSha256": "38277e2491f0801e69ca289f5ff060cc9914006783d303c2cd838896209b1511",
+        "routeMapSha256": "b56db75be6c35cd769da9a0d59894a9c2e3ba64ab6f87987f4144d8ed3041050",
+        "normalReportSha256": "1520299dd25e4e7e6368ff732d566ab493529c8cbee338f9fce9284c73d14d66",
+        "normalHdrRgbDepthDisplayIdentical": true,
+        "matchedCoreAndUnlitAgainstG3": false
+      },
+      "routes83-forward-plus": {
+        "raster": [
+          203,
+          0,
+          857,
+          643
+        ],
+        "counts": {
+          "background": 466750,
+          "unlit": 7222,
+          "finite": 0,
+          "overflow": 77079,
+          "invalid": 0
+        },
+        "litReceivers": 77079,
+        "fullTable": 77079,
+        "fullTablePercent": 100.0,
+        "totalPathTraversalsLocalRows": 6320478,
+        "representative": {
+          "pixel": [
+            363,
+            450
+          ],
+          "classification": "overflow",
+          "cellReceipt": {
+            "cell": 4352,
+            "count": 0,
+            "overflow": true,
+            "pixel": [
+              363.6875,
+              450.1000061035156
+            ],
+            "world": [
+              -2.5,
+              -1.2,
+              0.0
+            ]
+          }
+        },
+        "ticket": 17,
+        "reportSha256": "a5cfadb577da738b52f2fbd62026f2d67611bac62593f0035b0eaaed82bdd106",
+        "witnessSha256": "f331e0891c3ae713743230de0dd3a6a96b0b47176c7d4b580567e143868eb950",
+        "routeMapSha256": "674df1fafefb08c0729b8a6c710e9ebb44ac96c1c191022343f24496d3844a9e",
+        "normalReportSha256": "7d9c95fd0f76bee9e2e1475c2f1132b91658d022f27fc42045121f6b945c8ac1",
+        "normalHdrRgbDepthDisplayIdentical": true,
+        "matchedCoreAndUnlitAgainstG3": true
+      },
+      "routes83-deferred": {
+        "raster": [
+          203,
+          0,
+          857,
+          643
+        ],
+        "counts": {
+          "background": 466750,
+          "unlit": 7222,
+          "finite": 0,
+          "overflow": 77079,
+          "invalid": 0
+        },
+        "litReceivers": 77079,
+        "fullTable": 77079,
+        "fullTablePercent": 100.0,
+        "totalPathTraversalsLocalRows": 6320478,
+        "representative": {
+          "pixel": [
+            363,
+            450
+          ],
+          "classification": "overflow",
+          "cellReceipt": {
+            "cell": 4352,
+            "count": 0,
+            "overflow": true,
+            "pixel": [
+              363.6875,
+              450.1000061035156
+            ],
+            "world": [
+              -2.5,
+              -1.2,
+              0.0
+            ]
+          }
+        },
+        "ticket": 19,
+        "reportSha256": "7cb8be7ba4d00a920e57391e050b7e8ed78d6878193692ee1afd276324623179",
+        "witnessSha256": "eca724ecc4c918dd0689a5a2a7e9b72121bb77cfb3d47724b6f33c0b67ec1842",
+        "routeMapSha256": "674df1fafefb08c0729b8a6c710e9ebb44ac96c1c191022343f24496d3844a9e",
+        "normalReportSha256": "3edce28f008dbe81658b5a2e85be732a35d37801b64a47d4c010618d7f0f9197",
+        "normalHdrRgbDepthDisplayIdentical": true,
+        "matchedCoreAndUnlitAgainstG3": true
+      }
+    },
+    "pixelCodes": {
+      "0": "background",
+      "60": "unlit",
+      "59": "finite",
+      "58": "overflow",
+      "57": "invalid"
+    }
+  }
+}

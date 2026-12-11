@@ -150,13 +150,13 @@
 
 **职责位置：** Renderer/RHI/Editor 对应 owner、按需 Docs/Performance。**前置：** [D17-T02](#d17-t02)。**架构依据：** [12.2](../Architecture.md#benchmark)、[11.4](../Architecture.md#diagnostics)、[12.3](../Architecture.md#project-docs)。
 
-- [ ] 选择小/多实例/多灯/复杂静态几何/扩展/透明/高分辨率等代表负载，对照已有画质门槛明确瓶颈。
-- [ ] 仅为已测瓶颈提出后续聚焦 change，保持输入/质量一致并报告改善和代价，性能目标按目标硬件确定。
-- [ ] 需要长期复用比较时再建立 Docs/Performance 报告；原始临时产物保留在 build/artifacts，不给每任务强制新增报告。
+- [x] 选择小/多实例/多灯/复杂静态几何/扩展/透明/高分辨率等代表负载，对照已有画质门槛明确瓶颈。
+- [x] 为已测瓶颈登记后续聚焦 change 的候选，按目标硬件确定同输入、同画质的收益目标和可接受代价。具体优化随该 change 报告实际改善和代价。 [已测优化候选](../Performance/OpenGLQualityCostBaseline.md#froxel-follow-up)
+- [x] 留存长期复用的基准报告与配方，原始临时产物保留在 build/artifacts。 [画质与成本基准](../Performance/OpenGLQualityCostBaseline.md)
 
 **完成条件：** 形成可持续测量基线，优化没有破坏物理语义、三路径等价或可理解的所有权。
 
-**状态** 前置已满足，待提案。 [D17-T02 归档](../../openspec/changes/archive/2026-12-11-complete-runtime-performance-sampling/tasks.md#archive-closeout)
+**状态** 2026-12-12，画质与成本基准和 Deferred HDR 精度子 Change 已共同验收、同步及归档。 [基准归档](../../openspec/changes/archive/2026-12-12-establish-opengl-quality-cost-baseline/tasks.md#archive-closeout) · [精度子 Change 归档](../../openspec/changes/archive/2026-12-12-correct-deferred-hdr-precision/tasks.md#archive-closeout)
 
 <a id="d17-t04"></a>
 ### D17-T04 · 完成连续运行与资源压力验收
@@ -168,6 +168,8 @@
 - [ ] 分别测试在途关闭和初始化每个失败点，确认回调恢复、作业 join 和 context 前原生删除。
 
 **完成条件：** 长时间操作和失败注入没有无界增长、死锁、过期历史、非法调用或资源泄漏。
+
+**状态** 待提案。 [D17-T03 复测基准](../Performance/OpenGLQualityCostBaseline.md)
 
 <a id="d17-t05"></a>
 ### D17-T05 · 完成可重建运行包与用户入口
