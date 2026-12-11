@@ -8,6 +8,7 @@
 
 namespace Physara::RHI::OpenGL
 {
+    // 在设备发布前一次性采集当前 context 的限额. 查询失败时调用方放弃这份未完成的快照.
     bool BuildShaderCaps(OpenGLDevice &device, ShaderCaps &caps)
     {
         // 设备版本不证明 loader 已取得每个实际使用的入口, 查询前先确认准备链完整.
@@ -26,11 +27,14 @@ namespace Physara::RHI::OpenGL
         query(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS, caps.storageBlocks[1]);
         query(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, caps.textureUnits[0]);
         query(GL_MAX_TEXTURE_IMAGE_UNITS, caps.textureUnits[1]);
+        // 绑定点决定能分配的原生索引, combined 则限制同一程序各阶段的活动资源贡献.
         query(GL_MAX_UNIFORM_BUFFER_BINDINGS, caps.uniformBindings);
         query(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, caps.storageBindings);
         query(GL_MAX_COMBINED_UNIFORM_BLOCKS, caps.combinedUniformBlocks);
         query(GL_MAX_COMBINED_SHADER_STORAGE_BLOCKS, caps.combinedStorageBlocks);
         query(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, caps.combinedTextureUnits);
+        // SSBO 和片元颜色也参与合计输出限额, 图形准入不依赖直接 Dispatch 入口.
+        query(GL_MAX_COMBINED_SHADER_OUTPUT_RESOURCES, caps.combinedOutputs);
         query(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, caps.uniformAlignment);
         query(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, caps.storageAlignment);
         glGetInteger64v(GL_MAX_UNIFORM_BLOCK_SIZE, &caps.uniformBlockBytes);
@@ -49,7 +53,6 @@ namespace Physara::RHI::OpenGL
             query(GL_MAX_IMAGE_UNITS, caps.imageUnits);
             query(GL_MAX_COMPUTE_IMAGE_UNIFORMS, caps.computeImages);
             query(GL_MAX_COMBINED_IMAGE_UNIFORMS, caps.combinedImages);
-            query(GL_MAX_COMBINED_SHADER_OUTPUT_RESOURCES, caps.combinedOutputs);
             query(GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS, caps.workGroupInvocations);
             for (GLuint axis = 0; axis < caps.groupCount.size(); ++axis)
             {
@@ -74,6 +77,7 @@ namespace Physara::RHI::OpenGL
         return true;
     }
 
+    // 仅在计划含无显式 sampler 的取样对时调用. 成功返回设备持有的名字, 原生创建失败返回 0.
     GLuint OpenGLDevice::PrepareDummySampler()
     {
         if (m_DummySampler)

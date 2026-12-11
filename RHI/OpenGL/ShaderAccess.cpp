@@ -104,6 +104,7 @@ namespace Physara::RHI::OpenGL
         }
     }
 
+    // 暂存当前命令的一个实际访问. 后续检查失败时可丢弃整批候选, 资源上的写入历史尚未推进.
     bool OpenGLCommandList::AddNativeAccess(NativeAccess access, const char *operation)
     {
         try
@@ -118,6 +119,8 @@ namespace Physara::RHI::OpenGL
         }
     }
 
+    // 先按存储范围找出未满足的依赖, 再合并发出一次屏障. 成功只推进对应消费域的可见性,
+    // 本条命令的实际读写由 RecordNativeAccesses 在原生调用成功后登记.
     bool OpenGLCommandList::PrepareNativeAccesses(const char *operation)
     {
         if (m_Packet->accesses.empty())
@@ -246,6 +249,7 @@ namespace Physara::RHI::OpenGL
         }
     }
 
+    // 完整清除替换该层和 mip 的旧内容, 可移除旧 Shader 写入, 仍保留本次清除对后继写的顺序约束.
     void OpenGLCommandList::RecordClearedSubresource(OpenGLTexture &texture, std::uint32_t layer,
                                                      std::uint32_t mip) noexcept
     {
@@ -255,6 +259,7 @@ namespace Physara::RHI::OpenGL
         }
     }
 
+    // 两个开关只调整公共 tracker 的 UAV 策略. 实际重叠访问仍由上面的存储历史决定原生屏障.
     void OpenGLCommandList::SetEnableUavBarriersForTexture(Texture *texture, bool enable)
     {
         if (auto *packet = StateRecording("SetEnableUavBarriersForTexture"))

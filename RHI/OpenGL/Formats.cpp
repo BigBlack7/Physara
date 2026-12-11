@@ -41,6 +41,7 @@ namespace Physara::RHI::OpenGL
         {Format::D32S8, GL_DEPTH32F_STENCIL8},
         {Format::BC5_UNORM, GL_COMPRESSED_RG_RGTC2}};
 
+    // 只解析普通像素上传的外部格式和标量类型. 没有映射时保持两个输出参数不变.
     bool GetUploadFormat(Format format, GLenum &externalFormat, GLenum &externalType) noexcept
     {
         for (const auto &mapping : FormatMappings)
@@ -55,6 +56,7 @@ namespace Physara::RHI::OpenGL
         return false;
     }
 
+    // 查询能力与创建存储共用相同的目标映射. 未知维度返回 0, 不能借用二维纹理的能力.
     GLenum TextureTarget(TextureDimension dimension) noexcept
     {
         switch (dimension)
@@ -82,7 +84,8 @@ namespace Physara::RHI::OpenGL
         }
     }
 
-    // 对实际 target 求项目 profile 与驱动观察的交集, 多样本使用离散集合, 不由 maxSamples 推测.
+    // 调用方为每个格式和目标提供独立的空记录. 不在 profile 内或驱动不支持时保留空记录并返回 true.
+    // false 表示查询本身失败, 整个设备不能用这份表发布. 多样本逐项记录, 不由 maxSamples 推测.
     static bool ReadFormat(OpenGLDevice &device, const DeviceCaps &caps, const FormatMapping &mapping,
                            TextureDimension dimension, FormatCaps &result)
     {
@@ -229,6 +232,8 @@ namespace Physara::RHI::OpenGL
         return true;
     }
 
+    // 先取得设备尺寸与数量上限, 再逐目标查询格式. 最后只用启动必需的二维用途决定设备能否发布,
+    // 阴影数组, 环境 cube 和后处理附件各自在实际消费者处准入.
     bool BuildCaps(OpenGLDevice &device, DeviceCaps &caps)
     {
         struct Limit
@@ -309,6 +314,7 @@ namespace Physara::RHI::OpenGL
         const auto &info = GetFormatInfo(format);
         const bool colorAttachment = (caps.support & FormatSupport::RenderTarget) != FormatSupport::None;
         const bool resolveColor = format == Format::RGBA8_UNORM || format == Format::RGBA16_FLOAT;
+        // 样本掩码的第 n 位对应 n 个样本. 多样本目标只登记本路径可执行的清除和 resolve 源.
         if (Transfer::Multisample(dimension))
         {
             const auto dest = dimension == TextureDimension::Texture2DMS ? TextureDimension::Texture2D

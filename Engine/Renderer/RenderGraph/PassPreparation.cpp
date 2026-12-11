@@ -39,6 +39,7 @@ namespace Physara::Renderer
         return item;
     }
 
+    // 常量和结构化只读视图都沿用解析出的字节范围. 先核对用途, 避免把其它声明当成只读表.
     std::optional<RHI::BindingSetItem> PassPreparation::ReadBuffer(
         std::uint32_t slot, BufferId id, GraphUsage usage, std::optional<RHI::BufferRange> range)
     {
@@ -61,6 +62,7 @@ namespace Physara::Renderer
         return item;
     }
 
+    // 解析图内版本和选区后才生成 image 视图. 单层数组可在这里按活动 Shader 选择二维解释.
     std::optional<RHI::BindingSetItem> PassPreparation::StorageImage(
         std::uint32_t slot, TextureId id, GraphUsage usage, std::optional<TextureRange> range,
         RHI::TextureDimension dimension)
@@ -84,6 +86,7 @@ namespace Physara::Renderer
         return item;
     }
 
+    // 三种存储用途都生成同类 UAV 条目. 读写方向随 Pass 授权交给录制器, 在 Dispatch 时匹配活动块.
     std::optional<RHI::BindingSetItem> PassPreparation::StorageBuffer(
         std::uint32_t slot, BufferId id, GraphUsage usage, std::optional<RHI::BufferRange> range)
     {
@@ -104,6 +107,7 @@ namespace Physara::Renderer
         return item;
     }
 
+    // 先排除未授权条目, 再交给设备创建. 前序解析已失败时保留原诊断, 不再调用工厂.
     std::optional<std::size_t> PassPreparation::CreateBindingSet(
         RHI::BindingLayout &layout, std::span<const RHI::BindingSetItem> items)
     {

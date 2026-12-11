@@ -37,6 +37,8 @@ namespace Physara::RHI::OpenGL
         return "PhysaraPair_" + std::to_string(unit);
     }
 
+    // 换代预检和实际建管线共用这份计划. 先从活动 IR 匹配布局, 再给每类资源编号并核对限额.
+    // 计划保存在局部对象中, 任一准备错误都交回调用方, 此时还没有创建原生 Program.
     PipelineBindingPlan BuildBindingPlan(std::span<OpenGLShader *const> shaders, const BindingLayoutVector &layouts,
                                          const ShaderCaps &caps)
     {
@@ -46,6 +48,7 @@ namespace Physara::RHI::OpenGL
         bool explicitSets = false;
         std::optional<std::uint32_t> pushLayout;
         std::uint32_t pushSlot = 0;
+        std::size_t fragmentOutputs = 0;
         // 先确认布局的 set 解释唯一, 逻辑 slot 的稀疏程度不参与任何原生容量分配.
         for (std::size_t index = 0; index < layouts.size(); ++index)
         {
@@ -77,6 +80,12 @@ namespace Physara::RHI::OpenGL
         {
             // 资源 key 的相等与 stage 的贡献分别记录, 避免共享绑定点掩盖 combined 超限.
             const auto shaderType = shader->GetDesc().shaderType;
+            if (shaderType == ShaderType::Pixel)
+            {
+                // ReflectIo 已限制每个活动用户输出只占一个 location. 只计实际颜色输出,
+                // 目标中未写入的附件和独立的深度内建量都不占这里的名额.
+                fragmentOutputs = shader->Outputs().size();
+            }
             const auto stage = shaderType == ShaderType::Vertex ? 0u : (shaderType == ShaderType::Pixel ? 1u : 2u);
             const auto bit = 1u << stage;
             for (const auto &resource : shader->Resources())
@@ -134,6 +143,7 @@ namespace Physara::RHI::OpenGL
                 }
                 RequirePreparation(matched, "InterfaceMismatch: missing layout" + KeyText(resource.key));
             }
+            // 一个纹理可以配多个 sampler. 只有两端和 dummy 标记都相同的组合才共享物理单元.
             for (const auto &pair : shader->Pairs())
             {
                 auto found = std::ranges::find(result.pairs, pair, &PlannedPair::pair);
@@ -199,15 +209,14 @@ namespace Physara::RHI::OpenGL
                 }
             }
         }
-        // binding-index 空间检查去重后的物理数量, per-stage/combined 检查各阶段实际贡献.
+        // 紧凑编号从 0 开始, 去重后的数量就是需要的槽位数. 逐阶段限制和同类资源的合计限制另算.
+        // 例如 VS 和 FS 各读一次同一逻辑块, 只占一个 SSBO 槽, 两个阶段各贡献一个活动块.
         Limit("UBO binding points", ubo, caps.uniformBindings);
         Limit("SSBO binding points", ssbo, caps.storageBindings);
         Limit("texture unit indices", result.pairs.size(), caps.combinedTextureUnits);
         Limit("image unit indices", images, caps.imageUnits);
         Limit("compute images", images, caps.computeImages);
         Limit("combined images", images, caps.combinedImages);
-        Limit("compute shader output resources", std::uint64_t(images) + result.storageCounts[2],
-              caps.combinedOutputs);
         for (std::uint32_t stage = 0; stage < result.uniformCounts.size(); ++stage)
         {
             Limit(stage == 0 ? "VS UBO" : (stage == 1 ? "FS UBO" : "CS UBO"), result.uniformCounts[stage], caps.uniformBlocks[stage]);
@@ -216,10 +225,14 @@ namespace Physara::RHI::OpenGL
         }
         Limit("combined UBO", std::uint64_t(result.uniformCounts[0]) + result.uniformCounts[1] + result.uniformCounts[2],
               caps.combinedUniformBlocks);
-        Limit("combined SSBO", std::uint64_t(result.storageCounts[0]) + result.storageCounts[1] + result.storageCounts[2],
-              caps.combinedStorageBlocks);
+        const auto combinedStorage = std::uint64_t(result.storageCounts[0]) + result.storageCounts[1] + result.storageCounts[2];
+        Limit("combined SSBO", combinedStorage, caps.combinedStorageBlocks);
         Limit("combined textures", std::uint64_t(result.textureCounts[0]) + result.textureCounts[1] + result.textureCounts[2],
               caps.combinedTextureUnits);
+        // 图形和计算共用合计输出上限. 保留各阶段的 SSBO 贡献, 不能用去重后的槽数 ssbo 替代.
+        // 本 profile 只允许 CS 使用 image, 图形计划另计活动片元颜色输出.
+        Limit("combined shader output resources", std::uint64_t(images) + combinedStorage + fragmentOutputs,
+              caps.combinedOutputs);
         return result;
     }
 } // namespace Physara::RHI::OpenGL

@@ -329,6 +329,8 @@ namespace Physara::RHI::OpenGL
         }
     }
 
+    // 热重载也要检查当前 View 未选中的角色. 这里只做与图形工厂共用的 CPU 绑定规划,
+    // 通过后仍要在实际使用时核对顶点输入, 附件和固定状态, 并取得链接成功的 Program.
     std::optional<std::string> OpenGLDevice::CheckGraphicsShaderBindings(
         Shader &vertex, Shader &fragment, const BindingLayoutVector &layouts) const
     {
@@ -350,6 +352,8 @@ namespace Physara::RHI::OpenGL
         }
     }
 
+    // 固定状态和活动接口决定候选能否进入原生编译. 链接及绑定复核全部成功后才发布,
+    // 中途失败由临时 Shader 和未发布的 Pipeline 分别回收已经取得的名字.
     GraphicsPipelineHandle OpenGLDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc &desc,
                                                                 const FramebufferInfo &info)
     {
@@ -482,6 +486,7 @@ namespace Physara::RHI::OpenGL
         m_Device->ReleaseAllocation(std::move(m_Deletion), m_Published);
     }
 
+    // 单个 CS 同样沿用活动绑定规划和链接后复核. local size 由模块固定, 每次 Dispatch 另查工作组数.
     ComputePipelineHandle OpenGLDevice::CreateComputePipeline(const ComputePipelineDesc &desc)
     {
         constexpr auto Operation = "CreateComputePipeline";

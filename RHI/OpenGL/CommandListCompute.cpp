@@ -22,6 +22,7 @@ namespace Physara::RHI::OpenGL
                right.range.byteOffset < left.range.byteOffset + left.range.byteSize;
     }
 
+    // 先确认集合归属和布局顺序, 再按计划检查实际绑定的范围, 访问方向和别名.
     bool OpenGLCommandList::ValidateComputeBindings(const ComputeState &state, const OpenGLComputePipeline &pipeline)
     {
         const auto &layouts = pipeline.GetDesc().bindingLayouts;
@@ -41,7 +42,6 @@ namespace Physara::RHI::OpenGL
         }
         const auto &resources = pipeline.Plan().resources;
         for (std::size_t index = 0; index < resources.size(); ++index)
-        // 活动项来自已链接 Pipeline 的计划. 先核对该项的 ABI 和方向能力, 再与先前活动项比较物理别名.
         {
             const auto &entry = resources[index];
             const auto &binding = BindingFor(state.bindings, entry);
@@ -106,6 +106,7 @@ namespace Physara::RHI::OpenGL
         return true;
     }
 
+    // 图内切换先撤销旧候选, 避免新集合被拒后继续用上个 Pass 的状态. 已发前缀的引用仍归录制包.
     void OpenGLCommandList::SetComputeState(const ComputeState &state)
     {
         constexpr auto Operation = "SetComputeState";
@@ -142,10 +143,11 @@ namespace Physara::RHI::OpenGL
         packet->push = {};
     }
 
+    // GraphManaged 下逐项匹配已提交的授权. 即使两个绑定同为 UAV, 只写声明也不能供读改写使用.
     bool OpenGLCommandList::ComputeUses(const BindingSetVector &bindings, const PipelineBindingPlan &plan)
     {
         constexpr auto Operation = "Dispatch";
-        // 存储条目按 IR 方向请求图授权. 采样, 普通常量和结构化 SRV 各自登记实际后继域.
+        // 根据本条命令的实际消费者登记屏障域. 同一纹理经 image 和采样器读取时需要不同的可见性.
         for (const auto &entry : plan.resources)
         {
             const auto &binding = BindingFor(bindings, entry);
@@ -205,6 +207,7 @@ namespace Physara::RHI::OpenGL
         return true;
     }
 
+    // 先校验状态和各轴上限, 再跳过合法的空网格. 只有非空工作才准备依赖并立即发出原生命令.
     void OpenGLCommandList::Dispatch(std::uint32_t x, std::uint32_t y, std::uint32_t z)
     {
         constexpr auto Operation = "Dispatch";

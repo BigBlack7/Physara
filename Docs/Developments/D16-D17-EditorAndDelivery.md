@@ -124,13 +124,13 @@
 
 **职责位置：** Engine、Editor、RHI、Platform。**前置：** 本阶段入口满足。**架构依据：** [12.1](../Architecture.md#tests)、[7.7](../Architecture.md#capabilities)、[12.4](../Architecture.md#feature-closure)。
 
-- [ ] 按本文覆盖表逐项核对所有基线行为、API 合同、模块依赖和关闭协议；补齐真正缺失的场景而非重复已足够的测试。
-- [ ] 在声明支持的设备/驱动/操作系统配置运行 native suite，明确未运行项及最低 caps；不扩大到未经覆盖的环境。
-- [ ] 核对所有 profile、格式、绑定 limits、三路径和 None/FXAA/TAA，未支持项保持明确能力结果。
+- [x] 按本文覆盖表逐项核对所有基线行为、API 合同、模块依赖和关闭协议；补齐真正缺失的场景而非重复已足够的测试。
+- [x] 在声明支持的设备/驱动/操作系统配置运行 native suite，明确未运行项及最低 caps；不扩大到未经覆盖的环境。
+- [x] 核对所有 profile、格式、绑定 limits、三路径和 None/FXAA/TAA，未支持项保持明确能力结果。
 
 **完成条件：** 交付能力与真实证据一致，未解决关键正确性/寿命问题不被性能工作掩盖。
 
-**状态** 待提案。
+**状态** 2026-12-11 已验收并归档。 [Change 归档](../../openspec/changes/archive/2026-12-11-verify-opengl-baseline-conformance/proposal.md) · [最终验证](../../openspec/changes/archive/2026-12-11-verify-opengl-baseline-conformance/tasks.md#a-final-verify) · [验收覆盖表](../../openspec/changes/archive/2026-12-11-verify-opengl-baseline-conformance/coverage.md)
 
 <a id="d17-t02"></a>
 ### D17-T02 · 完成同一 Runtime 的性能采样流程
@@ -142,6 +142,8 @@
 - [ ] 输出 CPU/GPU 分开 median/p95、帧槽/PresentWait、分配/上传/绑定/显存等；必要时隔离 UI 成本并同时测正常编辑模式。
 
 **完成条件：** 同口径数据可重复生成，结果不会把跳过扩展、丢灯或隐藏质量差异当性能提升。
+
+**状态** 前置已满足，待提案。
 
 <a id="d17-t03"></a>
 ### D17-T03 · 建立画质/成本基准和有依据优化
