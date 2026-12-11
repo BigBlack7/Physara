@@ -116,6 +116,9 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 | `--width=N` / `--height=N` | 十进制无符号 32 位逻辑尺寸, 默认 1280x720; 零值或超过原生 int 范围由宿主配置校验拒绝 |
 | `--poll-limit=N` | 成功消费指定次数的 poll 后退出; N 为正的无符号 64 位整数 |
 | `--shader-source-root=<checkout>` | 从指定工作区绝对路径启用 Forward 与显示 Shader 的开发热重载 |
+| `--benchmark-scene=Assets/Scenes/<name>.scene.json` | 从程序资源根打开指定场景，进入固定输入采样 |
+| `--benchmark-warmup=N` / `--benchmark-samples=N` | 合格预热帧数与采样帧数，均为 1 至 10,000 的十进制整数 |
+| `--benchmark-vsync=0` / `--benchmark-vsync=1` | 请求并核对宿主的实际交换区间 |
 
 选项不可重复; 未知选项、位置参数、符号、空值、尾随字符、溢出和零 poll limit 属于参数错误.
 
@@ -123,9 +126,32 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 
 | 返回码 | 含义 |
 |---|---|
-| 0 | 帮助、正常关闭或达到 poll limit, 且关闭成功 |
-| 1 | Diagnostics、宿主或 Editor 创建失败, 必需基础 UI 初始化失败, 或不可恢复的运行及关闭失败, 通过有界 stderr 文本报告 |
+| 0 | 帮助、正常关闭、达到 poll limit，或成功完成采样、关闭和报告输出 |
+| 1 | Diagnostics、宿主或 Editor 创建失败，必需基础 UI 初始化失败，运行或关闭失败，或采样取消、超时、失配或报告输出失败。stderr 提供有界诊断 |
 | 2 | 参数语法错误, 在原生初始化前退出 |
+
+<a id="runtime-benchmark"></a>
+### 固定输入性能采样
+
+把参考场景及其依赖按原路径放在 exe 同级的 `Assets` 树后，从任意当前目录使用该程序的路径启动。四个 `--benchmark-*` 选项须一起提供，与 `--poll-limit`、`--screen-timing` 和 `--shader-source-root` 互斥。下面的重定向示例使用 PowerShell 7.4 或更新版本的原生字节流。 [参考资产路径和摘要](../Assets/README.md#forward-参考场景)
+
+```powershell
+New-Item -ItemType Directory -Force ./build/artifacts/d17-t02 | Out-Null
+& ./build/bin/Release/Physara.exe --width=1280 --height=720 `
+    --benchmark-scene=Assets/Scenes/ForwardReference.scene.json `
+    --benchmark-warmup=120 --benchmark-samples=240 --benchmark-vsync=0 `
+    > ./build/artifacts/d17-t02/forward.json
+```
+
+场景参数在初始化宿主前核对项目相对目录与 `.scene.json` 后缀。非法路径语法退出 2，路径合法但文件缺失或损坏时由场景文档入口报告并退出 1。Windows 路径按原生宽字符打开，报告以 UTF-8 保留请求和实际打开的拼写。
+
+场景文档固定相机、路径、AA 和效果请求。会话使用默认内存工作区、物理受光和正常编辑器合成。`--hidden` 同样使用正式呈现链，报告记录实际可见性、逻辑尺寸、像素和缩放。预热及采样按本轮主 View 的合格新提交和实际窗口交换推进，正常视口叠加必须完成合成。冻结后条件漂移会报告实际原因，窗口关闭会终止本次采样。
+
+报告的 `schemaVersion` 为 `1`。`hostRounds` 按阶段记录槽忙和实际等待，`samples` 按提交和轮次记录 CPU、PresentWait、原生计数及 GPU 状态。整图 GPU 包含编辑器合成，CPU 工作合计包含图声明，UI 子区间单独标记。`summary` 使用毫秒，分别提供出现次数、中位数和最近秩 p95。缺失的 GPU 或设备数据以 `null` 和对应状态交付，驻留和池字节使用各 owner 的逻辑或估计口径。对照运行先核对 `scene`、`build`、`device`、`window`、`view` 及工作集，再结合匹配的画质证据。 [运行时测量合同](Architecture.md#benchmark)
+
+`scene.lights` 和 `loadedShaderContentHashes` 来自首次合格交换。运行失败时，`view.lastObserved` 记录最后一次匹配的交换票据、灯表、已装载程序及逐项体积退路。`inputsFromTicket` 标明实际取得这份灯和程序清单的交换票据，其中可以是经核对后复用的首次预热票据。已知零灯写为 `[]`，尚未观察到匹配交换时 `view.lastObserved` 为 `null`。`reason` 保留运行首因，`shutdown` 记录宿主创建、关闭完成、排空重试和最终清理错误。
+
+### 普通帧与资源退休
 
 可渲染轮次生成主窗口停靠区和面板. Runtime 将诊断/纹理/几何上传、窗口清屏和 UI 合成纳入同一张 RenderGraph, 编译后按存活上传准入并执行. Runtime 按索引取得三个帧槽之一, 由同槽的 Event 完成观察决定 CPU 存储和 PresentColor 的复用. 视口有可采样的离屏测试图时显示其颜色, 场景状态和诊断占位在面板中可辨认. 基础 UI 程序或首个字体 atlas 初始化失败返回 1. 列表关闭后由宿主复制有效颜色, 接受提交后交换窗口缓冲. PresentWait 来自实际交换调用.
 

@@ -1,4 +1,5 @@
 #include "Frame.hpp"
+#include "Benchmark.hpp"
 #include "PickReadbacks.hpp"
 #include "ScreenshotReadbacks.hpp"
 
@@ -2328,7 +2329,8 @@ namespace Physara::Runtime
         std::size_t remainingDiagnosticBytes, RHI::CommandList &commands, Core::Diagnostics &diagnostics,
         FrameStatistics &statistics, GraphResourcePool &graphPool, double editorSeconds,
         std::span<OffscreenViewRequest> offscreenRequests, Shader::SourceReload *reload,
-        std::optional<Shader::Failure> startupShaderFailure, PickReadbacks *picks, ScreenshotReadbacks *screenshots)
+        std::optional<Shader::Failure> startupShaderFailure, PickReadbacks *picks, ScreenshotReadbacks *screenshots,
+        Benchmark *benchmark)
     {
         statistics.BeginGraphFrame();
         // 即使候选在准备前终止, 复用的请求也不能带回上一帧的接受票据.
@@ -2779,7 +2781,12 @@ namespace Physara::Runtime
             }
         }
         std::optional<Editor::ViewportOverlay> overlay;
-        std::optional<Core::BoundedText> overlayReason;
+        std::optional<ForwardFailure> overlayFailure;
+        // 编辑器显示有界原因. 采样还需区分 Shader 仍在准备与实际省去了正常合成.
+        const auto overlayReason = [&]() -> std::optional<Core::BoundedText>
+        {
+            return overlayFailure ? std::optional(overlayFailure->description) : std::nullopt;
+        };
         if (mainRequested && !mainFailure && mode == Editor::UiFrameMode::Normal && outputs.Color() && outputs.Color()->scene)
         {
             const auto graphics = host.BeginFrameGraphicsDiagnostics();
@@ -2788,11 +2795,12 @@ namespace Physara::Runtime
                 auto program = forward.PrepareEditorOverlay(slot.forward, prepared, selection);
                 if (!graphics.IsClear())
                 {
-                    overlayReason = host.FirstGraphicsError().value_or(Core::BoundedText("Editor overlay Shader failed"));
+                    overlayFailure = ForwardFailure{ViewSettingReason::ScenePipelineUnavailable,
+                        host.FirstGraphicsError().value_or(Core::BoundedText("Editor overlay Shader failed"))};
                 }
                 else if (const auto *failure = std::get_if<ForwardFailure>(&program))
                 {
-                    overlayReason = failure->description;
+                    overlayFailure = *failure;
                 }
                 else
                 {
@@ -2804,21 +2812,23 @@ namespace Physara::Runtime
                     }
                     else
                     {
-                        overlayReason = std::get<Core::BoundedText>(result);
+                        overlayFailure = ForwardFailure{ViewSettingReason::ScenePreparationFailed,
+                            std::get<Core::BoundedText>(result)};
                     }
                 }
             }
             catch (const std::bad_alloc &)
             {
-                overlayReason.emplace("Editor overlay ran out of CPU storage");
+                overlayFailure = ForwardFailure{ViewSettingReason::ScenePreparationFailed,
+                    Core::BoundedText("Editor overlay ran out of CPU storage")};
             }
             if (host.HasFatalGraphicsError())
             {
-                remember(overlayReason);
+                remember(overlayReason());
                 return stop();
             }
         }
-        editor.ReportViewportOverlay(overlayReason);
+        editor.ReportViewportOverlay(overlayReason());
         // 驻留按准备轮次发布. 即使两路都因额度退出, 也能将本轮占用与此前接受的缓存样本分开查看.
         statistics.PublishResidencyBudget(forward.ResidencyBudget(slot.forward));
         // 在构图合并及裁剪前取准备需求. ExecuteFrame 只在场景出口获接受后随对应票据发布这些值.
@@ -2974,8 +2984,8 @@ namespace Physara::Runtime
                 if (attempt.editorFallback.overlay)
                 {
                     assert(overlay && messages.error);
-                    overlayReason = messages.error;
-                    editor.ReportViewportOverlay(overlayReason);
+                    overlayFailure = ForwardFailure{ViewSettingReason::ScenePreparationFailed, *messages.error};
+                    editor.ReportViewportOverlay(overlayReason());
                     overlay.reset();
                 }
                 // 同一次取得内只撤去已选工作. 新候选从封存的 DrawData 再次准备, 由其正常票据确认手柄资格.
@@ -3179,9 +3189,10 @@ namespace Physara::Runtime
                 // 准备值可用不等于已显示. 只有正常合成实际采样且 View 已接受, 才交回导航命中依据.
                 editor.SetAcceptedViewport(attempt.viewportPublished ? &prepared : nullptr, view, attempt.gizmo,
                     attempt.overlayPresented ? overlay->TakePickIcons() : std::vector<PickIcon>{});
-                if (attempt.viewportPublished && overlayReason)
+                if (attempt.viewportPublished && overlayFailure)
                 {
-                    ReportTicket(diagnostics, "Editor overlay omitted", slot.lastSubmission, overlayReason->View());
+                    ReportTicket(diagnostics, "Editor overlay omitted", slot.lastSubmission,
+                                 overlayFailure->description.View());
                 }
                 const auto gizmoCapacity = Editor::GizmoCapacityMessage(attempt.gizmo);
                 if (attempt.viewportPublished && !gizmoCapacity.empty())
@@ -3190,6 +3201,14 @@ namespace Physara::Runtime
                 }
                 editor.ReportFrameOutcome(safe ? Editor::FrameRecovery::SafeUi : Editor::FrameRecovery::Normal,
                                           primary, additional);
+                if (benchmark && attempt.viewportPublished)
+                {
+                    // 此时图已交回提交和交换结果, ReleasePayload 只结束上传等临时借用.
+                    // 在帧槽复用前交付程序表和可见集. 图重建可能撤下已准备的叠加, 以最终合成回执和旁路原因为准.
+                    benchmark->ObserveFrame(statistics.Snapshot(), graphPool.Statistics(), view, prepared,
+                        slot.forward, *editor.ActiveScene(), presentation.target.extentPixels, slot.lastSubmission,
+                        attempt.overlayPresented, overlayFailure);
+                }
                 return safe ? FrameStatus::SafeUi : FrameStatus::Rendered;
             }
             editor.SetAcceptedViewport(nullptr, view);

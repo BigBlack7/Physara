@@ -1488,6 +1488,9 @@ namespace Physara::Renderer::Detail
                     {
                         return;
                     }
+                    // 接续已有 Pipeline 也可能带入新程序. 即使创建 Pipeline 失败, 已装载的阶段程序也可能留在表中.
+                    // 两条路径都推进本表的进度, 仅因预算不足而等待的键不推进.
+                    ++generation.preparationRevision;
                     if (active && !activeFailures.empty())
                     {
                         // 只有真正重试这一角色才替换旧首因. 额度耗尽时下帧仍能查询同一拒绝.

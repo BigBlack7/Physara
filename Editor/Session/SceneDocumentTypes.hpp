@@ -6,7 +6,11 @@
 
 #include <filesystem>
 #include <optional>
+#include <utility>
+#include <variant>
 
+#include <Core/ContentHash.hpp>
+#include <Core/ResourceIO.hpp>
 #include <Scene/Scene.hpp>
 
 namespace Physara::Editor
@@ -55,12 +59,29 @@ namespace Physara::Editor
         bool operator==(const SceneDocumentVersion &) const = default;
     };
 
+    /// @brief 已验证目录和后缀的项目相对场景路径. 可在创建宿主前解析, 交给同一个文件作业入口.
+    /// @note 文件是否存在及实际位置是否在资源根内, 由文件作业在访问时判断.
+    class SceneDocumentPath final
+    {
+    public:
+        /// @brief 校验 Scenes 目录及非空文件名的 .scene.json 后缀, 失败返回路径诊断.
+        [[nodiscard]] static std::variant<SceneDocumentPath, Core::ResourceFailure>
+            Parse(const std::filesystem::path &reference);
+        /// @brief 消费已验证的路径, 将规范化后的资源名移交给文件作业.
+        [[nodiscard]] Core::ResourcePath TakeResource() && noexcept { return std::move(m_Path); }
+
+    private:
+        explicit SceneDocumentPath(Core::ResourcePath path) noexcept : m_Path(std::move(path)) {}
+        Core::ResourcePath m_Path;
+    };
+
     /// @brief 绑定当前文档身份的文件意图. discard 是对指定版本的放弃授权, 不预先清除原内容.
+    /// Open 和 SaveAs 使用请求路径, Save 沿用活动文档路径, New 无需文件名.
     struct SceneFileRequest
     {
         SceneFileAction action;
         Scene::SceneId scene;
-        std::filesystem::path path; ///< Open 或 Save As 的项目相对路径.
+        std::variant<std::filesystem::path, SceneDocumentPath> path; ///< 来自 UI 或启动解析的项目相对文件名.
         std::optional<SceneDocumentVersion> discard; ///< 只放弃该版本, 更晚编辑需要重新处理.
     };
 
@@ -75,6 +96,8 @@ namespace Physara::Editor
         std::optional<Core::BoundedText> lastFailure;
         // 保存冲突指向该次快照中实际固定的模型来源及所选场景.
         std::optional<ModelSource> modelConflict;
+        /// 成功 Open 时解析的文件字节摘要, 后续内存编辑不改写它. 新建或保存成功后为空.
+        std::optional<Core::Sha256Digest> openedSourceHash;
     };
 
     /// @brief 单次实例意图的阶段. CpuReady 可以等待活动手势结束, Instantiated 仅确认 Scene 事务成功.

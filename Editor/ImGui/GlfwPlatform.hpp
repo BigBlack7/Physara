@@ -2,7 +2,7 @@
 
 /// @file
 /// @brief Session 私有的 ImGui context 和 GLFW 输入适配.
-/// 适配借用宿主窗口, 管理回调接合和 CPU 帧准备. 本机布局随 context 读入和导出.
+/// 适配借用宿主窗口, 管理回调接合和 CPU 帧准备. 只有交互会话读写本机布局.
 
 #include <filesystem>
 #include <optional>
@@ -25,17 +25,19 @@ namespace Physara::Editor::Detail
         GlfwPlatform &operator=(const GlfwPlatform &) = delete;
 
         /// @brief 借用已就绪的宿主窗口, 创建 context 并接入官方 GLFW 回调链.
+        /// @param interactive 允许领域动作和本机布局 I/O. 固定布局仍随宿主窗口绘制.
         /// @return 成功返回空值. 失败返回有界正文, 已取得的 UI 资源由适配析构释放.
-        [[nodiscard]] std::optional<Core::BoundedText> Attach(Platform::DeviceHost &host);
+        [[nodiscard]] std::optional<Core::BoundedText> Attach(Platform::DeviceHost &host, bool interactive);
+        [[nodiscard]] bool Interactive() const noexcept { return m_Interactive; }
         /// @brief 从本宿主的发布中借用接入后到达的事件, 保持其顺序与原有借用期.
         /// @pre 已完成接入, input 来自同一宿主的有效发布.
-        /// @return 已在接入前发布的批次为空. 首个新批次略过旧前缀, 后续可借用整批.
+        /// @return 固定会话和接入前已发布的批次均为空. 交互会话的首个新批次略过旧前缀.
         [[nodiscard]] std::span<const Platform::InputEvent> EventsSinceAttach(const Platform::HostFrameInput &input)
             const noexcept;
         /// @brief 暂停接收键鼠和文本, 清理队列, 当前键鼠状态, 点击历史, 活动项及拖放载荷.
         /// @param focused 宿主当前发布的焦点末值, 用于同步 ImGui 焦点状态.
         void DiscardInput(bool focused);
-        /// @brief 取当前窗口逻辑位置, 开放回调并把基线排在下一批键鼠事件前.
+        /// @brief 交互会话取当前窗口逻辑位置并重新开放输入. 固定会话始终保持关闭.
         /// @pre 适配已接入, 宿主已观察到普通模式, 下一批原生事件尚未处理.
         void ResumeInput();
         /// @brief 在已接入的适配上按当前发布开始一帧, 由 Session 构建布局并封存绘制数据.
@@ -50,5 +52,6 @@ namespace Physara::Editor::Detail
         ImGuiContext *m_Context = nullptr;
         std::filesystem::path m_WorkspacePath;
         Platform::Detail::GlfwAccess::InputBoundary m_InputBoundary;
+        bool m_Interactive = true;
     };
 }

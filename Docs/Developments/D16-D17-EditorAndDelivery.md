@@ -137,13 +137,13 @@
 
 **职责位置：** Runtime、Core/Renderer stats、Assets。**前置：** [D17-T01](#d17-t01)。**架构依据：** [12.2](../Architecture.md#benchmark)、[11.4](../Architecture.md#diagnostics)。
 
-- [ ] 在同一 Runtime 入口中接入确定性预热/采样流程，复用正式 Scene/Renderer/Graph/DeviceHost 和已有统计，按需输出测量结果。
-- [ ] 固定场景 hash、相机、版本、设备/驱动、分辨率、路径、AA、效果、扩展比例、灯、VSync 和采样数。
-- [ ] 输出 CPU/GPU 分开 median/p95、帧槽/PresentWait、分配/上传/绑定/显存等；必要时隔离 UI 成本并同时测正常编辑模式。
+- [x] 在同一 Runtime 入口中接入确定性预热/采样流程，复用正式 Scene/Renderer/Graph/DeviceHost 和已有统计，按需输出测量结果。
+- [x] 固定场景 hash、相机、版本、设备/驱动、分辨率、路径、AA、效果、扩展比例、灯、VSync 和采样数。
+- [x] 输出 CPU/GPU 分开 median/p95、帧槽/PresentWait、分配/上传/绑定/显存等；必要时隔离 UI 成本并同时测正常编辑模式。
 
 **完成条件：** 同口径数据可重复生成，结果不会把跳过扩展、丢灯或隐藏质量差异当性能提升。
 
-**状态** 前置已满足，待提案。
+**状态** 2026-12-11 已验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-11-complete-runtime-performance-sampling/tasks.md#a-final-verify) · [规格同步与归档](../../openspec/changes/archive/2026-12-11-complete-runtime-performance-sampling/tasks.md#archive-closeout)
 
 <a id="d17-t03"></a>
 ### D17-T03 · 建立画质/成本基准和有依据优化
@@ -155,6 +155,8 @@
 - [ ] 需要长期复用比较时再建立 Docs/Performance 报告；原始临时产物保留在 build/artifacts，不给每任务强制新增报告。
 
 **完成条件：** 形成可持续测量基线，优化没有破坏物理语义、三路径等价或可理解的所有权。
+
+**状态** 前置已满足，待提案。 [D17-T02 归档](../../openspec/changes/archive/2026-12-11-complete-runtime-performance-sampling/tasks.md#archive-closeout)
 
 <a id="d17-t04"></a>
 ### D17-T04 · 完成连续运行与资源压力验收

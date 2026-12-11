@@ -405,6 +405,8 @@ namespace Physara::Renderer
         std::array<std::uint64_t, CoreGBufferOutput::Formats.size()> gbufferBytes{};
         std::uint64_t readBytes{}, writeBytes{}, previewBytes{};
         std::size_t surfaceCount{}, extensionCount{}, unlitCount{};
+        /// 同图颜色 Pass 存活时计入其中的扩展表面. 与 extensionCount 同单位, 不按批次或像素计数.
+        std::size_t executedExtensionCount{};
     };
 
     /// @brief 真正执行的对象、材质和世界灯行编码, 包括未产出可绘项的准备工作.
@@ -482,6 +484,13 @@ namespace Physara::Renderer
         void Reset() noexcept;
         /// @brief 本槽持有的程序表编号, 尚未取得表时为零. View 的接受票据另由正常图提交产生.
         [[nodiscard]] std::uint64_t ShaderGeneration() const noexcept;
+        /// @brief 读取本槽所选表当前的准备进度. 未取得表时返回零, 新表的初始进度也可为零.
+        /// @note 在同一设备会话内先核对非零 ShaderGeneration, 再比较进度. 任一变化都须重读装载摘要.
+        [[nodiscard]] std::uint64_t ShaderPreparationRevision() const noexcept;
+        /// @brief 借用本槽所选代中已装载的角色内容摘要. 未取得程序表或尚未装载时为空.
+        /// @pre role 是产品目录的有效角色. 需长期保留时在本次读取后复制.
+        /// @note 同代可继续补备其它角色. 有摘要只说明已装载, 实际使用还须核对本图消费者.
+        [[nodiscard]] std::string_view ShaderContent(Shader::ProductShader role) const noexcept;
         /// @brief 借用本轮被跳过项的有界摘要, 下次 Reset/Prepare 后失效; 空值表示无局部降级.
         [[nodiscard]] const std::optional<Core::BoundedText> &Degradation(std::size_t index = 0) const noexcept;
         /// @brief 本候选实际使用的环境角色, 与当前 PreparedView 一起交给 View.

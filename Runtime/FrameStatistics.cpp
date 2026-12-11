@@ -382,8 +382,10 @@ namespace Physara::Runtime
     {
         using State = Editor::GpuIntervalState;
         auto &device = *host.GetDevice();
+        // 两组回执只覆盖本次轮询. 每个查询槽最多贡献一个终态, 顺序由槽决定.
         m_Stats.resolvedGpu = {};
         std::size_t resolved = 0;
+        m_FailedGpuCount = 0;
         if (m_ScreenTiming)
         {
             m_ScreenTiming->Poll(host);
@@ -439,6 +441,11 @@ namespace Physara::Runtime
                     {
                         m_Stats.latestGpu = reading;
                     }
+                }
+                else
+                {
+                    // 先复制原票据再撤下失败的句柄. 迟到的失败也可能属于早于 latestScene 的样本.
+                    m_FailedGpu[m_FailedGpuCount++] = source;
                 }
             }
             interval.awaiting = false;

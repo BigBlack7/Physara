@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <variant>
 
 #include <Input.hpp>
@@ -63,6 +65,8 @@ namespace Physara::Editor::Detail
 
         /// @brief 基础 atlas 曾由有效 UI 回执确认. 后续取消不撤销这一会话启动事实.
         [[nodiscard]] bool BaseFontReady() const noexcept { return m_BaseFontReady; }
+        /// @brief 借用创建当前 UI Pipeline 的包内容摘要, 随 renderer 销毁失效.
+        [[nodiscard]] std::string_view ProgramContent() const noexcept { return m_ProgramContent; }
 
         /// @brief 在推进或销毁 context 前结束纹理请求的借用, 并使外部准备值失效.
         void CancelPending() noexcept;
@@ -101,6 +105,7 @@ namespace Physara::Editor::Detail
         Platform::DeviceHost &m_Host; ///< 只用于准备期的 Fatal 门控, 与 Device 共享同一 owner 寿命.
         UiTextures m_Textures;
         RHI::GraphicsPipelineHandle m_Pipeline;
+        std::string m_ProgramContent;
         RHI::BufferHandle m_VertexBuffer;
         RHI::BufferHandle m_IndexBuffer;
         UiFrameData *m_Pending = nullptr; ///< 借用当前准备值, 完成或取消会同时解除双方引用.

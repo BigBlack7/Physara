@@ -107,6 +107,12 @@ namespace Physara::Renderer
             work.extensionCount += route == Detail::OpaqueSurfaceRoute::OpaqueForwardExtension;
             work.unlitCount += route == Detail::OpaqueSurfaceRoute::Unlit;
         }
+        // Forward 和 Forward+ 在普通颜色中画扩展, Deferred 在核心光照后用辅助批次重画.
+        // 两者都由 colorPass 标识. 只写 GBuffer 或深度时不能据此确认扩展着色.
+        if (IsLivePass(plan, output.colorPass))
+        {
+            work.executedExtensionCount = work.extensionCount;
+        }
 
         // 这里的六种表面及颜色目标都是一层、一 mip 的单样本栅格, 图版本共享各自的逻辑存储.
         const auto bytes = [&](TextureId resource) -> std::uint64_t
@@ -317,6 +323,28 @@ namespace Physara::Renderer
     std::uint64_t ForwardFrame::ShaderGeneration() const noexcept
     {
         return m_Data && m_Data->shaders ? m_Data->shaders->generation : 0;
+    }
+
+    // 帧槽固定的是表的身份. 后续补备仍会更新这张表, 调用方需在观察交换时保存当时的进度值.
+    std::uint64_t ForwardFrame::ShaderPreparationRevision() const noexcept
+    {
+        return m_Data && m_Data->shaders ? m_Data->shaders->preparationRevision : 0;
+    }
+
+    // 显示阶段和场景阶段各自拥有装载结果. 沿槽选中的同一代查询, 不重读磁盘文件.
+    std::string_view ForwardFrame::ShaderContent(Shader::ProductShader role) const noexcept
+    {
+        if (!m_Data || !m_Data->shaders)
+        {
+            return {};
+        }
+        const auto &shaders = *m_Data->shaders;
+        using PostProcess::DisplayDevice;
+        if (DisplayDevice::IsRole(role))
+        {
+            return shaders.display[DisplayDevice::ProgramIndex(role)].shaders.contentHash;
+        }
+        return shaders.programs.ProgramContent(role);
     }
 
     const ShadowDepthSet *ForwardFrame::PreparedShadowDepth(std::size_t index) const noexcept

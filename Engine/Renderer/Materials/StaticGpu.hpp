@@ -876,6 +876,7 @@ namespace Physara::Renderer::Detail
     };
 
     /// @brief 一个设备会话内原子选择的程序表. 旧表由冻结帧持有, 未变化的兼容项可在候选间共用.
+    /// generation 标识选中的表, 表内仍可补装程序. 候选从活动表复制准备进度, 只能在同一代内比较该进度.
     struct ForwardShaderGeneration
     {
         ForwardShaderGeneration(RHI::Device &owner, Core::BoundedText nativeIdentity)
@@ -885,6 +886,7 @@ namespace Physara::Renderer::Detail
         ForwardPrograms programs;
         PostProcess::DisplayDevice::ProgramTable display;
         std::uint64_t generation = 1;
+        std::uint64_t preparationRevision{}; ///< 代内的原生准备及接续进度, 供装载清单判断是否需要重取.
         std::array<std::uint64_t, Shader::ProductShaderCount> changedAt{}; ///< 各产品包最近一次语义换代.
     };
 
@@ -939,6 +941,7 @@ namespace Physara::Renderer::Detail
         /// @brief 登记本 View 的整条显示链. 返回 true 时, 该链可从 Active 取得全部阶段.
         [[nodiscard]] bool RequestDisplay(const ViewLayouts &layouts, DisplaySettings settings);
         /// @brief 仅在帧前 owner 阶段尝试接纳当前包并推进一次有界的原生工作.
+        /// @param continueActive 同帧补备只推进活动表, 沿用本轮已消耗的额度和已登记的失败.
         void AdvanceShaders(std::uint64_t request, std::optional<Shader::ReloadResult> result,
                             bool continueActive = false) noexcept;
         /// @brief 候选程序代已满足本帧登记的管线需求, 且退休队列能容纳旧代.

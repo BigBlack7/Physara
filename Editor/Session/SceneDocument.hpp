@@ -90,11 +90,8 @@ namespace Physara::Editor::Detail
         std::optional<Scene::HeightFogMedium> heightFog;
     };
 
-    /// @brief 只接受项目相对目录和 .scene.json 后缀. Core 在 I/O 时确认物理位置.
-    [[nodiscard]] std::variant<Core::ResourcePath, Core::ResourceFailure>
-        ParseScenePath(const std::filesystem::path &path);
-
     /// @brief 冷路径验证文件预算、类型、ID 和层级. 失败抛出自持的有界错误, 分配错误可传播.
+    /// @param bytes 借用文件作业读取的同一份快照, 解码期间不再按路径打开文件.
     [[nodiscard]] ParsedSceneDocument DecodeSceneDocument(std::span<const std::byte> bytes, std::stop_token stop);
     /// @brief 从 Scene/View 的自持值写出 v1. 超预算或无法编码时抛出自持的有界错误.
     /// @param environment 随保存快照持有的环境. 存在时写入源路径和创作值, 重开时解析届时的源.

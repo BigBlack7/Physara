@@ -56,6 +56,7 @@ namespace Physara::Editor::Detail
     {
         std::unique_ptr<Scene::Scene> scene;
         Renderer::ViewDocumentRequests view;
+        std::optional<Core::Sha256Digest> sourceHash;
     };
 
     /// @brief worker 查明缓存过期后交回 owner, 由 AssetManager 失效并重新请求实际源.
@@ -192,9 +193,10 @@ namespace Physara::Editor::Detail
                 {
                     throw failure->description;
                 }
-                const auto &bytes = std::get<Core::ResourceBytes>(file).bytes;
-                return {job.operation, std::make_shared<SceneOpenInputs>(DecodeSceneDocument(bytes, stop),
-                                                                         read->pinned)};
+                // 摘要与解析共用本次受控读取. 等待依赖及重新核对资产时不再按路径读取场景.
+                const auto &input = std::get<Core::ResourceBytes>(file);
+                return {job.operation, std::make_shared<SceneOpenInputs>(DecodeSceneDocument(input.bytes, stop),
+                                                                         read->pinned, input.fingerprint)};
             }
             if (const auto *verify = std::get_if<PrepareCandidate>(&job.work))
             {
@@ -203,7 +205,8 @@ namespace Physara::Editor::Detail
                 {
                     return {job.operation, RefreshSources{verify->inputs, std::move(stale)}};
                 }
-                return {job.operation, CandidateDocument{verify->inputs->Build(stop), verify->inputs->TakeView()}};
+                return {job.operation, CandidateDocument{verify->inputs->Build(stop), verify->inputs->TakeView(),
+                                                         verify->inputs->SourceHash()}};
             }
             SaveSnapshot(std::get<SaveDocument>(job.work), job, stop);
             return {job.operation, SavedDocument{}};
@@ -265,6 +268,7 @@ namespace Physara::Editor::Detail
         Renderer::ViewId view;
         SceneDocumentVersion saved;
         std::optional<std::filesystem::path> path;
+        std::optional<Core::Sha256Digest> openedSourceHash;
         std::optional<Core::BoundedText> failure;
         std::optional<ModelSource> modelConflict;
         std::optional<ActiveFileOperation> active;
@@ -302,6 +306,7 @@ namespace Physara::Editor::Detail
             // 新文档即使与旧文档请求相同, 有效路径也要等新 Scene 的首个受光提交确认.
             main.ObserveScene(scene->Id());
             path = std::move(next);
+            openedSourceHash = candidate.sourceHash;
             saved = Current(main);
             history.Clear();
         }
@@ -349,7 +354,8 @@ namespace Physara::Editor::Detail
         const auto &state = *m_State;
         const auto current = state.Current(view);
         return {current, state.path, state.active ? state.active->phase : SceneFilePhase::Idle,
-                state.active ? state.active->id : 0, current != state.saved, state.failure, state.modelConflict};
+                state.active ? state.active->id : 0, current != state.saved, state.failure, state.modelConflict,
+                state.openedSourceHash};
     }
 
     std::optional<Core::BoundedText> SceneDocuments::Begin(const SceneFileRequest &request, Renderer::View &view,
@@ -379,7 +385,7 @@ namespace Physara::Editor::Detail
                 {
                     return *error;
                 }
-                state.Install({std::get<std::unique_ptr<Scene::Scene>>(std::move(created)), {}},
+                state.Install({std::get<std::unique_ptr<Scene::Scene>>(std::move(created)), {}, std::nullopt},
                               std::nullopt, view, history);
                 state.Finish();
                 return std::nullopt;
@@ -388,8 +394,20 @@ namespace Physara::Editor::Detail
             {
                 return Core::BoundedText("Select a scene path with Save As");
             }
-            const auto &name = request.action == SceneFileAction::Save ? *state.path : request.path;
-            auto target = ParseScenePath(name);
+            // 启动时已校验的路径从只读请求复制一份, 供后续作业独立持有. UI 输入和现用保存名在此解析.
+            const auto resolve = [&]() -> std::variant<SceneDocumentPath, Core::ResourceFailure>
+            {
+                if (request.action == SceneFileAction::Save)
+                {
+                    return SceneDocumentPath::Parse(*state.path);
+                }
+                if (const auto *validated = std::get_if<SceneDocumentPath>(&request.path))
+                {
+                    return *validated;
+                }
+                return SceneDocumentPath::Parse(std::get<std::filesystem::path>(request.path));
+            };
+            auto target = resolve();
             if (auto *error = std::get_if<Core::ResourceFailure>(&target))
             {
                 return error->description;
@@ -398,7 +416,7 @@ namespace Physara::Editor::Detail
             {
                 return Core::BoundedText("Scene file operation identity exhausted");
             }
-            auto path = std::get<Core::ResourcePath>(std::move(target));
+            auto path = std::get<SceneDocumentPath>(std::move(target)).TakeResource();
             const bool opening = request.action == SceneFileAction::Open;
             if (opening)
             {
@@ -558,6 +576,8 @@ namespace Physara::Editor::Detail
                     // 记录捕获时的两个 revision, 不用届时的新值把保存期间的编辑误标为已保存.
                     state.saved = active.captured;
                     state.path = std::move(active.nextPath);
+                    // 保存使用重新编码的快照. 成功替换后, 原 Open 的字节不能再代表新路径上的文件.
+                    state.openedSourceHash.reset();
                     // Finish 会销毁 active. 先取走跟进动作, 再释放串行槽供可能的下一次 Begin 使用.
                     auto afterSave = std::move(active.afterSave);
                     state.Finish();

@@ -7,7 +7,7 @@
 <a id="current-stage"></a>
 ## 当前阶段
 
-[D16 阶段出口](D16-D17-EditorAndDelivery.md#d16-exit) 已于 2026-12-11 通过。当前阶段为 [D17 · 完成 OpenGL 基线验收与可复用性能基准](D16-D17-EditorAndDelivery.md#dev-d17)，[D17-T01](D16-D17-EditorAndDelivery.md#d17-t01) 已验收并归档。当前工作包为 [D17-T02 · 完成同一 Runtime 的性能采样流程](D16-D17-EditorAndDelivery.md#d17-t02)，前置已满足，待提案。 [D17-T01 归档](../../openspec/changes/archive/2026-12-11-verify-opengl-baseline-conformance/tasks.md#archive-closeout) · [D16-T07 归档](../../openspec/changes/archive/2026-12-11-verify-editor-workflow-and-shutdown/tasks.md#archive-closeout) · [D17 开发档位建议](D16-D17-EditorAndDelivery.md#d17-development-tier)
+[D16 阶段出口](D16-D17-EditorAndDelivery.md#d16-exit) 已于 2026-12-11 通过。当前阶段为 [D17 · 完成 OpenGL 基线验收与可复用性能基准](D16-D17-EditorAndDelivery.md#dev-d17)，[D17-T01](D16-D17-EditorAndDelivery.md#d17-t01) 和 [D17-T02](D16-D17-EditorAndDelivery.md#d17-t02) 已验收并归档。当前工作包为 [D17-T03 · 建立画质/成本基准和有依据优化](D16-D17-EditorAndDelivery.md#d17-t03)，前置已满足，待提案。 [D17-T02 归档](../../openspec/changes/archive/2026-12-11-complete-runtime-performance-sampling/tasks.md#archive-closeout) · [D17-T01 归档](../../openspec/changes/archive/2026-12-11-verify-opengl-baseline-conformance/tasks.md#archive-closeout) · [D16-T07 归档](../../openspec/changes/archive/2026-12-11-verify-editor-workflow-and-shutdown/tasks.md#archive-closeout) · [D17 开发档位建议](D16-D17-EditorAndDelivery.md#d17-development-tier)
 
 [D16-T02 · 完善 JSON 场景持久化与工作区恢复](D16-D17-EditorAndDelivery.md#d16-t02) 已于 2026-12-07 验收并归档。 [最终验证](../../openspec/changes/archive/2026-12-07-complete-scene-persistence-and-workspace-restore/tasks.md#a-final-verify) · [规格同步与归档](../../openspec/changes/archive/2026-12-07-complete-scene-persistence-and-workspace-restore/tasks.md#archive-closeout)
 

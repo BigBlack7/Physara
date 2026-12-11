@@ -1,7 +1,7 @@
 #include "SceneDocument.hpp"
 
 /// @file
-/// @brief 将受限 UTF-8 JSON 解码为 v1 文档值, 资产引用暂不绑定.
+/// @brief 提供场景路径的词法检查和 v1 文档解码. 解析路径不访问文件, 解码受限 UTF-8 JSON 时暂不绑定资产.
 /// 文件层检查字段形状和数值表示, View 校验物理值及派生曝光; 失败不发布部分候选.
 
 #include <algorithm>
@@ -18,6 +18,32 @@
 #include <utility>
 
 #include <nlohmann/json.hpp>
+
+#include "SceneDocumentTypes.hpp"
+
+namespace Physara::Editor
+{
+    // 启动参数和编辑器共用此入口. 先验证 Win32 组件和资源目录, 再检查规范化后的末段有名称和指定后缀.
+    std::variant<SceneDocumentPath, Core::ResourceFailure>
+    SceneDocumentPath::Parse(const std::filesystem::path &reference)
+    {
+        constexpr std::array<std::wstring_view, 1> Allowed{L"Scenes"};
+        auto result = Core::ResourcePath::Parse(reference, Allowed);
+        if (const auto *failure = std::get_if<Core::ResourceFailure>(&result))
+        {
+            return *failure;
+        }
+        auto &path = std::get<Core::ResourcePath>(result);
+        const auto name = path.Relative().filename().native();
+        constexpr std::wstring_view Suffix = L".scene.json";
+        if (name.size() <= Suffix.size() || !name.ends_with(Suffix))
+        {
+            return Core::ResourceFailure{Core::ResourceError::InvalidPath,
+                Core::BoundedText("Scene document requires a name ending in .scene.json")};
+        }
+        return SceneDocumentPath(std::move(path));
+    }
+}
 
 namespace Physara::Editor::Detail
 {
@@ -216,24 +242,6 @@ namespace Physara::Editor::Detail
     private:
         const SceneJsonNumberLocation &m_Number;
     };
-
-    // 先限定 Scenes 下的资源路径与文档后缀, 实际文件落点仍由受控 I/O 检查.
-    std::variant<Core::ResourcePath, Core::ResourceFailure> ParseScenePath(const std::filesystem::path &path)
-    {
-        constexpr std::array<std::wstring_view, 1> Allowed{L"Scenes"};
-        auto result = Core::ResourcePath::Parse(path, Allowed);
-        if (const auto *parsed = std::get_if<Core::ResourcePath>(&result))
-        {
-            const auto name = parsed->Relative().filename().native();
-            constexpr std::wstring_view Suffix = L".scene.json";
-            if (name.size() <= Suffix.size() || !name.ends_with(Suffix))
-            {
-                return Core::ResourceFailure{Core::ResourceError::InvalidPath,
-                    Core::BoundedText("Scene document requires a name ending in .scene.json")};
-            }
-        }
-        return result;
-    }
 
     /// @brief 文件定位只随冷路径的字段访问构造, 类型错误能指向具体值.
     class Field final

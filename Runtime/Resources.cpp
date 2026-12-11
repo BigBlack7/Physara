@@ -97,6 +97,11 @@ namespace Physara::Runtime
         result.forward.selectionMask = (directory / StaticSelectionMaskPackageRelative).lexically_normal();
         result.forward.staticViewportPick = (directory / StaticViewportPickPackageRelative).lexically_normal();
         result.forward.pickIcons = (directory / PickIconsPackageRelative).lexically_normal();
+        // 供采样器在启动阶段核对主模块, 与上面的资源根共用同一次 Windows 路径查询.
+        result.executable = executable;
         return result;
     }
+
+    std::string_view BuildConfiguration() noexcept { return PHYSARA_BUILD_CONFIG; }
+    std::string_view ProductVersion() noexcept { return PHYSARA_PRODUCT_VERSION; }
 }

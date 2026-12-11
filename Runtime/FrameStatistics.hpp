@@ -5,6 +5,7 @@
 
 #include <array>
 #include <memory>
+#include <span>
 
 #include <DeviceHost.hpp>
 #include <Session/FrameStatistics.hpp>
@@ -20,7 +21,8 @@ namespace Physara::Runtime
         /// @brief 创建整图查询池. 提供输出流时同时启用屏幕分项, 调用者须让该流存活至本对象销毁.
         /// 整图最多保有 MaxPresentationSlots 对时间戳, 各池按实际取得的句柄采集.
         explicit FrameStatistics(Platform::DeviceHost &host, std::FILE *screenOutput = nullptr);
-        /// @brief 在宿主销毁前最后轮询一次并结算尚未就绪的采集记录. 不等待 GPU.
+        /// @brief 已创建分项采集器时, 在宿主仍可用且无错误时作末次轮询, 并结算该流的剩余记录.
+        /// 固定采样由主循环在本对象析构前单独结算. 析构不等待 GPU.
         ~FrameStatistics();
         /// @brief 开启时借出本次录制使用的采集器. FrameStatistics 持有它并在关闭新采集后继续轮询.
         [[nodiscard]] ScreenTiming *ScreenTimers() noexcept { return m_Stats.screenTiming ? m_ScreenTiming.get() : nullptr; }
@@ -46,6 +48,12 @@ namespace Physara::Runtime
         /// @brief 在录制开始前轮询待处理区间, 就绪后读取秒数. 同轮可回收多组查询.
         /// @note resolvedGpu 交付本轮全部有效结果, latestGpu 保留最大票据的单项显示值.
         void Poll(Platform::DeviceHost &host);
+        /// @brief 借用最近一次 Poll 结算的失败身份, 与 resolvedGpu 的有效读数分别交付.
+        /// @note 仅含已经登记来源的区间. 下次 Poll 重用存储, 调用者须在此前消费两组结果.
+        [[nodiscard]] std::span<const Editor::SceneFrameIdentity> FailedGpuIntervals() const noexcept
+        {
+            return std::span(m_FailedGpu).first(m_FailedGpuCount);
+        }
 
         /// @brief 发布已接受场景的值快照. 之前票据的就绪 GPU 区间沿自己的身份保留.
         void Publish(Editor::SceneFrameStatistics frame) noexcept;
@@ -162,6 +170,8 @@ namespace Physara::Runtime
         };
 
         std::array<Interval, Platform::MaxPresentationSlots> m_Intervals;
+        std::array<Editor::SceneFrameIdentity, Platform::MaxPresentationSlots> m_FailedGpu{};
+        std::size_t m_FailedGpuCount{};
         Platform::DeviceHost &m_Host;
         std::unique_ptr<ScreenTiming> m_ScreenTiming;
         std::chrono::steady_clock::time_point m_NextLog{}, m_NextGraph{};

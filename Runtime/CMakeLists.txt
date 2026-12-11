@@ -5,9 +5,11 @@
 # ScreenshotReadbacks 在同一宿主上轮询图像, 固定编码库只由产品的 CPU 截图实现消费.
 # FrameStatistics 随产品编译, 在录制及后续查询轮询处为 Editor 填充带票据的统计值.
 # ScreenTiming 复用产品的 RHI 设备. 开启采集时输出宿主等待, 正常图样本及各 View 的分项区间.
+# Benchmark 从同一帧循环取样. 只有退出时的 BenchmarkReport 使用 JSON 库, 接口不向其它目标传播.
 add_executable(Physara Main.cpp Frame.hpp Frame.cpp FrameStatistics.hpp FrameStatistics.cpp ScreenTiming.hpp ScreenTiming.cpp
     Resources.hpp Resources.cpp PickReadbacks.hpp PickReadbacks.cpp
-    ScreenshotReadbacks.hpp ScreenshotReadbacks.cpp ScreenshotEncoding.hpp ScreenshotEncoding.cpp)
+    ScreenshotReadbacks.hpp ScreenshotReadbacks.cpp ScreenshotEncoding.hpp ScreenshotEncoding.cpp
+    Benchmark.hpp Benchmark.cpp BenchmarkReport.cpp)
 
 # 从唯一包 target 取得配置产物, 生成相对实际 exe 目录的路径, 不固化本机绝对资源根.
 get_target_property(editorUiPackage PhysaraEditor PHYSARA_UI_PACKAGE)
@@ -73,7 +75,9 @@ target_include_directories(Physara PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Private/
 # Runtime 装配开发会话的 Shader 源观察, 编译依赖保持在 Shader 模块中.
 # 截图的 TinyEXR 与 stb 编码仅供 Runtime 使用, PNG 压缩复用固定的 miniz.
 target_link_libraries(Physara PRIVATE PhysaraPlatform PhysaraCore PhysaraAsset PhysaraScene PhysaraEditor PhysaraRenderer
-    PhysaraShader stb tinyexr miniz)
+    PhysaraShader stb tinyexr miniz nlohmann_json)
+# 采样输出记录生成器实际选择的配置, 多配置构建不依赖工作树或外部命令标注版本.
+target_compile_definitions(Physara PRIVATE PHYSARA_BUILD_CONFIG="$<CONFIG>" PHYSARA_PRODUCT_VERSION="${PROJECT_VERSION}")
 target_compile_features(Physara PRIVATE cxx_std_20)
 set_target_properties(Physara PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(Physara PRIVATE /W4 /WX /utf-8 /permissive-)

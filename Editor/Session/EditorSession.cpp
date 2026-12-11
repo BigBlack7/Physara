@@ -315,18 +315,26 @@ namespace Physara::Editor
 
     EditorSession::~EditorSession() = default;
 
-    EditorSession::CreateResult EditorSession::Create(Platform::DeviceHost &host)
+    // CPU 会话没有图形程序. 图形会话沿用初始化成功的 renderer 所持摘要.
+    std::string_view EditorSession::UiProgramContent() const noexcept
     {
-        return CreateImpl(host, nullptr);
+        return m_State->renderer ? m_State->renderer->ProgramContent() : std::string_view{};
     }
 
-    EditorSession::CreateResult EditorSession::Create(Platform::DeviceHost &host, const UiRendererDesc &renderer)
+    EditorSession::CreateResult EditorSession::Create(Platform::DeviceHost &host)
     {
-        return CreateImpl(host, &renderer);
+        return CreateImpl(host, nullptr, WorkspaceMode::Interactive);
+    }
+
+    EditorSession::CreateResult EditorSession::Create(Platform::DeviceHost &host, const UiRendererDesc &renderer,
+                                                      WorkspaceMode mode)
+    {
+        return CreateImpl(host, &renderer, mode);
     }
 
     // 两种消费方式共享平台接入. 资源准备失败时, 会话局部 owner 负责逆序清理.
-    EditorSession::CreateResult EditorSession::CreateImpl(Platform::DeviceHost &host, const UiRendererDesc *renderer)
+    EditorSession::CreateResult EditorSession::CreateImpl(Platform::DeviceHost &host, const UiRendererDesc *renderer,
+                                                          WorkspaceMode mode)
     {
         // 录制通过宿主回调观察失败, 因此 renderer 只接入该宿主借出的 Device.
         if (renderer != nullptr && host.GetDevice() != &renderer->device)
@@ -335,7 +343,7 @@ namespace Physara::Editor
         }
         auto session = std::unique_ptr<EditorSession>(new EditorSession());
         auto &state = *session->m_State;
-        if (auto error = state.platform.Attach(host))
+        if (auto error = state.platform.Attach(host, mode == WorkspaceMode::Interactive))
         {
             return *error;
         }
@@ -814,7 +822,9 @@ namespace Physara::Editor
         }
         const auto events = state.platform.EventsSinceAttach(input);
         const bool renderable = input.window.Renderable();
-        const bool inputAvailable = renderable && input.window.focused;
+        // 固定会话始终没有动作资格, 即使窗口恢复焦点也不建立拾取映射或恢复键鼠.
+        // renderable 单独控制下方布局和绘制, 让固定会话仍提交同一工作区的 UI.
+        const bool inputAvailable = state.platform.Interactive() && renderable && input.window.focused;
         // 恢复批次及含中间失效边沿的批次只清理交互, 下一批才允许新动作.
         const bool discard = !inputAvailable || !state.inputAvailable ||
                              std::ranges::any_of(events, Detail::InterruptsInput);
@@ -832,7 +842,7 @@ namespace Physara::Editor
             assets, &state.assetBrowser, &state.thumbnails, state.gizmo.settings, wasManipulating, state.overlayReason,
             gizmoCapacity.empty() ? state.gizmoError : std::optional{Core::BoundedText(gizmoCapacity)}, screenshots};
         Detail::InputClaims claims{.gizmoActive = wasManipulating, .cursorMode = input.state.cursorMode};
-        if (discard)
+        if (discard && state.platform.Interactive())
         {
             state.platform.DiscardInput(input.window.focused);
         }

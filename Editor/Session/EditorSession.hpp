@@ -9,6 +9,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <variant>
 
 #include <Core/Error.hpp>
@@ -57,6 +58,10 @@ namespace Physara::Editor
         bool adopted; ///< 成功采用的存储转给活动 Scene, 局部撤销则释放准备拥有权.
     };
 
+    /// @brief Fixed 使用默认内存布局, 保留正常 UI 合成与窗口状态, 隔离用户的交互输入.
+    /// 模式在创建时选定, 不限制 Runtime 经文档接口发起的显式 Open.
+    enum class WorkspaceMode { Interactive, Fixed };
+
     /// @brief 拥有单窗口 UI context, 工作区, 文档与编辑历史, 输入适配和可选的 RHI renderer.
     /// @note 在宿主 owner 线程创建, 推进和销毁. 会话必须在宿主关闭前析构以恢复原回调.
     class EditorSession final
@@ -73,7 +78,8 @@ namespace Physara::Editor
         /// @pre renderer.device 为就绪宿主借出的 Device, Shader 包路径在创建期间有效.
         /// @return 成功会话或有界初始化错误. 失败时逆序释放已取得的对象.
         /// @throws std::bad_alloc 会话或 renderer 装配期间的普通 CPU 分配失败.
-        [[nodiscard]] static CreateResult Create(Platform::DeviceHost &host, const UiRendererDesc &renderer);
+        [[nodiscard]] static CreateResult Create(Platform::DeviceHost &host, const UiRendererDesc &renderer,
+                                                 WorkspaceMode mode = WorkspaceMode::Interactive);
         ~EditorSession();
         EditorSession(const EditorSession &) = delete;
         EditorSession &operator=(const EditorSession &) = delete;
@@ -90,6 +96,8 @@ namespace Physara::Editor
         void AcknowledgeSceneRenderChanges() noexcept;
         /// @brief 复制当前文档状态, 主 View 失配或未接入文档时为空.
         [[nodiscard]] std::optional<SceneDocumentStatus> SceneStatus(const Renderer::View &view) const;
+        /// @brief 借用会话实际建立的 UI 程序内容摘要. 仅 CPU 会话时为空, 跨会话留存须复制.
+        [[nodiscard]] std::string_view UiProgramContent() const noexcept;
         [[nodiscard]] std::optional<Scene::EntityHandle> Selection() const noexcept;
         /// @brief 只接受活动 Scene 中仍有效的 handle, 空值清除选择; 选择不改变文档保存版本.
         [[nodiscard]] bool Select(std::optional<Scene::EntityHandle> entity) noexcept;
@@ -240,7 +248,8 @@ namespace Physara::Editor
 
     private:
         EditorSession();
-        [[nodiscard]] static CreateResult CreateImpl(Platform::DeviceHost &host, const UiRendererDesc *renderer);
+        [[nodiscard]] static CreateResult CreateImpl(Platform::DeviceHost &host, const UiRendererDesc *renderer,
+                                                     WorkspaceMode mode);
 
         struct State;
         std::unique_ptr<State> m_State;

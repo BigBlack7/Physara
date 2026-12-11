@@ -537,7 +537,7 @@ namespace Physara::Editor::Detail
     // 由生成 ABI 校验 Shader, 再建立采样绑定和顶点布局, 最后创建与目标格式兼容的 Pipeline.
     std::optional<Core::BoundedText> UiRenderer::Initialize(const std::filesystem::path &packagePath)
     {
-        const auto program = Shader::LoadRhiProgram(m_Device, packagePath, UiShader::AbiHash);
+        auto program = Shader::LoadRhiProgram(m_Device, packagePath, UiShader::AbiHash);
         if (const auto *failure = std::get_if<Shader::Failure>(&program))
         {
             Core::BoundedText message("Editor UI Shader package: ");
@@ -550,7 +550,7 @@ namespace Physara::Editor::Detail
         {
             return error;
         }
-        const auto &shaders = std::get<Shader::RhiProgram>(program);
+        auto &shaders = std::get<Shader::RhiProgram>(program);
         const std::array attributes{
             RHI::VertexAttributeDesc().SetName("Position").SetFormat(RHI::Format::RG32_FLOAT)
                 .SetOffset(offsetof(ImDrawVert, pos)).SetElementStride(sizeof(ImDrawVert)),
@@ -578,6 +578,8 @@ namespace Physara::Editor::Detail
         {
             return Core::BoundedText("Editor UI initialization failed to create the graphics pipeline");
         }
+        // 只在 Pipeline 建立后保留同一次加载的内容身份. 后续查询无需再打开可能已被替换的包.
+        m_ProgramContent = std::move(shaders.contentHash);
         return std::nullopt;
     }
 

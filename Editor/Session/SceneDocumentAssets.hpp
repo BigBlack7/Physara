@@ -26,7 +26,9 @@ namespace Physara::Editor::Detail
     {
     public:
         /// @brief 合并同路径和 scene 的需求, 复制可匹配的活动模型引用, 不借用 pinned 容器.
-        SceneOpenInputs(ParsedSceneDocument document, std::span<const Asset::ModelVersion> pinned);
+        /// @param sourceHash 解码 document 的同一份文件字节摘要, 独立于后续校验的资产版本.
+        SceneOpenInputs(ParsedSceneDocument document, std::span<const Asset::ModelVersion> pinned,
+                        Core::Sha256Digest sourceHash);
 
         /// @brief 非阻塞跟进准入和发布. true 表示全部就绪, false 表示后续 CPU 轮次继续.
         [[nodiscard]] bool Advance(Asset::AssetManager &assets);
@@ -37,10 +39,13 @@ namespace Physara::Editor::Detail
         void Refresh(Asset::AssetManager &assets, std::span<const std::size_t> stale);
         /// @brief 所有依赖已完成时, 将固定版本交给 Scene 的类型化候选构建.
         [[nodiscard]] std::unique_ptr<Scene::Scene> Build(std::stop_token stop);
+        /// @brief 移出主 View 请求供候选安装. 同一操作的文件摘要仍可读取至本对象销毁.
         [[nodiscard]] Renderer::ViewDocumentRequests TakeView() noexcept;
+        [[nodiscard]] const Core::Sha256Digest &SourceHash() const noexcept { return m_SourceHash; }
 
     private:
         ParsedSceneDocument m_Document;
+        Core::Sha256Digest m_SourceHash;
         std::vector<SceneDependency> m_Dependencies;
         std::vector<std::size_t> m_ModelIndices;
         std::vector<std::size_t> m_ImageIndices;

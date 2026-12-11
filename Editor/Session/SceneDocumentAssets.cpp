@@ -22,9 +22,11 @@ namespace Physara::Editor::Detail
         throw error;
     }
 
-    SceneOpenInputs::SceneOpenInputs(ParsedSceneDocument document, std::span<const Asset::ModelVersion> pinned)
-        : m_Document(std::move(document))
+    SceneOpenInputs::SceneOpenInputs(ParsedSceneDocument document, std::span<const Asset::ModelVersion> pinned,
+                                     Core::Sha256Digest sourceHash)
+        : m_Document(std::move(document)), m_SourceHash(sourceHash)
     {
+        // 同一路径可选择不同 glTF scene. 旧引用只加速候选装配, 实际来源仍由 Verify 核对.
         using Key = std::pair<std::filesystem::path, std::uint32_t>;
         std::map<Key, Asset::ModelVersion> published;
         for (const auto &model : pinned)

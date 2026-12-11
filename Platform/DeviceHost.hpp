@@ -257,7 +257,10 @@ namespace Physara::Platform
         /// 最终删除开始后即使带错也完成停止.
         /// @note 无硬实时保证; 错误线程析构或析构前未收拢 owner 是致命合同违例.
         [[nodiscard]] std::optional<HostError> Shutdown() noexcept;
+        /// @brief 查询宿主是否就绪. 排空期间也会返回 false, 判断能否结束关闭应使用 IsStopped.
         [[nodiscard]] bool IsReady() const noexcept;
+        /// @brief owner 线程查询原生资源是否已完成收拢. 即使返回 true, 仍须检查 Shutdown 的清理错误.
+        [[nodiscard]] bool IsStopped() const noexcept;
         /// @brief 取得自持环境值, 拷贝可跨线程或关闭保留; 活跃 host 本身不并发访问.
         [[nodiscard]] HostInfo GetInfo() const noexcept;
         /// @brief 仅在 owner/Ready 状态借出 Validation Device, 其他情况返回空指针.

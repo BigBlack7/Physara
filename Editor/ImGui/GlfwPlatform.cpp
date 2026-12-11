@@ -238,7 +238,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    std::optional<Core::BoundedText> GlfwPlatform::Attach(Platform::DeviceHost &host)
+    std::optional<Core::BoundedText> GlfwPlatform::Attach(Platform::DeviceHost &host, bool interactive)
     {
         // 借用时记录宿主发布边界, 之后才创建 context 并将新回调接入本会话.
         auto *window = Platform::Detail::GlfwAccess::Borrow(host, &m_InputBoundary);
@@ -267,6 +267,15 @@ namespace Physara::Editor::Detail
             return Core::BoundedText("Editor GLFW input adapter initialization failed");
         }
         m_Window = window;
+        m_Interactive = interactive;
+        if (!m_Interactive)
+        {
+            // 在查询本机布局路径前返回, 使保存入口也保持空路径. 宿主仍接收尺寸与关闭通知.
+            // 此处关闭 ImGui 的交互事件, EventsSinceAttach 另行隔离领域快捷键和视口手势.
+            io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+            io.SetAppAcceptingEvents(false);
+            return std::nullopt;
+        }
         try
         {
             m_WorkspacePath = WorkspaceLayoutPath();
@@ -283,7 +292,7 @@ namespace Physara::Editor::Detail
     GlfwPlatform::EventsSinceAttach(const Platform::HostFrameInput &input) const noexcept
     {
         // 已在接入前发布的批次可能仍被调用者借用, 其中没有本会话的动作输入.
-        if (input.sequence <= m_InputBoundary.publishedSequence)
+        if (!m_Interactive || input.sequence <= m_InputBoundary.publishedSequence)
         {
             return {};
         }
@@ -317,6 +326,10 @@ namespace Physara::Editor::Detail
 
     void GlfwPlatform::ResumeInput()
     {
+        if (!m_Interactive)
+        {
+            return;
+        }
         // 归还可能把指针移回捕获前的位置, GLFW 可以过滤重复坐标通知.
         // 在下一批事件前采样一次实际逻辑位置, 专供 ImGui 建立命中基线.
         Platform::LogicalPoint position;

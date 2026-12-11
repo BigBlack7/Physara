@@ -460,6 +460,7 @@ namespace Physara::Platform
         OperationScope scope(*m_State, HostStage::Shutdown);
         try
         {
+            // 排空待重试和最终清理出错都带诊断. 由释放路径在收拢窗口及设备后单独标记 stopped.
             auto error = Detail::ReleaseNativeState(*m_State);
             if (error)
             {
@@ -476,6 +477,11 @@ namespace Physara::Platform
     bool DeviceHost::IsReady() const noexcept
     {
         return m_State->ready;
+    }
+
+    bool DeviceHost::IsStopped() const noexcept
+    {
+        return m_State->stopped;
     }
 
     HostInfo DeviceHost::GetInfo() const noexcept
