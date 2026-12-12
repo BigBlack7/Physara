@@ -68,11 +68,11 @@ vec3 evaluateTransmission(P, E) {
 
 环境采样须结合环境亮度和曝光，屏幕背景已经预曝光，不能重复乘。粗糙透射通过不同 LOD 的颜色采样近似，没有逐微表面追踪。薄层还用一个收敛级数近似前后界面的内部反射：`E *= 1 + transmission*(1-E.g)/(1+E.g)`，随后再计算透射边界的 1-E。[F36](SourceIndex.md#f36)
 
-glTF volume 的 `thicknessFactor` 和 thicknessTexture.G 给出 mesh-space 厚度，节点变换也作用于厚度；`attenuationDistance` 则是 world-space 距离。计算 Beer–Lambert 时，吸收系数的逆长度必须与实际 world-space 路径长度配套，不能因为两个字段都是长度就一同乘实例缩放。官方 Sample Renderer 从 model matrix 提取轴向尺度并构造近似透射路径，这是示例算法，不是规范强制的完整几何求交。球体、薄层或该尺度近似应有明确适用条件，非均匀缩放/剪切不能不加说明地视为精确体积传输。[G07] [G08]
+glTF volume 的 `thicknessFactor` 和 thicknessTexture.G 给出 mesh-space 厚度，节点变换也作用于厚度；`attenuationDistance` 则是 world-space 距离。计算 Beer–Lambert 时，吸收系数的逆长度必须与实际 world-space 路径长度配套，不能因为两个字段都是长度就一同乘实例缩放。官方 Sample Renderer 从 model matrix 提取轴向尺度并构造近似透射路径，这是示例算法，不是规范强制的完整几何求交。球体、薄层或该尺度近似应有明确适用条件，非均匀缩放/剪切不能不加说明地视为精确体积传输。[G07](SourceIndex.md#g07) [G08](SourceIndex.md#g08)
 
 色散进一步拆出四条 Solid Sphere 近似射线，对应约 486.1、546.1、589.3、656.3 nm；以 dispersion/20 和基础 IOR 的偏移生成各波段 IOR，加入像素抖动，各采一次环境或屏幕背景，最后由四个预计算 3×3 矩阵重建 RGB。吸收统一使用其中 r1 的代表路径长度。这是四样本光谱积分近似，不是只把 RGB 三个通道作屏幕平移，也不是任意精度光谱追踪。[F36](SourceIndex.md#f36)
 
-KHR dispersion 的字段语义是 `20/Abbe`，默认零表示无色散。其非规范性示例提供更轻的 RGB 三次透射：`halfSpread=(ior-1)*0.025*dispersion`，三个 IOR 为 `ior-halfSpread, ior, ior+halfSpread`；极端值需避免红通道 IOR 小于 1。这是一种可选近似，并非资产保存三个 IOR，也不是固定 Filament 当前四波长实现。采纳哪种 profile 都应保持相同标准输入，分别说明采样成本、极值和体积路径近似。[G10]
+KHR dispersion 的字段语义是 `20/Abbe`，默认零表示无色散。其非规范性示例提供更轻的 RGB 三次透射：`halfSpread=(ior-1)*0.025*dispersion`，三个 IOR 为 `ior-halfSpread, ior, ior+halfSpread`；极端值需避免红通道 IOR 小于 1。这是一种可选近似，并非资产保存三个 IOR，也不是固定 Filament 当前四波长实现。采纳哪种 profile 都应保持相同标准输入，分别说明采样成本、极值和体积路径近似。[G10](SourceIndex.md#g10)
 
 ### 12.3 透明：混合公式取决于材质约定和 Draw 排序
 

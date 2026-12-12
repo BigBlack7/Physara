@@ -16,7 +16,7 @@ Textures、Environments 和 Editor 分别保存辅助纹理、环境图及编辑
 | Models/camera | Blender exporter 元数据 | 原始来源和许可 |
 | Models/gallinera_table、small_lpg_tank | Blender exporter 元数据 | 原始来源和许可 |
 | Textures/wall、tile、brain | 当前保留的辅助纹理 | 原始来源和许可 |
-| Environments | 当前保留的 EXR 环境图 | 来源、许可和亮度标定 |
+| Environments（[Forward 参考场景](#forward-参考场景)的 EXR 除外） | 其余 EXR 环境图 | 来源、许可和亮度标定 |
 | Editor | 当前保留的图标 | 作者、来源和许可 |
 
 当前目标只包含静态场景。实际使用 Skin/Morph 的实例不纳入支持，静态节点可使用初始变换，动画曲线不播放并报告。能解析文件不等于支持其全部材质或扩展；实际资产支持情况随导入与渲染实现核对。

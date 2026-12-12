@@ -24,4 +24,4 @@
 
 ## Impact
 
-主要影响 RHI/Validation、RHI/Common 及其已交付 OpenGL 上传消费者. 关联 [D02-T02](../../../../Docs/Developments.md#d02-t02)、[D02-T04](../../../../Docs/Developments.md#d02-t04) 和[首次存量审查](../../../../Docs/Developments.md#baseline-review). 不改变公开 StaticVector 的异常合同、资源/Shader ABI、原生 profile、第三方输入或长期架构. 不启动 D03, 不引入框架、生产检查 target 或第二产品入口. 本轮检查输入和原始日志保存在忽略的 build/agent-a-review, 入口与结果留存于 tasks 和当前问题单.
+主要影响 RHI/Validation、RHI/Common 及其已交付 OpenGL 上传消费者. 关联 [D02-T02](../../../../Docs/Developments/D00-D02-Foundation.md#d02-t02)、[D02-T04](../../../../Docs/Developments/D00-D02-Foundation.md#d02-t04) 和[首次存量审查](../../../../Docs/Developments/D00-D02-Foundation.md#baseline-review). 不改变公开 StaticVector 的异常合同、资源/Shader ABI、原生 profile、第三方输入或长期架构. 不启动 D03, 不引入框架、生产检查 target 或第二产品入口. 本轮检查输入和原始日志保存在忽略的 build/agent-a-review, 入口与结果留存于 tasks 和当前问题单.

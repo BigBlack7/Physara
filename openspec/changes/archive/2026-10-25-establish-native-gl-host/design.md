@@ -4,7 +4,7 @@
 
 动机与工作包范围见 [proposal.md](proposal.md), 行为合同见 [native-window-host](specs/native-window-host/spec.md). 变更起点的 `Engine/Platform/RHI/Editor/Runtime` 模块 CMakeLists 与 `Runtime/Main.cpp` 为空; 固定依赖已提供 GLFW 3.5.1、GLAD 2.0.8 的 GL 4.6 Core loader 和 spdlog 1.17.0. 本方案跨 Core 与 Platform 并涉及进程级原生状态, 在实施前固定所有权和失败协议.
 
-对照依据为 Architecture 的 [依赖与约定](../../../../Docs/Architecture.md#conventions)、[Core](../../../../Docs/Architecture.md#core)、[宿主启动](../../../../Docs/Architecture.md#platform-start)、[关闭](../../../../Docs/Architecture.md#shutdown), 以及 Developments 的 [D01-T01/T02](../../../../Docs/Developments.md#d01-t01). 架构中的 `CreateRhiDeviceFromCurrentContext` 属于完整启动流程; 开发计划明确将它放到 D02, 因此本增量完成 context 后就结束启动准备.
+对照依据为 Architecture 的 [依赖与约定](../../../../Docs/Architecture.md#conventions)、[Core](../../../../Docs/Architecture.md#core)、[宿主启动](../../../../Docs/Architecture.md#platform-start)、[关闭](../../../../Docs/Architecture.md#shutdown), 以及 Developments 的 [D01-T01/T02](../../../../Docs/Developments/D00-D02-Foundation.md#d01-t01). 架构中的 `CreateRhiDeviceFromCurrentContext` 属于完整启动流程; 开发计划明确将它放到 D02, 因此本增量完成 context 后就结束启动准备.
 
 ## Goals / Non-Goals
 

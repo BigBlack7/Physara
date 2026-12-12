@@ -2,7 +2,7 @@
 
 ## Why
 
-[D01-T01/T02](../../../../Docs/Developments.md#d01-t01) 已交付并提交真实 GL 宿主, 但窗口状态尚未持续发布, 没有有序输入或可运行的产品入口. [D01-T03/T04](../../../../Docs/Developments.md#d01-t03) 需要在同一宿主上闭合事件处理、调用方关闭决策与退出, 作为后续 RHI 和编辑器的前置.
+[D01-T01/T02](../../../../Docs/Developments/D00-D02-Foundation.md#d01-t01) 已交付并提交真实 GL 宿主, 但窗口状态尚未持续发布, 没有有序输入或可运行的产品入口. [D01-T03/T04](../../../../Docs/Developments/D00-D02-Foundation.md#d01-t03) 需要在同一宿主上闭合事件处理、调用方关闭决策与退出, 作为后续 RHI 和编辑器的前置.
 
 ## What Changes
 

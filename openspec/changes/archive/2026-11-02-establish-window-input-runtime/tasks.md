@@ -1,6 +1,6 @@
 # Tasks
 
-范围为 [D01-T03/T04](../../../../Docs/Developments.md#d01-t03), 依赖已完成的 native-window-host. 实施方法以 [design](design.md) 为准. 清单按实际实施和检查结果更新; 只有对应行为、检查和随附说明实际通过后勾选, 原生环境不足的验收保持未完成. 临时源码、命令和原始输出留在 `build/artifacts/establish-window-input-runtime/`, 不新增仓库测试框架或第二产品入口.
+范围为 [D01-T03/T04](../../../../Docs/Developments/D00-D02-Foundation.md#d01-t03), 依赖已完成的 native-window-host. 实施方法以 [design](design.md) 为准. 清单按实际实施和检查结果更新; 只有对应行为、检查和随附说明实际通过后勾选, 原生环境不足的验收保持未完成. 临时源码、命令和原始输出留在 `build/artifacts/establish-window-input-runtime/`, 不新增仓库测试框架或第二产品入口.
 
 当前进度为 16/16; 2026-11-01 已补足真实双屏 DPI 验收并回归当前 D02 实现, 见[跨屏补验与 D02 关联复核](#cross-monitor-verification). 2026-11-02 已同步两份主规格并归档, 见[归档结果](#archive-result). 下方 2026-10-25 的实施、verify 和收尾记录保留当时结论.
 

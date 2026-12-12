@@ -85,17 +85,17 @@ Filament 源码链接固定到本文分析的 commit；补充的 Khronos 扩展�
 | <a id="f77"></a>[F77] | `filament/src/details/MorphTargetBuffer.cpp` | Morph target 纹理数据上传 |
 | <a id="f78"></a>[F78] | `filament/src/materials/antiAliasing/taa/taa.md` | TAA 重建、裁剪、jitter 栅格和深度拒绝的源码配套说明 |
 | <a id="f79"></a>[F79] | `filament/src/FrameHistory.h` | TAA 颜色/深度/矩阵/jitter 与 SSR 历史角色 |
-| [G01] | Khronos `KHR_materials_specular` | 标准字段、通道、颜色域与 F0/F90 |
-| [G02] | Khronos `KHR_materials_ior` | 普通 IOR 和零值兼容模式 |
-| [G03] | Khronos `KHR_materials_anisotropy` | 标准方向/强度与两个方向粗糙度 |
-| [G04] | Khronos `KHR_materials_clearcoat` | 层、法线与 emission 的关系 |
-| [G05] | Khronos `KHR_materials_sheen` | Charlie、albedo scaling 与性能近似 |
-| [G06] | Khronos `KHR_materials_transmission` | BTDF、资产语义与非规范性实现说明 |
-| [G07] | Khronos `KHR_materials_volume` | mesh-space 厚度和 world-space 吸收距离 |
-| [G08] | Khronos Sample Renderer `punctual.glsl` | 逐灯透射与实例厚度变换示例 |
-| [G09] | Khronos glTF 2.0 官方规范 | 核心材质缺省值和纹理语义 |
-| [G10] | Khronos `KHR_materials_dispersion` | Abbe 字段与非规范性 RGB 三采样示例 |
-| [G11] | Khronos `KHR_materials_iridescence` | 薄膜强度、厚度纹理、单位与 IOR |
+| <a id="g01"></a>[G01] | Khronos `KHR_materials_specular` | 标准字段、通道、颜色域与 F0/F90 |
+| <a id="g02"></a>[G02] | Khronos `KHR_materials_ior` | 普通 IOR 和零值兼容模式 |
+| <a id="g03"></a>[G03] | Khronos `KHR_materials_anisotropy` | 标准方向/强度与两个方向粗糙度 |
+| <a id="g04"></a>[G04] | Khronos `KHR_materials_clearcoat` | 层、法线与 emission 的关系 |
+| <a id="g05"></a>[G05] | Khronos `KHR_materials_sheen` | Charlie、albedo scaling 与性能近似 |
+| <a id="g06"></a>[G06] | Khronos `KHR_materials_transmission` | BTDF、资产语义与非规范性实现说明 |
+| <a id="g07"></a>[G07] | Khronos `KHR_materials_volume` | mesh-space 厚度和 world-space 吸收距离 |
+| <a id="g08"></a>[G08] | Khronos Sample Renderer `punctual.glsl` | 逐灯透射与实例厚度变换示例 |
+| <a id="g09"></a>[G09] | Khronos glTF 2.0 官方规范 | 核心材质缺省值和纹理语义 |
+| <a id="g10"></a>[G10] | Khronos `KHR_materials_dispersion` | Abbe 字段与非规范性 RGB 三采样示例 |
+| <a id="g11"></a>[G11] | Khronos `KHR_materials_iridescence` | 薄膜强度、厚度纹理、单位与 IOR |
 
 [F01]: https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/README.md#L177
 [F02]: https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/details/Engine.cpp#L774

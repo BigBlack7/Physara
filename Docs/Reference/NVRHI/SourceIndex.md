@@ -39,9 +39,9 @@
 | <a id="n28"></a>[N28] | `src/vulkan/vulkan-raytracing.cpp` | AS、RT、SBT 和高级几何 |
 | <a id="n29"></a>[N29] | `include/nvrhi/nvrhi.h` | 高级功能公共接口 |
 | <a id="n30"></a>[N30] | `src/vulkan/vulkan-backend.h` | Vulkan 内部类、引用、Queue 与命令列表数据结构 |
-| [VK01] | Vulkan 规范：vkFlushMappedMemoryRanges | 非 coherent CPU 写入与 atom 范围 |
-| [VK02] | Vulkan 规范：vkInvalidateMappedMemoryRanges | GPU 到 Host 的依赖、完成与缓存可见性 |
-| [VK03] | Vulkan 规范：vkCmdCopyBuffer | 复制必须位于 render pass instance 外 |
+| <a id="vk01"></a>[VK01] | Vulkan 规范：vkFlushMappedMemoryRanges | 非 coherent CPU 写入与 atom 范围 |
+| <a id="vk02"></a>[VK02] | Vulkan 规范：vkInvalidateMappedMemoryRanges | GPU 到 Host 的依赖、完成与缓存可见性 |
+| <a id="vk03"></a>[VK03] | Vulkan 规范：vkCmdCopyBuffer | 复制必须位于 render pass instance 外 |
 
 [N01]: https://github.com/NVIDIA-RTX/NVRHI/blob/6b96fb03e07539f08327aea76c56d55f1de9d906/README.md#L5
 [N02]: https://github.com/NVIDIA-RTX/NVRHI/blob/6b96fb03e07539f08327aea76c56d55f1de9d906/doc/ProgrammingGuide.md#L7

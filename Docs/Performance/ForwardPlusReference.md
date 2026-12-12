@@ -1,5 +1,7 @@
 # Forward+ 画质与多灯成本参考
 
+> 本页保留当时的测量条件与判据。指向 `build/` 的原始回执仅存在于相应本机工作区，清理后可能失效。复测时核对输入与实际画质。后续整体验收采用[OpenGL 基准及复测配方](OpenGLQualityCostBaseline.md)。
+
 本基准由 D10-T05 验收，供 D11-T05 对齐 Forward、Forward+ 和 Deferred 的输入。构建基准为 `v2.0@2e94c06064d32f1cfcf2000e6e1b1c7020ac3155` 及两处签收的头文件注释。实测使用 Windows x64、MSVC 19.44.35228 Release、Intel RaptorLake-S Mobile、OpenGL 4.6.0 驱动 `32.0.101.6129`，有效交换区间为 0。正式着色包、回放程序、资产和原始样本均有内容摘要。 [D11-T05](../Developments/D08-D11-RenderPaths.md#d11-t05) · [签收输入](../../build/d10-t05/final/signed-inputs.json) · [最终验证](../../openspec/changes/archive/2026-11-26-verify-forward-plus-hdr-and-lighting-cost/tasks.md#final-verification)
 
 <a id="shadow-reference"></a>

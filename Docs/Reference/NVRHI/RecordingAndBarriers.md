@@ -176,9 +176,9 @@ texture   -> vkCmdCopyImageToBuffer -> stagingBuffer -> mapTexture(rowPitch)
 
 mapBuffer 会等待该 staging buffer 记录的最后使用队列/提交 ID，但“GPU 完成”与“Host cache 可见”是两层问题。固定源码为 Read 请求 HOST_VISIBLE|HOST_CACHED，为 Write 请求 HOST_VISIBLE；均不保证 HOST_COHERENT。普通 map/unmap 没有 invalidate/flush，且保留 Host barrier TODO；UploadChunk 也使用这一普通映射路径，不能把 Volatile 的显式 flush 泛化为所有上传/映射都完整。[N14](SourceIndex.md#n14) [N15](SourceIndex.md#n15) [N17](SourceIndex.md#n17) [N21](SourceIndex.md#n21)
 
-在实际选中非 coherent 内存时，上传须在设备消费前 flush CPU 写入；读回须建立设备写入到 Host 读取的内存依赖，等待对应工作完成，再 invalidate 后读取。范围按 nonCoherentAtomSize 和分配边界合法对齐，分配共享 atom 时还须避免另一在途区段被误触。coherent 内存可省缓存维护调用，不能省访问顺序与寿命协议。Vulkan 规范明确 map/unmap 不隐式替代这些操作；这是移植需要修补的条件性缺口，而不是所有设备必现的故障。[VK01] [VK02]
+在实际选中非 coherent 内存时，上传须在设备消费前 flush CPU 写入；读回须建立设备写入到 Host 读取的内存依赖，等待对应工作完成，再 invalidate 后读取。范围按 nonCoherentAtomSize 和分配边界合法对齐，分配共享 atom 时还须避免另一在途区段被误触。coherent 内存可省缓存维护调用，不能省访问顺序与寿命协议。Vulkan 规范明确 map/unmap 不隐式替代这些操作；这是移植需要修补的条件性缺口，而不是所有设备必现的故障。[VK01](SourceIndex.md#vk01) [VK02](SourceIndex.md#vk02)
 
-复制命令还有独立的原生 scope 条件：固定 copyBuffer 只调用 commitBarriers，后者在无 pending barrier 时直接返回。若 A/B 已处于复制状态，之后对另一目标开始 rendering，再复制 A→B，可能在 rendering 内记录 vkCmdCopyBuffer。该命令必须在 render pass instance 外；后端应在复制入口独立结束 rendering，同类复制路径逐一核对，不能依赖“恰好有 barrier”退出。[N12](SourceIndex.md#n12) [N14](SourceIndex.md#n14) [VK03]
+复制命令还有独立的原生 scope 条件：固定 copyBuffer 只调用 commitBarriers，后者在无 pending barrier 时直接返回。若 A/B 已处于复制状态，之后对另一目标开始 rendering，再复制 A→B，可能在 rendering 内记录 vkCmdCopyBuffer。该命令必须在 render pass instance 外；后端应在复制入口独立结束 rendering，同类复制路径逐一核对，不能依赖“恰好有 barrier”退出。[N12](SourceIndex.md#n12) [N14](SourceIndex.md#n14) [VK03](SourceIndex.md#vk03)
 
 至此，命令缓冲有了，资源内容也有上传方案。下一步要解决这些写入与后续 Shader/附件访问之间的实际依赖。
 

@@ -63,7 +63,7 @@ python -m glad --api gl:core=4.6 --extensions "" --out-path build/generated-glad
 
 生成头部的 SPDX 为 `(WTFPL OR CC0-1.0) AND Apache-2.0`。普通工程构建不重新运行 GLAD 生成器.
 
-运行包另附 SPDX license-list-data v3.26.0 的原文 [WTFPL](https://github.com/spdx/license-list-data/blob/v3.26.0/text/WTFPL.txt) 和 [CC0-1.0](https://github.com/spdx/license-list-data/blob/v3.26.0/text/CC0-1.0.txt)，对应 `glad/LICENSES` 下的同名文件。下载原件的 SHA-256 分别为 `13d8825a59e5e546d41e8711405d0f335a9934362a47c04a3b4280fa7932dc4a`、`a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499`。Apache 2.0 正文复用 `filament-display/LICENSE`。生成代码和 Khronos 平台头的声明见[运行包通知](../Docs/RuntimeNotices.md)。
+运行包另附 SPDX license-list-data v3.26.0 的原文 [WTFPL](https://github.com/spdx/license-list-data/blob/v3.26.0/text/WTFPL.txt) 和 [CC0-1.0](https://github.com/spdx/license-list-data/blob/v3.26.0/text/CC0-1.0.txt)，对应 `glad/LICENSES` 下的同名文件。下载原件的 SHA-256 分别为 `13d8825a59e5e546d41e8711405d0f335a9934362a47c04a3b4280fa7932dc4a`、`a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499`。Apache 2.0 正文复用 `filament-display/LICENSE`。生成代码和 Khronos 平台头的声明见[运行包通知](../Runtime/RuntimeNotices.md)。
 
 ## Shader 固定生成源码
 

@@ -2,7 +2,7 @@
 
 ## Why
 
-[D02-T01 已归档](../2026-10-25-establish-rhi-public-contract/tasks.md). 本 change 开始时公共合同可独立编译, Common 外部定义和 Validation 尚不能链接使用. [D02-T02](../../../../Docs/Developments.md#d02-t02) 交付可验证的通用实现、状态记录和校验包装, 为真实 GL Device 提供同谱系入口.
+[D02-T01 已归档](../2026-10-25-establish-rhi-public-contract/tasks.md). 本 change 开始时公共合同可独立编译, Common 外部定义和 Validation 尚不能链接使用. [D02-T02](../../../../Docs/Developments/D00-D02-Foundation.md#d02-t02) 交付可验证的通用实现、状态记录和校验包装, 为真实 GL Device 提供同谱系入口.
 
 维护者已明确同意本 change 的限定推进方案: 保留 D01 跨屏缺口, 先完成 Common/Validation 通用实现与 CPU 验证; 真实 GL Device 包装、设备 caps 与原生行为验收归 T03/T05, D01/D02 总出口继续未完成. 实施第一项同步当前开发计划, 避免把原先仅覆盖 T01 的例外默认扩大, 并消除 T02 验收依赖 T03、T03 又前置 T02 的顺序冲突.
 

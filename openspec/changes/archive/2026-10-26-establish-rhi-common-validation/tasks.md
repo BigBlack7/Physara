@@ -1,6 +1,6 @@
 # Tasks
 
-范围为 [D02-T02](../../../../Docs/Developments.md#d02-t02), 采用维护者已同意的限定推进方案, 方法见 [design](design.md), 验收合同见 [spec](specs/rhi-common-validation/spec.md). 本文件所有复选框均表示实际实现和指定验证共同完成. 先完成 1.1 的当前文档采纳, 再进行生产实现. 不勾选 D01 的跨屏验收或 D01/D02 总出口, 不提前实施 T03/T05 native 工作.
+范围为 [D02-T02](../../../../Docs/Developments/D00-D02-Foundation.md#d02-t02), 采用维护者已同意的限定推进方案, 方法见 [design](design.md), 验收合同见 [spec](specs/rhi-common-validation/spec.md). 本文件所有复选框均表示实际实现和指定验证共同完成. 先完成 1.1 的当前文档采纳, 再进行生产实现. 不勾选 D01 的跨屏验收或 D01/D02 总出口, 不提前实施 T03/T05 native 工作.
 
 ## 1. 阶段边界、来源与检查输入
 

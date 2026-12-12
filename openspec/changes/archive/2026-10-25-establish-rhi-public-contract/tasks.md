@@ -1,6 +1,6 @@
 # Tasks
 
-范围仅为 [D02-T01](../../../../Docs/Developments.md#d02-t01), 具体方法和前置例外见 [design](design.md), 可观察要求见 [spec](specs/rhi-public-contract/spec.md). 所有复选框表示实现与指定检查共同完成, 规划文件创建不算实施. 实施结果与检查证据见文末; 不修改旧 change 的 4.1 状态, 不启动 Common/Validation、GL backend 或规格同步/归档.
+范围仅为 [D02-T01](../../../../Docs/Developments/D00-D02-Foundation.md#d02-t01), 具体方法和前置例外见 [design](design.md), 可观察要求见 [spec](specs/rhi-public-contract/spec.md). 所有复选框表示实现与指定检查共同完成, 规划文件创建不算实施. 实施结果与检查证据见文末; 不修改旧 change 的 4.1 状态, 不启动 Common/Validation、GL backend 或规格同步/归档.
 
 ## 1. 固定来源和实施前的局部例外
 

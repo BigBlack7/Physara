@@ -1,0 +1,81 @@
+# Physara 2.0 · OpenGL 运行指南
+
+[首次启动](#start) · [参考场景](#example) · [导入模型](#import) · [编辑与保存](#edit) · [画面设置](#view) · [截图](#capture) · [排查问题](#troubleshooting)
+
+<a id="start"></a>
+## 打开编辑器
+
+请使用 Windows x64、可用的桌面环境和支持 OpenGL 4.6 Core 的显卡驱动。各渲染路径还受设备格式、绑定及输出资源限制。请查看实际设备诊断和生效配置。系统图形组件和显卡驱动由本机提供，MSVC 运行库已静态链接。
+
+把整个目录复制到个人可写的位置，保留 `bin`、`Shaders` 和 `Licenses` 的相对位置。用户版请双击 `bin/Release/Physara.exe`。本机开发验证版的入口是 `bin/Debug/Physara.exe`。每份目录只有一种配置。更新时另用新目录，备份自己的文档及其引用资源，按原相对路径迁移。
+
+程序默认打开空场景和停靠式编辑器。从其他工作目录启动时也以 **Physara.exe 所在目录** 为项目根。正常运行无需源码、编译工具或旧 Shader 缓存。
+
+<a id="example"></a>
+## 打开参考场景，编辑并另存
+
+1. 选择 `File > Open Scene` 或按 Ctrl+O。输入 `Assets/Scenes/ForwardReference.scene.json`，确认后等待模型和环境就绪。
+2. 在 `View Settings` 中将 `Preview` 设为 `Physical Lighting`。视口应显示材质球、灰板、彩色标记和环境。可在 `Requested opaque path` 切换 Forward、Forward+ 或 Deferred，核对 `Effective opaque path`。单样本支持 None、FXAA 和 1:1 HDR TAA。
+3. 在 `Hierarchy` 中选择 `Directional 96 lux`，将灯光的 `Intensity (lux)` 改成 48 并确认。
+4. 用 `File > Save Scene As` 或 Ctrl+Shift+S 另存为 `Assets/Scenes/MyLighting.scene.json`。确认保存成功后退出，再次启动并打开这个新文件，检查灯光强度。保留原始参考文件可随时对照。
+
+项目使用只读的静态 glTF/GLB 模型。模型及其外部文件放在 `Assets/Models`，环境放在 `Assets/Environments`，场景 JSON 只保存引用与编辑结果。不要拆散模型与它引用的文件。动画播放、蒙皮和形变不在支持范围内。
+
+<a id="import"></a>
+## 导入与更新模型
+
+1. 把模型和外部依赖按原相对路径放入 `Assets/Models`。选择 `File > Import Model`，输入例如 `Assets/Models/Example/Example.gltf`，可选填文件内的 scene 下标。用 `Scene status` 查看进度、取消操作或检查导入结果。模型实例出现后，视口可能仍在准备 GPU 资源。
+2. 在 `View > Assets` 按类型或路径查找模型、纹理与环境，查看缩略图，加载、实例化或卸载。卸载会归还登记容量，已在场景中使用的版本仍由实例保留。
+3. 模型源文件变化后，用 `Refresh source` 读取最新依赖。兼容版本准备完成后，`Adopt candidate` 一次更新同源同 scene 的实例。有结构冲突时先用 `Prepare reinstantiation` 查看受影响的实体与覆盖，再决定是否确认。`Keep current version` 保留旧版本。采用或重新实例化后均可撤销。
+
+<a id="edit"></a>
+## 编辑与保存
+
+- **场景文件**　在 `File` 中新建、打开、保存、另存的快捷键分别为 Ctrl+N、Ctrl+O、Ctrl+S、Ctrl+Shift+S。首次保存请填写项目相对路径，例如 `Assets/Scenes/Example.scene.json`，并确认目标目录已存在。`Close Scene` 回到空白未命名场景。通过 `Scene status` 核对路径、进度和失败原因。
+- **选择与变换**　在 `Hierarchy` 选择实体，或在 `Direct Lighting`、`Physical Lighting` 场景图像中点击。拾取结果在 GPU 完成后更新。灯和相机图标优先，普通透明混合表面可点击穿透，写入深度的透射面可选。点击背景清空选择。
+- **操作手柄**　用 `Viewport` 工具栏的 `Move`、`Rotate`、`Scale` 和 `World`、`Local` 切换工具与轴向。左键拖动，松开提交一次编辑，Esc 或失焦取消。也可在 `Inspector > Local Transform` 调节数值或 Ctrl+单击输入。旋转用 XYZ 度数，缩放保留符号。编辑取景相机或其祖先前先切换相机。父变换导致无法表达本地变换时查看面板提示。
+- **历史记录**　Delete 删除所选子树，Ctrl+Z 撤销，Ctrl+Y 重做。主视口显隐与比例也可通过 `Edit` 撤销。
+- **材质与灯光**　在 `Inspector` 展开实例的源 Primitive，修改线性材质参数或 `Assets/Textures` 下的纹理路径，按 Enter 提交，重置字段恢复继承。灯光可调线性颜色、照度或光强、适用范围和锥角。环境与主视图曝光不依赖实体选择。
+- **关闭窗口**　未保存时可选 `Save and Close`、`Discard` 或 `Cancel`。若提示期间文档变化，请重新确认。保存失败或期间又有修改时，检查 `Scene status` 并重试。下次启动从空场景开始，请重新打开保存的文件。
+
+<a id="view"></a>
+## 画面设置
+
+将 `Viewport` 和 `View Settings` 停靠在不同区域，可同时看图与参数。`Requested` 是请求值，`Effective` 或 `Last accepted preview` 显示已生效的结果。等待资源时可能看到上次画面或带原因的占位。使用 `View > Viewport` 恢复隐藏的主视口。
+
+| 操作 | 位置与效果 |
+|---|---|
+| 导航 | 选择导航相机，在有效图像内按住右键配合鼠标和 WASD/QE 飞行，Alt+左键环绕，中键平移，Esc 取消手势 |
+| 取景与曝光 | 在 `View Settings` 选择相机。光圈、快门、ISO、曝光补偿、传感器高度、导航焦距及对焦距离按 Enter 提交。快门用秒，传感器与焦距用毫米，对焦距离用米。场景透视相机由视场角换算焦距 |
+| 预览 | 默认 `Base Color` 用于材质检查。`Direct Lighting` 查看直接光与自发光。`Physical Lighting` 还可使用环境光照和天空，在 `Inspector` 中为环境指定 `Assets/Environments` 下的 EXR |
+| 缩放与抗锯齿 | `Render scale` 调节场景栅格，范围为 0.50 至 1.00。视口按面板物理像素显示。在物理受光模式选择 None、FXAA 或 TAA，诊断预览使用自身的显示设置 |
+| 颜色 | 修改调色值后按 Enter，或用 `Reset color grading` 恢复中性。物理画面使用 SDR sRGB 输出。`Pending acceptance` 表示新画面待确认，旧画面保留原提交票据与原因 |
+| 阴影 | 在 `Renderer` 开启 `Shadows`，调整 Hard/PCF、分辨率和预算。`Shadow diagnostic` 用色相区分级联权重或点光面，明暗表示可见性。退出诊断后恢复原预览 |
+| 表面与反射 | `View > Surface Preview` 可检查深度、法线、粗糙度和屏幕环境遮蔽等。`View Settings` 可调 `Screen Ambient Occlusion`、`Contact shadows` 和 `Screen space reflections`。正交相机使用环境反射 |
+| 窗口 | `Window` 中切换 `VSync` 后查看 `Effective interval`。在 `Title` 输入标题并回车，核对请求和实际结果。字库缺字时，标题回执可显示 Unicode 码点 |
+
+主窗口停靠布局保存在 `%LOCALAPPDATA%\Physara\imgui.ini`。缺少可用的配置时采用默认布局。新会话不会恢复先前的选择或撤销记录。
+
+<a id="capture"></a>
+## 截图
+
+在 `File > Capture Screenshot` 选择输出。可在同一菜单查看进度、取消、查看路径或失败原因。截图写入 `%LOCALAPPDATA%\Physara\Screenshots`。
+
+- `SceneHDR (.exr)` 导出有效场景区域的线性 HDR，已去除预曝光。
+- `ViewOutput (.png)` 保存干净的视口画布和留边。
+- 前两项需要正常受光画面。需要包含编辑器界面，或正在查看测试图和阴影诊断时，选择 `FrameOutput with UI (.png)`。
+
+<a id="troubleshooting"></a>
+## 遇到问题时
+
+| 现象 | 处理方法 |
+|---|---|
+| 启动即退出 | 从 PowerShell 运行对应 exe 查看标准错误。检查显卡驱动及同一配置的 `Shaders/<配置>/EditorUi.pshader`。请恢复完整运行包，避免混用版本 |
+| 视口报告资源缺失或准备失败 | 保持视口可见，在 `Frame status` 查看当前请求的准备错误，在 `Scene status` 查看文件错误。检查项目相对路径和模型依赖。缺少某个 Shader 时可改用资源齐全的路径，随后恢复同版本完整包并重启 |
+| 保存报告模型源冲突 | 在 `Scene status` 使用 `Show conflicting model in Assets` 找到对应路径和源 scene，处理冲突后重试 |
+| 无法保存 | 保持编辑器打开，在当前项目的 `Assets/Scenes` 中选择可写的新目标，解除文件占用后重试。确认新路径及保存状态再关闭 |
+| 提示热重载失败 | 普通启动请省略开发选项 `--shader-source-root`。通过 `View > Resources` 查看原因，有效的随包 Shader 可继续使用 |
+
+运行 `Physara.exe --help` 可查看参数。`--hidden --poll-limit=12` 会用同一图形及编辑器入口短暂运行并退出，仍需要真实图形环境。正常退出及有效帮助返回 0，启动、运行或关闭失败返回 1，参数语法错误返回 2。
+
+随包来源、参考资产授权和第三方通知见 `Licenses/RuntimeNotices.md`，许可原文保存在同级各组件目录。

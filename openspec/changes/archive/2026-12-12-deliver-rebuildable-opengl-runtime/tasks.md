@@ -118,7 +118,7 @@
 | 需求与场景 | 实现及验收依据 |
 |---|---|
 | 按配置完整安装，2 个场景 | [根工程](../../../../CMakeLists.txt) 25–38 行与 [Runtime 装配](../../../../Runtime/CMakeLists.txt) 19–46、92–111 行。首交在空树构建，A1 双配置重建与新前缀安装，逐项对照角色集、程序、静态 CRT 和 PE 导入。缺所选配置的必需包时安装失败，恢复后才采用完整副本。 |
-| 授权输入与离线指导，2 个场景 | Runtime CMake 113 行起显式列出四份输入，摘要匹配[资产登记](../../../../Assets/README.md#forward-参考场景)。核对[用户入口](../../../../Docs/Runtime.md)、[离线通知](../../../../Docs/RuntimeNotices.md)及 35 项许可材料。安装集合不含私人文档、其它资产或测试文件。 |
+| 授权输入与离线指导，2 个场景 | Runtime CMake 113 行起显式列出四份输入，摘要匹配[资产登记](../../../../Assets/README.md#forward-参考场景)。核对[用户入口](../../../../Runtime/Runtime.md)、[离线通知](../../../../Runtime/RuntimeNotices.md)及 35 项许可材料。安装集合不含私人文档、其它资产或测试文件。 |
 | 验收产品及证据差异，2 个场景 | [文档发布](../../../../Editor/Session/SceneDocuments.cpp) 539–594 行、[实际路径](../../../../Editor/Viewport/Viewport.cpp) 128–212 行。复用未改变的交互写入与重开链，核对原件、另存 48 lx、模型身份与新画面。A1 用实际安装的 Release 重跑九组，27/27 GPU ready。首交、A1 与 B 的受控回放均按各自身份核对。 |
 | 搬移定位与无源码运行，2 个场景 | [资源定位](../../../../Runtime/Resources.cpp) 17–32 行及 [Main](../../../../Runtime/Main.cpp) 663–746、819–881 行。搬移后可见与隐藏模式共用入口，独立工作目录有同名干扰文件。按首交原始模块记录、布局、截图及开发源码根失败回放核对，A1 两配置隐藏启动正常。 |
 | 首次消费故障，3 个场景 | [基础 UI](../../../../Editor/ImGui/UiRenderer.cpp) 543 行、[View](../../../../Engine/Renderer/View.cpp) 480–504、827–870 行、[菜单](../../../../Editor/Panels/Workspace.cpp) 1371–1433 行及[采样](../../../../Runtime/Benchmark.cpp) 217–280、414 行。缺 UI 包退出 1，缺场景包保留实际路径及诊断，改选可恢复。拒写保留原件与未保存编辑，仅成功提交更新另存路径。 |
@@ -147,7 +147,7 @@
 <a id="m4-exit"></a>
 ## 6.4 D17 阶段出口与 M4
 
-2026-12-12，[阶段清单复查](../../../../build/artifacts/d17-t05/final-verify/milestone.json)确认 D00–D17 共 100/100 个基线工作包已完成，M4 在[最终验证](#a-final-verify)所列设备、profile 与限制内通过。用户按[安装说明](../../../../Docs/Build.md#runtime-install)和[随包指南](../../../../Docs/Runtime.md)可从可写副本启动、打开、编辑、另存并重新打开参考场景。签收的[Release 本地运行包](../../../../build/artifacts/d17-t05/a1/Physara-2.0.0-Windows-x64-Release.zip)未对外发布。
+2026-12-12，[阶段清单复查](../../../../build/artifacts/d17-t05/final-verify/milestone.json)确认 D00–D17 共 100/100 个基线工作包已完成，M4 在[最终验证](#a-final-verify)所列设备、profile 与限制内通过。用户按[安装说明](../../../../Docs/Build.md#runtime-install)和[随包指南](../../../../Runtime/Runtime.md)可从可写副本启动、打开、编辑、另存并重新打开参考场景。签收的[Release 本地运行包](../../../../build/artifacts/d17-t05/a1/Physara-2.0.0-Windows-x64-Release.zip)未对外发布。
 
 已更新[当前阶段](../../../../Docs/Developments/Developments.md#current-stage)与[D17 出口](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-exit)。[D18](../../../../Docs/Developments/D18-D19-Extensions.md#d18-development-tier) 五项按需选定，[D19](../../../../Docs/Developments/D18-D19-Extensions.md#d19-development-tier) 八项可从 M4 直接接续。按各阶段完整范围均建议 A 使用 M 档（GPT-6.3 Astra，`high`）。未启动后续工作包。
 

@@ -2,7 +2,7 @@
 
 ## Why
 
-[D02-T01](../../../../Docs/Developments.md#d02-t01) 需要为后续 Common/Validation 和 OpenGL 实现提供完整、可独立消费且能追溯到固定 NVRHI 的公共合同, 当前 `RHI/CMakeLists.txt` 为空, 尚无第一方 RHI 声明. 本次沿 [D01 收尾决定](../2026-11-02-establish-window-input-runtime/design.md#closeout) 的限定前置例外推进这一工作包, 将已确认的移植规则、必要局部修正和编译验收落到同一 change.
+[D02-T01](../../../../Docs/Developments/D00-D02-Foundation.md#d02-t01) 需要为后续 Common/Validation 和 OpenGL 实现提供完整、可独立消费且能追溯到固定 NVRHI 的公共合同, 当前 `RHI/CMakeLists.txt` 为空, 尚无第一方 RHI 声明. 本次沿 [D01 收尾决定](../2026-11-02-establish-window-input-runtime/design.md#closeout) 的限定前置例外推进这一工作包, 将已确认的移植规则、必要局部修正和编译验收落到同一 change.
 
 ## What Changes
 
@@ -30,6 +30,6 @@
 
 实现落点为 `RHI/RHI.hpp`、`Resource.hpp`、`Containers.hpp`、`ShaderTypes.hpp`、`Utils.hpp` 及 `RHI/CMakeLists.txt`, 来源与受控差异集中到 `RHI/README.md`. `ShaderTypes.hpp` 承接 `nvrhiHLSL.h` 的共享声明, 不建立业务 Shader ABI 或编译器依赖. 当前没有 RHI 消费者需要修改, Core/Platform/Runtime 的源和依赖方向保持现有边界.
 
-实施时更新 Docs/Architecture.md 的来源映射和局部例外、Docs/Build.md 的实际构建范围、Docs/Developments.md 的过期总览与 D02-T01 关联. 根 README 保持项目介绍和导航. 不修改第三方参考、OpenSpec 配置、旧 change/归档或两个主规格, 不同步/归档本 change.
+实施时更新 Docs/Architecture.md 的来源映射和局部例外、Docs/Build.md 的实际构建范围、[当时的开发计划](../../../../Docs/Developments/Developments.md)的过期总览与 D02-T01 关联. 根 README 保持项目介绍和导航. 不修改第三方参考、OpenSpec 配置、旧 change/归档或两个主规格, 不同步/归档本 change.
 
 验证使用本模块正式头和 `build/artifacts/establish-rhi-public-contract/` 下的临时消费者及核对输出, 不新增测试框架、CI、独立工具模块、SDK 或依赖下载. 本 change 完成仍不表示 D01/D02 阶段出口通过、GL Device 已创建或任何 GPU 能力可用.

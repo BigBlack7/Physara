@@ -2,7 +2,7 @@
 
 > 本文规定 Physara 的技术路线、模块职责、流水线合同和实现约束。通用开发行为与编码风格见 [AGENTS.md](../AGENTS.md)。本文中的接口、类型和伪代码是待实现的设计合同，不表示仓库已具有相同 API。
 >
-> 本文默认保持稳定，修改边界见 [文档职责规范](../AGENTS.md#document-boundaries)。实际开发进度、实施记录和验收结论见 [开发计划](Developments.md) 的对应工作包。
+> 本文默认保持稳定，修改边界见[文档职责规范](../AGENTS.md#document-boundaries)。当前执行入口见[初始开发总表](Developments/Developments.md#current-stage)，后续工作见[迭代封面](Iteration.md#current-stage)。实施与验收记录从对应任务追溯。
 >
 > 大纲中的“阶段”是数据在一次运行/一帧中的生产消费阶段，不是开发里程碑。CPU 先构造计划，再沿 RHI 发出命令；GPU 异步执行后文定义的各 Pass。OpenGL 即时列表使录制与原生发射交错，并不意味着构图时就绘制或 CPU 等待每个 GPU 阶段完成。
 
@@ -188,7 +188,8 @@ Physara/
     Docs/
         Build.md
         Architecture.md
-        Developments.md
+        Developments/
+        Iteration.md, Iteration/
         Reference/
     openspec/
         config.yaml
@@ -468,21 +469,16 @@ ThirdParty 采用精简源码直接入库，只保留当前消费者实际需要
 ```cmake
 add_subdirectory(ThirdParty)
 add_subdirectory(RHI)
-add_subdirectory(Platform)
+add_subdirectory(RHI/OpenGL)
 add_subdirectory(Engine)
+add_subdirectory(Platform)
 add_subdirectory(Editor)
 add_subdirectory(Runtime)
 ```
 
-子目录加入顺序不替代真实 target 依赖。Engine/Shader 的必要生成步骤使用 OUTPUT/DEPENDS，include 变化也进入依赖；所有输出进入 build/Generated 与 build/ShaderCache。普通入口示意：
+子目录加入顺序不替代真实 target 依赖。[Engine/Shader 的生成规则](../Engine/Shader/CMakeLists.txt)显式声明 OUTPUT、DEPENDS 和传递 include 依赖。生成接口位于 `<binary>/Generated/Shader/<配置>/<接口名>`，正式包位于 `<binary>/Shaders/<配置>/<程序名>.pshader`。运行时按同配置的相对路径消费正式包。[构建与安装](Build.md#runtime-install)列出实际命令。
 
-```sh
-cmake -S . -B build
-cmake --build build --config Debug
-cmake --build build --config Release
-```
-
-上例适用于多配置生成器。使用单配置生成器时，为 Debug/Release 分别配置 build/debug、build/release 并指定 CMAKE_BUILD_TYPE，然后运行对应构建；不能以单配置 build 目录的两次 --config 调用冒充两种构建均已验证。
+产品交付使用多配置生成器。若在开发中使用单配置生成器，应为 Debug、Release 分别指定构建目录与 CMAKE_BUILD_TYPE。对同一个单配置目录传入两个 `--config` 值不能证明两套构建都已验证。
 
 **实现规范**
 
@@ -3379,7 +3375,7 @@ Vulkan 还要处理呈现完成。初版一个进程一个 DeviceHost，GLFW 初
 | 项目介绍、展示与文档导航 | 根 README.md | 保持简短的项目名片, 不随每次 change 累加 API、阶段进展或验收记录 |
 | 当前构建工具、命令与运行选项 | [Docs/Build.md](Build.md) | 随实际构建和产品入口更新; API 合同引用公开头, 验收状态引用 Developments/change |
 | 长期模块设计、跨层合同与技术路线 | Docs/Architecture.md | 设计纠错或已采纳的长期方案变化时修订，不记录任务实施过程与进度 |
-| 阶段顺序、前置及工作包实施与验收状态 | Docs/Developments.md | 按对应工作包更新，引用 change 的具体方案与证据，不另立架构真相 |
+| 初始开发与持续迭代 | [初始计划](Developments/Developments.md#current-stage)、[迭代计划](Iteration.md#current-stage) | 计划确定目标、依赖和完成条件，按任务引用 change 与验收结果 |
 | 已采纳可观察行为 | openspec/specs | 通过原生 delta/sync 工作流维护 |
 | 技术理由、备选方案、任务 | openspec/changes/<id> | 原生 design/tasks，完成后归档 |
 | Filament/NVRHI 等参考分析 | Docs/Reference/ | 底层技术依据：固定来源、真实行为、限制与适用范围，不覆盖项目选择 |
@@ -3387,12 +3383,12 @@ Vulkan 还要处理呈现完成。初版一个进程一个 DeviceHost，GLFW 初
 
 遵循锁定版本的 OpenSpec 原生 propose/apply/verify/sync/archive 工作流和 schema；工具的可用命令/产物依赖以安装版本为准，不新增必交验证文件或独立 ADR 体系。[S01] [S02]
 
-文档按三层阅读：Reference 提供底层依据；AGENTS 与本文分别规定开发行为和当前架构；Developments 承接为全流程任务，OpenSpec 经讨论/调查细化每次落地行为、方案和小任务。OpenSpec 中 spec 定义可观察结果，design 定义当次如何做，本文维护稳定的模块设计；实际推进和验收归开发计划的对应工作包。不要把通用编码标准复制进每个模块，也不要把当前 Physara 的路径、OpenGL 限制和未来移植任务塞回 AGENTS。
+从任务引用进入本指南的对应章节。Reference 用于核实上游行为，当前可观察行为由已采纳的 spec 定义，change 的 design 解释本次实现选择。通用编码准则只维护在项目约定及相应技能中。
 
 **实现规范**
 
 - 本文只因设计纠错或长期架构变化修订；实现既定目录、增加源文件或完成验收，不自动触发架构更新。
-- Developments 在对应工作包维护进度、前置例外、实施边界和验收结论，具体方案与证据留在 change；本文的流水线阶段不表示已完成里程碑。
+- 初始计划和迭代计划在对应工作包维护进度、前置例外、实施边界与验收结论。具体方案与证据留在 change。本文的流水线阶段不表示已完成里程碑。
 - 历史理由引用已归档 change，不回写历史或建立镜像决策记录。
 
 <a id="feature-closure"></a>

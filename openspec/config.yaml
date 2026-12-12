@@ -1,7 +1,8 @@
 schema: spec-driven
 context: |
   Physara is a C++20 physically based renderer with an editor for static scenes.
-  Reference explains verified upstream behavior; Architecture selects the project contracts; Docs/Developments/Developments.md routes to the active stage and work package. AGENTS.md routes to the relevant project skills.
+  Reference explains verified upstream behavior; Architecture selects the project contracts; Docs/Developments/Developments.md routes to the initial plan through D18 (Vulkan). Docs/Iteration.md routes to later iterations. AGENTS.md selects project skills.
+  The maintainer schedules separate sessions. C records maintainer-confirmed requirements and D/T scope in the iteration plan. A handles OpenSpec, implementation, corrections and final closeout. B independently reviews, annotates and rechecks. A plan entry alone does not start implementation.
   There is no animation playback, skeletal animation, skinning, morphing or dynamic deformation. Static render-content edits invalidate temporal histories; camera movement uses static depth reprojection.
   The current build uses Windows x64/MSVC and plain root/module CMakeLists.txt files.
   ThirdParty uses minimal fixed source snapshots, required transitive headers and licenses, organized explicitly by Physara CMake. Disabling upstream targets is not source trimming: omit unused implementations, tools, tests, examples and repository build/maintenance files. Record provenance, trimming and reproducible generated source snapshots in ThirdParty/README.md.
@@ -19,9 +20,10 @@ context: |
   Follow AGENTS.md for the mandatory independent Review/Annotation and correction/recheck loop before final verify and sync/archive. Docs/CodeReview.md is the reusable current review ledger, not an OpenSpec artifact or a substitute for verification evidence.
 rules:
   proposal:
-    - Reference the relevant Dxx-Txx work packages and state the change scope.
+    - Reference the full task ID (Dxx-Txx for initial development or Ixx-Dxx-Txx for iterations), agreed scope, dependencies and acceptance boundary. See Docs/Iteration/Workflow.md.
   tasks:
     - For each changed contract identify the concrete risk, the smallest sufficient check and when to stop. Reuse existing evidence for identical inputs; add a case only for a distinct uncovered failure. Check a task only after its acceptance criteria are met.
     - Plan Agent-A implementation/local checks, independent Agent-B review/annotation, correction and B recheck, then final native verify before sync/archive; hand off after implementation checks while review tasks remain pending.
     - In A's handoff step, record the recommended B review tier and the concrete review risk in Docs/CodeReview.md after implementation and local checks. Use Docs/Developments/AgentModels.md for the rubric and current model mapping.
+    - Keep operations that require an already archived change in the post-archive checklist in Docs/Iteration/Workflow.md. Keep product acceptance, review, final verification and spec sync in the change tasks. Record the actual closeout after the move.
     - Only the responsible session may mark its review/correction/recheck tasks complete, using the AGENTS.md loop. Preserve the tier recommendation, actual B configuration, and review and acceptance evidence in the change tasks before resetting Docs/CodeReview.md.

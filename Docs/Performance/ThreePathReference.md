@@ -1,5 +1,7 @@
 # 三路径画质与多灯成本参考
 
+> 本页保留当时的测量条件与判据。指向 `build/` 的原始回执仅存在于相应本机工作区，清理后可能失效。复测时核对输入与实际画质。后续整体验收采用[OpenGL 基准及复测配方](OpenGLQualityCostBaseline.md)。
+
 D11-T05 在 `v2.0@78cb8e8975af59f0d1a7bca52b9701026a5ee2cd` 上的签收工作区比较了 Forward、Forward+ 和 Deferred。环境为 Windows x64、MSVC Release、Intel RaptorLake-S Mobile Graphics Controller、OpenGL 4.6.0 驱动 `32.0.101.6129`，实际交换间隔为 0。画质基准采用单样本 Physical Lighting / None，以匹配的正常接受票据读取显示映射前 RGBA16F 和主 Reverse-Z D32。 [工作包](../Developments/D08-D11-RenderPaths.md#d11-t05) · [冻结输入](../../build/d11-t05/inputs.json) · [签收版本与验证](../../openspec/changes/archive/2026-11-27-establish-three-path-equivalence-and-previews/tasks.md#final-verification)
 
 <a id="quality"></a>

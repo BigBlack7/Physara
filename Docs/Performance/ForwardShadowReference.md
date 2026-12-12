@@ -1,5 +1,7 @@
 # Forward 阴影画质与成本参考
 
+> 本页保留当时的测量条件与判据。指向 `build/` 的原始回执仅存在于相应本机工作区，清理后可能失效。复测时核对输入与实际画质。后续整体验收采用[OpenGL 基准及复测配方](OpenGLQualityCostBaseline.md)。
+
 D09-T05 的签收基准使用 `v2.0@5b69ac039d03dabbe41373109bb52738b05ee5f8`、Windows x64 MSVC 19.44.35228 Release 和 Intel RaptorLake-S Mobile OpenGL 4.6.0 驱动 `32.0.101.6129`。画质与计时采用同一冻结场景，供后续以同一有效画质对比 Forward、Forward+ 和 Deferred。 [D10-T05](../Developments/D08-D11-RenderPaths.md#d10-t05) · [D11-T05](../Developments/D08-D11-RenderPaths.md#d11-t05) · [签收输入](../../build/d09-t05/final/signed-inputs.json)
 
 <a id="fixture"></a>

@@ -118,8 +118,8 @@ if(PROJECT_IS_TOP_LEVEL)
     install(FILES "${assets}/Environments/ForwardReference.exr" DESTINATION "${runtimeDirectory}/Assets/Environments")
 
     # 运行指南改名后位于前缀根目录. 来源索引中的组件路径相对于 Licenses, 同名许可按原目录隔离.
-    install(FILES "${PROJECT_SOURCE_DIR}/Docs/Runtime.md" DESTINATION "." RENAME "Readme.md")
-    install(FILES "${PROJECT_SOURCE_DIR}/Docs/RuntimeNotices.md" DESTINATION "Licenses")
+    install(FILES Runtime.md DESTINATION "." RENAME "Readme.md")
+    install(FILES RuntimeNotices.md DESTINATION "Licenses")
     foreach(notice IN ITEMS
             entt/LICENSE filament-display/LICENSE glad/LICENSE glfw/LICENSE.md glm/copying.txt glslang/LICENSE.txt
             imgui/LICENSE.txt imguizmo/LICENSE json/LICENSE.MIT nvrhi/LICENSE.txt spdlog/LICENSE

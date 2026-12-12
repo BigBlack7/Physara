@@ -24,6 +24,6 @@
 
 ## Impact
 
-影响 AGENTS.md、Docs/Architecture.md、Docs/Developments.md、Docs/Reference 两份技术分析、README.md、Assets/README.md 及 OpenSpec 当前上下文。重点承接修订后的 D01-T01–T04、D02-T01/T02、D06–D08、D12–D16 与 D19；移除无独立增量的动画阶段，后续编号和交叉引用同步更新。
+影响 AGENTS.md、Docs/Architecture.md、[当时的开发计划](../../../../Docs/Developments/Developments.md)、Docs/Reference 两份技术分析、README.md、Assets/README.md 及 OpenSpec 当前上下文。重点承接修订后的 D01-T01–T04、D02-T01/T02、D06–D08、D12–D16 与 D19；移除无独立增量的动画阶段，后续编号和交叉引用同步更新。
 
 本变更仅修改文档与规格，不修改 C++、Shader、CMake、第三方快照或 D00 归档，不增加工具、测试框架或验证报告文件。

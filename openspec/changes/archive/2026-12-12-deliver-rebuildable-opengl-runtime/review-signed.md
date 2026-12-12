@@ -44,13 +44,13 @@ cmake --install build/d17-t05/b-review-config --config Debug --prefix build/d17-
 
 ### CR-002 [P1] 随包通知遗漏实际编入程序的加载器与 JSON 代码归属
 
-- **位置**　[RuntimeNotices.md](../../../../Docs/RuntimeNotices.md) 第 24、30 行附近的 glad、json 条目及 [Runtime 安装规则](../../../../Runtime/CMakeLists.txt) 103–118 行。
+- **位置**　[RuntimeNotices.md](../../../../Runtime/RuntimeNotices.md) 第 24、30 行附近的 glad、json 条目及 [Runtime 安装规则](../../../../Runtime/CMakeLists.txt) 103–118 行。
 - **依据**　[交付增量的离线材料要求](specs/project-baseline/spec.md)及[设计决策 3](design.md)覆盖实际使用的组件、移植和只写在源码头的声明。
 - **问题**　[OpenGL 后端](../../../../RHI/OpenGL/CMakeLists.txt)链接的是生成的 [gl.c](../../../../ThirdParty/glad/src/gl.c)，其 SPDX 为 `(WTFPL OR CC0-1.0) AND Apache-2.0`。索引引导用户查看头部，但安装目录没有该头部，[glad/LICENSE](../../../../ThirdParty/glad/LICENSE)也未列出这组条款。[khrplatform.h](../../../../ThirdParty/glad/include/KHR/khrplatform.h) 的 2008–2018 Khronos 声明与总许可中另一版年份不同。
 - **代码与包内核对**　[场景写入](../../../../Editor/Session/SceneDocumentWrite.cpp)和[报告序列化](../../../../Runtime/BenchmarkReport.cpp)调用 `dump()`。[json.hpp](../../../../ThirdParty/json/single_include/nlohmann/json.hpp) 17600、17625、17653、19544、19618 行可追到 UTF-8 解码和 Grisu2 浮点转换的独立署名。两配置各 33 份通知及许可中均找不到 `WTFPL`、`CC0-1.0`、`Hoehrmann` 或 `Florian Loitsch`，`json/LICENSE.MIT` 仅列 Niels Lohmann。
 - **整改与验证要求**　按锁定源码补全生成代码的许可表达式、可离线查到的适用正文与对应声明。核对 JSON 单头另两处署名及实际使用范围。若来源无法确认，保留交付缺口交维护者判定。重新安装两配置，仅用包内文件逐项核对，更新清单及证据。
 - [x] A 已整改并自检
-- A 修正与证据　按 gl.c、gl.h 及 khrplatform.h 补入[随包通知](../../../../Docs/RuntimeNotices.md)，新增 glad/LICENSES 下的两份 SPDX 正文，标出离线 Apache 2.0 正文。补齐 JSON 中 Hoehrmann、Loitsch、Hedley 和 Abseil 的归属，区分 C++20 未走的旧版兼容分支。[包内核对](../../../../build/d17-t05/a1/notices.py)在两配置各确认 35 项通知及许可、6 条标识或署名、4 份适用正文。与首交相比仅 exe、通知索引及两份新增正文有变化。
+- A 修正与证据　按 gl.c、gl.h 及 khrplatform.h 补入[随包通知](../../../../Runtime/RuntimeNotices.md)，新增 glad/LICENSES 下的两份 SPDX 正文，标出离线 Apache 2.0 正文。补齐 JSON 中 Hoehrmann、Loitsch、Hedley 和 Abseil 的归属，区分 C++20 未走的旧版兼容分支。[包内核对](../../../../build/d17-t05/a1/notices.py)在两配置各确认 35 项通知及许可、6 条标识或署名、4 份适用正文。与首交相比仅 exe、通知索引及两份新增正文有变化。
 - [x] B 已复核通过
 - B 复核与证据　从实际链接的 GLAD 加载器和 JSON 单头回查，两配置各 35 份许可与通知均与交付源文件一致。生成代码 SPDX、Khronos 平台头声明、JSON 的四处独立归属及正文入口均可离线查到。两份新增文本 SHA-256 与[来源登记](../../../../ThirdParty/README.md)相符。核对范围为锁定输入与包内材料。
 

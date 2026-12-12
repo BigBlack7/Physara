@@ -186,4 +186,4 @@
 
 <a id="d17-exit"></a>
 
-**D17 阶段出口与 M4** 2026-12-12 通过。D00 至 D17 的 100 个基线工作包已验收。OpenGL 产品可重建、搬移、启动、编辑和保存。三条受光路径、单样本 AA、目标静态 glTF/GLB、设备范围及限制见[阶段验收记录](../../openspec/changes/archive/2026-12-12-deliver-rebuildable-opengl-runtime/tasks.md#m4-exit)。[D18](D18-D19-Extensions.md#dev-d18) 按需选定，[D19](D18-D19-Extensions.md#dev-d19) 可直接接续。
+**D17 阶段出口与 M4** 2026-12-12 通过。D00 至 D17 的 100 个基线工作包已验收。OpenGL 产品可重建、搬移、启动、编辑和保存。三条受光路径、单样本 AA、目标静态 glTF/GLB、设备范围及限制见[阶段验收记录](../../openspec/changes/archive/2026-12-12-deliver-rebuildable-opengl-runtime/tasks.md#m4-exit)。初始开发接续 [D18 · Vulkan](D18-Vulkan.md#dev-d18)。[旧编号对照](D18-D19-Extensions.md)

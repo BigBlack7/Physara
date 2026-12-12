@@ -4,7 +4,7 @@
 
 动机和 D01-T03/T04 范围见 [proposal](proposal.md), 行为要求见 [window-input](specs/window-input/spec.md) 与 [runtime-lifecycle](specs/runtime-lifecycle/spec.md). 起点为提交 `8e9e3e0`: Core/Platform 已有实际实现, `DeviceHost` 独占 GLFW、稳定持有私有 State, 只安装进程错误回调; `Runtime/Main.cpp` 与 Runtime CMakeLists 仍为空. 原生依赖、窗口 user pointer、线程和回滚的权威实现继续复用, 不另建 Window 或 Application owner.
 
-约束依据为 Architecture 的 [主循环](../../../../Docs/Architecture.md#frame-flow)、[Runtime](../../../../Docs/Architecture.md#runtime)、[输入](../../../../Docs/Architecture.md#input)、[UI chaining](../../../../Docs/Architecture.md#editor-input)、[退出](../../../../Docs/Architecture.md#shutdown), 以及 Developments 的 [D01-T03/T04](../../../../Docs/Developments.md#d01-t03). 这些章节描述完整产品; 本次只实现开发计划明确要求的无渲染器阶段, 不照抄尚不存在的对象或方法.
+约束依据为 Architecture 的 [主循环](../../../../Docs/Architecture.md#frame-flow)、[Runtime](../../../../Docs/Architecture.md#runtime)、[输入](../../../../Docs/Architecture.md#input)、[UI chaining](../../../../Docs/Architecture.md#editor-input)、[退出](../../../../Docs/Architecture.md#shutdown), 以及 Developments 的 [D01-T03/T04](../../../../Docs/Developments/D00-D02-Foundation.md#d01-t03). 这些章节描述完整产品; 本次只实现开发计划明确要求的无渲染器阶段, 不照抄尚不存在的对象或方法.
 
 ## Goals / Non-Goals
 
