@@ -24,6 +24,13 @@
 | stb | 固定源码快照 / [a7d4c2175630e1ea5b6f8dd00ab96fed0b97b96d](https://github.com/nothings/stb/tree/a7d4c2175630e1ea5b6f8dd00ab96fed0b97b96d) | MIT 或公有领域，见 LICENSE | stb_image.h、stb_image_write.h |
 | tinyexr | v3.2.0 / [6f470c9ab24bf3992bc512ce07e8ecb00d9bf105](https://github.com/syoyo/tinyexr/tree/6f470c9ab24bf3992bc512ce07e8ecb00d9bf105) | BSD-3-Clause；miniz 为 MIT，见 LICENSE、NOTICE、源码头 | tinyexr.cc/.h、内部读取头、配套 miniz |
 | tinygltf | v3.0.1 / [0d9ce1a9561688c6c6e7471430d15a50a0b15f1a](https://github.com/syoyo/tinygltf/tree/0d9ce1a9561688c6c6e7471430d15a50a0b15f1a) | MIT，见 LICENSE | 官方 C11 实现和配套 JSON C 头，用于 glTF/GLB 模型 |
+| vulkan-headers | v1.4.357 / [e3b1eec08173d6b825cd3ac88c885a63b621504a](https://github.com/KhronosGroup/Vulkan-Headers/tree/e3b1eec08173d6b825cd3ac88c885a63b621504a) | 见 [LICENSE.md](vulkan-headers/LICENSE.md)、LICENSES 下的 Apache-2.0 和 MIT 及各头 SPDX | Vulkan C 核心头及传递头，原生目标按需使用 |
+
+## Vulkan 头文件快照
+
+从该提交的原始归档取得 Khronos XML registry 已生成的 `include/vulkan/vulkan_core.h`。沿引号 include 递归保留 `vk_platform.h` 和 `include/vk_video/` 的 12 份传递头，保持原目录和上游内容。保留三份许可文件。不含 C++ 绑定、registry、生成器、示例、上游工程或预编译库。根头 SHA-256 为 `a7ac0d7e35e77f642c175af5d36729cfdae2d626d2aaa9145c030a42bd44edc6`。
+
+复核 17 个文件时仅将 CRLF 归一为 LF，按相对 vulkan-headers 的正斜线路径升序拼接每行的路径、一个空格、小写 SHA-256 和 LF。所得 UTF-8 字节的 SHA-256 为 `047d3f11d922219e192b78f1a813b2eb9e028656e03cdfef0e71d7d87e5f9cd5`。头文件版本与实际设备版本分别核对。
 
 ## 使用约定
 

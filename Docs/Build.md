@@ -19,6 +19,12 @@ cmake --build build --config Release --parallel
 
 可在配置时用 `-DCMAKE_SYSTEM_VERSION=<版本>` 选择已安装的 SDK。构建产物进入指定的 binary 目录。运行需可用的 Windows 图形环境和 OpenGL 4.6 Core 驱动。各路径仍须满足设备的格式、绑定与输出资源限制。
 
+### Vulkan 设备基础组件
+
+普通构建同时生成 `PhysaraRHIVulkan` 静态库。直接原生消费者链接该目标并包含 `Vulkan.hpp`，通过固定 [Vulkan C 头](../ThirdParty/README.md) 与动态分发访问设备，无需 Vulkan SDK、导入库或网络。单独构建通用 `PhysaraRHI` 不引入原生依赖。Platform 私有接入 GLFW 的 Vulkan 加载入口。
+
+仅做 Vulkan 探查时需要系统 Vulkan loader、可用的 Vulkan 1.3 驱动，窗口条件还需 Win32 surface。开发诊断可用 Khronos 验证层。系统运行时、驱动、SDK 和验证层均不从开发机复制进产品。缺加载入口、缺设备能力及窗口条件不符应按各自原因处理。详见 [RHI 能力边界](../RHI/README.md#vulkan-profile)。当前编辑器仍走 OpenGL，不提供 Vulkan 启动参数。
+
 <a id="run-options"></a>
 ## 运行
 

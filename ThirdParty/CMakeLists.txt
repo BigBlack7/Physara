@@ -3,6 +3,11 @@
 add_library(glm INTERFACE)
 target_include_directories(glm SYSTEM INTERFACE glm)
 
+# Vulkan 设备探查只消费固定 C 头. 原生调用经动态入口, 无 SDK 导入库依赖.
+add_library(physara_vulkan_headers INTERFACE)
+target_include_directories(physara_vulkan_headers SYSTEM INTERFACE vulkan-headers/include)
+target_compile_definitions(physara_vulkan_headers INTERFACE VK_NO_PROTOTYPES)
+
 # 固定 Filament SDR 显示路径只编译标量色调算子和色域映射, 由 Renderer 私有消费.
 add_library(filament_display STATIC filament-display/FilamentDisplay.cpp filament-display/FilamentDisplay.hpp)
 target_include_directories(filament_display SYSTEM PUBLIC filament-display)

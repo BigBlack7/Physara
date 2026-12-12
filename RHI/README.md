@@ -1,6 +1,6 @@
 # RHI 公共合同与来源
 
-本模块按 [Architecture 7.1](../Docs/Architecture.md#rhi) 移植固定 NVRHI 的公共合同. PhysaraRHI 是无 native 依赖的 STATIC 消费入口, 提供公共头及 Common/Validation 定义. 原生组件通过独立 PhysaraRHIOpenGL 消费, 设备按实际后端公布支持范围.
+本模块按 [Architecture 7.1](../Docs/Architecture.md#rhi) 移植固定 NVRHI 的公共合同. PhysaraRHI 是无 native 依赖的 STATIC 消费入口, 提供公共头及 Common/Validation 定义. OpenGL 设备由 PhysaraRHIOpenGL 提供, [Vulkan 设备基础](#vulkan-profile) 由 PhysaraRHIVulkan 提供.
 
 ## OpenGL 原生消费边界
 
@@ -165,3 +165,54 @@ View 检查保留来源已有的 typeless stencil SRV 对: D24S8→X24G8_UINT �
 | 其它未交付对象、AftermathCrashDumpHelper | 后续实际执行/可选能力工作包; 当前工厂拒绝, 不提供占位实例 |
 
 ScopedMarker 和 descriptor 的头内转发仍需满足其调用对象/外部定义前提, 不因函数体在头里就保证所有使用方式可链接. 公共头不依赖 Core、Platform、Editor、GLFW、GLAD、ImGui 或 Vulkan SDK. 构建/运行说明集中在 [Build](../Docs/Build.md), 当前工作包状态见 [Developments](../Docs/Developments/D00-D02-Foundation.md#d02-t02).
+
+<a id="vulkan-profile"></a>
+## Vulkan 设备基础与来源
+
+依据 [NVRHI 6b96fb03e07539f08327aea76c56d55f1de9d906](../Docs/Reference/NVRHI/SourceIndex.md#na) 与 [MIT 通知](../ThirdParty/nvrhi/LICENSE.txt)。表内来源相对 `ThirdParty/nvrhi`。沿用本文件的 SHA-256 口径，仅将 CRLF 还原为 LF，保留其它字节。摘要标识本地固定输入的内容，不含 Git blob 头。复核时先对照快照与记录，输入变化须重新审查。参考目录不进入生产编译。公共头、Common 和 Validation 的对应关系沿用上表。
+
+| 来源 | 对应位置或移植边界 | SHA256 (LF) |
+|---|---|---|
+| `include/nvrhi/vulkan.h` | Vulkan.hpp 原生输入，队列接口留 T05 | `77a550f9f414474f991175510f0ae8019668473ecbf8233dd1be4ae9e57958ea` |
+| `src/common/versioning.h` | T05 版本编码 | `fe6fb46c5458893ef94a442a93fb8ac183c276ea6d4aabe7546a52679cef15f0` |
+| `src/vulkan/vulkan-allocator.cpp` | T03 内存 | `403c4533ee2594035402e33392e9baa0af09f812b04ffcbf14b98d85d2a7c5a4` |
+| `src/vulkan/vulkan-backend.h` | Vulkan.hpp 分发与能力子集 | `6e91f94aa4156f1f7c8a230b32f4a8fb65318be07ebd03897398eac4aaaed1c0` |
+| `src/vulkan/vulkan-buffer.cpp` | T03/T05 映射、复制及 VCB | `49b9a0614231961186ba53ba50372fd5ade92984c59a4b713cde09eec4e5d460` |
+| `src/vulkan/vulkan-commandlist.cpp` | T05 录制与接受 | `2538ac2159413c35bf9d1dc6a369d14cbef93db40ca8f26a0e770bb3da15d03a` |
+| `src/vulkan/vulkan-compute.cpp` | T04/T05 计算 | `4cb17c59546f86084a7ff2227e0bf644559eb1335c6abaf088024744eebcebf0` |
+| `src/vulkan/vulkan-constants.cpp` | Vulkan/Capabilities.cpp 格式子集，状态留 T05 | `674136e027e429ea37911eaf22ed757191843c754fc4670561a93c568585aa1a` |
+| `src/vulkan/vulkan-device.cpp` | Vulkan/Profile.cpp 实际启用条件，Device 包装后续接入 | `34340f97c327234a1dc6f02c0c1a7febb17243393640b26e8ffb2129a01c0ef7` |
+| `src/vulkan/vulkan-graphics.cpp` | T03–T05 附件和绘制 | `f684ea661ec469b5a7d8d60696d1ab2260a33d40b2ddedb3b8d0c0f01b25eb3c` |
+| `src/vulkan/vulkan-meshlets.cpp` | 排除 Mesh | `4e988221b08c8df90a30ae1d02552c015ba066453c5b067fd7a54a052b4b797d` |
+| `src/vulkan/vulkan-queries.cpp` | T05 完成观察 | `112881dbd2098502c07b4e069ae14da5f1638137a9899b90e9dfb27ba7f3765f` |
+| `src/vulkan/vulkan-queue.cpp` | T05 提交与退休 | `0cf4b49a0e97d5ae69d3fa43ef629200dfc18628db5b8d9aedd0a987d434cc1e` |
+| `src/vulkan/vulkan-raytracing.cpp` | 排除 RT | `13ca1634a46f13ba676f3a4a5cdf71dece9ad3493a5488aca674a488287fd675` |
+| `src/vulkan/vulkan-resource-bindings.cpp` | Vulkan/Capabilities.cpp 有限布局需求，绑定留 T04 | `2ddd6255cb0aa9dd7e8413a31283c77377f8c83719d77bba6e41c3fd3bd23fed` |
+| `src/vulkan/vulkan-shader.cpp` | T04 模块 | `eeae5421645c1391f057c5b1e0c25211673e961b8056075e7c430756ca59583c` |
+| `src/vulkan/vulkan-staging-texture.cpp` | T05 读回 | `65b7377b07ec4b8f70d549b401435ff9b69b45193596e8fa2f1dd04f329d44a7` |
+| `src/vulkan/vulkan-state-tracking.cpp` | T05 原生同步 | `943cf750732b276566c34128e0f74ae9a4fe3e41dd7ab5aafdb5615af2459975` |
+| `src/vulkan/vulkan-texture.cpp` | T03/T05 图像及上传 | `d0b26600c760f3be330fcda091e17aa64f9ad3ab0c08d0f9071400523fb3035c` |
+| `src/vulkan/vulkan-upload.cpp` | T05 上传区段 | `e81ee50657b52bc75568b26aea9837bf0b22377597c744496b798b5222bf8b0e` |
+
+沿用 `Physara::RHI`、去接口前缀和方法首字母大写规则。Vulkan 后端域为 `Physara::RHI::Vulkan`，原生函数指针、枚举及结构字段保留 Vulkan 拼写。T01 复用格式对应关系和设备接入条件，查询与拒因实现为本项目代码。后续工作包列出的行为尚未交付。
+
+| 来源与差异 | 责任和验证点 |
+|---|---|
+| device 的默认动态分发初始化受共享库宏保护。vulkan.h 的 graphicsQueueIndex 是队列族 | T01 静态库显式借用 loader，按实例与设备解析。核对族索引和族内下标 0，缺入口不发布结果 |
+| resource-bindings 的普通布局与 bindless 分支独立 | T01 按可见阶段及全布局计数，有限集合不启用 indexing。T04 以真实管线及绑定核对 |
+| constants 将 Common 映为 UNDEFINED，UI 与材质却要跨帧保留 Common 内容 | T03/T05 区分新存储和保留布局，以局部更新后的未改像素验收 |
+| buffer 的普通 Map/Unmap 未覆盖缓存维护 | T03 记录内存 flags 与 atom、验证对齐范围，T05 核对主机依赖及条件 flush/invalidate 后的真实读回 |
+| state-tracking 的空 barrier 路径会提前返回 | T05 在复制入口独立退出 rendering，以 Draw 后无需状态变化的 copy 验证 |
+| queue 捕获 DeviceLost 仍能返回已分配的编号，device 随后通知 executed | T05 锁存 Fatal，失败 ID 不确认、不等待，核对历史与引用。T01 仅验证原生信号提交 |
+| buffer 的 versionSearchStart 未由槽 CAS 保护 | 首发单线程录制。T05 核对槽复用与在途保护，并行前另审游标及共享状态 |
+
+### 能力判定与消费
+
+通过独立静态目标 `PhysaraRHIVulkan` 包含 [Vulkan.hpp](Vulkan.hpp)。[Platform 私有入口](../Platform/VulkanLoader.hpp)在 GLFW 有效时借入系统分发函数及窗口扩展，宿主创建实例并传入本次真实参数，按物理设备分别调用 `InspectAdapter`。保留设备、驱动和 UUID，枚举序号只在本轮有效。创建或更换窗口后按新 surface 查询。未传窗口只能判定设备侧条件，窗口查询失败保留其原始原因。
+
+- `PlanDevice` 要求 loader、实例、设备满足 Vulkan 1.3 核心路径。同一族的一条队列承接 Graphics、Compute 与传输。窗口请求另需同族 present、实际窗口扩展、交换链扩展、R8G8B8A8_SRGB 与 SRGB_NONLINEAR 配对、颜色附件与双向传输。若所有族都不支持该 surface，立即结束窗口查询并保留设备侧结果。宿主按实际 extent 与混合需求继续核对图像条件。
+- `InspectImage` 分开检查同格式最优平铺的用途、标志、形状及样本集合。普通附件不要求所有存储能力。二维数组按层、cube 按六面计算。产品为单样本。MS 维度仅核对资源限制，着色器可请求逐样本读取，不能请求线性过滤。线性 blit 只接受单样本颜色图像。
+- `CheckLayout` 接收生成且按角色筛选的显式集合，t/s/b/u 偏移 0/128/256/384，逻辑 set 3 至少需 4 个位置。按集合可见性、全布局和颜色输出检查限额。完整材质与体积折射组合需 19 个片元可见采样器，核心 GBuffer 需四个同时使用的颜色附件。活动 IR、缓冲实际范围、顶点与间接批次、工作组仍须分别核对。以具体消费者的全部检查为准，不能从一个 UI 布局判定完整渲染支持。
+- `CreateProfileDevice` 复核所选请求，仅启用 timelineSemaphore、dynamicRendering、synchronization2、multiDrawIndirect、drawIndirectFirstInstance、透明合成与 TAA 标记双附件所需的 independentBlend，以及显式需要且可用的 shaderStorageImageExtendedFormats。成功后设备归调用宿主，先结束设备工作与子对象，再释放设备、实例和 loader。失败不返回部分设备。查询报告的可选扩展、内存 flags、计时位数和周期均不授予操作支持。
+
+原生设备准备与 RHI 资源、绘制和窗口交付分开验收。通用 RHI 不包含 Vulkan 头，现有产品仍经 OpenGL 启动。

@@ -5,7 +5,7 @@
 <a id="dev-d18"></a>
 ## 在同一渲染器中接入 Vulkan
 
-**当前状态**　待启动。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。首个可启动任务为 [D18-T01](#d18-t01)。Vulkan 尚未交付。
+**当前状态**　[D18-T01](#d18-t01) 已验收归档。[D18-T02](#d18-t02) 待维护者调度。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
 
 **范围**　复用 Scene、Shader、RenderGraph 与编辑器，保留 OpenGL 基线。依照[架构 7.8](../Architecture.md#vulkan)接入首个单 Graphics 队列的 Vulkan profile。按任务验证实际行为，未满足的硬件条件明确记录。可选高级特性归[迭代候选池](../Iteration/Backlog.md)，不作为本阶段前置或验收项。
 
@@ -28,11 +28,13 @@
 
 **职责位置：** RHI/Vulkan.hpp、RHI/Vulkan、Platform、ThirdParty。**前置：** 本阶段入口满足。**架构依据：** [7.8](../Architecture.md#vulkan)、[7.1](../Architecture.md#rhi)、[7.7](../Architecture.md#capabilities)。
 
-- [ ] 按[固定 NVRHI 源基线](../Reference/NVRHI_RHI_Vulkan_Analysis.md#n2)核对实际 Vulkan feature/extension/loader 与提交要求，记录命名和必要差异。
-- [ ] 选择并验证可覆盖现有基础 renderer 的设备/格式/样本/绑定 profile，保留不支持项的真实报告。
-- [ ] 补充构建与许可/部署依赖；不因接入 Vulkan 自动开启 RT、mesh、descriptor indexing 或 async queues。
+- [x] 按[固定 NVRHI 源基线](../Reference/NVRHI_RHI_Vulkan_Analysis.md#n2)核对实际 Vulkan feature/extension/loader 与提交要求，记录命名和必要差异。
+- [x] 选择并验证可覆盖现有基础 renderer 的设备/格式/样本/绑定 profile，保留不支持项的真实报告。
+- [x] 补充构建与许可/部署依赖；不因接入 Vulkan 自动开启 RT、mesh、descriptor indexing 或 async queues。
 
 **完成条件：** 需要的原生能力与上游实现一致，基础上层合同不通过新增后端特判来补洞。
+
+**状态**　2026-12-12 已验收归档。Intel 与 NVIDIA 在 Debug、Release 均完成设备创建及单队列时间线提交。产品呈现与交换链退休由 T02 接续，非 coherent 可见性留待 T05 验证。[establish-vulkan-device-profile](../../openspec/changes/archive/2026-12-12-establish-vulkan-device-profile/proposal.md) · [主规格](../../openspec/specs/vulkan-device-profile/spec.md) · [设计](../../openspec/changes/archive/2026-12-12-establish-vulkan-device-profile/design.md) · [B2 签收](../../openspec/changes/archive/2026-12-12-establish-vulkan-device-profile/review-signed.md#b2-evidence) · [验收与归档](../../openspec/changes/archive/2026-12-12-establish-vulkan-device-profile/tasks.md#archive-close)
 
 <a id="d18-t02"></a>
 ### D18-T02 · 实现 VulkanDeviceHost 与呈现生命周期

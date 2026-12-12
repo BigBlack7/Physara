@@ -1,0 +1,493 @@
+#include "../Vulkan.hpp"
+
+/// @file
+/// @brief 按全局, 实例和设备三层解析入口. 将物理设备查询与可选的窗口查询保存在同一候选中.
+/// 请求通过复核后才组装原生创建链, 设备交付前的清理仍由创建方负责.
+
+#include <algorithm>
+#include <bit>
+#include <cstring>
+#include <type_traits>
+
+namespace Physara::RHI::Vulkan
+{
+    Result<Loader> InspectLoader(PFN_vkGetInstanceProcAddr resolve)
+    {
+        if (!resolve)
+        {
+            return Failure{"vkGetInstanceProcAddr"};
+        }
+        // 此时还没有实例. loader 版本只证明全局环境, 实例请求和物理版本在后面分别核对.
+        const auto version = std::bit_cast<PFN_vkEnumerateInstanceVersion>(
+            resolve(nullptr, "vkEnumerateInstanceVersion"));
+        if (!version)
+        {
+            return Failure{"vkEnumerateInstanceVersion"};
+        }
+        std::uint32_t api{};
+        if (auto status = version(&api); status != VK_SUCCESS)
+        {
+            return Failure{"vkEnumerateInstanceVersion", status};
+        }
+        if (VK_API_VERSION_VARIANT(api) != 0 || api < VK_API_VERSION_1_3)
+        {
+            return Failure{"loader.apiVersion", VK_SUCCESS, VK_API_VERSION_1_3, api};
+        }
+        const auto create = std::bit_cast<PFN_vkCreateInstance>(resolve(nullptr, "vkCreateInstance"));
+        if (!create)
+        {
+            return Failure{"vkCreateInstance"};
+        }
+        return Loader{resolve, create, api};
+    }
+
+    /// @brief 按目标函数指针的原型解析同一 owner 的入口. 整组只保留第一个缺项.
+    /// @note 闭包借用 missing, 仅供当前调用栈内组装分发表.
+    template<class Resolver, class Owner>
+    static auto ResolveWith(Resolver resolve, Owner owner, Issue &missing)
+    {
+        return [resolve, owner, &missing](auto &entry, const char *name)
+        {
+            entry = std::bit_cast<std::remove_reference_t<decltype(entry)>>(resolve(owner, name));
+            if (!entry && !missing)
+            {
+                missing = Failure{name};
+            }
+        };
+    }
+
+    /// @brief 对新建列表先查容量再读条目. 第二次实际写入可变少, VK_INCOMPLETE 等非成功结果拒绝整表.
+    template<class T, class Query>
+    static Issue Enumerate(std::vector<T> &items, const char *name, Query query)
+    {
+        std::uint32_t count{};
+        auto status = query(&count, nullptr);
+        if (status != VK_SUCCESS)
+        {
+            return Failure{name, status};
+        }
+        if (count)
+        {
+            items.resize(count);
+            status = query(&count, items.data());
+            if (status != VK_SUCCESS)
+            {
+                return Failure{name, status};
+            }
+            items.resize(count);
+        }
+        return {};
+    }
+
+    /// @brief 从本次实例的创建参数查找实际启用的扩展名, 不以 loader 枚举结果代替.
+    static bool Enabled(const VkInstanceCreateInfo &creation, const char *name)
+    {
+        for (std::uint32_t i = 0; i < creation.enabledExtensionCount; ++i)
+        {
+            const auto *extension = creation.ppEnabledExtensionNames[i];
+            if (extension && std::strcmp(extension, name) == 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// @brief 在同一物理设备上查询给定 surface 的族支持, 能力和颜色组合及呈现模式.
+    /// @note 按查询顺序填充窗口表. 失败时已写入的条目不能作为有效的窗口结果.
+    static Issue InspectSurface(Adapter &adapter, const Loader &loader, VkInstance instance,
+                                const VkInstanceCreateInfo &creation)
+    {
+        if (loader.surfaceExtensions.empty() || !Enabled(creation, VK_KHR_SURFACE_EXTENSION_NAME) ||
+            !std::ranges::all_of(loader.surfaceExtensions,
+                [&](const char *name) { return name && Enabled(creation, name); }))
+        {
+            return Failure{"instance.surfaceExtensions"};
+        }
+        Issue missing;
+        const auto load = ResolveWith(loader.resolve, instance, missing);
+        PFN_vkGetPhysicalDeviceSurfaceSupportKHR support{};
+        PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR capabilities{};
+        PFN_vkGetPhysicalDeviceSurfaceFormatsKHR formats{};
+        PFN_vkGetPhysicalDeviceSurfacePresentModesKHR modes{};
+        load(support, "vkGetPhysicalDeviceSurfaceSupportKHR");
+        load(capabilities, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        load(formats, "vkGetPhysicalDeviceSurfaceFormatsKHR");
+        load(modes, "vkGetPhysicalDeviceSurfacePresentModesKHR");
+        if (missing)
+        {
+            return missing;
+        }
+
+        // 保留原始族下标. 后续选队列时要用同一个下标关联此表和物理设备的操作能力.
+        auto &window = adapter.window;
+        const auto gpu = adapter.physical;
+        window.presentation.resize(adapter.families.size());
+        for (std::uint32_t i = 0; i < window.presentation.size(); ++i)
+        {
+            const auto status = support(gpu, i, window.surface, &window.presentation[i]);
+            if (status != VK_SUCCESS)
+            {
+                return Failure{"vkGetPhysicalDeviceSurfaceSupportKHR", status};
+            }
+        }
+        // 至少一个族支持该 surface 才能查询能力, 格式和呈现模式. 同族要求留给队列选择.
+        if (std::ranges::find(window.presentation, VK_TRUE) == window.presentation.end())
+        {
+            return Failure{"surface.noPresentFamily"};
+        }
+        const auto status = capabilities(gpu, window.surface, &window.capabilities);
+        if (status != VK_SUCCESS)
+        {
+            return Failure{"vkGetPhysicalDeviceSurfaceCapabilitiesKHR", status};
+        }
+        if (auto error = Enumerate(window.formats, "vkGetPhysicalDeviceSurfaceFormatsKHR",
+            [&](auto *count, auto data) { return formats(gpu, window.surface, count, data); }))
+        {
+            return error;
+        }
+        return Enumerate(window.modes, "vkGetPhysicalDeviceSurfacePresentModesKHR",
+            [&](auto *count, auto data) { return modes(gpu, window.surface, count, data); });
+    }
+
+    /// @brief 先用基础入口确认物理版本, 再读取设备和驱动身份, 内存属性及各版本的功能位.
+    static Issue ReadProperties(Adapter &adapter, const Loader &loader, VkInstance instance)
+    {
+        Issue missing;
+        const auto load = ResolveWith(loader.resolve, instance, missing);
+        PFN_vkGetPhysicalDeviceProperties basic{};
+        PFN_vkGetPhysicalDeviceProperties2 properties{};
+        PFN_vkGetPhysicalDeviceFeatures2 features{};
+        PFN_vkGetPhysicalDeviceMemoryProperties memory{};
+        load(basic, "vkGetPhysicalDeviceProperties");
+        load(properties, "vkGetPhysicalDeviceProperties2");
+        load(features, "vkGetPhysicalDeviceFeatures2");
+        load(memory, "vkGetPhysicalDeviceMemoryProperties");
+        if (missing)
+        {
+            return missing;
+        }
+        basic(adapter.physical, &adapter.properties);
+        const auto api = adapter.properties.apiVersion;
+        if (VK_API_VERSION_VARIANT(api) != 0 || api < VK_API_VERSION_1_3)
+        {
+            return Failure{"physical.apiVersion", VK_SUCCESS, VK_API_VERSION_1_3, api};
+        }
+        // pNext 暂时指向快照内的另一成员. 查询后立即拆链, 防止按值交付时仍指向原对象.
+        adapter.identity.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
+        adapter.driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+        adapter.identity.pNext = &adapter.driver;
+        VkPhysicalDeviceProperties2 details{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &adapter.identity};
+        properties(adapter.physical, &details);
+        adapter.identity.pNext = nullptr;
+        adapter.properties = details.properties;
+        memory(adapter.physical, &adapter.memory);
+
+        adapter.features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+        adapter.features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+        adapter.features12.pNext = &adapter.features13;
+        VkPhysicalDeviceFeatures2 available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &adapter.features12};
+        features(adapter.physical, &available);
+        adapter.features12.pNext = nullptr;
+        adapter.features = available.features;
+        return {};
+    }
+
+    Result<Adapter> InspectAdapter(const Loader &loader, VkInstance instance, const VkInstanceCreateInfo &creation,
+                                   VkPhysicalDevice physical, VkSurfaceKHR surface)
+    {
+        if (!loader.resolve || !instance || !physical ||
+            (creation.enabledExtensionCount && !creation.ppEnabledExtensionNames))
+        {
+            return Failure{"instance.arguments"};
+        }
+        const auto api = creation.pApplicationInfo ? creation.pApplicationInfo->apiVersion : VK_API_VERSION_1_0;
+        if (VK_API_VERSION_VARIANT(api) != 0 || api < VK_API_VERSION_1_3)
+        {
+            return Failure{"instance.apiVersion", VK_SUCCESS, VK_API_VERSION_1_3, api};
+        }
+
+        Adapter adapter{};
+        adapter.physical = physical;
+        if (auto issue = ReadProperties(adapter, loader, instance))
+        {
+            return *issue;
+        }
+        Issue missing;
+        const auto load = ResolveWith(loader.resolve, instance, missing);
+        PFN_vkGetPhysicalDeviceQueueFamilyProperties families{};
+        PFN_vkEnumerateDeviceExtensionProperties extensions{};
+        load(families, "vkGetPhysicalDeviceQueueFamilyProperties");
+        load(extensions, "vkEnumerateDeviceExtensionProperties");
+        load(adapter.formatProperties, "vkGetPhysicalDeviceFormatProperties2");
+        load(adapter.imageProperties, "vkGetPhysicalDeviceImageFormatProperties2");
+        load(adapter.createDevice, "vkCreateDevice");
+        load(adapter.destroyDevice, "vkDestroyDevice");
+        load(adapter.getDeviceProcAddr, "vkGetDeviceProcAddr");
+        if (missing)
+        {
+            return *missing;
+        }
+        // 族列表保留驱动顺序. 扩展枚举取设备自身的清单, 不混入其它候选的能力.
+        std::uint32_t count{};
+        families(physical, &count, nullptr);
+        if (count)
+        {
+            adapter.families.resize(count);
+            families(physical, &count, adapter.families.data());
+            adapter.families.resize(count);
+        }
+        if (auto issue = Enumerate(adapter.extensions, "vkEnumerateDeviceExtensionProperties",
+            [&](auto *size, auto data) { return extensions(physical, nullptr, size, data); }))
+        {
+            return *issue;
+        }
+        // 设备事实已完整. 可选的窗口失败存入子结果, 让无窗口请求仍能使用同一候选.
+        if (surface)
+        {
+            adapter.window.surface = surface;
+            adapter.window.failure = InspectSurface(adapter, loader, instance, creation);
+        }
+        return adapter;
+    }
+
+    Issue CheckWindow(const Adapter &adapter)
+    {
+        const auto &window = adapter.window;
+        if (!window.surface)
+        {
+            return Failure{"surface.unobserved"};
+        }
+        if (window.failure)
+        {
+            return window.failure;
+        }
+        if (!std::ranges::any_of(adapter.extensions, [](const auto &ext)
+            { return std::strcmp(ext.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0; }))
+        {
+            return Failure{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        }
+        // 格式和色彩空间必须由同一条记录支持, 否则窗口写入的编码合同无法成立.
+        if (!std::ranges::any_of(window.formats, [](const auto &pair)
+            {
+                return pair.format == VK_FORMAT_R8G8B8A8_SRGB && pair.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+            }))
+        {
+            return Failure{"surface.R8G8B8A8_SRGB/SRGB_NONLINEAR"};
+        }
+        // 直连窗口图像同时承担颜色合成, 截图读回和初始化清除.
+        constexpr VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                            VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        const auto actual = window.capabilities.supportedUsageFlags;
+        if ((actual & usage) != usage)
+        {
+            return Failure{"surface.supportedUsageFlags", VK_SUCCESS, usage, actual};
+        }
+        if (window.modes.empty())
+        {
+            return Failure{"surface.presentModes"};
+        }
+        return {};
+    }
+
+    Result<DeviceRequest> PlanDevice(const Adapter &adapter, Requirements needs)
+    {
+        if (needs.window)
+        {
+            if (auto error = CheckWindow(adapter))
+            {
+                return *error;
+            }
+        }
+        // 只读物理支持. 版本达标仍可能缺少具体功能, 请求遗漏则由 CheckRequest 单独诊断.
+        if (!adapter.features12.timelineSemaphore)
+        {
+            return Failure{"supported.timelineSemaphore"};
+        }
+        if (!adapter.features13.dynamicRendering)
+        {
+            return Failure{"supported.dynamicRendering"};
+        }
+        if (!adapter.features13.synchronization2)
+        {
+            return Failure{"supported.synchronization2"};
+        }
+        if (!adapter.features.multiDrawIndirect)
+        {
+            return Failure{"supported.multiDrawIndirect"};
+        }
+        if (!adapter.features.drawIndirectFirstInstance)
+        {
+            return Failure{"supported.drawIndirectFirstInstance"};
+        }
+        if (!adapter.features.independentBlend)
+        {
+            return Failure{"supported.independentBlend"};
+        }
+        if (needs.extendedStorageFormats && !adapter.features.shaderStorageImageExtendedFormats)
+        {
+            return Failure{"supported.shaderStorageImageExtendedFormats"};
+        }
+
+        // Graphics 和 Compute 隐含基本传输操作, 无需另选传输族或强求独立 TRANSFER 位.
+        constexpr VkQueueFlags required = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+        const auto &window = adapter.window;
+        for (std::uint32_t i = 0; i < adapter.families.size(); ++i)
+        {
+            const auto &family = adapter.families[i];
+            if (family.queueCount && (family.queueFlags & required) == required &&
+                (!needs.window || (i < window.presentation.size() && window.presentation[i])))
+            {
+                return DeviceRequest{
+                    .physical = adapter.physical,
+                    .surface = needs.window ? window.surface : nullptr,
+                    .family = i,
+                    .timelineSemaphore = true,
+                    .dynamicRendering = true,
+                    .synchronization2 = true,
+                    .multiDrawIndirect = true,
+                    .drawIndirectFirstInstance = true,
+                    .independentBlend = true,
+                    .extendedStorageFormats = needs.extendedStorageFormats};
+            }
+        }
+        return Failure{needs.window ? "queue.graphicsComputePresent" : "queue.graphicsCompute"};
+    }
+
+    /// @brief 宿主传回的请求是独立值. 按本次需求重算选择, 再核对身份, 队列族及请求位.
+    static Issue CheckRequest(const Adapter &adapter, Requirements needs, const DeviceRequest &request)
+    {
+        const auto plan = PlanDevice(adapter, needs);
+        if (auto *error = std::get_if<Failure>(&plan))
+        {
+            return *error;
+        }
+        const auto &expected = std::get<DeviceRequest>(plan);
+        if (request.physical != expected.physical || request.surface != expected.surface ||
+            request.family != expected.family)
+        {
+            return Failure{"request.deviceSurfaceQueue"};
+        }
+        if (!request.timelineSemaphore)
+        {
+            return Failure{"request.timelineSemaphore"};
+        }
+        if (!request.dynamicRendering)
+        {
+            return Failure{"request.dynamicRendering"};
+        }
+        if (!request.synchronization2)
+        {
+            return Failure{"request.synchronization2"};
+        }
+        if (!request.multiDrawIndirect)
+        {
+            return Failure{"request.multiDrawIndirect"};
+        }
+        if (!request.drawIndirectFirstInstance)
+        {
+            return Failure{"request.drawIndirectFirstInstance"};
+        }
+        if (!request.independentBlend)
+        {
+            return Failure{"request.independentBlend"};
+        }
+        if (request.extendedStorageFormats != expected.extendedStorageFormats)
+        {
+            return Failure{"request.shaderStorageImageExtendedFormats"};
+        }
+        return {};
+    }
+
+    /// @brief 只解析当前设备的入口, 全部到齐后才取队列. 出错时由调用方用实例级入口回滚.
+    static Issue BindDevice(const Adapter &adapter, CreatedDevice &created)
+    {
+        Issue missing;
+        const auto load = ResolveWith(adapter.getDeviceProcAddr, created.device, missing);
+        PFN_vkGetDeviceQueue getQueue{};
+        load(getQueue, "vkGetDeviceQueue");
+        load(created.destroyDevice, "vkDestroyDevice");
+        load(created.submit, "vkQueueSubmit");
+        load(created.wait, "vkWaitSemaphores");
+        load(created.counter, "vkGetSemaphoreCounterValue");
+        load(created.createSemaphore, "vkCreateSemaphore");
+        load(created.destroySemaphore, "vkDestroySemaphore");
+        load(created.beginRendering, "vkCmdBeginRendering");
+        load(created.endRendering, "vkCmdEndRendering");
+        load(created.barrier, "vkCmdPipelineBarrier2");
+        load(created.drawIndexedIndirect, "vkCmdDrawIndexedIndirect");
+        if (missing)
+        {
+            return missing;
+        }
+        if (created.enabled.surface)
+        {
+            // 仅证实窗口扩展分发. 实际交换链和取得协议由宿主另行管理.
+            for (const auto *name : {"vkCreateSwapchainKHR", "vkDestroySwapchainKHR", "vkGetSwapchainImagesKHR",
+                                     "vkAcquireNextImageKHR", "vkQueuePresentKHR"})
+            {
+                if (!adapter.getDeviceProcAddr(created.device, name))
+                {
+                    return Failure{name};
+                }
+            }
+        }
+        // 创建时仅向该族请求一条队列, family 即使非零, 族内下标仍为 0.
+        getQueue(created.device, created.enabled.family, 0, &created.queue);
+        if (!created.queue)
+        {
+            return Failure{"vkGetDeviceQueue"};
+        }
+        return {};
+    }
+
+    Result<CreatedDevice> CreateProfileDevice(const Adapter &adapter, Requirements needs,
+                                              const DeviceRequest &request)
+    {
+        if (auto error = CheckRequest(adapter, needs, request))
+        {
+            return *error;
+        }
+        // 功能链全部从零开始, 不能把驱动返回的支持链直接传给 vkCreateDevice.
+        VkPhysicalDeviceVulkan13Features core13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+        core13.dynamicRendering = request.dynamicRendering;
+        core13.synchronization2 = request.synchronization2;
+        VkPhysicalDeviceVulkan12Features core12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &core13};
+        core12.timelineSemaphore = request.timelineSemaphore;
+        VkPhysicalDeviceFeatures core{};
+        core.multiDrawIndirect = request.multiDrawIndirect;
+        core.drawIndirectFirstInstance = request.drawIndirectFirstInstance;
+        core.independentBlend = request.independentBlend;
+        core.shaderStorageImageExtendedFormats = request.extendedStorageFormats;
+        const float priority = 1.0f;
+        VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+        queue.queueFamilyIndex = request.family;
+        queue.queueCount = 1;
+        queue.pQueuePriorities = &priority;
+
+        // 创建结构借用栈上的优先级, 扩展名数组和功能链. 结果只保存对应的值请求.
+        const char *swapchain = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+        VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &core12};
+        info.queueCreateInfoCount = 1;
+        info.pQueueCreateInfos = &queue;
+        info.pEnabledFeatures = &core;
+        if (request.surface)
+        {
+            info.enabledExtensionCount = 1;
+            info.ppEnabledExtensionNames = &swapchain;
+        }
+        CreatedDevice created{request};
+        const auto status = adapter.createDevice(request.physical, &info, nullptr, &created.device);
+        if (status != VK_SUCCESS)
+        {
+            return Failure{"vkCreateDevice", status};
+        }
+        if (auto error = BindDevice(adapter, created))
+        {
+            // 设备级销毁入口本身也可能缺失. 此时尚无提交和子对象, 可直接使用预先取得的回滚入口.
+            adapter.destroyDevice(created.device, nullptr);
+            return *error;
+        }
+        return created;
+    }
+}

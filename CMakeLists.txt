@@ -14,9 +14,10 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 # 先定义固定第三方源码的 target, 供第一方模块按需链接.
 add_subdirectory(ThirdParty)
 
-# 通用 RHI 与原生 GL 分开. 单独消费通用 RHI 时只需进入 RHI 目录.
+# 通用 RHI 不配置原生依赖. 各后端分别声明其消费边界.
 add_subdirectory(RHI)
 add_subdirectory(RHI/OpenGL)
+add_subdirectory(RHI/Vulkan)
 # Engine 提供 Core 与 Shader. Platform 先建立宿主合同, Editor 再消费其窗口和输入值.
 add_subdirectory(Engine)
 add_subdirectory(Platform)

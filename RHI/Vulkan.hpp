@@ -1,0 +1,193 @@
+#pragma once
+
+/// @file
+/// @brief 单队列 Vulkan 设备准入. 宿主先取得 Loader, 再对实例中的每台物理设备分别建立 Adapter.
+/// 按实际消费者核对资源与布局, 用同一候选的请求创建逻辑设备. 原生对象的最终释放由宿主负责.
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <variant>
+#include <vector>
+
+#include <vulkan/vulkan_core.h>
+
+#include "RHI.hpp"
+
+namespace Physara::RHI::Vulkan
+{
+    /// @brief operation 指向静态诊断名. result 为 VK_SUCCESS 时仍可能缺入口, 缺功能或超限.
+    /// @note 限额诊断按 operation 解释为数量, 位掩码或对齐要求与实际偏移. 候选和角色由调用方关联.
+    struct Failure
+    {
+        const char *operation;
+        VkResult result = VK_SUCCESS;
+        std::uint64_t required = 0;
+        std::uint64_t available = 0;
+        ShaderType stage = ShaderType::None; ///< None 用于跨阶段合计或与阶段无关的检查.
+    };
+
+    /// @brief 产出值的操作只交付成功值或失败原因之一. 纯检查用空 Issue 表示通过.
+    template<class T>
+    using Result = std::variant<T, Failure>;
+    using Issue = std::optional<Failure>;
+
+    /// @brief 全局入口与加载环境的 API 版本. 复制 Loader 不延长动态库或扩展名的寿命.
+    struct Loader
+    {
+        PFN_vkGetInstanceProcAddr resolve;
+        PFN_vkCreateInstance createInstance;
+        std::uint32_t version;
+        std::span<const char *const> surfaceExtensions{}; ///< 宿主要求的实例扩展, 随 loader 一并借用.
+    };
+
+    /// @brief 从宿主提供的全局入口核对 1.3 核心路径. 缺入口, 版本过低或查询出错时返回 Failure.
+    /// @note 成功时 surfaceExtensions 为空. 窗口宿主另行提供平台所需的完整实例扩展列表.
+    [[nodiscard]] Result<Loader> InspectLoader(PFN_vkGetInstanceProcAddr resolve);
+
+    /// @brief 映射已接入的 RHI 格式. 缺少映射时返回 VK_FORMAT_UNDEFINED, 映射本身不证明支持.
+    [[nodiscard]] VkFormat ConvertFormat(Format format) noexcept;
+
+    /// @brief 单个候选对给定 surface 的查询结果. 空句柄表示未查询, 失败时不能消费部分填充的表.
+    /// @note surface 由宿主持有. 更换 surface 后须重新查询, 本快照也不跟踪窗口尺寸变化.
+    struct SurfaceInfo
+    {
+        VkSurfaceKHR surface{};
+        Issue failure;
+        VkSurfaceCapabilitiesKHR capabilities{};
+        std::vector<VkSurfaceFormatKHR> formats;
+        std::vector<VkPresentModeKHR> modes;
+        std::vector<VkBool32> presentation; ///< 与本设备的队列族一一对应.
+    };
+
+    /// @brief 同一实例内一台物理设备的查询快照. 查询得到的功能只表示物理支持.
+    /// @note 按只读值使用. 属性和列表自有存储, 查询链已断开, 分发入口和句柄仍借用自原生环境.
+    /// 所有接收 Adapter 的操作都依赖同一份有效快照, 不可拼接不同设备的属性或入口.
+    struct Adapter
+    {
+        VkPhysicalDevice physical{};
+        VkPhysicalDeviceProperties properties{};
+        VkPhysicalDeviceIDProperties identity{};
+        VkPhysicalDeviceDriverProperties driver{};
+        VkPhysicalDeviceFeatures features{};
+        VkPhysicalDeviceVulkan12Features features12{};
+        VkPhysicalDeviceVulkan13Features features13{};
+        VkPhysicalDeviceMemoryProperties memory{};
+        std::vector<VkExtensionProperties> extensions;
+        std::vector<VkQueueFamilyProperties> families;
+        SurfaceInfo window;
+        PFN_vkGetPhysicalDeviceFormatProperties2 formatProperties{};
+        PFN_vkGetPhysicalDeviceImageFormatProperties2 imageProperties{};
+        PFN_vkCreateDevice createDevice{};
+        PFN_vkDestroyDevice destroyDevice{};
+        PFN_vkGetDeviceProcAddr getDeviceProcAddr{};
+    };
+
+    /// @brief 读取一台设备. 实例或设备查询失败返回 Failure, 仅窗口查询失败时保留设备侧快照.
+    /// @pre 使用通过 InspectLoader 的入口和创建 instance 时的真实参数. physical 和非空 surface 均来自该实例.
+    /// @note creation 及其指向的数据只在调用期间读取. 需要窗口时另查 window.failure 和呈现条件.
+    [[nodiscard]] Result<Adapter> InspectAdapter(const Loader &loader, VkInstance instance,
+        const VkInstanceCreateInfo &creation, VkPhysicalDevice physical, VkSurfaceKHR surface = nullptr);
+
+    /// @brief 核对窗口快照, 交换链扩展, 色彩组合, 用途和呈现模式列表. 未查询与原生失败分别返回.
+    /// @note 同族呈现由 PlanDevice 检查. 宿主另对照 surface 范围选择尺寸, 用 InspectImage 核对图像及混合.
+    [[nodiscard]] Issue CheckWindow(const Adapter &adapter);
+
+    /// @brief 从当前消费者提取的附加条件. 计划和创建时传入同一组需求.
+    struct Requirements
+    {
+        bool window = false; ///< 要求核对当前 surface, 选择可呈现的族并请求交换链扩展.
+        bool extendedStorageFormats = false; ///< 由待用 Shader 的 StorageImageExtendedFormats 能力决定.
+    };
+
+    /// @brief 保存候选身份和拟启用项. 不借用创建结构或查询链, 也不接管 physical 和 surface.
+    struct DeviceRequest
+    {
+        VkPhysicalDevice physical{};
+        VkSurfaceKHR surface{}; ///< 空句柄表示仅请求设备侧能力.
+        std::uint32_t family{}; ///< 队列族索引, 族内固定只请求下标 0.
+        bool timelineSemaphore{};
+        bool dynamicRendering{};
+        bool synchronization2{};
+        bool multiDrawIndirect{};
+        bool drawIndirectFirstInstance{};
+        bool independentBlend{}; ///< 透明合成时 HDR 颜色混合, TAA 整数标记单独写入.
+        bool extendedStorageFormats{};
+    };
+
+    /// @brief 检查功能和同族队列, 选择首个满足需求的族. 缺项时只返回拒因, 不创建原生对象.
+    /// @note 设备侧请求可忽略窗口失败. 计划成功仍需按实际用途另查图像, 布局和绘制规模.
+    [[nodiscard]] Result<DeviceRequest> PlanDevice(const Adapter &adapter, Requirements needs);
+
+    /// @brief 成功创建后将一个逻辑设备交给宿主. enabled 只描述该次请求, queue 由设备持有.
+    /// @note 这是原生句柄和入口的值记录. 复制不增加所有权, 析构也不销毁设备.
+    /// 宿主须先收拢在途工作并释放子对象, 在实例仍有效时调用一次 destroyDevice(device, nullptr).
+    struct CreatedDevice
+    {
+        DeviceRequest enabled;
+        VkDevice device{};
+        VkQueue queue{};
+        PFN_vkDestroyDevice destroyDevice{};
+        PFN_vkQueueSubmit submit{};
+        PFN_vkWaitSemaphores wait{};
+        PFN_vkGetSemaphoreCounterValue counter{};
+        PFN_vkCreateSemaphore createSemaphore{};
+        PFN_vkDestroySemaphore destroySemaphore{};
+        PFN_vkCmdBeginRendering beginRendering{};
+        PFN_vkCmdEndRendering endRendering{};
+        PFN_vkCmdPipelineBarrier2 barrier{};
+        PFN_vkCmdDrawIndexedIndirect drawIndexedIndirect{};
+    };
+
+    /// @brief 复核请求后创建单队列设备. 只有设备入口齐全且取得队列才交付 CreatedDevice.
+    /// @pre request 来自本次候选的计划. 借用的实例及所选 surface 在创建期间保持有效.
+    /// @return 请求不匹配或原生操作失败时返回首因. 已成功创建的设备在后续检查失败时由本函数销毁.
+    [[nodiscard]] Result<CreatedDevice> CreateProfileDevice(const Adapter &adapter, Requirements needs,
+                                                           const DeviceRequest &request);
+
+    /// @brief 一张图像的完整创建用途. 固定最优平铺和同格式视图, width 和 height 是基础级像素数.
+    /// @note 数组按实际层数填写, 单 cube 为六面. 多样本只查询资源条件, 须指定对应的 MS 维度.
+    struct ImageUse
+    {
+        Format format;
+        VkImageUsageFlags usage;
+        std::uint32_t width;
+        std::uint32_t height;
+        TextureDimension dimension = TextureDimension::Texture2D;
+        std::uint32_t layers = 1;
+        std::uint32_t mips = 1; ///< 包含基础级的级数.
+        std::uint32_t samples = 1; ///< 一个样本数, 不接受多个样本位的并集.
+        bool blend = false; ///< 颜色附件需要混合.
+        bool linear = false; ///< 单样本 Shader 读取需要线性过滤, 只按 texel 读取时不要求.
+        bool filteredBlit = false; ///< 同格式单样本颜色图像做线性 blit, 需要传输源和目的两种用途.
+        bool atomic = false; ///< 存储图像另需格式的原子操作位.
+    };
+
+    /// @brief 核对描述, 格式特性和组合创建上限. 任一步失败只返回对应原因.
+    /// @return 成功值为驱动对该组合报告的原始上限. 样本掩码还须受具体用途约束, 每种请求分别检查.
+    /// @note 不分配图像, 也不查询 surface 或承诺 Shader 已启用所需功能.
+    [[nodiscard]] Result<VkImageFormatProperties> InspectImage(const Adapter &adapter, const ImageUse &use);
+
+    /// @brief 对同一管线的普通显式集合检查最高 set 位置, 各阶段可见量及全布局合计.
+    /// @param layouts 已按角色裁剪的布局, 可保留集合空洞. 按集合可见性统计全部描述符.
+    /// @param colorAttachments 同时使用的颜色附件数, 另计入片元资源. 计算管线传 0.
+    /// @note 包消费者另按活动 IR 核对存储资源与片元输出的合计限制.
+    [[nodiscard]] Issue CheckLayout(const VkPhysicalDeviceLimits &limits, std::span<const BindingLayoutDesc> layouts,
+                                    std::uint32_t colorAttachments);
+
+    /// @brief 按常量或结构化缓冲的类别检查容量, 偏移对齐和一次绑定的最大范围. 单位均为字节.
+    /// @pre range 是已解析的实际绑定区间. 结构化元素的步长约束由持有资源描述的调用方核对.
+    [[nodiscard]] Issue CheckBuffer(const VkPhysicalDeviceLimits &limits, ResourceType type,
+                                    std::uint64_t capacity, BufferRange range);
+
+    /// @brief 检查顶点与实例流的格式和输入限额. 每项描述对应一个属性位置.
+    /// @param indirectCount 一次间接调用中的命令条数, 与单条命令的实例数分开计量.
+    /// @note 这里只检查设备上限. 间接绘制功能由 PlanDevice 核对, 具体索引和缓冲范围由绘制方核对.
+    [[nodiscard]] Issue CheckDraw(const Adapter &adapter, std::span<const VertexAttributeDesc> attributes,
+                                  std::uint32_t indirectCount);
+
+    /// @brief 按编译期 local size 和实际组数检查三个轴及每组调用总量. 本路径要求各轴非零.
+    [[nodiscard]] Issue CheckDispatch(const VkPhysicalDeviceLimits &limits,
+                                      std::array<std::uint32_t, 3> local, std::array<std::uint32_t, 3> groups);
+}
