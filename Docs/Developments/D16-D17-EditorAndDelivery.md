@@ -176,12 +176,14 @@
 
 **职责位置：** CMake targets、Runtime、Assets/Shaders、Docs。**前置：** [D17-T01](#d17-t01)、[D17-T04](#d17-t04)。**架构依据：** [1.1](../Architecture.md#build)、[1.4](../Architecture.md#runtime)、[12.3](../Architecture.md#project-docs)。
 
-- [ ] 实现当前支持环境的部署/安装布局，随包提供正确 Shader 包、启动资源、依赖运行库与许可信息。
-- [ ] 从干净目录验证 Debug/Release 构建和无源码工作区的启动，正常入口始终启动带编辑器的渲染器。
-- [ ] 核对源码/缓存/资源路径、错误提示与已支持配置，补必要运行说明，归档已完成 OpenSpec changes。
+- [x] 实现当前支持环境的部署/安装布局，随包提供正确 Shader 包、启动资源、依赖运行库与许可信息。
+- [x] 从干净目录验证 Debug/Release 构建和无源码工作区的启动，正常入口始终启动带编辑器的渲染器。
+- [x] 核对源码/缓存/资源路径、错误提示与已支持配置，补必要运行说明，归档已完成 OpenSpec changes。
 
 **完成条件：** 用户无需作者机器路径或旧 build 缓存即可启动已声明产品；基线可提交最终验收。
 
-**状态** 2026-12-12 前置已满足，当前工作包，待提案。
+**状态** 2026-12-12 已验收、同步及归档。 [最终验证与支持范围](../../openspec/changes/archive/2026-12-12-deliver-rebuildable-opengl-runtime/tasks.md#a-final-verify) · [归档记录](../../openspec/changes/archive/2026-12-12-deliver-rebuildable-opengl-runtime/tasks.md#archive-closeout)
 
-**D17 阶段出口：** 全部基线工作包与声明能力验证通过；可重建、可启动、可编辑、可保存，三路径/AA/目标 glTF profile 与真实支持范围一致。
+<a id="d17-exit"></a>
+
+**D17 阶段出口与 M4** 2026-12-12 通过。D00 至 D17 的 100 个基线工作包已验收。OpenGL 产品可重建、搬移、启动、编辑和保存。三条受光路径、单样本 AA、目标静态 glTF/GLB、设备范围及限制见[阶段验收记录](../../openspec/changes/archive/2026-12-12-deliver-rebuildable-opengl-runtime/tasks.md#m4-exit)。[D18](D18-D19-Extensions.md#dev-d18) 按需选定，[D19](D18-D19-Extensions.md#dev-d19) 可直接接续。

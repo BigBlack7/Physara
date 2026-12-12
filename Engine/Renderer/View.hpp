@@ -393,13 +393,14 @@ namespace Physara::Renderer
     };
 
     /// @brief 当前路径选择和准备结果. 有效值只来自该 Scene 正常接受的受光计划.
+    /// 槽忙时 Settings().reason 描述本轮等待, 本结构仍可解释同一请求上次实际准备遇到的问题.
     struct OpaquePathSettings
     {
         OpaquePath requested;
         std::optional<OpaquePath> effective;
         ViewSettingReason reason;
-        bool preparationReported; ///< 当前准备轮次已报告普通受光结果, 不含初始原因.
-        const Core::BoundedText *detail; ///< 借用至下次 View 请求或准备状态更新.
+        bool preparationReported; ///< 当前请求仍有可用的普通受光准备报告, 不含初始原因.
+        const Core::BoundedText *detail; ///< 仅在报告带有正文时可用. 借用至下次 View 请求或准备状态更新.
 
         [[nodiscard]] bool HasPreparationIssue() const noexcept
         {
@@ -768,6 +769,19 @@ namespace Physara::Renderer
         bool hasReactiveMask{}; ///< 实际透明贡献由本轮附属整数颜色版本解释.
     };
 
+    /// @brief 各可选效果实际拒绝的程序和首因. 仅失败时保有正文, 由同一视图的帧槽和接受结果共享.
+    /// 程序等待或非程序原因的旁路留空, 具体状态由对应效果的回执给出.
+    struct EffectShaderFailures
+    {
+        using Detail = std::shared_ptr<const Core::BoundedText>;
+        Detail ambientOcclusion, contactShadows, reflections, heightFog, depthOfField, bloom;
+
+        [[nodiscard]] bool Any() const noexcept
+        {
+            return ambientOcclusion || contactShadows || reflections || heightFog || depthOfField || bloom;
+        }
+    };
+
     /// @brief 一代场景预览的身份, 相机与模式. 候选携带准备值, View 接受后才成为已渲染记录.
     struct RenderedScene
     {
@@ -798,6 +812,7 @@ namespace Physara::Renderer
         std::optional<TaaReceipt> taa; ///< 仅在同笔 TAA 颜色与历史对发布后有值.
         DepthOfFieldState depthOfField = DepthOfFieldState::Off; ///< 随实际显示色确认, 不参与时域历史.
         BloomReceipt bloom; ///< 由本路显示实际消费的镜头 HDR 确认.
+        EffectShaderFailures shaderFailures; ///< 仅说明本次颜色因程序不可用而旁路的效果.
     };
 
     /// @brief 最近正常物理结果的雾状态与其成功票据, 独立于当前画面和请求.
@@ -1128,6 +1143,10 @@ namespace Physara::Renderer
         /// 实体相机还须核对 Scene 相机代. 替代路径成功提交后可返回其画面, 路径原因由 OpaqueSettings 提供.
         /// @note 借用止于下一次成功 Publish 或 View 销毁.
         [[nodiscard]] const RenderedScene *CurrentScenePreview(const Scene::Scene &scene) const noexcept;
+        /// @brief 查询最近接受颜色中仍匹配场景与请求的效果失败. 等槽或布局暂停不改变已接受的原因.
+        /// 新颜色一旦被接受就取代原记录, 不跨诊断图或测试图查找更早的受光颜色.
+        /// @return 无匹配失败时为空. 借用止于下次成功发布或 View 销毁, 不表示本轮画面已就绪.
+        [[nodiscard]] const EffectShaderFailures *EffectFailures(const Scene::Scene &scene) const noexcept;
         /// @brief 最近确认并可供 UI 采样的颜色是否为视口测试图.
         [[nodiscard]] bool HasAcceptedTestPattern() const noexcept { return m_Accepted && !m_Accepted->scene; }
 
@@ -1136,6 +1155,7 @@ namespace Physara::Renderer
         [[nodiscard]] std::optional<Core::BoundedText> RequestRenderScale(ViewId view, float scale) noexcept;
 
         /// @brief 没有可提交的帧时记录视口等待原因, 供面板读取历史颜色及本轮状态.
+        /// SlotPending 保留现有路径准备报告. 其它等待使报告失效, 均不推进已接受的颜色代.
         void Defer(ViewSettingReason reason) noexcept;
 
         /// @brief 在场景提取前核对请求、渲染栅格和显式离屏显示范围.
@@ -1163,8 +1183,12 @@ namespace Physara::Renderer
                            OpaqueProduction production = {}, RenderedLayerDraws layerDraws = {},
                            const PreparedShadowHistory &shadowHistory = {});
         /// @brief 组图后绑定实际采用的屏幕效果及程序摘要, 重试可分别为各效果选择中性输入.
+        /// @pre candidate 是该 View 的新场景候选, 不能用保留色更新回执.
+        /// @param failures 本路工作色的全部可选效果诊断. 复制不可变正文的持有权, 不借用图或帧槽.
+        /// 屏幕效果按本次图的旁路原因筛选, 雾和镜头状态由调用方在发布前按同一出口确认.
         void SetPreparedScreenEffects(PreparedViewOutput &candidate, AmbientOcclusionReceipt ao,
-            ContactShadowReceipt contact, const OpaqueProduction *production = nullptr, ReflectionReceipt reflection = {}) const noexcept;
+            ContactShadowReceipt contact, const OpaqueProduction *production = nullptr, ReflectionReceipt reflection = {},
+            const EffectShaderFailures &failures = {}) const noexcept;
         /// @brief 记录与实际图颜色相符的雾状态, 仍由 Publish 核对并确认该候选.
         /// @pre candidate 持有本 View 的新场景输出. Analytic 须提供已核对存活的雾生产身份.
         void SetPreparedHeightFog(PreparedViewOutput &candidate, HeightFogState state,
@@ -1195,6 +1219,8 @@ namespace Physara::Renderer
     private:
         friend class ViewWork;
         View(ViewId id, std::uint32_t maxTextureSize) noexcept;
+        /// @brief 仅核对已接受记录的输入身份. 当前画面是否就绪由调用方另行判断.
+        [[nodiscard]] const RenderedScene *MatchingScenePreview(const Scene::Scene &scene) const noexcept;
         void ApplyRenderScale(float scale) noexcept;
         void OpaquePathChanged() noexcept;
         [[nodiscard]] std::optional<Core::BoundedText> SetShadowDiagnostic(ViewId view,

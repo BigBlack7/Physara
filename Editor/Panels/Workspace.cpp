@@ -17,6 +17,7 @@
 /// @file
 /// @brief 在主窗口绘制停靠面板, 收集手势, 菜单及快捷键动作.
 /// 编辑意图交给 EditorSession, 标题和 VSync 请求随本轮结果交给 Runtime.
+/// 菜单读取布局前的准备结果和已接受回执. 同轮视口的实际颜色由后续 UI 合成确定.
 
 namespace Physara::Editor::Detail
 {
@@ -89,13 +90,13 @@ namespace Physara::Editor::Detail
         case InvalidImageRect: return "Failed - camera image does not fit the viewport";
         case InvalidSampling: return "Failed - invalid camera sampling profile";
         case ScenePreparationFailed: return "Failed - scene preparation";
-        case ScenePipelineUnavailable: return "Failed - Forward pipeline unavailable";
+        case ScenePipelineUnavailable: return "Failed - scene pipeline unavailable";
         case ShaderPending: return "Pending - preparing Shader pipelines";
         case SceneResidencyPending: return "Pending - waiting for scene residency";
         case SceneResidencyLimit: return "Failed - scene residency budget";
-        case SceneAttachmentLimit: return "Failed - Forward attachment limit";
+        case SceneAttachmentLimit: return "Failed - scene attachment limit";
         case SceneUnsupported: return "Failed - unsupported scene geometry";
-        case SceneUploadLimit: return "Failed - Forward upload limit";
+        case SceneUploadLimit: return "Failed - scene upload limit";
         case SceneLightTableRejected: return "Failed - visible light table rejected";
         case EnvironmentPending: return "Pending - preparing HDR environment or DFG";
         case EnvironmentRejected: return "Failed - HDR environment unavailable";
@@ -172,7 +173,7 @@ namespace Physara::Editor::Detail
         return filter == Renderer::ShadowFilter::Hard ? "Hard" : "PCF 3x3";
     }
 
-    // 界面按普通颜色票据区分历史建立和真实追踪. 当前诊断画面的原因可以独立于此前结果.
+    /// @brief 解释一笔反射回执. 建立历史的颜色还没有执行追踪, 容量不足时显示对应的资源限制.
     static const char *ReflectionStatus(const Renderer::ReflectionReceipt &receipt) noexcept
     {
         using enum Renderer::ReflectionState;
@@ -192,8 +193,8 @@ namespace Physara::Editor::Detail
         return "Unavailable";
     }
 
-    // 控件只发出编辑意图. 匹配的场景画面给出实际工作, 等待原因和测试图状态由 View 提供.
-    // 最近普通回执按场景匹配, 诊断画面仍可查询先前受光提交的票据.
+    /// @brief 收集反射档位意图, 分开显示当前画面状态和同场景最近接受的受光票据.
+    /// 诊断画面可以替换当前颜色, 但不更新反射所用的历史来源.
     static void DrawReflections(const Renderer::View &view, const Scene::Scene *scene, bool allowEdits,
                                 WorkspaceFrame &frame)
     {
@@ -598,6 +599,7 @@ namespace Physara::Editor::Detail
         {
             ImGui::TextUnformatted("Opaque path applies to the regular lighting previews.");
         }
+        // 原策略可以用最新输入继续出图. 请求的准备原因与上面的有效路径分别更新.
         if (status.HasPreparationIssue())
         {
             ImGui::TextUnformatted(ViewStatus(status.reason));
@@ -788,6 +790,11 @@ namespace Physara::Editor::Detail
             else
             {
                 ImGui::TextWrapped("%s: %s (ticket %llu)", label, reasons[std::size_t(bloom.state)], ticket);
+                if (const auto *failures = view.EffectFailures(*scene); failures && failures->bloom)
+                {
+                    const auto detail = failures->bloom->View();
+                    ImGui::TextWrapped("%.*s", static_cast<int>(detail.size()), detail.data());
+                }
             }
         }
         else if (!diagnostic)
@@ -835,7 +842,8 @@ namespace Physara::Editor::Detail
         }
     }
 
-    // 用 View 的请求比例初始化控件, 由 ImGui 的交互状态产生下一轮比例意图.
+    /// @brief 将连续缩放交给会话合并为一次手势, 离散修改直接生成编辑意图.
+    /// 滑块展示请求值, 下方尺寸取自最近接受的画布, 两者可能处在不同的布局代.
     static void DrawViewSettings(const Renderer::ViewSettings &view, bool allowEdits, WorkspaceFrame &frame)
     {
         constexpr char scaleLabel[] = "Render scale";
@@ -903,7 +911,7 @@ namespace Physara::Editor::Detail
         ImGui::TextUnformatted(ViewStatus(view.reason));
     }
 
-    // 标题正文仍以原始 UTF-8 编辑和提交. 缺字及控制码用可区分的码点显示, 反斜杠转义.
+    /// @brief 为缺字和控制码生成可核对的预览, 转义原有反斜杠. 编辑及提交仍使用原始 UTF-8.
     static std::string DisplayWindowTitle(std::string_view title)
     {
         std::string display;
@@ -1237,8 +1245,8 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 封存诊断画布和已接受的历史回执. 当帧图像的比例及占位由 UI 准备决定.
-    // 保留会话选择和最近回执. 这里只预留画布, 实际裁剪, 资源资格和当前图像由后续 UI 准备确定.
+    /// @brief 按通道及子资源展示匹配的历史回执, 为当前预览预留画布.
+    /// 本轮能否采样和如何适配画布由 UI 准备决定. 只有实际接受后才会更新历史回执.
     void Workspace::DrawSurfacePreview(const WorkspaceState &state, WorkspaceFrame &frame)
     {
         if (!m_SurfaceVisible || !state.surfacePreviewToken.IsValid())
@@ -1340,7 +1348,7 @@ namespace Physara::Editor::Detail
         ImGui::End();
     }
 
-    // 布局和诊断只读. 封存后由会话应用字段、文件和视口意图.
+    // 先用同一份快照绘制菜单和各面板. Workspace 可立即调整面板显隐, 领域变更留到 UI 封存后.
     WorkspaceFrame Workspace::Draw(const WorkspaceState &state, const Viewport &viewport,
                                    const Platform::WindowState &window)
     {
@@ -1356,7 +1364,13 @@ namespace Physara::Editor::Detail
                 m_Documents.DrawStatus(*state.document, state.model, state.fileError, state.allowActions, frame);
             }
             const bool degraded = acceptedPreview && acceptedPreview->degradation.has_value();
-            if ((frameDiagnostic || degraded) && ImGui::BeginMenu("Frame status"))
+            // 默认停靠时, 切到 View Settings 会隐藏视口. 菜单允许在视口仍可见时查看准备报告.
+            // detail 借自 View, 仅在这次布局内读取. 准备报告标记清除后, 旧正文不能单独证明本轮失败.
+            const auto path = state.view && state.scene ? state.view->OpaqueSettings(state.scene->Id()) :
+                Renderer::OpaquePathSettings{};
+            const bool pathIssue = path.HasPreparationIssue() && path.detail;
+            const auto *effects = state.view && state.scene ? state.view->EffectFailures(*state.scene) : nullptr;
+            if ((frameDiagnostic || degraded || pathIssue || effects) && ImGui::BeginMenu("Frame status"))
             {
                 // 使用窗口内容范围为正文换行, 不受 Viewport 面板宽度约束. 高度超出时沿菜单滚动.
                 const auto &style = ImGui::GetStyle();
@@ -1366,6 +1380,7 @@ namespace Physara::Editor::Detail
                 ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
                 if (frameDiagnostic)
                 {
+                    // 这份首错由会话保留, 后续正常帧可更新恢复状态. 它与路径请求的准备结果各有来源.
                     const auto recovery = frameDiagnostic->recovery;
                     ImGui::TextUnformatted(recovery == FrameRecovery::Normal ? "Normal rendering recovered" :
                         recovery == FrameRecovery::SafeUi ? "Safe UI - retaining the last accepted output" :
@@ -1378,14 +1393,44 @@ namespace Physara::Editor::Detail
                         ImGui::TextUnformatted(frameDiagnostic->additional->View().data());
                     }
                 }
-                if (degraded)
+                if (pathIssue)
                 {
                     if (frameDiagnostic)
                     {
                         ImGui::Separator();
                     }
+                    ImGui::Text("Requested %s - %s", OpaquePathNames[std::size_t(path.requested)],
+                                ViewStatus(path.reason));
+                    const auto detail = path.detail->View();
+                    ImGui::TextUnformatted(detail.data(), detail.data() + detail.size());
+                }
+                if (effects)
+                {
+                    // 正常颜色可能旁路多个效果. 正文随本路接受结果保留, 不随全局 Shader 准备统计切换.
+                    const auto show = [](const char *name, const Renderer::EffectShaderFailures::Detail &failure)
+                    {
+                        if (failure)
+                        {
+                            ImGui::SeparatorText(name);
+                            const auto detail = failure->View();
+                            ImGui::TextUnformatted(detail.data(), detail.data() + detail.size());
+                        }
+                    };
+                    show("Ambient occlusion", effects->ambientOcclusion);
+                    show("Contact shadows", effects->contactShadows);
+                    show("Reflections", effects->reflections);
+                    show("Height fog", effects->heightFog);
+                    show("Depth of field", effects->depthOfField);
+                    show("Bloom", effects->bloom);
+                }
+                if (degraded)
+                {
+                    if (frameDiagnostic || pathIssue || effects)
+                    {
+                        ImGui::Separator();
+                    }
                     // 通过接受的像素代读取摘要和实际模式. 帧失败诊断仍沿原入口保留.
-                    ImGui::Text("Last accepted Forward preview - %s", ScenePreviewName(*acceptedPreview));
+                    ImGui::Text("Last accepted preview - %s", ScenePreviewName(*acceptedPreview));
                     const auto summary = acceptedPreview->degradation->View();
                     ImGui::TextUnformatted(summary.data(), summary.data() + summary.size());
                 }
@@ -1524,6 +1569,7 @@ namespace Physara::Editor::Detail
                             ImGui::TextUnformatted("Anti-aliasing applies in Physical Lighting.");
                         }
                         DrawColorGrading(*state.view, state.scene, allowEdits, frame);
+                        // 此时视口可能尚未布局. 只预留文字位置, 合成时再按实际采样的颜色填写显示配置.
                         frame.displayStatus = ViewportImage::ReserveDisplayStatus();
                         const auto &rendered = state.view->LastRenderedScene();
                         const auto *lastScene = rendered && state.scene && rendered->scene == state.scene->Id() ?

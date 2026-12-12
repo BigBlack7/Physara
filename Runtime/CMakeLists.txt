@@ -15,7 +15,10 @@ add_executable(Physara Main.cpp Frame.hpp Frame.cpp FrameStatistics.hpp FrameSta
 get_target_property(editorUiPackage PhysaraEditor PHYSARA_UI_PACKAGE)
 get_target_property(editorUiPackageTarget PhysaraEditor PHYSARA_UI_PACKAGE_TARGET)
 add_dependencies(Physara ${editorUiPackageTarget})
+# 构建依赖保证目标先生成包, 安装则消费该目标对应的文件路径. EditorUi 在创建会话时就要读取.
+set(runtimePackages "${editorUiPackage}")
 # 将 Renderer 登记的全部包纳入产品构建. 帧前按实际受光或诊断角色加载对应包.
+# 部分派生角色由 Renderer 在主深度包的同级目录按名查找, 也必须进入清单.
 set(forwardResourcePaths "")
 get_target_property(iorSpecularPrograms PhysaraRenderer PHYSARA_IOR_SPECULAR_PROGRAMS)
 get_target_property(clearcoatPrograms PhysaraRenderer PHYSARA_CLEARCOAT_PROGRAMS)
@@ -38,6 +41,7 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
     get_target_property(${program}Package PhysaraRenderer "PHYSARA_${program}_PACKAGE")
     get_target_property(packageTarget PhysaraRenderer "PHYSARA_${program}_TARGET")
     add_dependencies(Physara ${packageTarget})
+    list(APPEND runtimePackages "${${program}Package}")
     string(APPEND forwardResourcePaths
         "    inline constexpr auto ${program}PackageRelative = \"$<PATH:RELATIVE_PATH,${${program}Package},$<TARGET_FILE_DIR:Physara>>\";\n")
 endforeach()
@@ -69,8 +73,9 @@ foreach(program IN LISTS iridescencePrograms)
 endforeach()
 # 每个构建配置生成自己的私有路径头. Resources.cpp 以 Win32 查询到的 exe 目录为基准拼接.
 # CPU 资产根直接使用该 exe 目录, 不把开发机的项目源目录写入产品.
+set(editorUiRelative "$<PATH:RELATIVE_PATH,${editorUiPackage},$<TARGET_FILE_DIR:Physara>>")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Private/$<CONFIG>/RuntimeResources.hpp"
-    CONTENT "#pragma once\nnamespace Physara::Runtime\n{\n    inline constexpr auto EditorUiPackageRelative = \"$<PATH:RELATIVE_PATH,${editorUiPackage},$<TARGET_FILE_DIR:Physara>>\";\n${forwardResourcePaths}    inline constexpr const char *IorSpecularPackageRelatives[]{\n${iorSpecularResourcePaths}    };\n    inline constexpr const char *ClearcoatPackageRelatives[]{\n${clearcoatResourcePaths}    };\n    inline constexpr const char *SheenPackageRelatives[]{\n${sheenResourcePaths}    };\n    inline constexpr const char *AnisotropyPackageRelatives[]{\n${anisotropyResourcePaths}    };\n    inline constexpr const char *IridescencePackageRelatives[]{\n${iridescenceResourcePaths}    };\n    inline constexpr const char *RefractionPackageRelatives[]{\n${refractionResourcePaths}    };\n}\n")
+    CONTENT "#pragma once\nnamespace Physara::Runtime\n{\n    inline constexpr auto EditorUiPackageRelative = \"${editorUiRelative}\";\n${forwardResourcePaths}    inline constexpr const char *IorSpecularPackageRelatives[]{\n${iorSpecularResourcePaths}    };\n    inline constexpr const char *ClearcoatPackageRelatives[]{\n${clearcoatResourcePaths}    };\n    inline constexpr const char *SheenPackageRelatives[]{\n${sheenResourcePaths}    };\n    inline constexpr const char *AnisotropyPackageRelatives[]{\n${anisotropyResourcePaths}    };\n    inline constexpr const char *IridescencePackageRelatives[]{\n${iridescenceResourcePaths}    };\n    inline constexpr const char *RefractionPackageRelatives[]{\n${refractionResourcePaths}    };\n}\n")
 target_include_directories(Physara PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Private/$<CONFIG>")
 # Runtime 装配开发会话的 Shader 源观察, 编译依赖保持在 Shader 模块中.
 # 截图的 TinyEXR 与 stb 编码仅供 Runtime 使用, PNG 压缩复用固定的 miniz.
@@ -81,3 +86,51 @@ target_compile_definitions(Physara PRIVATE PHYSARA_BUILD_CONFIG="$<CONFIG>" PHYS
 target_compile_features(Physara PRIVATE cxx_std_20)
 set_target_properties(Physara PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(Physara PRIVATE /W4 /WX /utf-8 /permissive-)
+
+# 只为顶层产品安装. 从 bin/<配置> 到 Shaders/<配置> 的相对关系须与生成头一致.
+# 安装不触发构建. 缺少任一正式包会中断复制, 已写入的前缀可能不完整.
+if(PROJECT_IS_TOP_LEVEL)
+    # 配置列表只在生成工程时可知. 此检查不能带生成器表达式, 否则缺失的配置也会跳过检查.
+    string(CONFIGURE [[
+        set(physaraConfigurations "@CMAKE_CONFIGURATION_TYPES@")
+        list(FIND physaraConfigurations "${CMAKE_INSTALL_CONFIG_NAME}" physaraConfigIndex)
+        if(physaraConfigIndex EQUAL -1)
+            message(FATAL_ERROR "Physara configuration '${CMAKE_INSTALL_CONFIG_NAME}' was not generated in this build tree.")
+        endif()
+    ]] checkConfiguration @ONLY)
+    install(CODE "${checkConfiguration}")
+
+    # 所有角色使用同一包目录. 沿用路径头的 UI 相对路径核对深度, 不改开发者的输出位置.
+    install(CODE "
+        if(NOT \"${editorUiRelative}\" STREQUAL \"../../Shaders/$<CONFIG>/EditorUi.pshader\")
+            message(FATAL_ERROR \"Physara $<CONFIG> output directory changes the installed Shader path. Use the default runtime output layout.\")
+        endif()
+    ")
+    set(runtimeDirectory "bin/$<CONFIG>")
+    install(TARGETS Physara RUNTIME DESTINATION "${runtimeDirectory}")
+    install(FILES ${runtimePackages} DESTINATION "Shaders/$<CONFIG>")
+
+    # 仅安装已有随项目分发授权的参考文档及其原始依赖. 用户项目根始终为 exe 目录.
+    set(assets "${PROJECT_SOURCE_DIR}/Assets")
+    install(FILES "${assets}/Scenes/ForwardReference.scene.json" DESTINATION "${runtimeDirectory}/Assets/Scenes")
+    install(FILES "${assets}/Models/ForwardReference/Reference.gltf" "${assets}/Models/ForwardReference/Geometry.bin"
+        DESTINATION "${runtimeDirectory}/Assets/Models/ForwardReference")
+    install(FILES "${assets}/Environments/ForwardReference.exr" DESTINATION "${runtimeDirectory}/Assets/Environments")
+
+    # 运行指南改名后位于前缀根目录. 来源索引中的组件路径相对于 Licenses, 同名许可按原目录隔离.
+    install(FILES "${PROJECT_SOURCE_DIR}/Docs/Runtime.md" DESTINATION "." RENAME "Readme.md")
+    install(FILES "${PROJECT_SOURCE_DIR}/Docs/RuntimeNotices.md" DESTINATION "Licenses")
+    foreach(notice IN ITEMS
+            entt/LICENSE filament-display/LICENSE glad/LICENSE glfw/LICENSE.md glm/copying.txt glslang/LICENSE.txt
+            imgui/LICENSE.txt imguizmo/LICENSE json/LICENSE.MIT nvrhi/LICENSE.txt spdlog/LICENSE
+            spdlog/include/spdlog/fmt/bundled/fmt.license.rst spirv-cross/LICENSE spirv-headers/LICENSE
+            spirv-tools/LICENSE stb/LICENSE tinyexr/LICENSE tinyexr/NOTICE tinyexr/deps/miniz/LICENSE tinygltf/LICENSE)
+        get_filename_component(directory "${notice}" DIRECTORY)
+        install(FILES "${PROJECT_SOURCE_DIR}/ThirdParty/${notice}" DESTINATION "Licenses/${directory}")
+    endforeach()
+    # 这些快照还将多份许可正文单独存放在 LICENSES 下, 随各自的总说明一起交付.
+    foreach(dependency IN ITEMS glad glslang spirv-cross)
+        install(DIRECTORY "${PROJECT_SOURCE_DIR}/ThirdParty/${dependency}/LICENSES"
+            DESTINATION "Licenses/${dependency}" FILES_MATCHING PATTERN "*.txt")
+    endforeach()
+endif()

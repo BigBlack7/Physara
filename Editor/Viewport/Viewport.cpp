@@ -12,11 +12,11 @@
 
 /// @file
 /// @brief 视口以逻辑坐标布局和命中, 以同批窗口事实计算独立的离屏像素请求.
-/// 记录本轮图像位置, 供合成器根据实际解析结果生成可见状态.
+/// 布局时记录画布, 字体和图像索引. UI 准备时根据实际绑定的颜色补画状态, 不回读新的控件请求.
 
 namespace Physara::Editor::Detail
 {
-    // 布局期预备字形和合成期绘制使用同一组原因文字. 旧输出标签只解释来源, 不确认当前 View 请求.
+    /// @brief 将合成器给出的等待或拒绝原因映射到短标签. 原因本身不能说明采样了哪一条受光路径.
     static const char *StatusText(UiFallback reason) noexcept
     {
         switch (reason)
@@ -32,13 +32,13 @@ namespace Physara::Editor::Detail
         case UiFallback::InvalidImageRect: return "Camera image does not fit the viewport";
         case UiFallback::InvalidSampling: return "Invalid camera sampling profile";
         case UiFallback::ScenePreparationFailed: return "Scene preparation failed";
-        case UiFallback::ScenePipelineUnavailable: return "Forward pipeline unavailable";
+        case UiFallback::ScenePipelineUnavailable: return "Scene pipeline unavailable";
         case UiFallback::ShaderPending: return "Preparing Shader pipelines";
         case UiFallback::SceneResidencyPending: return "Waiting for scene residency";
         case UiFallback::SceneResidencyLimit: return "Scene residency budget exceeded";
-        case UiFallback::SceneAttachmentLimit: return "Forward attachment limit exceeded";
+        case UiFallback::SceneAttachmentLimit: return "Scene attachment limit exceeded";
         case UiFallback::SceneUnsupported: return "Unsupported scene geometry";
-        case UiFallback::SceneUploadLimit: return "Forward upload limit exceeded";
+        case UiFallback::SceneUploadLimit: return "Scene upload limit exceeded";
         case UiFallback::SceneLightTableRejected: return "Visible light table rejected";
         case UiFallback::EnvironmentPending: return "Preparing HDR environment or DFG";
         case UiFallback::EnvironmentRejected: return "HDR environment unavailable";
@@ -105,7 +105,15 @@ namespace Physara::Editor::Detail
         return hovered && hovered->ID == window;
     }
 
-    // 在视口图像和原绘制裁剪的交集内生成状态标签, 供合成器紧接图像使用.
+    /// @brief 读取这份颜色实际使用的受光路径名. 材质和阴影诊断返回空指针, 由调用者标明诊断模式.
+    /// 阴影诊断可以保留原受光模式, 因此还要检查级联和局部光选择.
+    static const char *LightingPathName(const Renderer::RenderedScene &scene) noexcept
+    {
+        return Renderer::IsLitPreview(scene.mode) && !scene.directionalCascades && !scene.localShadow ?
+            OpaquePathNames[std::size_t(scene.opaquePath)] : nullptr;
+    }
+
+    // 按合成器的实际选择区分旧图, 当前候选和占位. 当前候选仍须等正常提交后才能更新 View 回执.
     void ViewportImage::DrawStatus(ImDrawList &status, const ImDrawCmd &draw, UiFallback reason,
                                    const Renderer::ViewOutput *output, bool retained) const
     {
@@ -125,7 +133,15 @@ namespace Physara::Editor::Detail
             if (output->scene)
             {
                 // 窄视口先显示降级标识. 完整摘要由接受后的 Frame status 菜单显示.
-                label = Core::BoundedText(output->scene->degradation ? "Degraded - " : "Forward preview - ");
+                if (output->scene->degradation)
+                {
+                    label.Append("Degraded - ");
+                }
+                if (const auto *path = LightingPathName(*output->scene))
+                {
+                    label.Append(path);
+                    label.Append(" preview - ");
+                }
                 label.Append(ScenePreviewName(*output->scene));
             }
             else
@@ -175,6 +191,7 @@ namespace Physara::Editor::Detail
         char line[128];
         if (output)
         {
+            // 旧场景色已有提交票据. 尚待接受的候选与没有场景回执的测试图只能标注 View 输出代.
             const auto *scene = output->scene ? &*output->scene : nullptr;
             if (retained && scene)
             {
@@ -191,9 +208,8 @@ namespace Physara::Editor::Detail
             const bool physical = scene && scene->display.profile == DisplayProfile::AcesSdr;
             if (scene)
             {
-                const char *mode = IsLitPreview(scene->mode) && !scene->directionalCascades && !scene->localShadow ?
-                    OpaquePathNames[std::size_t(scene->opaquePath)] : ScenePreviewName(*scene);
-                std::snprintf(line, sizeof(line), "\n%s / %s / AA %s", mode,
+                const auto *path = LightingPathName(*scene);
+                std::snprintf(line, sizeof(line), "\n%s / %s / AA %s", path ? path : ScenePreviewName(*scene),
                               physical ? "Filament ACES" : "Linear clamp",
                               AaNames[std::size_t(scene->display.antiAliasing)]);
                 label.Append(line);
@@ -243,6 +259,7 @@ namespace Physara::Editor::Detail
 
     Core::BoundedText SurfacePreviewLabel(std::string_view text) noexcept
     {
+        // 诊断路径到准备阶段才确定. 逐码点转义, 避免在封存后向字体图集请求新字形.
         Core::BoundedText label;
         while (!text.empty() && !label.WasTruncated())
         {
@@ -321,7 +338,8 @@ namespace Physara::Editor::Detail
         return result;
     }
 
-    // 两种画布均在封存前取得本轮裁剪与字体, 诊断纹理的顶点由合成器随后选择.
+    /// @brief 在当前 ImGui 窗口借用列表和字体, 记录插入图像或占位项之前的逻辑原点与裁剪.
+    /// 返回值仅供本轮使用. 普通图像随后补首索引, 诊断画布的顶点由合成器生成.
     static ViewportImage CaptureCanvas(ImTextureID token, ImVec2 size)
     {
         const auto min = ImGui::GetCursorScreenPos();
@@ -345,6 +363,7 @@ namespace Physara::Editor::Detail
         ImGui::Image(ImTextureRef(token), size);
         if (image.list->IdxBuffer.Size == first)
         {
+            // 完全裁掉的 Image 不产生索引, 不能把后续控件的首个绘制命令当成视口.
             return {};
         }
         image.firstIndex = static_cast<unsigned>(first);
@@ -365,7 +384,7 @@ namespace Physara::Editor::Detail
         constexpr const char *example = "Previous accepted / ticket 18446744073709551615\n"
             "Directional CSM / Filament ACES / AA None\nRender 16384 x 16384 / Output 16384 x 16384\n"
             "SDR sRGB / 1 sample\nTemperature -0.123456 / Tint -0.123456\n"
-            "Contrast 0.123456 / Saturation 0.123456\nForward attachment limit exceeded";
+            "Contrast 0.123456 / Saturation 0.123456\nScene attachment limit exceeded";
         return Reserve(ImTextureID_Invalid, {width, ImGui::CalcTextSize(example, nullptr, false, width).y});
     }
 }

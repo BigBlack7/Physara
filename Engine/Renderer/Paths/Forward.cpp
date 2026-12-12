@@ -1832,6 +1832,7 @@ namespace Physara::Renderer
         {
             data.lightTable.reset();
         }
+        // 同一帧槽可能服务另一份请求. 整体替换来源, 从空的效果诊断开始收集本路结果.
         data.source = {.view = view.view, .scene = view.scene.scene, .contentRevision = view.scene.contentRevision,
             .mode = mode, .camera = *view.camera, .layout = view.layouts.render, .opaquePath = path};
         data.needs = needs;
@@ -2009,6 +2010,7 @@ namespace Physara::Renderer
         {
             const auto issue = device.CheckSwitchShader(HeightFogPipeline);
             assert(issue);
+            data.source.shaderFailures.heightFog = issue->ShaderRejection();
             data.heightFogControls.reset();
             data.heightFogState = issue->reason == ViewSettingReason::ShaderPending ?
                 HeightFogState::ShaderPending : HeightFogState::ShaderUnavailable;
@@ -2023,8 +2025,8 @@ namespace Physara::Renderer
         data.heightFogState = HeightFogState::Analytic;
     }
 
-    /// @brief 接受同一冻结代的完整镜头链. 未就绪时把准备原因带入正常旁路输出.
-    static DepthOfFieldState FinishDepthOfField(const Detail::ForwardDevice &device) noexcept
+    /// @brief 按景深阶段顺序检查冻结代. 首个缺项决定本轮旁路状态, 硬拒绝同时留存具体程序名和原因.
+    static DepthOfFieldState FinishDepthOfField(const Detail::ForwardDevice &device, EffectShaderFailures &failures)
     {
         using enum DepthOfFieldState;
         const auto &programs = device.activeShaders->programs;
@@ -2035,15 +2037,16 @@ namespace Physara::Renderer
             {
                 const auto issue = device.CheckSwitchShader(key);
                 assert(issue);
+                failures.depthOfField = issue->ShaderRejection();
                 return issue->reason == ViewSettingReason::ShaderPending ? ShaderPending : ShaderUnavailable;
             }
         }
         return Physical;
     }
 
-    /// @brief 同一冻结程序代必须能完成本布局的全部 Bloom 阶段, 否则以具体原因旁路.
+    /// @brief 只检查本布局实际需要的 Bloom 阶段. 首个缺项使整条链旁路, 不把部分层数报告为已应用.
     static BloomReceipt FinishBloom(const Detail::ForwardDevice &device, const PostProcess::BloomPlan &plan,
-                                    BloomQuality quality) noexcept
+                                    BloomQuality quality, EffectShaderFailures &failures)
     {
         for (const auto role : PostProcess::BloomPrograms)
         {
@@ -2052,6 +2055,7 @@ namespace Physara::Renderer
             {
                 const auto issue = device.CheckSwitchShader(key);
                 assert(issue);
+                failures.bloom = issue->ShaderRejection();
                 return {issue->reason == ViewSettingReason::ShaderPending ?
                     BloomState::ShaderPending : BloomState::ShaderUnavailable};
             }
@@ -2091,6 +2095,7 @@ namespace Physara::Renderer
                 }
             }
         }
+        // 先确定雾能否参与, 再计算附件占用. 旁路原因属于当前工作色, 与设备上最后一次失败的角色无关.
         FinishHeightFog(*m_Resources, data, view);
         const bool useFog = data.heightFogControls.has_value();
         if (!data.opaqueResourcesReady)
@@ -2149,7 +2154,8 @@ namespace Physara::Renderer
         }
         if (data.depthOfFieldControls)
         {
-            data.depthOfFieldState = FinishDepthOfField(*m_Resources);
+            // 收尾只能确认程序资格. 每次组图还要按当次存活的屏幕效果核算景深和 Bloom 的容量.
+            data.depthOfFieldState = FinishDepthOfField(*m_Resources, data.source.shaderFailures);
             if (data.depthOfFieldState != DepthOfFieldState::Physical)
             {
                 data.depthOfFieldControls.reset();
@@ -2157,7 +2163,8 @@ namespace Physara::Renderer
         }
         if (data.bloomPlan)
         {
-            data.bloom = FinishBloom(*m_Resources, *data.bloomPlan, view.requestedBloom.quality);
+            data.bloom = FinishBloom(*m_Resources, *data.bloomPlan, view.requestedBloom.quality,
+                                     data.source.shaderFailures);
         }
         if (!data.needs.surfaceOnly)
         {

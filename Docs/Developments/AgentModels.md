@@ -36,10 +36,10 @@ A 在下一阶段入口记录开发档位建议，并简述决定档位的 T 工
 
 | 用途 | 档位 | 模型 | 推理级别 |
 |---|---|---|---|
-| B 独立审查 | X | GPT-6.3 Astra | `xhigh` |
-| B 独立审查 | Y | GPT-6.3 Astra | `high` |
-| B 独立审查 | Z | GPT-6.2 Sol | `max` |
-| A 开发 | M | GPT-6.3 Astra | `high` |
-| A 开发 | N | GPT-6.2 Sol | `max` |
+| B 独立审查 | X | GPT-6.3 Astra | `max` |
+| B 独立审查 | Y | GPT-6.3 Astra | `xhigh` |
+| B 独立审查 | Z | GPT-6.3 Astra | `high` |
+| A 开发 | M | GPT-6.3 Astra | `xhigh` |
+| A 开发 | N | GPT-6.3 Astra | `high` |
 
 维护者根据新模型的能力与使用成本确认后更新本表，后续调度读取当前映射。实际调度记录保留当时使用的配置。

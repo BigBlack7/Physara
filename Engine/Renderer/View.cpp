@@ -426,8 +426,10 @@ namespace Physara::Renderer
             return {RequestedOpaquePath(), {}, ViewSettingReason::LayoutPending, false, nullptr};
         }
         const auto *accepted = FindAcceptedOpaquePlan(scene);
+        // 报告失效和正文存储释放可以发生在不同时间. 只有仍有效的报告才能借出正文.
         return {RequestedOpaquePath(), accepted ? std::optional{accepted->key.path} : std::nullopt,
-                m_OpaqueReason, m_OpaquePreparationReported, m_OpaqueDetail ? &*m_OpaqueDetail : nullptr};
+                m_OpaqueReason, m_OpaquePreparationReported,
+                m_OpaquePreparationReported && m_OpaqueDetail ? &*m_OpaqueDetail : nullptr};
     }
 
     // 生产回执按原 Scene 查询, 独立于活动路径的作用域.
@@ -538,6 +540,7 @@ namespace Physara::Renderer
         }
         // cut 是相机代的一种更新, 因而在相机代能前进时没有独立的回绕风险.
         ++m_CameraCutRevision;
+        m_OpaquePreparationReported = false;
         m_Reason = ViewSettingReason::SubmissionPending;
         return true;
     }
@@ -749,6 +752,8 @@ namespace Physara::Renderer
         if (m_Document != update.m_Value)
         {
             ++m_DocumentRevision;
+            // 即使路径枚举不变, 新画质或相机也可能改变本路需要的程序. 旧准备报告只属于原请求.
+            m_OpaquePreparationReported = false;
             if (update.m_CameraChanged)
             {
                 ++m_CameraRevision;
@@ -789,6 +794,7 @@ namespace Physara::Renderer
     void View::ApplyRenderScale(float scale) noexcept
     {
         ++m_RequestRevision;
+        m_OpaquePreparationReported = false;
         m_Document.renderScale = scale;
         m_Reason = ViewSettingReason::LayoutPending;
     }
@@ -814,10 +820,27 @@ namespace Physara::Renderer
 
     const RenderedScene *View::CurrentScenePreview(const Scene::Scene &scene) const noexcept
     {
+        // 只有视口交付就绪时, 这份回执才可作为当前画面展示.
+        return m_Reason == ViewSettingReason::None ? MatchingScenePreview(scene) : nullptr;
+    }
+
+    const EffectShaderFailures *View::EffectFailures(const Scene::Scene &scene) const noexcept
+    {
+        // 没有失败时不必解析场景相机. 有失败时使用与当前画面相同的身份检查, 允许暂时没有帧槽.
+        const auto *accepted = AcceptedScenePreview();
+        if (!accepted || !accepted->shaderFailures.Any())
+        {
+            return nullptr;
+        }
+        return MatchingScenePreview(scene) ? &accepted->shaderFailures : nullptr;
+    }
+
+    // 文档代覆盖导航位姿和相机选择. 实体相机还会随场景编辑变化, 需核对实体身份及相机代.
+    const RenderedScene *View::MatchingScenePreview(const Scene::Scene &scene) const noexcept
+    {
         const auto *accepted = AcceptedScenePreview();
         const auto revisions = scene.Versions();
-        // 隐藏视口可以保留相同的输入和票据. 只有视口交付就绪时, 这份回执才可作为当前画面展示.
-        if (m_Reason != ViewSettingReason::None || !accepted || accepted->scene != scene.Id() ||
+        if (!accepted || accepted->scene != scene.Id() ||
             accepted->contentRevision != revisions.renderContent ||
             accepted->documentRevision != m_DocumentRevision ||
             accepted->shadowRequestRevision != m_ShadowRequestRevision || accepted->mode != m_Preview ||
@@ -835,11 +858,14 @@ namespace Physara::Renderer
             accepted->camera.sceneCameraRevision == revisions.camera ? accepted : nullptr;
     }
 
-    // 无帧槽或没有布局时, 本轮可报告视口等待. 路径候选会在进入准备后再报告自己的状态.
+    // 槽忙时本轮 UI 不会呈现, 也没有新的路径准备结果. 下次可呈现的菜单仍需解释同一请求的失败.
     void View::Defer(ViewSettingReason reason) noexcept
     {
         m_Reason = reason;
-        m_OpaquePreparationReported = false;
+        if (reason != ViewSettingReason::SlotPending)
+        {
+            m_OpaquePreparationReported = false;
+        }
     }
 
     ViewSettingReason View::CheckViewport(const std::optional<ViewportRequest> &request, ViewportUse use) const noexcept
@@ -1051,13 +1077,28 @@ namespace Physara::Renderer
     }
 
     void View::SetPreparedScreenEffects(PreparedViewOutput &candidate, AmbientOcclusionReceipt ao,
-        ContactShadowReceipt contact, const OpaqueProduction *production, ReflectionReceipt reflection) const noexcept
+        ContactShadowReceipt contact, const OpaqueProduction *production, ReflectionReceipt reflection,
+        const EffectShaderFailures &failures) const noexcept
     {
         assert(candidate.m_Output && candidate.m_Output->scene && !candidate.m_Retained);
         auto &scene = *candidate.m_Output->scene;
         scene.ambientOcclusion = std::move(ao);
         scene.contactShadows = std::move(contact);
         scene.reflections = reflection;
+        scene.shaderFailures = failures;
+        // 图重组可能已将屏幕效果换成容量旁路. 只为最终仍因程序拒绝的效果保留正文.
+        if (scene.ambientOcclusion.reason != AmbientOcclusionReason::ShaderUnavailable)
+        {
+            scene.shaderFailures.ambientOcclusion.reset();
+        }
+        if (scene.contactShadows.reason != ContactShadowReason::ShaderUnavailable)
+        {
+            scene.shaderFailures.contactShadows.reset();
+        }
+        if (scene.reflections.state != ReflectionState::ShaderUnavailable)
+        {
+            scene.shaderFailures.reflections.reset();
+        }
         if (production && candidate.m_OpaquePlan)
         {
             // 组图才决定实际屏幕颜色角色. 材质回执与合成兼容判断共用这一份最终摘要.

@@ -5,9 +5,13 @@
 <a id="dev-d18"></a>
 ## D18 · 按需增加独立高级 profile
 
-**性质：** 可选。**入口：** [D17](D16-D17-EditorAndDelivery.md#dev-d17) 的阶段出口通过。
+**性质：** 可选。**入口：** [D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。各项单独选定，未选项保持关闭。
 
 **阶段目标：** 对架构中明确可选的能力分别实施、验证和启用，保持基础单样本三路径配置稳定。
+
+<a id="d18-development-tier"></a>
+
+**A 开发档位建议 M（GPT-6.3 Astra，high）。** 按完整可选范围评估。T01 需要贯通多样本附件、深度与法线解析、透明及历史兼容性。T03 改变阴影存储和过滤链，T04 还需对照相同画质验证遍历成本。若只选择其中一项，可按实际范围重新评估。 [阶段分级](AgentModels.md#development-tier) · [计划与就绪](../Architecture.md#plan-readiness) · [阴影](../Architecture.md#shadows) · [屏幕效果](../Architecture.md#surface-effects)
 
 <a id="d18-t01"></a>
 ### D18-T01 · Forward/Forward+ MSAA profile
@@ -69,9 +73,13 @@
 <a id="dev-d19"></a>
 ## D19 · 在同一合同下接入 Vulkan
 
-**性质：** 后续。**入口：** [D17](D16-D17-EditorAndDelivery.md#dev-d17) 的阶段出口通过。
+**性质：** 后续。**入口：** [D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。可直接启动，D18 各项均为可选。
 
 **阶段目标：** 在完整 OpenGL 渲染器之后迁移 NVRHI Vulkan 后端，验证同一 Scene/Shader/Graph/Editor 的跨后端行为。
+
+<a id="d19-development-tier"></a>
+
+**A 开发档位建议 M（GPT-6.3 Astra，high）。** T01 的设备能力约束 T03–T05 的资源、绑定和同步实现。T02 与 T06 必须分清图像取得、提交完成和呈现引擎归还资源的时机，覆盖取消、重建与退出。T07–T08 还要在同一上层入口验证跨后端画质、能力与交付。 [阶段分级](AgentModels.md#development-tier) · [Vulkan 接入](../Architecture.md#vulkan) · [呈现](../Architecture.md#present) · [关闭](../Architecture.md#shutdown)
 
 <a id="d19-t01"></a>
 ### D19-T01 · 确定 Vulkan 源映射与设备基础 profile

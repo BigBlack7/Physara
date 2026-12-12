@@ -213,14 +213,21 @@ namespace Physara::Runtime
     }
 
     /// @brief 解释请求与实际画质的第一个差异. 第二项标识合法的冷准备或时域初始化.
+    /// @return 原因可能借自路径准备报告或当前颜色的效果回执, 调用方须在这些记录更新前复制.
     static std::pair<std::string_view, bool> CheckQuality(const Renderer::ViewDocumentRequests &request,
         const BenchmarkQuality &quality, const Renderer::OpaquePathSettings &path,
-        const std::optional<Scene::HeightFogMedium> &fog)
+        const std::optional<Scene::HeightFogMedium> &fog, const Renderer::EffectShaderFailures &failures)
     {
         using namespace Renderer;
+        // 只在这笔已接受颜色的对应效果失配时使用首因. 不借用其它 View 或全局最近一次编译错误.
+        const auto detail = [](const EffectShaderFailures::Detail &failure, std::string_view fallback)
+        {
+            return failure ? failure->View() : fallback;
+        };
         if (request.opaquePath != quality.path)
         {
-            return {"Accepted opaque path differs from the benchmark request", IsPending(path.reason)};
+            return {path.detail ? path.detail->View() : "Accepted opaque path differs from the benchmark request",
+                    IsPending(path.reason)};
         }
         if (quality.display != ResolveDisplaySettings(PreviewMode::PhysicalLighting, request.antiAliasing,
                                                        request.colorGrading))
@@ -233,39 +240,39 @@ namespace Physara::Runtime
         }
         if (request.ambientOcclusion.Requested() && quality.ao != request.ambientOcclusion)
         {
-            return {"Requested ambient occlusion did not reach the accepted frame",
+            return {detail(failures.ambientOcclusion, "Requested ambient occlusion did not reach the accepted frame"),
                 quality.aoReason == AmbientOcclusionReason::ShaderPending ||
                 quality.aoReason == AmbientOcclusionReason::UploadPending};
         }
         if (request.contactShadows != ContactShadowQuality::Off &&
             (!quality.contact || quality.contact->quality != request.contactShadows))
         {
-            return {"Requested contact shadows did not reach the accepted frame",
+            return {detail(failures.contactShadows, "Requested contact shadows did not reach the accepted frame"),
                 quality.contactReason == ContactShadowReason::ShaderPending ||
                 quality.contactReason == ContactShadowReason::UploadPending};
         }
         if (request.screenSpaceReflections != ReflectionQuality::Off &&
             (quality.reflections != ReflectionState::Traced || quality.reflectionQuality != request.screenSpaceReflections))
         {
-            return {"Requested reflections have not reached steady tracing", quality.reflections == ReflectionState::Primed ||
-                quality.reflections == ReflectionState::ShaderPending};
+            return {detail(failures.reflections, "Requested reflections have not reached steady tracing"),
+                quality.reflections == ReflectionState::Primed || quality.reflections == ReflectionState::ShaderPending};
         }
         if (request.heightFog == HeightFogQuality::Analytic && quality.fog != HeightFogState::Analytic &&
             !(fog && fog->densityPerMeter == 0 && quality.fog == HeightFogState::ZeroDensity))
         {
-            return {"Requested analytic height fog did not reach the accepted frame",
+            return {detail(failures.heightFog, "Requested analytic height fog did not reach the accepted frame"),
                 quality.fog == HeightFogState::ShaderPending};
         }
         if (request.depthOfField == DepthOfFieldQuality::Physical && quality.depthOfField != DepthOfFieldState::Physical)
         {
-            return {"Requested depth of field did not reach the accepted frame",
+            return {detail(failures.depthOfField, "Requested depth of field did not reach the accepted frame"),
                 quality.depthOfField == DepthOfFieldState::ShaderPending};
         }
         if (request.bloom.quality != BloomQuality::Off && request.bloom.intensity > 0 &&
             (quality.bloom != BloomState::Applied || quality.bloomQuality != request.bloom.quality))
         {
-            return {"Requested Bloom did not reach the accepted frame", quality.bloom == BloomState::ShaderPending ||
-                quality.bloom == BloomState::UploadPending};
+            return {detail(failures.bloom, "Requested Bloom did not reach the accepted frame"),
+                quality.bloom == BloomState::ShaderPending || quality.bloom == BloomState::UploadPending};
         }
         if (quality.dispersion && quality.dispersion != request.dispersionQuality)
         {
@@ -405,7 +412,7 @@ namespace Physara::Runtime
         observed.camera.viewFromRenderClip = observed.camera.viewFromStableClip;
 
         const auto [qualityIssue, pending] = CheckQuality(m_ViewRequests, observed.quality,
-            view.OpaqueSettings(scene.Id()), scene.HeightFog());
+            view.OpaqueSettings(scene.Id()), scene.HeightFog(), rendered.shaderFailures);
         // 同代可继续补备程序. 只有 UI 实际采样的叠加色才有本帧叠加程序身份.
         const auto overlayShader = overlayPresented ?
             forward.ShaderContent(Shader::ProductShader::EditorOverlay) : std::string_view{};
@@ -416,6 +423,7 @@ namespace Physara::Runtime
         }
         else if (!qualityIssue.empty())
         {
+            // 按本次实际交换的首个画质差异固定原因. 后续槽复用或其它 View 的失败不能改写报告.
             m_LastRejection.emplace(qualityIssue);
             // 冷启动允许先交付尚在建史或等待程序的颜色. 冻结后再次回到该状态即为条件变化.
             waitingForQuality = !m_Work && pending;

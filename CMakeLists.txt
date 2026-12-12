@@ -21,5 +21,21 @@ add_subdirectory(RHI/OpenGL)
 add_subdirectory(Engine)
 add_subdirectory(Platform)
 add_subdirectory(Editor)
+
+# 交付树显式选择静态 CRT. 只在安装前检查当前配置的实际选择, 不改开发构建或上层工程的默认值.
+if(PROJECT_IS_TOP_LEVEL)
+    install(CODE [[
+        if(NOT CMAKE_INSTALL_CONFIG_NAME MATCHES "^(Debug|Release)$")
+            message(FATAL_ERROR "Install Physara with --config Debug or --config Release.")
+        endif()
+    ]])
+    install(CODE [[
+        if(NOT "$<TARGET_GENEX_EVAL:Physara,$<TARGET_PROPERTY:Physara,MSVC_RUNTIME_LIBRARY>>"
+                STREQUAL "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+            message(FATAL_ERROR "Physara packaging requires the static MSVC runtime. Configure a separate build as described in Docs/Build.md.")
+        endif()
+    ]])
+endif()
+
 # 最后由 Runtime 装配各模块的唯一产品入口.
 add_subdirectory(Runtime)

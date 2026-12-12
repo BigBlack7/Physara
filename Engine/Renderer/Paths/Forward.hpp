@@ -112,6 +112,15 @@ namespace Physara::Renderer
     {
         ViewSettingReason reason;
         Core::BoundedText description;
+
+        /// @brief 为可选效果保存独立的程序拒绝原因. 等待中的程序返回空指针, 仍按准备状态报告.
+        /// @pre 失败来自该效果实际需要的 Shader 键.
+        /// @throws std::bad_alloc 保存拒绝正文时分配失败, 由 FinishView 撤回本路准备.
+        [[nodiscard]] EffectShaderFailures::Detail ShaderRejection() const
+        {
+            return reason == ViewSettingReason::ShaderPending ? nullptr :
+                std::make_shared<const Core::BoundedText>(description);
+        }
     };
 
     enum class ShaderPreparationState : std::uint8_t { Active, Pending, Failed };
@@ -140,6 +149,7 @@ namespace Physara::Renderer
     /// @brief 显示前工作色及深度共用的来源. layout 是渲染栅格, camera.exposure 是本帧的曝光快照.
     /// mode 保存该 View 请求的基础预览. 实际诊断另保存级数或局部灯身份.
     /// 常规 PhysicalLighting 输出预曝光 linear Rec.709/D65, DirectLighting 包含预曝光直接光与自发光.
+    /// 程序旁路原因随这份来源复制到图出口, 只供诊断, 不参与颜色或历史兼容性的判断.
     struct ForwardWorkingSource
     {
         ViewId view;
@@ -151,6 +161,7 @@ namespace Physara::Renderer
         std::uint32_t directionalCascades{};
         std::optional<LocalShadowSelection> localShadow;
         OpaquePath opaquePath = OpaquePath::Forward;
+        EffectShaderFailures shaderFailures; ///< 仅收集本路本轮需求, 随工作色交给发布候选.
     };
 
     /// @brief 同一 View 的最终不透明表面, 含四个颜色版本和配对的 Reverse-Z 深度.
@@ -688,6 +699,7 @@ namespace Physara::Renderer
             PreviewMode mode, ViewResourceNeeds needs = {}, std::size_t index = 0,
             std::optional<OpaquePath> alternate = {}, bool protectEffectiveResources = true);
         /// @brief 绑定选定代, 补办失效的 caster 准备, 按实际核心屏幕及 Froxel 消费向帧批次登记拥有型载荷.
+        /// @return 必需工作失败时撤回本路并返回原因. 可选效果因程序不可用而旁路时, 原因跟随工作色.
         /// @pre view 和 index 与成功的 PlanView 相同, 第一条成功绑定后本帧无 Shader 切换.
         /// @param buffers 同一设备的场景图缓冲区能力. 默认值只允许普通 Forward 与无 Froxel 消费的预览.
         [[nodiscard]] std::optional<ForwardFailure> FinishView(ForwardFrame &frame, const PreparedView &view,

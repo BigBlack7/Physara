@@ -2,6 +2,7 @@
 
 /// @file
 /// @brief 推进有限的 Forward 原生候选, 以当前需求选择完整代, 沿实际帧槽保活旧表.
+/// 冷包拒绝按角色共享, 原生准备失败可只涉及一个 Pipeline 键. View 按自身所需的键取得原因.
 
 #include <algorithm>
 #include <cassert>
@@ -917,7 +918,8 @@ namespace Physara::Renderer::Detail
         return {};
     }
 
-    // 切入颜色键要先核对源码修订上的拒绝和等待, 再核对本帧活动代能否提供实际 Pipeline.
+    // 路径切换和可选效果都按请求键查询. 先看当前源码修订, 再查活动代的拒绝和 Pipeline.
+    // 返回值自持角色和正文, 后续重试即使移除设备端的失败记录, 已交付的原因仍可独立读取.
     std::optional<ForwardFailure> ForwardDevice::CheckSwitchShader(ShaderPipelineRequest key) const noexcept
     {
         const std::span<const ShaderPreparationFailure> source = sourceFailure
@@ -927,7 +929,15 @@ namespace Physara::Renderer::Detail
             const auto *program = Shader::FindProductProgram(key.role);
             Core::BoundedText text(program->name);
             text.Append(": ");
-            text.Append(message);
+            // 冷包拒绝可能已由 RejectProductProgram 带上同名角色, 原生或源码失败则可能只有正文.
+            if (message.starts_with(text.View()))
+            {
+                text.Assign(message);
+            }
+            else
+            {
+                text.Append(message);
+            }
             return ForwardFailure{reason, text};
         };
         if (const auto *failure = FindFailure(source, key))

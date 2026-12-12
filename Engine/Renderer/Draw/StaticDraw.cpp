@@ -2644,7 +2644,8 @@ namespace Physara::Renderer::Detail
         depth.program.Assign(program);
     }
 
-    /// @brief 活动代的可选屏幕角色全部就绪才可改变普通颜色. 冷包等待或拒绝保留旧有着色.
+    /// @brief 检查本路的屏幕颜色组合. 未就绪时仍可用本轮基础着色交付颜色.
+    /// 同一键仅检查一次. 遇到等待仍继续查找硬拒绝, 避免把缺包一直显示为预热.
     static std::optional<ForwardFailure> CheckScreenColorShaders(const ForwardDevice &device,
         const ForwardFrameData &frame, bool ao, bool contact, bool reflection = false) noexcept
     {
@@ -2668,7 +2669,7 @@ namespace Physara::Renderer::Detail
 
     /// @brief 分别结算 AO 和接触组合. 录制前候选可单独撤去接触并继续使用 AO.
     static void FinishScreenColorShaders(const ForwardDevice &device, ForwardFrameData &frame,
-                                          const PreparedView &view) noexcept
+                                          const PreparedView &view)
     {
         const auto program = FullListProgram(frame.environment.program);
         const auto base = LightLayoutIndex(program, false);
@@ -2677,6 +2678,7 @@ namespace Physara::Renderer::Detail
         {
             if (const auto failure = CheckScreenColorShaders(device, frame, true, false))
             {
+                frame.source.shaderFailures.ambientOcclusion = failure->ShaderRejection();
                 frame.aoReceipt.reason = failure->reason == ViewSettingReason::ShaderPending ?
                     AmbientOcclusionReason::ShaderPending : AmbientOcclusionReason::ShaderUnavailable;
                 frame.aoPlan.reset();
@@ -2690,6 +2692,7 @@ namespace Physara::Renderer::Detail
         }
         if (frame.contactPlan)
         {
+            // 组图时可能只撤去 AO, 先保证单独的接触着色可用. 组合键失败只撤去接触, 保留已就绪的 AO.
             auto failure = CheckScreenColorShaders(device, frame, false, true);
             if (!failure && frame.aoPlan)
             {
@@ -2697,6 +2700,7 @@ namespace Physara::Renderer::Detail
             }
             if (failure)
             {
+                frame.source.shaderFailures.contactShadows = failure->ShaderRejection();
                 frame.contactReceipt = {{}, failure->reason == ViewSettingReason::ShaderPending ?
                     ContactShadowReason::ShaderPending : ContactShadowReason::ShaderUnavailable};
                 frame.contactPlan.reset();
@@ -2771,6 +2775,7 @@ namespace Physara::Renderer::Detail
         {
             Reject(ViewSettingReason::ShaderPending, "Waiting for prepared Forward pipelines");
         }
+        // 必需的绘制角色已经齐备. 可选效果分别记录旁路原因, 后继反射只检查实际保留的组合.
         FinishScreenColorShaders(device, frame, view);
         // 在实际受光组合上核对程序. 即使没有旧对, 已拒绝的角色也不能获准捕获新历史.
         if (frame.reflectionReceipt.state == ReflectionState::Primed)
@@ -2780,6 +2785,7 @@ namespace Physara::Renderer::Detail
             if (const auto issue = CheckScreenColorShaders(device, frame, ao, contact, true))
             {
                 frame.reflectionControls.reset();
+                frame.source.shaderFailures.reflections = issue->ShaderRejection();
                 frame.reflectionReceipt = {issue->reason == ViewSettingReason::ShaderPending ?
                     ReflectionState::ShaderPending : ReflectionState::ShaderUnavailable};
             }

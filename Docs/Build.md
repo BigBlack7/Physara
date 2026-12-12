@@ -18,6 +18,27 @@ cmake --build build --config Release --parallel
 
 Platform PRIVATE 链接 PhysaraRHIOpenGL, 在 Ready 前装配 raw Device 与 Validation, 并在释放 context 前收拢. 普通消费者通过 Host 的借用入口访问资源; 直接原生消费者链接 PhysaraRHIOpenGL 并包含 OpenGL.hpp. 只使用通用合同的独立工程仍可单独 add_subdirectory(RHI), 不需要 loader/Platform 或 SDK. 原生 target 包含基础资源、基线图形/传输即时列表、持久映射存储、Event/Timer 查询、状态跟踪及真实提交/完成退休. Platform 用闭合包的末端复制入口消费窗口颜色, 在同一包 Execute 后检查 Win32 交换结果, 源资源沿真实完成保活. [RHI 支持范围](../RHI/README.md#opengl-原生消费边界)
 
+<a id="runtime-install"></a>
+## 构建可搬移的 OpenGL 运行包
+
+在仓库根目录打开 PowerShell。另选空的构建目录，保留上面的开发构建。使用同一套 Windows x64、Visual Studio 2022 和 SDK，依赖与 Shader 输入均来自仓库。单引号让 PowerShell 原样传递按配置选择静态 MSVC 运行库的表达式。
+
+```powershell
+cmake -S . -B build/d17-t05/product -G "Visual Studio 17 2022" -A x64 '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>'
+cmake --build build/d17-t05/product --config Debug --target Physara
+cmake --build build/d17-t05/product --config Release --target Physara
+cmake --install build/d17-t05/product --config Debug --prefix build/d17-t05/stage/Debug
+cmake --install build/d17-t05/product --config Release --prefix build/d17-t05/stage/Release
+```
+
+每个配置使用一个**新的空前缀**，不要覆盖已有工作区。可以只构建和安装所需配置。安装前先完成对应配置的构建，缺少任何正式包时按出现的文件名检查构建日志，重建该配置后换新前缀重试。安装入口仅接受该构建树实际生成的 Debug 或 Release 配置，拒绝普通开发树的动态 CRT。自定义程序输出目录若改变从 exe 到 Shader 的相对路径，请另建使用默认目录的交付树。开发构建仍可使用自己的输出目录。
+
+将整个 Release 前缀复制到用户可写的位置，从任意工作目录运行其中的 `bin/Release/Physara.exe`。Debug 前缀用于开发机验证，入口为 `bin/Debug/Physara.exe`。编译工具和旧缓存无需复制。系统仍须提供 Windows 图形环境和符合产品能力要求的 OpenGL 4.6 Core 驱动。
+
+- 保持 `Shaders/<配置>` 相对程序的位置，目录内含 UI 及当前产品所有按需角色的 `.pshader`。启动缺 EditorUi 时查看标准错误。场景角色不可用时保持视口可见，打开 `Frame status` 查看请求路径和原因，恢复同次构建的完整目录。
+- `bin/<配置>/Assets` 随附[参考场景及三份依赖](../Assets/README.md#forward-参考场景)。从 `File > Open Scene` 输入 `Assets/Scenes/ForwardReference.scene.json`，选择 `Physical Lighting`，使用 `Save Scene As` 另存。写入失败时检查当前副本的场景目录权限。个人布局和截图保存在用户本地数据目录。
+- 普通启动使用二进制包。仅开发热重载需要显式传入 `--shader-source-root`，并允许在 exe 目录创建临时的 `ShaderReload-*`。开发时的接口、源码、依赖记录和构建工具留在原树。随包 `Readme.md` 与 `Licenses/` 提供[用户说明](Runtime.md)和[来源与通知](RuntimeNotices.md)。
+
 ## CPU 资产导入
 
 PhysaraAsset 使用 Core 的受控读取、SHA-256 和 CPU 作业, 通过私有的固定 stb 解码图片. 直接消费者使用 AssetManager::Create 提供绝对的本地项目资源目录, 然后在 owner 线程通过 RequestImage 请求 Assets/Textures 或 Assets/Editor 下的相对路径. CPU 输入轮次调用 PublishCompleted, 用 Status 取得请求状态、失败原因及最后有效版本. 显式刷新先使源失效再重新请求, 也可取消当前请求. 关闭时停止接单和发布并收拢作业. [资产入口](../Engine/Asset/AssetManager.hpp)
@@ -122,7 +143,7 @@ Release 程序位于 `build/bin/Release/Physara.exe`. 可见和隐藏模式装�
 
 选项不可重复; 未知选项、位置参数、符号、空值、尾随字符、溢出和零 poll limit 属于参数错误.
 
-在启用 Shader 热重载的会话中保存 `Shaders` 或 `Engine/Shader/Interface` 下的文件。可在 `View > Frame Statistics` 查看 Active 代、当前请求、Pending 或 Failed、原始编译位置和准备额度。失败时视图继续使用有效计划或上次接受的画面。调整 CPU 接口布局后使用普通产品构建生成配套消费者。
+在启用 Shader 热重载的会话中保存 `Shaders` 或 `Engine/Shader/Interface` 下的文件。可在 `View > Resources` 查看 Active 代、当前请求、Pending 或 Failed、原始编译位置和准备额度。失败时视图继续使用有效计划或上次接受的画面。调整 CPU 接口布局后使用普通产品构建生成配套消费者。
 
 | 返回码 | 含义 |
 |---|---|

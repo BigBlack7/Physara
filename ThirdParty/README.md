@@ -63,6 +63,8 @@ python -m glad --api gl:core=4.6 --extensions "" --out-path build/generated-glad
 
 生成头部的 SPDX 为 `(WTFPL OR CC0-1.0) AND Apache-2.0`。普通工程构建不重新运行 GLAD 生成器.
 
+运行包另附 SPDX license-list-data v3.26.0 的原文 [WTFPL](https://github.com/spdx/license-list-data/blob/v3.26.0/text/WTFPL.txt) 和 [CC0-1.0](https://github.com/spdx/license-list-data/blob/v3.26.0/text/CC0-1.0.txt)，对应 `glad/LICENSES` 下的同名文件。下载原件的 SHA-256 分别为 `13d8825a59e5e546d41e8711405d0f335a9934362a47c04a3b4280fa7932dc4a`、`a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499`。Apache 2.0 正文复用 `filament-display/LICENSE`。生成代码和 Khronos 平台头的声明见[运行包通知](../Docs/RuntimeNotices.md)。
+
 ## Shader 固定生成源码
 
 glslang/glslang/build_info.h 来自固定 glslang 的 build_info.h.tmpl 与 CHANGES.md. spirv-tools/source/generated 中保留 core_tables_body.inc、core_tables_header.inc、DebugInfo.h、OpenCLDebugInfo100.h、generators.inc 和 build-version.inc, 分别来自固定 Tools 的表/语言头/registry/版本生成步骤及固定 Headers 的完整语法输入. 生成源码统一为 LF, 保留原版权说明; 版本描述固定为 Tools 的完整 commit, 不采用外层 Git、机器路径或生成日期. 语法表使用固定版本的完整规则, 不按个别测试用例裁剪枚举或改写算法.

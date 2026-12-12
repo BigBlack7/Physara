@@ -1958,7 +1958,8 @@ namespace Physara::Runtime
                 }
                 return RejectGraphAdmission(host, measurements.statistics, declared, *error, GraphAdmissionStage::Pool, messages);
             }
-            // 回执只携带已准入颜色使用的屏幕组合, 由完整正常提交确认.
+            // 只在本次图准入后封存回执. 两路可能有不同的旁路结果, 按工作集下标取得各自的原因.
+            // 即使所有屏幕效果都被撤去, 工作色仍可能带有雾或镜头的拒绝正文. 正常提交后才对外可见.
             const auto sealEffects = [&](std::size_t index, View &owner, PreparedViewOutput &candidate)
             {
                 const auto &output = *declared.scene->views[index];
@@ -1975,11 +1976,13 @@ namespace Physara::Runtime
                 {
                     const auto production = slot.forward.Production(index, bool(output.ambientOcclusion),
                                                                      output.contactShadows.IsValid(), output.reflectionMips.IsValid());
-                    owner.SetPreparedScreenEffects(candidate, ao, contact, &production, reflection);
+                    owner.SetPreparedScreenEffects(candidate, ao, contact, &production, reflection,
+                                                   output.source.shaderFailures);
                 }
                 else
                 {
-                    owner.SetPreparedScreenEffects(candidate, ao, contact, nullptr, reflection);
+                    owner.SetPreparedScreenEffects(candidate, ao, contact, nullptr, reflection,
+                                                   output.source.shaderFailures);
                 }
             };
             if (selected[MainViewIndex])
