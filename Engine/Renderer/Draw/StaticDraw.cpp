@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <numeric>
 #include <string_view>
 #include <variant>
 
@@ -17,17 +16,12 @@
 #include <Asset/StaticTangents.hpp>
 
 /// @file
-/// @brief 从冻结的 SceneFrame 为不透明表面, 薄壁和体积折射, 排序混合及各阴影视图准备 Draw.
-/// 各工作集独立排列实例和间接命令, 共享几何及材质驻留. 同槽各路的待写字节由一个上传批持有.
+/// @brief 从冻结的 SceneFrame 为不透明表面, 折射, 排序混合及各阴影视图准备 Draw.
+/// 模型候选与普通绘制共用几何和材质目录. 各工作集独立排列实例和间接命令, 同槽共用上传批.
+/// 已选的行由工作集保活, 目录换代不改变在途批次的页内索引.
 
 namespace Physara::Renderer::Detail
 {
-    /// @brief Scene 和实体的完整分配代隔离资源, 防止文档替换或 ECS 槽复用后命中旧行.
-    static ObjectKey ObjectIdentity(Scene::SceneId scene, Scene::EntityHandle entity) noexcept
-    {
-        return {scene.index, scene.generation, entity.index, entity.generation};
-    }
-
     /// @brief 按生成接口的列布局写入矩阵. 任一 double 分量超出有限 float 范围时返回 false.
     template <typename Columns, glm::length_t Size>
     static bool StoreMatrix(Columns &output, const glm::mat<Size, Size, double> &matrix) noexcept
@@ -143,7 +137,8 @@ namespace Physara::Renderer::Detail
     /// @brief 依次表示可复用的 GPU 行, 尚待分配的 CPU 编码, 或该图元的静态拒绝原因.
     using ObjectPreparation = std::variant<std::shared_ptr<ObjectStorage>, EncodedObject, std::string_view>;
 
-    /// @brief 在转换矩阵前查已编码行. 冷行先留 CPU 值, 几何可绘后才创建缓冲.
+    /// @brief 按实体和局部基点定位对象行, 再核对该行的变换代. 命中时取得独立的强引用.
+    /// 同一实体可有多个基点. 未命中时先保留 CPU 编码, 几何可绘后才申请页区间.
     static ObjectPreparation ResolveObject(const ForwardDevice &device, const ObjectRowKey &key,
                                            const SceneObject &source, ForwardEncodingCounts &encodings)
     {
@@ -808,7 +803,8 @@ namespace Physara::Renderer::Detail
         return sampled;
     }
 
-    /// @brief 预备拟提交模型可参与的静态消费角色. View 独占的数据仍在正常规划时生成.
+    // 候选先固定几何和各角色所需的材质与图像. 对象行在采用后由实际 Draw 按实体和基点取得.
+    // 准备失败由调用方撤回本次追加的上传, 已冻结的其他工作集仍持有自己的存储代.
     void PrepareModelAssets(ForwardDevice &device, UploadBatch &batch, ForwardEncodingCounts &encodings,
         const Scene::Scene &scene, const Scene::Change &change, const Asset::ModelRecord &model,
         PreparedModelAssets &candidate)
@@ -879,11 +875,11 @@ namespace Physara::Renderer::Detail
                 // 保留覆盖的实例沿活动实体代和源槽取键. 重新实例化生成的源记录未带旧覆盖.
                 const auto entity = override ? scene.Find(record.id) : std::nullopt;
                 const MaterialKey key{version, source.material,
-                    entity ? ObjectIdentity(scene.Id(), *entity) : ObjectKey{}, override ? source.sourceSlot : 0,
+                    entity ? ObjectIdentity(*entity) : ObjectKey{}, override ? source.sourceSlot : 0,
                     MaterialUse::Main};
                 const auto existing = entity ? scene.Get(*entity) : std::nullopt;
                 const auto revision = existing ? existing->overrideRevisions[std::size_t(at - overrides.begin())] : 0;
-                // 同一版本, 覆盖身份和消费角色只保有一份材质行. 每项实际采样纹理分别登记.
+                // required 借用下方容器持有的存储. 同图像可跨槽复用, 登记一次即可核对上传和候选持有.
                 const auto pinMaterial = [&](MaterialUse use, const Scene::EffectiveMaterial &input,
                                              std::uint32_t sampled) -> const MaterialRow &
                 {
@@ -941,7 +937,7 @@ namespace Physara::Renderer::Detail
     }
 
     /// @brief 将主可见集或当前阴影子视图中的一个 Primitive 加入调用方的批次输入.
-    /// 按覆盖、独立表面或颜色的消费范围准备纹理. Shader 句柄由 View 完成规划后的选代阶段填写.
+    /// 按覆盖, 独立表面或颜色的消费范围准备纹理. Shader 句柄由 View 完成规划后的选代阶段填写.
     /// @param transparent 颜色计划的透明工作集. 仅表面或阴影调用传空, 在准备几何和纹理前排除 BLEND.
     /// @param refractive 只有正常 Physical Lighting 颜色计划传入. 独立表面和影图只准备实际不透明路由.
     /// @param opaque 同时收集这次准备的跳过摘要. 正常受光另记录具体实体代和源槽供 Inspector 查询.
@@ -965,7 +961,8 @@ namespace Physara::Renderer::Detail
             }
         };
         const auto version = Version(model.asset, model.revision);
-        const auto entity = ObjectIdentity(view.scene.scene, object.entity);
+        const auto entity = ObjectIdentity(object.entity);
+        // 实例覆盖须区分实体代与源槽. 无覆盖时使用空对象键, 同版源材质可跨实例和文档命中.
         MaterialKey key{version, ref.material, ref.materialOverride ? entity : ObjectKey{},
                         ref.materialOverride ? ref.sourceSlot : 0,
                         surfaceOnly ? MaterialUse::OpaqueAuxiliary : MaterialUse::Main};
@@ -1025,16 +1022,10 @@ namespace Physara::Renderer::Detail
         {
             std::get<4>(key) = MaterialUse::OpaqueAuxiliary;
         }
-        // 排序使用双精度局部中心. 对象行沿用窄化后的局部基点作缓存键, 世界基点和余量仅在对象换代时编码.
+        // 排序使用双精度局部中心. 着色取窄化后的基点, 兼容换绑保留实体身份时基点仍可能改变.
         assert(source.bounds);
-        std::array<double, 3> localCenter{};
-        std::array<float, 3> anchor{};
-        for (std::size_t axis = 0; axis < anchor.size(); ++axis)
-        {
-            localCenter[axis] = std::midpoint(double(source.bounds->minimum[axis]), double(source.bounds->maximum[axis]));
-            anchor[axis] = static_cast<float>(localCenter[axis]);
-        }
-        const ObjectRowKey objectKey{entity, anchor};
+        const PrimitiveCenter center(*source.bounds);
+        const ObjectRowKey objectKey{entity, center.anchor};
         auto objectCandidate = ResolveObject(device, objectKey, object, frame.encodings);
         if (const auto *error = std::get_if<std::string_view>(&objectCandidate))
         {
@@ -1122,6 +1113,7 @@ namespace Physara::Renderer::Detail
                 std::uint8_t(TableLayout::Objects), sizeof(encoded), sizeof(encoded), StaticAbi::ObjectRowsCapacity);
             device.Use(*instance);
             frame.uploads.Add(instance, instance->storage, std::as_bytes(std::span(&encoded, 1)));
+            // 这里只替换同一基点的旧行. 先让上传批取得新行, 再撤销旧行的命中资格.
             if (const auto previous = device.objects.find(objectKey); previous != device.objects.end())
             {
                 previous->second.resident->MarkRetiring();
@@ -1161,7 +1153,7 @@ namespace Physara::Renderer::Detail
         const glm::dvec3 viewZ{camera.viewFromWorld[2], camera.viewFromWorld[6], camera.viewFromWorld[10]};
         // 先消去对象和眼点的共同平移, 再加上线性变换后的局部中心. 不经舍入后的世界包围盒端点.
         const auto eyeRelativeCenter = (glm::dvec3(worldFromLocal[3]) - eye) +
-            glm::dmat3(worldFromLocal) * glm::make_vec3(localCenter.data());
+            glm::dmat3(worldFromLocal) * glm::make_vec3(center.local.data());
         const auto z = glm::dot(viewZ, eyeRelativeCenter);
         if (!std::isfinite(z))
         {
@@ -1247,7 +1239,7 @@ namespace Physara::Renderer::Detail
         bool operator==(const BatchPasses &) const noexcept = default;
     };
 
-    // 同一组颜色 Draw 能否共批还取决于这次计划是否另外写表面或覆盖深度.
+    /// @brief 根据额外表面和覆盖深度的读者确定颜色批次还需满足哪些绑定约束.
     static BatchPasses OpaqueBatchPasses(const ViewResourceNeeds &needs, bool shadowDiagnostic,
                                          ReflectionQuality reflection) noexcept
     {
@@ -1512,7 +1504,7 @@ namespace Physara::Renderer::Detail
         PrepareDrawBuffer(device, work, work.indirect, GraphUsage::IndirectArgument, values);
     }
 
-    // 来自本路实际驻留的表面及环境配置, 两个准备阶段共用固定状态选择.
+    /// @brief 从本路表面及环境配置选取程序和光栅状态, 供需求登记与最终绑定共用.
     static ShaderPipelineRequest DrawShader(const ForwardFrameData &frame, const DrawRecord &draw,
                                             SurfacePhase phase) noexcept
     {
@@ -1584,7 +1576,7 @@ namespace Physara::Renderer::Detail
         return DrawShader(frame, draw, ColorPhase(frame.needs));
     }
 
-    // 完整表面已经写入主 D32. 保持批首剔面与材质配方, 等深颜色只读该深度.
+    /// @brief 完整表面已写入主 D32. 保持批首剔面与材质配方, 等深颜色只读该深度.
     static ShaderPipelineRequest ScreenColorShader(const DrawRecord &draw, LightingProgram program,
                                                     bool ao, bool contact, bool reflection = false) noexcept
     {
@@ -1651,7 +1643,7 @@ namespace Physara::Renderer::Detail
         }
     }
 
-    // 基础级按覆盖来源选择角色. 仅请求 mip 0 时无需准备逐级降采样程序.
+    /// @brief 按覆盖来源选择深度层级的基础程序. 仅请求 mip 0 时省去降采样程序.
     static void VisitHierarchyShaders(const ViewResourceNeeds &needs, const auto &visit)
     {
         if (needs.screen.highestMip)
@@ -1717,7 +1709,7 @@ namespace Physara::Renderer::Detail
         }
     }
 
-    // 只在本 View 已具备正常环境镜面时启用反射. 缺少前驱的成功帧仍能导出新历史.
+    /// @brief 按本 View 的环境镜面和有效前驱规划反射. 缺少前驱的成功帧仍能导出新历史.
     static void PlanReflectionForView(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view)
     {
         const auto quality = view.requestedReflections;

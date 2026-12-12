@@ -9,10 +9,12 @@
 #include <bitset>
 #include <chrono>
 #include <map>
+#include <numeric>
 #include <set>
 #include <tuple>
 #include <utility>
 
+#include <Asset/ModelAsset.hpp>
 #include <Shader/RhiProgram.hpp>
 #include <StaticForward/Data.hpp>
 
@@ -63,6 +65,27 @@ namespace Physara::Renderer::Detail
     /// @brief 外置标志, 固定资产版本, 源 image 下标, 颜色域及完整 mip 策略, sampler 另行共享.
     using TextureKey = std::tuple<bool, AssetVersionKey, std::uint32_t, Asset::ImageDomain, bool>;
     using ObjectKey = std::array<std::uint64_t, 4>; ///< Scene 与对象各自的槽和分配代.
+    /// @brief Draw, 候选及目录回收按同一完整身份区分文档替换和实体槽复用.
+    [[nodiscard]] inline ObjectKey ObjectIdentity(Scene::EntityHandle entity) noexcept
+    {
+        return {entity.scene.index, entity.scene.generation, entity.index, entity.generation};
+    }
+    /// @brief 排序保留双精度局部中心. 绘制和目录回收共用窄化一次的光照基点.
+    struct PrimitiveCenter
+    {
+        explicit PrimitiveCenter(const Asset::ModelBounds &bounds) noexcept
+        {
+            for (std::size_t axis = 0; axis < local.size(); ++axis)
+            {
+                local[axis] = std::midpoint(double(bounds.minimum[axis]), double(bounds.maximum[axis]));
+                anchor[axis] = static_cast<float>(local[axis]);
+            }
+        }
+
+        std::array<double, 3> local;
+        std::array<float, 3> anchor;
+    };
+
     /// @brief 以对象身份和固定图元的局部基点定位对象行. 命中后核对实际变换代.
     using ObjectRowKey = std::pair<ObjectKey, std::array<float, 3>>;
     /// @brief 按消费者区分固定布局内绑定真实图像的位置. 主材质行可逐步补齐所需的连续槽.
@@ -152,13 +175,14 @@ namespace Physara::Renderer::Detail
         std::size_t largestGap;
     };
 
-    /// @brief 一个固定版本的页内区间. 由拥有它的几何代或材质行携带到槽安全复用.
+    /// @brief 一个固定版本的页内区间. 几何代, 对象行或材质行持有它, 直到最后一个引用释放.
     struct PageSlice
     {
         PageSlice() = default;
         ~PageSlice();
         PageSlice(const PageSlice &) = delete;
         PageSlice &operator=(const PageSlice &) = delete;
+        /// @brief 将仍占用的区间计入待退字节. 已取得的区间只登记一次, 析构时才归还空洞.
         void Retire() noexcept;
 
         std::shared_ptr<BufferPage> page;
@@ -768,7 +792,7 @@ namespace Physara::Renderer::Detail
 
     struct ForwardShaderGeneration;
 
-    /// @brief 为明确的 Scene 变更保有静态资源. ranges 由几何、材质和纹理的共享引用保活.
+    /// @brief 为待确认的 Scene 变更保有静态资源. required 借用下列容器持有的存储代, 按身份去重.
     struct PreparedModelAssets
     {
         std::uint64_t request{};
@@ -859,6 +883,7 @@ namespace Physara::Renderer::Detail
         [[nodiscard]] RHI::BindingLayoutVector PickIconsBindings(RHI::Device &device) const;
         /// @brief 颜色和表面角色共用几何集合, 受光角色按配方附加灯光集合.
         [[nodiscard]] RHI::BindingLayoutVector GeometryBindings(ForwardDevice &owner, Shader::ProductShader role) const;
+        /// @brief 屏幕光照组合 Froxel, 表面采样和灯光布局. 表面集合只保留片元重建所需的绑定.
         [[nodiscard]] RHI::BindingLayoutVector DeferredBindings(ForwardDevice &owner, Shader::ProductShader role) const;
         /// @brief 按颜色角色取得通过包级准入的阶段对象. 三种阴影诊断共用基色覆盖和数组查询配方.
         void PrepareLighting(ForwardDevice &owner, Shader::ProductShader role, const Shader::ProductPackages &packages);
@@ -908,7 +933,8 @@ namespace Physara::Renderer::Detail
         std::unique_ptr<RejectedShaderFile> file; ///< 仅活动代从磁盘读取失败的包持有路径与重试时机.
     };
 
-    /// @brief 缓存映射只拥有可复用代或本次准备候选. 单线程推进 stamp, 前一帧槽保有退役代.
+    /// @brief 设备线程维护静态驻留目录, 程序代和容量账本. stamp 只区分准备轮次与消费者.
+    /// 帧槽另行保有实际使用的存储代. GPU 完成由宿主确认, 不能从 stamp 或目录状态推断.
     struct ForwardDevice
     {
         enum class ShaderPreparationPhase : std::uint8_t { Admission, Active, Candidate };
@@ -953,8 +979,11 @@ namespace Physara::Renderer::Detail
         void RecordShaderDiagnostic(const Core::BoundedText &reason) noexcept;
         /// @brief 分配共享图候选的准备代. 本轮首次准备时开始独立的驻留诊断区间.
         void Begin(std::uint64_t &residencyBegin);
-        /// @brief 按当前 SceneFrame 的完整模型版本表撤销旧几何代的命中资格.
-        /// @note 空模型表撤销全部几何目录项, 在途 Draw 继续持有页区间直到其槽安全释放.
+        /// @brief 按成功提取的完整图元表撤下不再使用的实体与基点组合. 隐藏和被剔除的图元仍可保留行.
+        /// 实例覆盖按实体代保留, 不依赖局部基点.
+        /// 外置纹理以覆盖固定的图像版本为准. 共享材质, 几何和内嵌图像随模型代管理.
+        /// 待确认候选独立保有其所需资源, 即使当前场景为空.
+        /// @note 只在调用期间借用 scene. 建表失败保留上次观察, 已提交的 Draw 继续持有原区间.
         void ObserveGeometry(const SceneFrame &scene);
         /// @brief 撤销已无活动来源的静态缓存命中资格. 现有帧槽继续保有实际代.
         void RetireModel(const AssetVersionKey &version) noexcept;
@@ -1049,7 +1078,7 @@ namespace Physara::Renderer::Detail
         std::uint64_t geometryContent{};
         std::vector<AssetVersionKey> geometryVersions = std::vector<AssetVersionKey>(0);
         std::shared_ptr<PreparedModelAssets> modelCandidate;
-        bool modelOwnershipChanged{}; ///< 已采用代可能在下一次成功提取前再次退出.
+        bool modelOwnershipChanged{}; ///< 候选移交或撤销后, 即使 Scene 未变也重查目录归属.
         std::map<TextureKey, std::shared_ptr<ResidentTexture>> textures;
         std::map<ObjectRowKey, ObjectRow> objects;
         std::map<MaterialKey, MaterialEntry> materials;
@@ -1068,7 +1097,7 @@ namespace Physara::Renderer::Detail
 
     /// @brief 中止本次准备并携带有界原因, 由 ForwardRenderer::Prepare 转换为可见结果.
     [[noreturn]] void Reject(ViewSettingReason reason, std::string_view description);
-    /// @brief 从三个属性位生成交错流偏移和步长, 必有 position/normal/color.
+    /// @brief 按两组 UV 和两层切线的需求生成交错流偏移和步长, 必有 position/normal/color.
     [[nodiscard]] VertexLayout StaticVertexLayout(std::uint8_t attributes) noexcept;
     /// @brief 把实际阶段及光照角色和固定状态映射到一个无碰撞的准备槽.
     [[nodiscard]] ShaderPipelineRequest GeometryRequest(std::uint8_t layout, bool mirrored, bool doubleSided,

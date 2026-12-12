@@ -163,13 +163,13 @@
 
 **职责位置：** Renderer、Editor、Platform、所有资源 owner。**前置：** [D17-T01](#d17-t01)、[D17-T02](#d17-t02)。**架构依据：** [11.1](../Architecture.md#retirement)、[11.2](../Architecture.md#history-commit)、[11.5](../Architecture.md#shutdown)、[11.4](../Architecture.md#diagnostics)。
 
-- [ ] 循环导入/卸载、场景切换、三路径/AA/效果切换、热重载、DPI/resize、最小化恢复和多 View。
-- [ ] 覆盖图/Shader/资产失败、query/上传环回和预算耗尽，检查内存/对象/缓存高水位稳定及 CPU/GPU 引用退休。
-- [ ] 分别测试在途关闭和初始化每个失败点，确认回调恢复、作业 join 和 context 前原生删除。
+- [x] 循环导入/卸载、场景切换、三路径/AA/效果切换、热重载、DPI/resize、最小化恢复和多 View。
+- [x] 覆盖图/Shader/资产失败、query/上传环回和预算耗尽，检查内存/对象/缓存高水位稳定及 CPU/GPU 引用退休。
+- [x] 分别测试在途关闭和初始化每个失败点，确认回调恢复、作业 join 和 context 前原生删除。
 
 **完成条件：** 长时间操作和失败注入没有无界增长、死锁、过期历史、非法调用或资源泄漏。
 
-**状态** 待提案。 [D17-T03 复测基准](../Performance/OpenGLQualityCostBaseline.md)
+**状态** 2026-12-12 已验收、同步及归档。 [最终验证](../../openspec/changes/archive/2026-12-12-verify-opengl-soak-and-resource-pressure/tasks.md#a-final-verify) · [归档记录](../../openspec/changes/archive/2026-12-12-verify-opengl-soak-and-resource-pressure/tasks.md#archive-closeout) · [D17-T03 复测基准](../Performance/OpenGLQualityCostBaseline.md)
 
 <a id="d17-t05"></a>
 ### D17-T05 · 完成可重建运行包与用户入口
@@ -181,5 +181,7 @@
 - [ ] 核对源码/缓存/资源路径、错误提示与已支持配置，补必要运行说明，归档已完成 OpenSpec changes。
 
 **完成条件：** 用户无需作者机器路径或旧 build 缓存即可启动已声明产品；基线可提交最终验收。
+
+**状态** 2026-12-12 前置已满足，当前工作包，待提案。
 
 **D17 阶段出口：** 全部基线工作包与声明能力验证通过；可重建、可启动、可编辑、可保存，三路径/AA/目标 glTF profile 与真实支持范围一致。

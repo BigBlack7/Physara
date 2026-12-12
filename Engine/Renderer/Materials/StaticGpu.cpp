@@ -5,7 +5,10 @@
 #include <chrono>
 #include <cstdio>
 #include <new>
+#include <set>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include <Bloom/Bindings.hpp>
 #include <DepthOfField/Bindings.hpp>
@@ -22,7 +25,8 @@
 #include <StaticForward/Bindings.hpp>
 
 /// @file
-/// @brief 为 Forward 创建程序与 Pipeline, 按逻辑版本分配驻留资源. 页拥有物理容量, 区间跟随使用它的版本释放.
+/// @brief 为静态绘制准备设备驻留和程序表. Draw 按版本取行, 图按实际生产者确认上传.
+/// 页持有物理容量, 每代存储独占其区间. 目录控制后续查找, 帧槽独立保活已经使用的代.
 
 namespace Physara::Renderer::Detail
 {
@@ -46,6 +50,7 @@ namespace Physara::Renderer::Detail
         return {reason, Core::BoundedText(description)};
     }
 
+    /// @brief 将本次申请和已占用量一起交给准备入口, 由调用方撤回失败候选的预留.
     [[noreturn]] static void RejectCapacity(ViewSettingReason reason, const char *resource,
                                            std::size_t requested, std::size_t retained, std::size_t limit)
     {
@@ -55,6 +60,7 @@ namespace Physara::Renderer::Detail
     Allocation::Allocation(std::shared_ptr<ResidencyCapacity> quota, std::size_t size, bool paged) noexcept
         : capacity(std::move(quota)), bytes(size), chargedBytes(paged ? 0 : size)
     {
+        // 页内行仍占一个设备条目. bytes 用于各 View 的工作集, 物理字节只在创建整页时收取.
         capacity->bytes += chargedBytes;
         ++capacity->entries;
         capacity->peak.bytes = std::max(capacity->peak.bytes, capacity->bytes);
@@ -180,6 +186,7 @@ namespace Physara::Renderer::Detail
 
     void BufferPage::Retire(RHI::BufferRange range) noexcept
     {
+        // 这里只改变占用的分类. 保留 occupied 记录, 直到最后一个持有该代的 owner 释放 PageSlice.
         const auto existing = std::ranges::lower_bound(occupied, range.byteOffset, {},
             [](const Occupied &entry) { return entry.range.byteOffset; });
         assert(existing != occupied.end() && existing->range == range && !existing->retiring);
@@ -301,6 +308,7 @@ namespace Physara::Renderer::Detail
         });
         std::erase_if(coldTables, [&](const auto &page)
         {
+            // 同页还有任一行要写时仍须定义整页. 先删各路无主的写入, 再决定是否归还这笔预留.
             if (std::ranges::find(buffers, page.get(), &BufferUpload::page) == buffers.end())
             {
                 return true;
@@ -374,9 +382,8 @@ namespace Physara::Renderer::Detail
 
     static constexpr std::array<std::string_view, 3> ShadowQueryNames{"shadowView", "shadowImage", "shadowLayers"};
 
-    // 三个诊断角色共用按组类型分派的查询. 级联分支在三个片元模块中均活动, 从 set 0 取主相机眼点.
-    // 诊断片元从 set 2 读覆盖材质, 从 set 3 读阴影查询数据.
-    // 带阴影的普通着色还需完整灯表和按灯行寻址的引用.
+    /// @brief 按诊断或普通着色角色列出阴影查询的活动资源. 无对应配方时返回空组.
+    /// 三种诊断都保留级联分支, 需主相机眼点及覆盖材质. 普通着色另需灯表和按灯行寻址的引用.
     static std::span<const Shader::ExpectedActiveResources> ShadowProgramResources(ProductShader role) noexcept
     {
         static constexpr std::array<std::string_view, 1> PreviewView{"perView"};
@@ -500,7 +507,7 @@ namespace Physara::Renderer::Detail
         return role == ProductShader::StaticDepth || role == ProductShader::StaticShadowDepth;
     }
 
-    // 各颜色程序有独立原生槽. 扩展角色沿同一光照种类复用 PerView/PerPass 绑定.
+    /// @brief 将颜色角色映射到独立的程序槽. 即使两个扩展角色共用照明布局, 其程序仍各自换代.
     static std::size_t LightingIndex(ProductShader role) noexcept
     {
         constexpr auto endIridescence = UnmarkedColorPrograms - Shader::RefractionProgramCount;
@@ -784,7 +791,7 @@ namespace Physara::Renderer::Detail
         return bindings;
     }
 
-    // 已安装的几何颜色包也用于诊断重画的覆盖配对.
+    /// @brief 借用当前配置的几何颜色包路径, 供装载和诊断重画的覆盖配对共用.
     static const std::filesystem::path &LightingPackage(const ForwardPackagePaths &paths, ProductShader role)
         noexcept
     {
@@ -821,7 +828,7 @@ namespace Physara::Renderer::Detail
         return *path;
     }
 
-    // 屏幕 Pass 及 AO, 接触, SSR 的颜色派生包与主 D32 的产品包同处一个配置目录.
+    /// @brief 从主深度包所在配置目录定位屏幕 Pass, 派生颜色及 TAA 标记包.
     static std::filesystem::path ScreenPackage(const ForwardPackagePaths &paths, ProductShader role)
     {
         return paths.depth.parent_path() / (std::string(Shader::FindProductProgram(role)->name) + ".pshader");
@@ -938,7 +945,8 @@ namespace Physara::Renderer::Detail
         return {role, std::size_t(phase) * GeometryPhaseSlots + raster + layout};
     }
 
-    // 深度共用首张表, 颜色按角色和阶段寻址. 屏幕光照每角色一个固定状态.
+    /// @brief 将程序角色和固定状态映射到本代 Pipeline 表. 深度与首个颜色角色使用不同阶段的槽.
+    /// @pre key 已按角色选定合法变体. 天空单独持有 Pipeline, 不参与此处寻址.
     static std::size_t PipelineSlot(ShaderPipelineRequest key) noexcept
     {
         if (Shader::IsScreenColor(key.role))
@@ -1350,6 +1358,7 @@ namespace Physara::Renderer::Detail
 
     void ForwardPrograms::ReplaceProgram(ProductShader role) noexcept
     {
+        // 只撤下本角色占用的变体. 深度与颜色共用表时按阶段清理, 旧代仍由其在途帧槽持有.
         if (role == ProductShader::ForwardSky)
         {
             skyPipeline = nullptr;
@@ -1545,6 +1554,7 @@ namespace Physara::Renderer::Detail
     void ForwardPrograms::PreparePipeline(ForwardDevice &owner, ShaderPipelineRequest key,
                                           const Shader::ProductPackages &packages)
     {
+        // 独立全屏和编辑器角色有自己的输入与附件. 仅对后续几何角色解码阶段, 绕序和顶点布局.
         auto &device = owner.device;
         const auto &paths = owner.packagePaths;
         if (key.role == ProductShader::ForwardSky)
@@ -1714,6 +1724,7 @@ namespace Physara::Renderer::Detail
             // 有效透明片元都写 1. 目的色的预乘混合只作用于首个附件.
             target.AddColorFormat(PostProcess::TaaValidityFormat);
         }
+        // 程序和布局可以先行缓存. 只有此槽取得非空句柄, 该固定状态才可供 Draw 使用.
         pipeline = device.CreateGraphicsPipeline(desc, target);
         if (!pipeline)
         {
@@ -1790,6 +1801,7 @@ namespace Physara::Renderer::Detail
         });
         std::erase_if(device.textures, [&](const auto &entry)
         {
+            // 外置图像的版本属于图像登记, 不能把它的槽和代当成模型身份来匹配.
             if (std::get<0>(entry.first) || !removed(std::get<1>(entry.first)))
             {
                 return false;
@@ -1799,6 +1811,70 @@ namespace Physara::Renderer::Detail
         });
     }
 
+    /// @brief 外置图像独立于模型登记. 同版图可由多个实例, 用途和不可见对象共同固定.
+    /// @return 是否撤销了纹理目录项. 调用方还须移除引用这些旧代的材质行.
+    static bool RetireExternalImages(ForwardDevice &device, const SceneFrame &scene)
+    {
+        // TextureKey 首字段为外置标志. 全为内嵌图像时无需遍历覆盖.
+        if (device.textures.empty() || !std::get<0>(device.textures.rbegin()->first))
+        {
+            return false;
+        }
+        // 覆盖表中已清除的槽位已被置空. 按固定图像版本去重, 同版的颜色域和 mip 变体共用这份持有依据.
+        std::set<AssetVersionKey> images;
+        for (const auto &material : scene.materialOverrides)
+        {
+            for (const auto &slot : material.textures)
+            {
+                if (!slot)
+                {
+                    continue;
+                }
+                if (const auto *image = std::get_if<Asset::ImageVersion>(&slot->image))
+                {
+                    images.insert(Version((*image)->asset, (*image)->revision));
+                }
+            }
+        }
+        // 候选还可能需要当前快照之外的图像, 按具体存储核对. 失去目录引用后, 在途槽仍可持有旧代.
+        return std::erase_if(device.textures, [&](const auto &entry)
+        {
+            if (!std::get<0>(entry.first) || images.contains(std::get<1>(entry.first)) ||
+                (device.modelCandidate && device.modelCandidate->required.contains(entry.second.get())))
+            {
+                return false;
+            }
+            entry.second->MarkRetiring();
+            return true;
+        }) != 0;
+    }
+
+    /// @brief 兼容换绑可保留实体而改变图元的局部范围. 只收集旧目录仍能命中的完整行键.
+    /// 同实体多个图元可共用一行. 可见性和世界范围不参与判断, 空源表面没有基点.
+    static std::set<ObjectRowKey> ReferencedObjectRows(const ForwardDevice &device, const SceneFrame &scene)
+    {
+        std::set<ObjectRowKey> retained;
+        for (const auto &ref : scene.primitives)
+        {
+            if (retained.size() == device.objects.size())
+            {
+                break;
+            }
+            const auto &source = scene.models[ref.model]->meshes[ref.mesh].primitives[ref.sourceSlot];
+            if (!source.bounds)
+            {
+                continue;
+            }
+            const auto entity = ObjectIdentity(scene.objects[ref.object].entity);
+            const ObjectRowKey key{entity, PrimitiveCenter(*source.bounds).anchor};
+            if (device.objects.contains(key))
+            {
+                retained.insert(key);
+            }
+        }
+        return retained;
+    }
+
     void ForwardDevice::ObserveGeometry(const SceneFrame &scene)
     {
         if (geometryScene == scene.scene && geometryStructure == scene.structureRevision &&
@@ -1806,7 +1882,8 @@ namespace Physara::Renderer::Detail
         {
             return;
         }
-        // 即使本次没有可绘 Primitive, 提取成功的模型表仍可撤销已退出的版本.
+        // 先建立完整的有序版本表再撤销目录项. 分配失败时保留上次观察, 下一次成功提取仍可重试.
+        // 模型表来自共享快照, 不受单路剔除或本次有无 Draw 影响.
         std::vector<AssetVersionKey> active(0);
         active.reserve(scene.models.size());
         for (const auto &model : scene.models)
@@ -1814,8 +1891,62 @@ namespace Physara::Renderer::Detail
             active.push_back(Version(model->asset, model->revision));
         }
         std::ranges::sort(active);
+        const bool structureChanged = geometryScene != scene.scene || geometryStructure != scene.structureRevision;
+        std::vector<ObjectKey> entities;
+        if (structureChanged && !materials.empty())
+        {
+            // 结构代覆盖删除, 撤销和重新实例化. 完整对象表包含隐藏和被剔除的网格.
+            entities.reserve(scene.objects.size());
+            for (const auto &object : scene.objects)
+            {
+                entities.push_back(ObjectIdentity(object.entity));
+            }
+            std::ranges::sort(entities);
+        }
+        // 对象行只由上次成功观察后的 Draw 建立. 换文档时没有跨 Scene 命中, 同文档结构变化才核对基点.
+        const auto retained = structureChanged && geometryScene == scene.scene ?
+            ReferencedObjectRows(*this, scene) : std::set<ObjectRowKey>{};
+        // 所有可能分配的观察表均在首次撤销前建完. 后续只移除目录引用, 在途区间随最后一个安全槽释放.
+        const bool imagesRemoved = RetireExternalImages(*this, scene);
+        if (structureChanged)
+        {
+            std::erase_if(objects, [&](const auto &entry)
+            {
+                if (retained.contains(entry.first))
+                {
+                    return false;
+                }
+                entry.second.resident->MarkRetiring();
+                entry.second.resident->storage.Retire();
+                return true;
+            });
+        }
+        if (structureChanged || imagesRemoved)
+        {
+            // 即使实体仍在, 退出的外置图像也可能被旧覆盖行的绑定持有, 须检查每个源槽及用途.
+            // 先移除这些实例行, 下方按模型清理时不会重复登记. 无覆盖的共享行继续按模型版本判断.
+            std::erase_if(materials, [&](const auto &entry)
+            {
+                const auto &key = std::get<2>(entry.first);
+                const auto &row = entry.second.resident;
+                if (key == ObjectKey{})
+                {
+                    return false;
+                }
+                const bool removed = structureChanged && !std::ranges::binary_search(entities, key);
+                const bool lostImage = imagesRemoved && std::ranges::any_of(row->textures, &Allocation::retiring);
+                if (!removed && !lostImage)
+                {
+                    return false;
+                }
+                row->MarkRetiring();
+                row->storage.Retire();
+                return true;
+            });
+        }
         if (active != geometryVersions || modelOwnershipChanged)
         {
+            // 尚未采用的候选不在活动表内. 采用后若立即被撤回, 即使表值未变也需重新判断其归属.
             EraseModelStorage(*this, [&](const AssetVersionKey &version)
             {
                 return (!modelCandidate || modelCandidate->version != version) &&
@@ -1831,6 +1962,8 @@ namespace Physara::Renderer::Detail
 
     void ForwardDevice::RetireModel(const AssetVersionKey &version) noexcept
     {
+        // 撤回或准备失败也可能留下单独取键的外置纹理. 下一份成功快照按图像的实际消费者核对.
+        modelOwnershipChanged = true;
         if ((modelCandidate && modelCandidate->version == version) ||
             std::ranges::binary_search(geometryVersions, version))
         {
@@ -2102,6 +2235,7 @@ namespace Physara::Renderer::Detail
         };
         if (full())
         {
+            // 先回收目录独占的空闲代, 再尝试放开当前安全槽内可重建的 Draw 缓冲.
             EvictUnused();
             if (full())
             {
@@ -2111,6 +2245,7 @@ namespace Physara::Renderer::Detail
             {
                 if (preparingView == ModelPreparation)
                 {
+                    // 只有活动模型和候选同时必须保留的部分已经超限, 才能确定等待旧槽也无济于事.
                     const ModelResidencyFloor floor(*this);
                     if (demand.entries > ResidentEntries - floor.allocations.size())
                     {

@@ -425,6 +425,7 @@ namespace Physara::Renderer
     };
 
     /// @brief 设备级 Forward 缓存快照. 几何已用字节包含标为待退休的区间, 最大空洞取单页的连续空闲长度.
+    /// materials 统计目录中的行, 页容量包含空洞. textureBytes 按仍存活的材质图像计费, 含共享白图.
     /// @note 材质请求和命中按设备累计, materialGeneration 在发布新材质行时推进.
     struct ForwardResidencyCounts
     {
@@ -630,9 +631,10 @@ namespace Physara::Renderer
         /// @brief 所有可消费的 View 已准备, 撤销已失去消费者的环境作业.
         void EndEnvironmentRequests() noexcept;
 
-        /// @brief 用完整模型表更新已有几何目录, 包括本帧只构建诊断图的情况.
+        /// @brief 按完整场景快照更新已有驻留目录, 包括本帧只构建诊断图的情况.
+        /// 退出的实体代及失去覆盖和候选引用的外置图像不再命中, 仍适用的模型材质可跨场景复用.
         /// @pre scene 来自本轮成功提取. 本轮未提取时调用方沿用上次观察.
-        /// @return 模型表准备内存不足时报告错误并保留上次观察.
+        /// @return 建立活动版本表内存不足时报告错误并保留上次观察.
         /// @note 此入口不创建驻留缓存. 目录撤销后的区间由持有相应 Draw 的槽保活.
         [[nodiscard]] std::optional<ForwardFailure> ObserveModelTable(const SceneFrame &scene) noexcept;
 
