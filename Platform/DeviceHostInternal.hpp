@@ -1,7 +1,8 @@
 #pragma once
 
 /// @file
-/// @brief 宿主私有的共享状态及阶段入口. 原生窗口, 设置, 输入和 RHI 根引用归同一 State.
+/// @brief 两条宿主路径的进程占用, 窗口和输入入口, 以及产品 OpenGL 路径的原生阶段.
+/// GLFW 回调始终借用地址稳定的 DeviceHostState. Vulkan 特有的对象由外层 VulkanHostState 持有.
 
 #include "DeviceHost.hpp"
 #include "InputState.hpp"
@@ -68,7 +69,7 @@ namespace Physara::Platform::Detail
         std::source_location source = std::source_location::current();
     };
 
-    /// @brief 取得的 CPU 阶段. Idle 仍可保有等待 Event 的上一笔提交.
+    /// @brief OpenGL 窗口取得的 CPU 阶段. Idle 仍可保有等待 Event 的上一笔提交.
     enum class PresentationPhase : std::uint8_t
     {
         Idle,
@@ -106,8 +107,9 @@ namespace Physara::Platform::Detail
         bool stopped = false; ///< 无可靠完成或状态事实时停止新取得, 已发工作仍由宿主关闭路径收拢.
     };
 
-    /// @brief 按取得阶段记录资源的宿主 owner, 支持初始化中途的逆序回滚.
-    /// @invariant stopped 仅在最终释放后置位; drain Pending 时保留窗口, adapter 和 Device 根引用.
+    /// @brief 按实际取得的资源记录初始化进度, 支持中途失败后的逆序回滚.
+    /// @note 两条路径共用身份, 输入与错误捕获. 窗口设置, RHI 根引用和 PresentationState 仅由 GL 路径使用.
+    /// @invariant ready 关闭后仍可能有在途引用. 只有完成窗口释放并归还进程占用后才置 stopped.
     struct DeviceHostState
     {
         explicit DeviceHostState(Core::Diagnostics &log) noexcept : diagnostics(log), rhiMessages(log)
@@ -130,7 +132,7 @@ namespace Physara::Platform::Detail
         bool ready = false;
         bool stopped = false;
         InputState input;
-        std::optional<HostError> inputFailure;
+        std::optional<HostError> inputFailure; ///< 操作入口锁存的终止错误, 来源也可能是呈现或设置.
         bool inputCallbacksInstalled = false;
         bool inputAccepting = false;
         bool operationActive = false;
@@ -163,8 +165,19 @@ namespace Physara::Platform::Detail
                                                            HostStage stage);
     /// @brief 安装可恢复的进程错误回调并初始化 GLFW, 记录已取得阶段供回滚.
     [[nodiscard]] std::optional<HostError> InitializeGlfw(DeviceHostState &state);
-    /// @brief 按固定 GL 4.6 Core profile 创建窗口, 将回调 user pointer 绑定到 state.
-    [[nodiscard]] std::optional<HostError> CreateGlfwWindow(DeviceHostState &state, const HostDesc &desc);
+    /// @brief 创建和释放须使用同一路径, Vulkan 窗口没有可激活或解绑的 GL context.
+    enum class WindowApi { OpenGL, Vulkan };
+
+    /// @brief 在取得进程所有权之前检查窗口参数和槽数.
+    [[nodiscard]] std::optional<HostError> ValidateDescription(const HostDesc &desc) noexcept;
+    /// @brief 创建 GL 4.6 Core 或无客户端 API 的窗口, 将回调 user pointer 绑定到 state.
+    [[nodiscard]] std::optional<HostError> CreateGlfwWindow(DeviceHostState &state, const HostDesc &desc,
+                                                          WindowApi api);
+    /// @brief 在完成设备收拢后释放输入, 窗口和 GLFW. 仅 GL 窗口需要解绑当前 context.
+    [[nodiscard]] std::optional<HostError> ReleaseGlfwWindow(DeviceHostState &state, WindowApi api);
+    /// @brief 经共用的线程与重入检查, 轮询原生事件并发布整批输入.
+    /// @note 窗口和按键状态按值返回. 事件视图借用至下次接受轮询或开始关闭.
+    [[nodiscard]] DeviceHost::PollResult PollWindowEvents(DeviceHostState &state) noexcept;
     /// @brief 在 owner 线程激活窗口 context 并核对实际 current 状态.
     [[nodiscard]] std::optional<HostError> ActivateContext(DeviceHostState &state);
     /// @brief 通过 current context 加载固定 GL 入口, 拒绝缺少必要查询入口的环境.
@@ -187,7 +200,7 @@ namespace Physara::Platform::Detail
     [[nodiscard]] std::optional<HostError> ReleaseResourceDevice(DeviceHostState &state);
     /// @brief 执行分阶段幂等退出, 外部 owner 拒绝或 drain Pending 时不销毁原生环境.
     [[nodiscard]] std::optional<HostError> ReleaseNativeState(DeviceHostState &state);
-    // 呈现阶段入口由 DeviceHost 的线程, 重入和就绪检查统一包围.
+    // 以下呈现入口只操作 GL 目标和 Event. DeviceHost 在调用前统一检查线程, 重入和就绪状态.
     [[nodiscard]] DeviceHost::PresentationAcquire BeginPresentation(DeviceHostState &state, std::size_t slotIndex);
     [[nodiscard]] std::optional<HostError> PrepareSubmission(DeviceHostState &state, PresentationToken token,
                                                             RHI::CommandList &commands, bool frameSucceeded);

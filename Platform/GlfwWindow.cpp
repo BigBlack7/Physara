@@ -1,7 +1,8 @@
 #include "DeviceHostInternal.hpp"
 
 /// @file
-/// @brief 管理进程 GLFW claim, 错误回调和窗口/context, 用已取得阶段驱动逆序释放.
+/// @brief 两条后端路径共用进程占用, GLFW 错误捕获与窗口身份分配.
+/// 窗口先于图形对象建立, 在各自的设备清理完成后再按创建时的 API 释放.
 
 #include <limits>
 #include <mutex>
@@ -10,7 +11,7 @@
 
 namespace Physara::Platform::Detail
 {
-    // 仅此处拥有进程级 claim 和最后分配代; active 在窗口释放和回调恢复后才清除.
+    /// @brief 进程内唯一的宿主占用和窗口代分配源. active 借用至原错误回调恢复后.
     struct GlfwProcessState
     {
         std::mutex mutex;
@@ -67,6 +68,7 @@ namespace Physara::Platform::Detail
 {
     std::optional<HostError> ReserveProcess(DeviceHostState &state)
     {
+        // 在同一临界区分配身份并占用进程. 后续创建即使失败也不退回代号.
         {
             std::scoped_lock lock(s_Process.mutex);
             if (s_Process.active != nullptr)
@@ -109,6 +111,7 @@ namespace Physara::Platform::Detail
 
     std::optional<HostError> InitializeGlfw(DeviceHostState &state)
     {
+        // 回调的安装早于 GLFW 初始化. 初始化失败也必须按安装记录恢复原回调.
         state.stage = HostStage::GlfwInitialization;
         BeginNativeOperation(state);
         state.previousCallback = glfwSetErrorCallback(CaptureGlfwError);
@@ -126,21 +129,25 @@ namespace Physara::Platform::Detail
         return std::nullopt;
     }
 
-    std::optional<HostError> CreateGlfwWindow(DeviceHostState &state, const HostDesc &desc)
+    std::optional<HostError> CreateGlfwWindow(DeviceHostState &state, const HostDesc &desc, WindowApi api)
     {
         state.stage = HostStage::WindowCreation;
         const std::string title(desc.title);
         BeginNativeOperation(state);
+        // 重置进程级 hints, 再选择客户端 API. 可见性与是否需要 GL context 互相独立.
         glfwDefaultWindowHints();
-        glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
-        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-        glfwWindowHint(GLFW_DOUBLEBUFFER, GLFW_TRUE);
-        // 优先选择 sRGB 像素格式. InspectEnvironment 按实际默认附件编码决定末端复制方式.
-        glfwWindowHint(GLFW_SRGB_CAPABLE, GLFW_TRUE);
+        glfwWindowHint(GLFW_CLIENT_API, api == WindowApi::OpenGL ? GLFW_OPENGL_API : GLFW_NO_API);
         glfwWindowHint(GLFW_VISIBLE, desc.visible ? GLFW_TRUE : GLFW_FALSE);
-        glfwWindowHint(GLFW_CONTEXT_DEBUG, desc.debugContext ? GLFW_TRUE : GLFW_FALSE);
+        if (api == WindowApi::OpenGL)
+        {
+            glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+            glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
+            glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+            glfwWindowHint(GLFW_DOUBLEBUFFER, GLFW_TRUE);
+            // 优先选择 sRGB 像素格式. InspectEnvironment 按实际默认附件编码决定末端复制方式.
+            glfwWindowHint(GLFW_SRGB_CAPABLE, GLFW_TRUE);
+            glfwWindowHint(GLFW_CONTEXT_DEBUG, desc.debugContext ? GLFW_TRUE : GLFW_FALSE);
+        }
         state.window = glfwCreateWindow(static_cast<int>(desc.clientWidthLogical),
                                         static_cast<int>(desc.clientHeightLogical), title.c_str(), nullptr, nullptr);
         if (auto error = TakeNativeError(state, HostErrorReason::WindowCreation, state.stage))
@@ -181,8 +188,7 @@ namespace Physara::Platform::Detail
 
     std::optional<HostError> ReleaseNativeState(DeviceHostState &state)
     {
-        // 先撤销宿主自有的呈现引用, 再预检外部 owner. 外部 owner 或 drain Pending 时保留原生环境.
-        // 最终退出按 RHI, 输入/窗口/context, GLFW, 进程 claim 的顺序释放.
+        // GL 路径先撤销宿主自有的呈现引用, 再预检外部 owner. 两种可重试返回都须保留 context.
         if (state.stopped)
         {
             return std::nullopt;
@@ -201,6 +207,14 @@ namespace Physara::Platform::Detail
         {
             return first;
         }
+        MergeCleanupError(first, ReleaseGlfwWindow(state, WindowApi::OpenGL));
+        return first;
+    }
+
+    std::optional<HostError> ReleaseGlfwWindow(DeviceHostState &state, WindowApi api)
+    {
+        // 共用退出尾段也用于创建回滚. 逐项检查所有权, 未占用进程的失败候选不能改动活动宿主.
+        std::optional<HostError> first;
         state.stage = HostStage::Shutdown;
         if (state.window != nullptr)
         {
@@ -208,19 +222,20 @@ namespace Physara::Platform::Detail
             BeginNativeOperation(state);
             glfwSetWindowUserPointer(state.window, nullptr);
             MergeCleanupError(first, TakeNativeError(state, HostErrorReason::Cleanup, state.stage));
-            BeginNativeOperation(state);
-            const auto current = glfwGetCurrentContext();
-            if (current == state.window)
+            if (api == WindowApi::OpenGL)
             {
+                BeginNativeOperation(state);
+                const auto current = glfwGetCurrentContext();
+                if (current == state.window)
                 {
                     glfwMakeContextCurrent(nullptr);
+                    if (glfwGetCurrentContext() == state.window)
+                    {
+                        TerminateForContract("DeviceHost cannot safely detach its current context");
+                    }
                 }
-                if (glfwGetCurrentContext() == state.window)
-                {
-                    TerminateForContract("DeviceHost cannot safely detach its current context");
-                }
+                MergeCleanupError(first, TakeNativeError(state, HostErrorReason::Cleanup, state.stage));
             }
-            MergeCleanupError(first, TakeNativeError(state, HostErrorReason::Cleanup, state.stage));
             BeginNativeOperation(state);
             glfwDestroyWindow(state.window);
             state.window = nullptr;
@@ -228,6 +243,7 @@ namespace Physara::Platform::Detail
         }
         if (state.initialized)
         {
+            // GLFW 终止时仍可能报错, 此前必须完成借用其 loader 的全部 Vulkan 调用.
             BeginNativeOperation(state);
             glfwTerminate();
             state.initialized = false;

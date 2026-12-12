@@ -1,8 +1,8 @@
 #include "DeviceHost.hpp"
 
 /// @file
-/// @brief 装配宿主并统一处理线程, 重入与失败收拢.
-/// 输入发布, 实时设置与索引呈现的原生步骤由内部阶段入口执行.
+/// @brief 装配产品的 OpenGL 宿主, 将实时设置和索引呈现交给相应原生阶段.
+/// 两条窗口路径共用参数预检, 错误归并和输入发布. 只有产品工厂交付可借用的验证设备.
 
 #include <algorithm>
 #include <array>
@@ -18,6 +18,7 @@
 
 #include "DeviceHostInternal.hpp"
 #include "GlfwAccess.hpp"
+#include "HostOperation.hpp"
 
 namespace Physara::Platform
 {
@@ -41,8 +42,8 @@ namespace Physara::Platform
         text.Append({number.data(), static_cast<std::size_t>(result.ptr - number.data())});
     }
 
-    // 在分配宿主和触碰 GLFW 之前校验逻辑尺寸, 标题和呈现槽容量.
-    static std::optional<HostError> ValidateDescription(const HostDesc &desc) noexcept
+    // 两条路径都将逻辑尺寸传给 GLFW 的 int 参数, 并用同一上限分配呈现槽.
+    std::optional<HostError> Detail::ValidateDescription(const HostDesc &desc) noexcept
     {
         constexpr auto MaxDimension = static_cast<std::uint32_t>(std::numeric_limits<int>::max());
         if (desc.clientWidthLogical == 0 || desc.clientHeightLogical == 0 || desc.clientWidthLogical > MaxDimension ||
@@ -66,7 +67,7 @@ namespace Physara::Platform
         auto error = Detail::InitializeGlfw(state);
         if (!error)
         {
-            error = Detail::CreateGlfwWindow(state, desc);
+            error = Detail::CreateGlfwWindow(state, desc, Detail::WindowApi::OpenGL);
         }
         if (!error)
         {
@@ -123,121 +124,6 @@ namespace Physara::Platform
             static_cast<void>(diagnostics.Write(Physara::Core::Severity::Info, value.View()));
         }
     }
-    // 已完成线程/重入预检后的作用域标记, 异常退出也恢复 operationActive.
-    class OperationScope final
-    {
-    public:
-        OperationScope(Detail::DeviceHostState &state, HostStage stage) noexcept : m_State(state)
-        {
-            m_State.operationActive = true;
-            m_State.stage = stage;
-        }
-        ~OperationScope()
-        {
-            m_State.operationActive = false;
-        }
-        OperationScope(const OperationScope &) = delete;
-        OperationScope &operator=(const OperationScope &) = delete;
-        OperationScope(OperationScope &&) = delete;
-        OperationScope &operator=(OperationScope &&) = delete;
-
-    private:
-        Detail::DeviceHostState &m_State;
-    };
-
-    // 输入和呈现共用线程及重入检查. 身份或配置拒绝可恢复, 操作故障锁存并解除光标捕获.
-    template <typename Operation>
-    static std::optional<HostError> RunHostOperation(Detail::DeviceHostState &state, HostStage stage,
-                                                      Operation &&operation) noexcept
-    {
-        // 先拒绝错误线程/重入/停止状态, 再进入原生边界. 参数预检拒绝可恢复, 输入或原生故障则终止该输入寿命.
-        const auto started = std::chrono::steady_clock::now();
-        const auto reject = [&](HostErrorReason reason, std::string_view message)
-        {
-            auto error = Detail::MakeError(&state, reason, stage, message);
-            error.elapsedSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-            return error;
-        };
-        if (state.ownerThread != std::this_thread::get_id())
-        {
-            return reject(HostErrorReason::WrongThread, "Host operation requires the owner thread");
-        }
-        if (state.operationActive)
-        {
-            return reject(HostErrorReason::ReentrantCall, "Native host operation is not reentrant");
-        }
-        if (state.stopped)
-        {
-            return reject(HostErrorReason::Stopped, "Host operation requires a live host");
-        }
-        if (state.inputFailure)
-        {
-            return state.inputFailure;
-        }
-        if (!state.ready)
-        {
-            return reject(HostErrorReason::Stopped, "Host is not ready for operations");
-        }
-        OperationScope scope(state, stage);
-        std::optional<HostError> error;
-        try
-        {
-            error = operation();
-        }
-        catch (const std::exception &failure)
-        {
-            error = Detail::MakeError(&state, HostErrorReason::InternalFailure, stage, failure.what());
-        }
-        catch (...)
-        {
-            error =
-                Detail::MakeError(&state, HostErrorReason::InternalFailure, stage, "Unknown host operation failure");
-        }
-        if (!error)
-        {
-            return std::nullopt;
-        }
-        const bool rejected = (error->reason == HostErrorReason::InvalidConfiguration ||
-                               error->reason == HostErrorReason::RequestRejected) &&
-                              !error->cleanupError;
-        if (!rejected)
-        {
-            // 操作故障关闭就绪入口. 先禁回调写入并保存主错, 再解除光标捕获.
-            // 已发图形工作及其引用保留给关闭路径收拢.
-            state.ready = false;
-            state.inputAccepting = false;
-            if (error->context.nativeCode)
-            {
-                if (auto input = Detail::TakeInputFault(state))
-                {
-                    error->context.description.Append("; ");
-                    error->context.description.Append(input->context.description.View());
-                }
-            }
-            state.input.ResetForFailure();
-            // 清理也可能同步触发窗口回调; 先停止输入入口, 全局错误捕获仍保持有效.
-            state.inputFailure = error;
-            try
-            {
-                if (auto cleanup = Detail::ReleaseRelativeCursor(state))
-                {
-                    Detail::AttachCleanupFailure(*error, *cleanup);
-                }
-            }
-            catch (...)
-            {
-                Detail::TerminateForContract("Input failure cleanup synchronization failed");
-            }
-        }
-        error->elapsedSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-        if (!rejected)
-        {
-            state.inputFailure = error;
-        }
-        Detail::ReportError(state.diagnostics, *error);
-        return error;
-    }
-
 }
 
 namespace Physara::Platform::Detail
@@ -284,6 +170,7 @@ namespace Physara::Platform::Detail
 
     void MergeCleanupError(std::optional<HostError> &first, std::optional<HostError> next) noexcept
     {
+        // 子阶段可能已合并多次失败. 有主错时将整组计入附加数, 不用最后一次失败覆盖首因.
         if (!next)
         {
             return;
@@ -387,6 +274,7 @@ namespace Physara::Platform
 {
     Core::BoundedText DescribeHostError(const HostError &error) noexcept
     {
+        // 窗口代定位本次创建, 原生域解释数值. 例如 Vulkan 窗口的创建也可能只有 GLFW 错误.
         const auto stageIndex = static_cast<std::size_t>(error.stage);
         Core::BoundedText message("DeviceHost.");
         message.Append(StageNames[stageIndex < StageNames.size() - 1 ? stageIndex : StageNames.size() - 1]);
@@ -396,7 +284,9 @@ namespace Physara::Platform
         }
         if (error.context.nativeCode)
         {
-            message.Append(error.context.nativeCode->domain == Core::NativeErrorDomain::Glfw ? " GLFW=" : " GL=");
+            const auto domain = error.context.nativeCode->domain;
+            message.Append(domain == Core::NativeErrorDomain::Glfw ? " GLFW=" :
+                           domain == Core::NativeErrorDomain::Vulkan ? " Vulkan=" : " GL=");
             std::array<char, 32> number{};
             const auto result =
                 std::to_chars(number.data(), number.data() + number.size(), error.context.nativeCode->value);
@@ -628,23 +518,29 @@ namespace Physara::Platform
 
     DeviceHost::PollResult DeviceHost::PollEvents() noexcept
     {
-        // 先完成原生事件分发及事实补查, 再一次发布. 任何失败都返回 HostError, 不暴露部分事件 bank.
+        return Detail::PollWindowEvents(*m_State);
+    }
+
+    DeviceHost::PollResult Detail::PollWindowEvents(DeviceHostState &state) noexcept
+    {
+        // 等待期间累积的事件也归本次发布. 先分发并补查窗口事实, 失败时不交付部分事件.
         std::optional<HostFrameInput> frame;
-        auto error = RunHostOperation(*m_State, HostStage::EventPolling,
+        auto error = RunHostOperation(state, HostStage::EventPolling,
                                        [&]() -> std::optional<HostError>
                                        {
-                                           if (auto failure = Detail::PollNativeInput(*m_State))
+                                           if (auto failure = Detail::PollNativeInput(state))
                                            {
                                                return failure;
                                            }
-                                           frame = m_State->input.Publish();
+                                           // Publish 切换写入区, 让返回的事件视图在下一次轮询前保持稳定.
+                                           frame = state.input.Publish();
                                            if (!frame)
                                            {
-                                               if (auto failure = Detail::TakeInputFault(*m_State))
+                                               if (auto failure = Detail::TakeInputFault(state))
                                                {
                                                    return failure;
                                                }
-                                               return Detail::MakeError(m_State.get(), HostErrorReason::InternalFailure,
+                                               return Detail::MakeError(&state, HostErrorReason::InternalFailure,
                                                                         HostStage::EventPolling,
                                                                         "Publication failed without input fault");
                                            }
@@ -656,6 +552,7 @@ namespace Physara::Platform
         }
         return *frame;
     }
+
     std::optional<HostError> DeviceHost::WaitForEvents(double timeoutSeconds) noexcept
     {
         return RunHostOperation(*m_State, HostStage::EventWait,

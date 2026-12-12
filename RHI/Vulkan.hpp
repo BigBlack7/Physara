@@ -61,8 +61,12 @@ namespace Physara::RHI::Vulkan
         std::vector<VkBool32> presentation; ///< 与本设备的队列族一一对应.
     };
 
+    /// @brief 呈现 fence 和未用图像归还共用一条扩展路径.
+    /// @note 在 Adapter 中表示匹配的扩展族, 在请求中表示本次选用的路径. None 仍允许只核对基础窗口.
+    enum class SwapchainMaintenance : std::uint8_t { None, KHR, EXT };
+
     /// @brief 同一实例内一台物理设备的查询快照. 查询得到的功能只表示物理支持.
-    /// @note 按只读值使用. 属性和列表自有存储, 查询链已断开, 分发入口和句柄仍借用自原生环境.
+    /// @note 设备事实只读, 窗口表可由 RefreshSurface 整体替换. 查询链已断开, 分发入口和句柄借用自原生环境.
     /// 所有接收 Adapter 的操作都依赖同一份有效快照, 不可拼接不同设备的属性或入口.
     struct Adapter
     {
@@ -77,6 +81,8 @@ namespace Physara::RHI::Vulkan
         std::vector<VkExtensionProperties> extensions;
         std::vector<VkQueueFamilyProperties> families;
         SurfaceInfo window;
+        SwapchainMaintenance maintenance{}; ///< 已启用实例依赖与设备扩展的交集, 优先 KHR.
+        bool swapchainMaintenance1{}; ///< maintenance 非 None 时才是实际查询结果, 仍需在设备创建时启用.
         PFN_vkGetPhysicalDeviceFormatProperties2 formatProperties{};
         PFN_vkGetPhysicalDeviceImageFormatProperties2 imageProperties{};
         PFN_vkCreateDevice createDevice{};
@@ -87,18 +93,26 @@ namespace Physara::RHI::Vulkan
     /// @brief 读取一台设备. 实例或设备查询失败返回 Failure, 仅窗口查询失败时保留设备侧快照.
     /// @pre 使用通过 InspectLoader 的入口和创建 instance 时的真实参数. physical 和非空 surface 均来自该实例.
     /// @note creation 及其指向的数据只在调用期间读取. 需要窗口时另查 window.failure 和呈现条件.
+    /// @param observed 可选的基本属性副本, 供版本拒绝时标识候选. 未读到属性时清零, 不代表通过准入.
     [[nodiscard]] Result<Adapter> InspectAdapter(const Loader &loader, VkInstance instance,
-        const VkInstanceCreateInfo &creation, VkPhysicalDevice physical, VkSurfaceKHR surface = nullptr);
+        const VkInstanceCreateInfo &creation, VkPhysicalDevice physical, VkSurfaceKHR surface = nullptr,
+        VkPhysicalDeviceProperties *observed = nullptr);
 
     /// @brief 核对窗口快照, 交换链扩展, 色彩组合, 用途和呈现模式列表. 未查询与原生失败分别返回.
     /// @note 同族呈现由 PlanDevice 检查. 宿主另对照 surface 范围选择尺寸, 用 InspectImage 核对图像及混合.
     [[nodiscard]] Issue CheckWindow(const Adapter &adapter);
+
+    /// @brief 同一实例与 surface 重建前替换窗口事实, 不改变设备选择. 查询失败使旧表失效.
+    /// @pre adapter 来自同一 loader 和 instance, 且此前成功检查过该窗口.
+    /// @post 旧列表的引用失效. 使用新表前检查 CheckWindow 和原设备所选族的呈现支持.
+    void RefreshSurface(Adapter &adapter, const Loader &loader, VkInstance instance);
 
     /// @brief 从当前消费者提取的附加条件. 计划和创建时传入同一组需求.
     struct Requirements
     {
         bool window = false; ///< 要求核对当前 surface, 选择可呈现的族并请求交换链扩展.
         bool extendedStorageFormats = false; ///< 由待用 Shader 的 StorageImageExtendedFormats 能力决定.
+        SwapchainMaintenance maintenance{}; ///< 实际管理呈现退休时显式指定, 只适用于窗口请求.
     };
 
     /// @brief 保存候选身份和拟启用项. 不借用创建结构或查询链, 也不接管 physical 和 surface.
@@ -114,6 +128,7 @@ namespace Physara::RHI::Vulkan
         bool drawIndirectFirstInstance{};
         bool independentBlend{}; ///< 透明合成时 HDR 颜色混合, TAA 整数标记单独写入.
         bool extendedStorageFormats{};
+        SwapchainMaintenance maintenance{}; ///< 非 None 时同时要求配套的扩展名, 特性位和图像释放入口.
     };
 
     /// @brief 检查功能和同族队列, 选择首个满足需求的族. 缺项时只返回拒因, 不创建原生对象.
@@ -138,6 +153,13 @@ namespace Physara::RHI::Vulkan
         PFN_vkCmdEndRendering endRendering{};
         PFN_vkCmdPipelineBarrier2 barrier{};
         PFN_vkCmdDrawIndexedIndirect drawIndexedIndirect{};
+        // 以下窗口入口仅在 enabled.surface 非空时解析. 交换链及其图像的使用由宿主跟踪.
+        PFN_vkCreateSwapchainKHR createSwapchain{};
+        PFN_vkDestroySwapchainKHR destroySwapchain{};
+        PFN_vkGetSwapchainImagesKHR swapchainImages{};
+        PFN_vkAcquireNextImageKHR acquire{};
+        PFN_vkQueuePresentKHR present{};
+        PFN_vkReleaseSwapchainImagesKHR releaseImages{}; ///< 仅在启用对应 KHR 或 EXT 路径后有效.
     };
 
     /// @brief 复核请求后创建单队列设备. 只有设备入口齐全且取得队列才交付 CreatedDevice.

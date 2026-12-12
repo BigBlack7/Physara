@@ -1,0 +1,534 @@
+#include "VulkanDeviceHost.hpp"
+
+/// @file
+/// @brief 在共用 GLFW 生命周期内装配独占的 Vulkan 窗口, 实例, 设备和队列.
+/// 本文件负责创建回滚和关闭入口. 交换链按代创建, 每次取得和在途工作分别由呈现协议跟踪.
+
+#include <algorithm>
+#include <bit>
+#include <charconv>
+#include <cstring>
+#include <new>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "HostOperation.hpp"
+#include "VulkanHostInternal.hpp"
+#include "VulkanLoader.hpp"
+
+namespace Physara::Platform::Detail
+{
+    namespace VK = RHI::Vulkan;
+
+    /// @brief 将候选编号, 设备属性或能力差值按十进制追加到自持诊断, 不借用转换缓冲.
+    static void AppendField(Core::BoundedText &text, std::string_view label, std::uint64_t value)
+    {
+        char digits[24]{};
+        const auto end = std::to_chars(digits, digits + sizeof(digits), value).ptr;
+        text.Append(label);
+        text.Append({digits, static_cast<std::size_t>(end - digits)});
+    }
+
+    HostError VulkanFailure(VulkanHostState &state, const char *operation, VkResult result)
+    {
+        // 缺少入口或能力时也会到达这里. VK_SUCCESS 表示没有原生错误码可附, 操作名仍给出拒因.
+        auto error = MakeError(&state.host, HostErrorReason::PresentationFailed, state.host.stage, operation);
+        if (result != VK_SUCCESS)
+        {
+            error.context.nativeCode = Core::NativeErrorCode{Core::NativeErrorDomain::Vulkan, result};
+        }
+        // 下一候选会替换快照, 拒因必须在这里复制已有身份. 未到达选族阶段则省略族号.
+        const auto &properties = state.info.properties;
+        if (properties.deviceName[0])
+        {
+            auto &text = error.context.description;
+            text.Append(" on ");
+            text.Append(properties.deviceName);
+            AppendField(text, " vendor=", properties.vendorID);
+            AppendField(text, " device=", properties.deviceID);
+            AppendField(text, " driverVersion=", properties.driverVersion);
+            if (state.adapter.driver.driverInfo[0])
+            {
+                text.Append(" driverInfo=");
+                text.Append(state.adapter.driver.driverInfo);
+            }
+            if (state.info.family != VK_QUEUE_FAMILY_IGNORED)
+            {
+                AppendField(text, " family=", state.info.family);
+            }
+        }
+        if (result == VK_ERROR_DEVICE_LOST && !state.lost)
+        {
+            state.lost = true;
+            state.host.rhiMessages.Message(RHI::MessageSeverity::Fatal, operation);
+        }
+        return error;
+    }
+
+    HostError VulkanFailure(VulkanHostState &state, const VK::Failure &failure)
+    {
+        auto error = VulkanFailure(state, failure.operation, failure.result);
+        // 任一侧提供了数值就成对记录. 实得值为零也可能是缺少全部所需用途.
+        if (failure.required || failure.available)
+        {
+            AppendField(error.context.description, " required=", failure.required);
+            AppendField(error.context.description, " available=", failure.available);
+        }
+        return error;
+    }
+
+    /// @brief 解析当前设备专用的命令及回收入口, 不跨设备缓存.
+    static WindowError LoadWindowCommands(VulkanHostState &state)
+    {
+        WindowError missing;
+        const auto load = [&](auto &entry, const char *name)
+        {
+            entry = std::bit_cast<std::remove_reference_t<decltype(entry)>>(
+                state.adapter.getDeviceProcAddr(state.device.device, name));
+            if (!entry && !missing)
+            {
+                missing = VulkanFailure(state, name);
+            }
+        };
+        auto &table = state.dispatch;
+        load(table.createFence, "vkCreateFence");
+        load(table.destroyFence, "vkDestroyFence");
+        load(table.resetFences, "vkResetFences");
+        load(table.waitFences, "vkWaitForFences");
+        load(table.waitQueue, "vkQueueWaitIdle");
+        load(table.createPool, "vkCreateCommandPool");
+        load(table.destroyPool, "vkDestroyCommandPool");
+        load(table.allocate, "vkAllocateCommandBuffers");
+        load(table.reset, "vkResetCommandBuffer");
+        load(table.begin, "vkBeginCommandBuffer");
+        load(table.end, "vkEndCommandBuffer");
+        load(table.clear, "vkCmdClearColorImage");
+        return missing;
+    }
+
+    /// @brief 撤销候选或释放已停止的设备. 队列随设备销毁, surface 和实例仍由外层宿主持有.
+    static void ReleaseDevice(VulkanHostState &state) noexcept
+    {
+        if (state.device.device)
+        {
+            DestroyChain(state);
+            if (state.timeline)
+            {
+                state.device.destroySemaphore(state.device.device, state.timeline, nullptr);
+                state.timeline = {};
+            }
+            state.device.destroyDevice(state.device.device, nullptr);
+            state.device = {};
+            state.dispatch = {};
+        }
+    }
+
+    /// @brief 每次只使用同一物理设备的快照和启用结果. 失败候选尚未提交, 可直接逆序撤销.
+    static WindowError OpenCandidate(VulkanHostState &state, const VkInstanceCreateInfo &creation,
+                                     VkPhysicalDevice physical)
+    {
+        auto &info = state.info;
+        auto candidate = VK::InspectAdapter(state.loader, state.instance, creation, physical, state.surface,
+                                            &info.properties);
+        if (const auto *failure = std::get_if<VK::Failure>(&candidate))
+        {
+            return VulkanFailure(state, *failure);
+        }
+        state.adapter = std::move(std::get<VK::Adapter>(candidate));
+        // 先按该候选的扩展交集检查基础条件. None 可生成基础窗口计划, 但不能承担这里的显式归还和呈现退休.
+        const VK::Requirements needs{.window = true, .maintenance = state.adapter.maintenance};
+        const auto plan = VK::PlanDevice(state.adapter, needs);
+        if (const auto *failure = std::get_if<VK::Failure>(&plan))
+        {
+            return VulkanFailure(state, *failure);
+        }
+        const auto &request = std::get<VK::DeviceRequest>(plan);
+        // 计划已选定队列族. 即使后续的维护要求或设备创建失败, 也有可报告的候选族号.
+        info.family = request.family;
+        if (needs.maintenance == VK::SwapchainMaintenance::None)
+        {
+            return VulkanFailure(state, "No matching surface and swapchain maintenance1 extensions");
+        }
+        const auto result = VK::CreateProfileDevice(state.adapter, needs, request);
+        if (const auto *failure = std::get_if<VK::Failure>(&result))
+        {
+            return VulkanFailure(state, *failure);
+        }
+        state.device = std::get<VK::CreatedDevice>(result);
+        info.maintenance = state.device.enabled.maintenance;
+        if (auto error = LoadWindowCommands(state))
+        {
+            return error;
+        }
+
+        // 设备只建一条时间线. 交换链暂停或换代时不重置已有的提交序号.
+        VkSemaphoreTypeCreateInfo type{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
+        type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+        VkSemaphoreCreateInfo desc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, &type};
+        VkSemaphore timeline{};
+        const auto status = state.device.createSemaphore(state.device.device, &desc, nullptr, &timeline);
+        if (status != VK_SUCCESS)
+        {
+            return VulkanFailure(state, "vkCreateSemaphore(timeline)", status);
+        }
+        state.timeline = timeline;
+        return BuildChain(state);
+    }
+
+    /// @brief 在实例层启用所有已公布且可能由候选使用的配套路径, 设备层再从中选择一种.
+    static WindowError InstanceExtensions(VulkanHostState &state, std::vector<const char *> &names)
+    {
+        const auto enumerate = std::bit_cast<PFN_vkEnumerateInstanceExtensionProperties>(
+            state.loader.resolve(nullptr, "vkEnumerateInstanceExtensionProperties"));
+        if (!enumerate)
+        {
+            return VulkanFailure(state, "vkEnumerateInstanceExtensionProperties");
+        }
+        std::uint32_t count{};
+        auto status = enumerate(nullptr, &count, nullptr);
+        if (status != VK_SUCCESS)
+        {
+            return VulkanFailure(state, "vkEnumerateInstanceExtensionProperties(count)", status);
+        }
+        std::vector<VkExtensionProperties> available(count);
+        if (count)
+        {
+            status = enumerate(nullptr, &count, available.data());
+            if (status != VK_SUCCESS)
+            {
+                return VulkanFailure(state, "vkEnumerateInstanceExtensionProperties", status);
+            }
+            available.resize(count);
+        }
+        // 名称借用自 GLFW 或静态扩展常量, 不把局部枚举表中的字符数组交给实例创建.
+        const auto include = [&](const char *name)
+        {
+            if (!std::ranges::any_of(available, [name](const auto &item)
+                { return std::strcmp(item.extensionName, name) == 0; }))
+            {
+                return false;
+            }
+            if (!std::ranges::any_of(names, [name](const char *item) { return std::strcmp(item, name) == 0; }))
+            {
+                names.push_back(name);
+            }
+            return true;
+        };
+        for (const auto *name : state.loader.surfaceExtensions)
+        {
+            if (!include(name))
+            {
+                return VulkanFailure(state, name);
+            }
+        }
+        if (!include(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME))
+        {
+            return VulkanFailure(state, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+        }
+        const bool khr = include(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+        const bool ext = include(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+        if (!khr && !ext)
+        {
+            return VulkanFailure(state, "Missing surface maintenance1 extension");
+        }
+        return {};
+    }
+
+    /// @brief 同一次实例创建参数供所有候选校验. 普通拒绝保留首因, 设备或表面丢失时立即结束选择.
+    static WindowError SelectDevice(VulkanHostState &state, const VkInstanceCreateInfo &creation)
+    {
+        const auto enumerate = std::bit_cast<PFN_vkEnumeratePhysicalDevices>(
+            state.loader.resolve(state.instance, "vkEnumeratePhysicalDevices"));
+        if (!enumerate)
+        {
+            return VulkanFailure(state, "vkEnumeratePhysicalDevices");
+        }
+        std::uint32_t count{};
+        auto status = enumerate(state.instance, &count, nullptr);
+        if (status != VK_SUCCESS || !count)
+        {
+            return VulkanFailure(state, "vkEnumeratePhysicalDevices(count)", status);
+        }
+        std::vector<VkPhysicalDevice> devices(count);
+        status = enumerate(state.instance, &count, devices.data());
+        if (status != VK_SUCCESS || !count)
+        {
+            return VulkanFailure(state, "vkEnumeratePhysicalDevices", status);
+        }
+        WindowError first;
+        for (std::uint32_t i = 0; i < count; ++i)
+        {
+            auto error = OpenCandidate(state, creation, devices[i]);
+            if (!error)
+            {
+                return {};
+            }
+            ReleaseDevice(state);
+            // 早于属性快照的失败也要能定位本次枚举中的候选.
+            AppendField(error->context.description, " candidate=", i);
+            if (state.lost || (error->context.nativeCode &&
+                error->context.nativeCode->value == VK_ERROR_SURFACE_LOST_KHR))
+            {
+                return error;
+            }
+            if (!first)
+            {
+                first = error;
+            }
+            const auto reason = DescribeHostError(*error);
+            static_cast<void>(state.host.diagnostics.Write(Core::Severity::Warning, reason.View()));
+            // 下一候选仍服务同一窗口, 不能继承前一设备的属性, 队列选择或分发.
+            state.info = {.identity = state.host.info.identity};
+            state.adapter = {};
+        }
+        return first;
+    }
+
+    /// @brief 取得实际 GLFW 扩展并建立 surface. 创建成功后立即接管句柄, 后续失败统一由宿主回滚.
+    static WindowError OpenSurface(VulkanHostState &state)
+    {
+        auto &host = state.host;
+        host.stage = HostStage::EntryLoading;
+        BeginNativeOperation(host);
+        const auto loader = LoadWindowVulkan();
+        if (auto error = TakeNativeError(host, HostErrorReason::EntryLoading, host.stage))
+        {
+            return error;
+        }
+        if (const auto *failure = std::get_if<VK::Failure>(&loader))
+        {
+            return VulkanFailure(state, *failure);
+        }
+        // 全局分发和平台扩展名借用至 glfwTerminate. creation 连同名称列表保留到全部候选检查结束.
+        state.loader = std::get<VK::Loader>(loader);
+        std::vector<const char *> names;
+        if (auto error = InstanceExtensions(state, names))
+        {
+            return error;
+        }
+        VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+        app.apiVersion = VK_API_VERSION_1_3;
+        VkInstanceCreateInfo creation{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+        creation.pApplicationInfo = &app;
+        creation.enabledExtensionCount = static_cast<std::uint32_t>(names.size());
+        creation.ppEnabledExtensionNames = names.data();
+        VkInstance instance{};
+        auto status = state.loader.createInstance(&creation, nullptr, &instance);
+        if (status != VK_SUCCESS)
+        {
+            return VulkanFailure(state, "vkCreateInstance", status);
+        }
+        state.instance = instance;
+        state.destroyInstance = std::bit_cast<PFN_vkDestroyInstance>(
+            state.loader.resolve(instance, "vkDestroyInstance"));
+        if (!state.destroyInstance)
+        {
+            TerminateForContract("Vulkan loader did not provide the core instance destructor");
+        }
+        // 在创建 surface 之前准备销毁入口, 后续任何候选失败都可以沿相同的依赖顺序回滚.
+        state.destroySurface = std::bit_cast<PFN_vkDestroySurfaceKHR>(
+            state.loader.resolve(instance, "vkDestroySurfaceKHR"));
+        if (!state.destroySurface)
+        {
+            return VulkanFailure(state, "vkDestroySurfaceKHR");
+        }
+        VkSurfaceKHR surface{};
+        BeginNativeOperation(host);
+        status = glfwCreateWindowSurface(instance, host.window, nullptr, &surface);
+        auto glfw = TakeNativeError(host, HostErrorReason::WindowCreation, host.stage);
+        if (status != VK_SUCCESS)
+        {
+            auto failure = VulkanFailure(state, "glfwCreateWindowSurface", status);
+            if (glfw)
+            {
+                failure.context.description.Append(" ");
+                failure.context.description.Append(glfw->context.description.View());
+            }
+            return failure;
+        }
+        state.surface = surface;
+        if (glfw)
+        {
+            return glfw;
+        }
+        host.stage = HostStage::RhiCreation;
+        return SelectDevice(state, creation);
+    }
+
+    /// @brief 在唯一进程占用内完成创建. 输入先提供 framebuffer 像素事实, Vulkan 再协商首代.
+    static WindowError StartWindow(VulkanHostState &state, const HostDesc &desc)
+    {
+        auto &host = state.host;
+        if (auto error = ReserveProcess(host))
+        {
+            return error;
+        }
+        state.info.identity = host.info.identity;
+        state.slotCount = desc.presentationSlotCount;
+        if (auto error = InitializeGlfw(host))
+        {
+            return error;
+        }
+        if (auto error = CreateGlfwWindow(host, desc, WindowApi::Vulkan))
+        {
+            return error;
+        }
+        if (auto error = InitializeWindowInput(host))
+        {
+            return error;
+        }
+        return OpenSurface(state);
+    }
+
+    VulkanDeviceHost::VulkanDeviceHost(Core::Diagnostics &diagnostics)
+        : m_State(std::make_unique<VulkanHostState>(diagnostics))
+    {
+    }
+
+    VulkanDeviceHost::CreateResult VulkanDeviceHost::Create(const HostDesc &desc,
+                                                            Core::Diagnostics &diagnostics) noexcept
+    {
+        std::unique_ptr<VulkanDeviceHost> owner;
+        // 尚未发布的宿主也可能已经安装回调或持有原生根. 关闭只清理本次已取得的部分, 失败附到创建首错.
+        const auto rollback = [&](HostError error) -> CreateResult
+        {
+            if (owner)
+            {
+                if (auto cleanup = owner->Shutdown())
+                {
+                    AttachCleanupFailure(error, *cleanup);
+                }
+            }
+            ReportError(diagnostics, error);
+            return error;
+        };
+        try
+        {
+            if (auto error = ValidateDescription(desc))
+            {
+                return rollback(*error);
+            }
+            owner.reset(new VulkanDeviceHost(diagnostics));
+            auto &state = *owner->m_State;
+            if (auto error = StartWindow(state, desc))
+            {
+                return rollback(*error);
+            }
+            state.host.stage = HostStage::Ready;
+            state.host.ready = true;
+            return owner;
+        }
+        catch (const std::bad_alloc &)
+        {
+            const auto *host = owner ? &owner->m_State->host : nullptr;
+            return rollback(MakeError(host, HostErrorReason::OutOfMemory,
+                                      host ? host->stage : HostStage::Reservation, "Vulkan window allocation failed"));
+        }
+        catch (...)
+        {
+            const auto *host = owner ? &owner->m_State->host : nullptr;
+            return rollback(MakeError(host, HostErrorReason::InternalFailure,
+                                      host ? host->stage : HostStage::Reservation, "Vulkan window creation failed"));
+        }
+    }
+
+    const VulkanWindowInfo *VulkanDeviceHost::Info() const noexcept
+    {
+        const auto &host = m_State->host;
+        return host.ownerThread == std::this_thread::get_id() && host.ready && !host.operationActive ?
+            &m_State->info : nullptr;
+    }
+
+    DeviceHost::PollResult VulkanDeviceHost::PollEvents() noexcept
+    {
+        return PollWindowEvents(m_State->host);
+    }
+
+    WindowError VulkanDeviceHost::WaitForEvents(double timeoutSeconds) noexcept
+    {
+        return RunHostOperation(m_State->host, HostStage::EventWait,
+                                [&] { return WaitNativeInput(m_State->host, timeoutSeconds); });
+    }
+
+    std::optional<VulkanPresentResult> VulkanDeviceHost::ShutdownPresentation() const noexcept
+    {
+        const auto &host = m_State->host;
+        if (host.ownerThread != std::this_thread::get_id() || host.operationActive)
+        {
+            return std::nullopt;
+        }
+        return m_State->shutdownPresentation;
+    }
+
+    bool VulkanDeviceHost::IsStopped() const noexcept
+    {
+        return m_State->host.stopped;
+    }
+
+    WindowError VulkanDeviceHost::Shutdown() noexcept
+    {
+        auto &state = *m_State;
+        auto &host = state.host;
+        if (host.ownerThread != std::this_thread::get_id())
+        {
+            return MakeError(&host, HostErrorReason::WrongThread, HostStage::Shutdown, "Wrong shutdown thread");
+        }
+        if (host.operationActive)
+        {
+            return MakeError(&host, HostErrorReason::ReentrantCall, HostStage::Shutdown, "Reentrant shutdown");
+        }
+        if (host.stopped)
+        {
+            return {};
+        }
+        // 先封住普通入口和回调写入. 未收拢时保留进程占用, 调用方仍可从本入口重试.
+        OperationScope scope(host, HostStage::Shutdown);
+        host.ready = false;
+        host.inputAccepting = false;
+        WindowError first;
+        if (!state.lost && state.chain.handle)
+        {
+            first = DrainWindow(state);
+            if (first && !state.lost)
+            {
+                return first;
+            }
+        }
+        // 正常收拢本身也可能报告丢失. 失效只停止业务, 不能解除其它槽的在途访问.
+        if (state.lost && state.chain.handle)
+        {
+            if (auto cleanup = DrainLostWindow(state))
+            {
+                // 首次关闭可能同时遇到设备丢失和清理超时. 保留首错, 由 IsStopped 表明是否仍需重试.
+                MergeCleanupError(first, cleanup);
+                return first;
+            }
+        }
+        // surface 依赖实例与原生窗口, GLFW 还持有 loader. 先释放设备树, 最后才允许终止 GLFW.
+        ReleaseDevice(state);
+        if (state.surface)
+        {
+            state.destroySurface(state.instance, state.surface, nullptr);
+            state.surface = {};
+        }
+        if (state.instance)
+        {
+            state.destroyInstance(state.instance, nullptr);
+            state.instance = {};
+        }
+        MergeCleanupError(first, ReleaseGlfwWindow(host, WindowApi::Vulkan));
+        return first;
+    }
+
+    VulkanDeviceHost::~VulkanDeviceHost()
+    {
+        // 析构没有返回 Pending 的渠道. 必须由调用者在此之前处理仍需重试的关闭.
+        static_cast<void>(Shutdown());
+        if (!IsStopped())
+        {
+            TerminateForContract("Vulkan window destroyed on wrong thread or before completing shutdown");
+        }
+    }
+}

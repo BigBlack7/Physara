@@ -95,15 +95,8 @@ namespace Physara::RHI::Vulkan
 
     /// @brief 在同一物理设备上查询给定 surface 的族支持, 能力和颜色组合及呈现模式.
     /// @note 按查询顺序填充窗口表. 失败时已写入的条目不能作为有效的窗口结果.
-    static Issue InspectSurface(Adapter &adapter, const Loader &loader, VkInstance instance,
-                                const VkInstanceCreateInfo &creation)
+    static Issue InspectSurface(Adapter &adapter, const Loader &loader, VkInstance instance)
     {
-        if (loader.surfaceExtensions.empty() || !Enabled(creation, VK_KHR_SURFACE_EXTENSION_NAME) ||
-            !std::ranges::all_of(loader.surfaceExtensions,
-                [&](const char *name) { return name && Enabled(creation, name); }))
-        {
-            return Failure{"instance.surfaceExtensions"};
-        }
         Issue missing;
         const auto load = ResolveWith(loader.resolve, instance, missing);
         PFN_vkGetPhysicalDeviceSurfaceSupportKHR support{};
@@ -150,8 +143,46 @@ namespace Physara::RHI::Vulkan
             [&](auto *count, auto data) { return modes(gpu, window.surface, count, data); });
     }
 
+    void RefreshSurface(Adapter &adapter, const Loader &loader, VkInstance instance)
+    {
+        // 同一 surface 的实例依赖已在首查时确认. 先丢弃旧列表, 避免本次失败后继续沿用旧的能力或队列支持.
+        const auto surface = adapter.window.surface;
+        adapter.window = {};
+        adapter.window.surface = surface;
+        adapter.window.failure = InspectSurface(adapter, loader, instance);
+    }
+
+    /// @brief 只查当前物理设备公布的扩展, 与实例已启用的名称和设备实际请求分开.
+    static bool Supports(const Adapter &adapter, const char *name)
+    {
+        return std::ranges::any_of(adapter.extensions, [name](const auto &ext)
+        {
+            return std::strcmp(ext.extensionName, name) == 0;
+        });
+    }
+
+    /// @brief 只在实例已启用配套依赖时选择设备扩展. KHR 与 EXT 共享同一特性结构.
+    static SwapchainMaintenance MaintenancePath(const Adapter &adapter, const VkInstanceCreateInfo &creation)
+    {
+        if (Enabled(creation, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME))
+        {
+            if (Enabled(creation, VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME) &&
+                Supports(adapter, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME))
+            {
+                return SwapchainMaintenance::KHR;
+            }
+            if (Enabled(creation, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME) &&
+                Supports(adapter, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME))
+            {
+                return SwapchainMaintenance::EXT;
+            }
+        }
+        return SwapchainMaintenance::None;
+    }
+
     /// @brief 先用基础入口确认物理版本, 再读取设备和驱动身份, 内存属性及各版本的功能位.
-    static Issue ReadProperties(Adapter &adapter, const Loader &loader, VkInstance instance)
+    static Issue ReadProperties(Adapter &adapter, const Loader &loader, VkInstance instance,
+                                const VkInstanceCreateInfo &creation)
     {
         Issue missing;
         const auto load = ResolveWith(loader.resolve, instance, missing);
@@ -185,17 +216,33 @@ namespace Physara::RHI::Vulkan
 
         adapter.features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
         adapter.features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+        VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR maintenance{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR};
+        // KHR 和 EXT 是同一特性结构的别名. 即使两条路径都可用, 查询链中也只放一份.
+        adapter.maintenance = MaintenancePath(adapter, creation);
+        if (adapter.maintenance != SwapchainMaintenance::None)
+        {
+            adapter.features13.pNext = &maintenance;
+        }
         adapter.features12.pNext = &adapter.features13;
         VkPhysicalDeviceFeatures2 available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &adapter.features12};
         features(adapter.physical, &available);
+        // 断开指向栈上特性和对象内部成员的两段链接, 只向后续计划传递查询值.
+        adapter.features13.pNext = nullptr;
+        adapter.swapchainMaintenance1 = maintenance.swapchainMaintenance1 == VK_TRUE;
         adapter.features12.pNext = nullptr;
         adapter.features = available.features;
         return {};
     }
 
     Result<Adapter> InspectAdapter(const Loader &loader, VkInstance instance, const VkInstanceCreateInfo &creation,
-                                   VkPhysicalDevice physical, VkSurfaceKHR surface)
+                                   VkPhysicalDevice physical, VkSurfaceKHR surface,
+                                   VkPhysicalDeviceProperties *observed)
     {
+        if (observed)
+        {
+            *observed = {};
+        }
         if (!loader.resolve || !instance || !physical ||
             (creation.enabledExtensionCount && !creation.ppEnabledExtensionNames))
         {
@@ -209,10 +256,6 @@ namespace Physara::RHI::Vulkan
 
         Adapter adapter{};
         adapter.physical = physical;
-        if (auto issue = ReadProperties(adapter, loader, instance))
-        {
-            return *issue;
-        }
         Issue missing;
         const auto load = ResolveWith(loader.resolve, instance, missing);
         PFN_vkGetPhysicalDeviceQueueFamilyProperties families{};
@@ -242,11 +285,31 @@ namespace Physara::RHI::Vulkan
         {
             return *issue;
         }
+        // 读取可选特性之前先取得设备扩展表, 以便与本次实例的实际启用项配对.
+        const auto propertiesIssue = ReadProperties(adapter, loader, instance, creation);
+        if (observed)
+        {
+            // 版本拒绝也已读取基本属性. 仅交付独立值, 不泄漏未完成的查询链.
+            *observed = adapter.properties;
+        }
+        if (propertiesIssue)
+        {
+            return *propertiesIssue;
+        }
         // 设备事实已完整. 可选的窗口失败存入子结果, 让无窗口请求仍能使用同一候选.
         if (surface)
         {
             adapter.window.surface = surface;
-            adapter.window.failure = InspectSurface(adapter, loader, instance, creation);
+            if (loader.surfaceExtensions.empty() || !Enabled(creation, VK_KHR_SURFACE_EXTENSION_NAME) ||
+                !std::ranges::all_of(loader.surfaceExtensions,
+                    [&](const char *name) { return name && Enabled(creation, name); }))
+            {
+                adapter.window.failure = Failure{"instance.surfaceExtensions"};
+            }
+            else
+            {
+                adapter.window.failure = InspectSurface(adapter, loader, instance);
+            }
         }
         return adapter;
     }
@@ -262,8 +325,7 @@ namespace Physara::RHI::Vulkan
         {
             return window.failure;
         }
-        if (!std::ranges::any_of(adapter.extensions, [](const auto &ext)
-            { return std::strcmp(ext.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0; }))
+        if (!Supports(adapter, VK_KHR_SWAPCHAIN_EXTENSION_NAME))
         {
             return Failure{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
         }
@@ -298,6 +360,12 @@ namespace Physara::RHI::Vulkan
             {
                 return *error;
             }
+        }
+        // 基础窗口请求只需要交换链. 只有负责呈现退休的消费者才要求匹配路径和特性位同时成立.
+        if (needs.maintenance != SwapchainMaintenance::None &&
+            (!needs.window || needs.maintenance != adapter.maintenance || !adapter.swapchainMaintenance1))
+        {
+            return Failure{"supported.swapchainMaintenance1"};
         }
         // 只读物理支持. 版本达标仍可能缺少具体功能, 请求遗漏则由 CheckRequest 单独诊断.
         if (!adapter.features12.timelineSemaphore)
@@ -348,7 +416,8 @@ namespace Physara::RHI::Vulkan
                     .multiDrawIndirect = true,
                     .drawIndirectFirstInstance = true,
                     .independentBlend = true,
-                    .extendedStorageFormats = needs.extendedStorageFormats};
+                    .extendedStorageFormats = needs.extendedStorageFormats,
+                    .maintenance = needs.maintenance};
             }
         }
         return Failure{needs.window ? "queue.graphicsComputePresent" : "queue.graphicsCompute"};
@@ -367,6 +436,10 @@ namespace Physara::RHI::Vulkan
             request.family != expected.family)
         {
             return Failure{"request.deviceSurfaceQueue"};
+        }
+        if (request.maintenance != expected.maintenance)
+        {
+            return Failure{"request.swapchainMaintenance1"};
         }
         if (!request.timelineSemaphore)
         {
@@ -422,14 +495,21 @@ namespace Physara::RHI::Vulkan
         }
         if (created.enabled.surface)
         {
-            // 仅证实窗口扩展分发. 实际交换链和取得协议由宿主另行管理.
-            for (const auto *name : {"vkCreateSwapchainKHR", "vkDestroySwapchainKHR", "vkGetSwapchainImagesKHR",
-                                     "vkAcquireNextImageKHR", "vkQueuePresentKHR"})
+            // 分发入口与实际启用路径一致. 交换链和取得协议由宿主另行管理.
+            load(created.createSwapchain, "vkCreateSwapchainKHR");
+            load(created.destroySwapchain, "vkDestroySwapchainKHR");
+            load(created.swapchainImages, "vkGetSwapchainImagesKHR");
+            load(created.acquire, "vkAcquireNextImageKHR");
+            load(created.present, "vkQueuePresentKHR");
+            if (created.enabled.maintenance != SwapchainMaintenance::None)
             {
-                if (!adapter.getDeviceProcAddr(created.device, name))
-                {
-                    return Failure{name};
-                }
+                // 结构别名可以共用, 命令仍须按实际启用的扩展名解析.
+                load(created.releaseImages, created.enabled.maintenance == SwapchainMaintenance::KHR ?
+                     "vkReleaseSwapchainImagesKHR" : "vkReleaseSwapchainImagesEXT");
+            }
+            if (missing)
+            {
+                return missing;
             }
         }
         // 创建时仅向该族请求一条队列, family 即使非零, 族内下标仍为 0.
@@ -466,15 +546,26 @@ namespace Physara::RHI::Vulkan
         queue.pQueuePriorities = &priority;
 
         // 创建结构借用栈上的优先级, 扩展名数组和功能链. 结果只保存对应的值请求.
-        const char *swapchain = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+        const char *extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+            request.maintenance == SwapchainMaintenance::KHR ? VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME :
+                                                              VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME};
+        VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR maintenance{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR};
         VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &core12};
         info.queueCreateInfoCount = 1;
         info.pQueueCreateInfos = &queue;
         info.pEnabledFeatures = &core;
+        // 有效前缀依次为无扩展, 仅交换链, 交换链加维护扩展. 第二个名称与维护特性一同启用.
         if (request.surface)
         {
             info.enabledExtensionCount = 1;
-            info.ppEnabledExtensionNames = &swapchain;
+            info.ppEnabledExtensionNames = extensions;
+            if (request.maintenance != SwapchainMaintenance::None)
+            {
+                maintenance.swapchainMaintenance1 = VK_TRUE;
+                core13.pNext = &maintenance;
+                ++info.enabledExtensionCount;
+            }
         }
         CreatedDevice created{request};
         const auto status = adapter.createDevice(request.physical, &info, nullptr, &created.device);

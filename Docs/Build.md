@@ -19,11 +19,11 @@ cmake --build build --config Release --parallel
 
 可在配置时用 `-DCMAKE_SYSTEM_VERSION=<版本>` 选择已安装的 SDK。构建产物进入指定的 binary 目录。运行需可用的 Windows 图形环境和 OpenGL 4.6 Core 驱动。各路径仍须满足设备的格式、绑定与输出资源限制。
 
-### Vulkan 设备基础组件
+### Vulkan 设备与原生窗口组件
 
-普通构建同时生成 `PhysaraRHIVulkan` 静态库。直接原生消费者链接该目标并包含 `Vulkan.hpp`，通过固定 [Vulkan C 头](../ThirdParty/README.md) 与动态分发访问设备，无需 Vulkan SDK、导入库或网络。单独构建通用 `PhysaraRHI` 不引入原生依赖。Platform 私有接入 GLFW 的 Vulkan 加载入口。
+普通构建同时生成 `PhysaraRHIVulkan` 静态库。直接原生消费者链接该目标并包含 `Vulkan.hpp`，通过固定 [Vulkan C 头](../ThirdParty/README.md) 与动态分发访问设备，无需 Vulkan SDK、导入库或网络。单独构建通用 `PhysaraRHI` 不引入原生依赖。`PhysaraPlatform` 私有接入 GLFW 的动态加载入口与[原生 Vulkan 宿主](../Platform/VulkanDeviceHost.hpp)。直接使用该内部宿主的原生消费者需同时链接 `PhysaraPlatform` 与 `PhysaraRHIVulkan`。
 
-仅做 Vulkan 探查时需要系统 Vulkan loader、可用的 Vulkan 1.3 驱动，窗口条件还需 Win32 surface。开发诊断可用 Khronos 验证层。系统运行时、驱动、SDK 和验证层均不从开发机复制进产品。缺加载入口、缺设备能力及窗口条件不符应按各自原因处理。详见 [RHI 能力边界](../RHI/README.md#vulkan-profile)。当前编辑器仍走 OpenGL，不提供 Vulkan 启动参数。
+Vulkan 探查需要系统 loader 与可用的 Vulkan 1.3 驱动。原生窗口另需 Win32 surface、同族 Graphics/Compute/Present、交换链和可安全退休的呈现路径。当前实现选择 FIFO 和 R8G8B8A8_SRGB / SRGB_NONLINEAR，要求实例支持 VK_KHR_get_surface_capabilities2 及配套 surface_maintenance1，设备支持相应的 KHR 或 EXT swapchain_maintenance1 扩展与特性、呈现 fence 和未用图像释放入口。仅通过设备基础检查的候选仍可能无法创建该窗口。开发诊断可用 Khronos 验证层。系统运行时、驱动、SDK 和验证层均不从开发机复制进产品。缺加载入口、缺设备能力及窗口条件不符应按各自原因处理。详见 [RHI 能力边界](../RHI/README.md#vulkan-profile)。当前编辑器仍走 OpenGL，不提供 Vulkan 启动参数。
 
 <a id="run-options"></a>
 ## 运行

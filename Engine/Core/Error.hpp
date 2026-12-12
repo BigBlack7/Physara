@@ -37,17 +37,19 @@ namespace Physara::Core
         bool m_Truncated = false;
     };
 
+    /// @brief 区分报告错误的原生接口. 窗口库和图形后端可在同一次宿主操作中分别报错.
     enum class NativeErrorDomain : std::uint8_t
     {
         Glfw,
-        OpenGL
+        OpenGL,
+        Vulkan
     };
 
     /// @brief 由来源域解释的原生数值, 不同域的相同数值不表示同一错误.
     struct NativeErrorCode
     {
         NativeErrorDomain domain;
-        std::int64_t value;
+        std::int64_t value; ///< 保留原始数值和符号, 包括 Vulkan 的负错误码.
     };
 
     /// @brief 携带独立正文, 可选原生错误及报告位置的冷路径上下文.

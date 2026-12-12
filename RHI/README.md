@@ -213,6 +213,14 @@ ScopedMarker 和 descriptor 的头内转发仍需满足其调用对象/外部定
 - `PlanDevice` 要求 loader、实例、设备满足 Vulkan 1.3 核心路径。同一族的一条队列承接 Graphics、Compute 与传输。窗口请求另需同族 present、实际窗口扩展、交换链扩展、R8G8B8A8_SRGB 与 SRGB_NONLINEAR 配对、颜色附件与双向传输。若所有族都不支持该 surface，立即结束窗口查询并保留设备侧结果。宿主按实际 extent 与混合需求继续核对图像条件。
 - `InspectImage` 分开检查同格式最优平铺的用途、标志、形状及样本集合。普通附件不要求所有存储能力。二维数组按层、cube 按六面计算。产品为单样本。MS 维度仅核对资源限制，着色器可请求逐样本读取，不能请求线性过滤。线性 blit 只接受单样本颜色图像。
 - `CheckLayout` 接收生成且按角色筛选的显式集合，t/s/b/u 偏移 0/128/256/384，逻辑 set 3 至少需 4 个位置。按集合可见性、全布局和颜色输出检查限额。完整材质与体积折射组合需 19 个片元可见采样器，核心 GBuffer 需四个同时使用的颜色附件。活动 IR、缓冲实际范围、顶点与间接批次、工作组仍须分别核对。以具体消费者的全部检查为准，不能从一个 UI 布局判定完整渲染支持。
-- `CreateProfileDevice` 复核所选请求，仅启用 timelineSemaphore、dynamicRendering、synchronization2、multiDrawIndirect、drawIndirectFirstInstance、透明合成与 TAA 标记双附件所需的 independentBlend，以及显式需要且可用的 shaderStorageImageExtendedFormats。成功后设备归调用宿主，先结束设备工作与子对象，再释放设备、实例和 loader。失败不返回部分设备。查询报告的可选扩展、内存 flags、计时位数和周期均不授予操作支持。
+- `CreateProfileDevice` 复核所选请求，基础功能为 timelineSemaphore、dynamicRendering、synchronization2、multiDrawIndirect、drawIndirectFirstInstance、透明合成与 TAA 标记双附件所需的 independentBlend，以及显式需要且可用的 shaderStorageImageExtendedFormats。窗口请求启用 VK_KHR_swapchain，原生呈现宿主另需下述维护功能。成功后设备归调用宿主，先结束设备工作与子对象，再释放设备、实例和 loader。失败不返回部分设备。查询报告的可选扩展、内存 flags、计时位数和周期均不授予操作支持。
 
-原生设备准备与 RHI 资源、绘制和窗口交付分开验收。通用 RHI 不包含 Vulkan 头，现有产品仍经 OpenGL 启动。
+### 原生窗口与呈现寿命
+
+[Platform 宿主](../Platform/VulkanDeviceHost.cpp)复用进程独占、所属线程及输入规则，持有实例、surface、逻辑设备和交换链。队列与交换链图像仅借用。宿主按实际实例依赖和设备扩展选择 KHR 或 EXT maintenance1，再核实特性、创建请求和释放入口。省略维护需求的基础请求不会自动启用该特性。`RefreshSurface` 只在原实例、原设备与同一个已核实的 surface 上更新窗口事实。
+
+[取得与提交](../Platform/VulkanPresentation.cpp)由宿主串行管理。槽号与图像下标独立。正常路径全图清色并交回 Present 布局，取消时只提交取得等待，在确认无设备访问后显式归还图像。时间线记录已接受的工作，整批提交 fence 还保护未被呈现消费的信号量。已入队的呈现另有独立 fence。只有相关责任全部结束，才能复用同步对象或回收[交换链代](../Platform/VulkanSwapchain.cpp)。正常帧和重建不调用全设备等待。
+
+`InspectAdapter` 可选输出已读取的基本属性，便于保留版本不足候选的身份。宿主在切换候选前复制已知驱动、已选队列族及能力差值。关闭接管提交时，`ShutdownPresentation()` 的回执在停止后仍可读取。设备失效只停止正常工作，退出按各槽最后使用的原生证据收拢，不更新业务完成值。已结束设备访问的图像若因表面丢失无法显式归还，仍保留至整代可安全销毁。
+
+宿主的时间线、命令和资源仅服务该原生窗口路径，尚未提供通用 Vulkan RHI 资源、场景绘制或产品后端选择。通用 RHI 不包含 Vulkan 头，现有产品仍经 OpenGL 启动。

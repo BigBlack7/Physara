@@ -3,7 +3,7 @@
 <a id="current-stage"></a>
 ## 当前阶段
 
-**D18 · Vulkan 后端。** [D17 与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已验收。[D18-T01 · 源映射与设备基础](D18-Vulkan.md#d18-t01) 已验收归档。下一工作包为 [D18-T02 · VulkanDeviceHost 与呈现生命周期](D18-Vulkan.md#d18-t02)，待维护者调度。Vulkan 尚未交付。
+**D18 · Vulkan 后端。** [D17 与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已验收。[D18-T01 · 源映射与设备基础](D18-Vulkan.md#d18-t01) 已验收归档。[D18-T02 · VulkanDeviceHost 与呈现生命周期](D18-Vulkan.md#d18-t02) 已验收归档。下一工作包为 [D18-T03 · 迁移 Vulkan 资源与视图](D18-Vulkan.md#d18-t03)，待维护者调度。Vulkan 尚未交付。
 
 [阶段任务与前置](D18-Vulkan.md#dev-d18) · [A 开发建议](D18-Vulkan.md#d18-development-tier) · [审查问题单](../CodeReview.md) · [构建与安装](../Build.md) · [后续迭代规划](../Iteration.md#current-stage)
 

@@ -5,7 +5,7 @@
 <a id="dev-d18"></a>
 ## 在同一渲染器中接入 Vulkan
 
-**当前状态**　[D18-T01](#d18-t01) 已验收归档。[D18-T02](#d18-t02) 待维护者调度。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
+**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02) 已验收归档。[D18-T03](#d18-t03) 待维护者调度。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
 
 **范围**　复用 Scene、Shader、RenderGraph 与编辑器，保留 OpenGL 基线。依照[架构 7.8](../Architecture.md#vulkan)接入首个单 Graphics 队列的 Vulkan profile。按任务验证实际行为，未满足的硬件条件明确记录。可选高级特性归[迭代候选池](../Iteration/Backlog.md)，不作为本阶段前置或验收项。
 
@@ -41,11 +41,13 @@
 
 **职责位置：** Platform/VulkanDeviceHost.cpp、DeviceHost。**前置：** [D18-T01](#d18-t01)。**架构依据：** [7.8](../Architecture.md#vulkan)、[10.3](../Architecture.md#present)、[11.5](../Architecture.md#shutdown)。
 
-- [ ] 对照[现有宿主合同](../../openspec/specs/native-window-host/spec.md)区分共用窗口行为和 OpenGL 专属前提。实现 instance/device/queue 组合、surface/swapchain、acquire token、窗口状态和 native 宿主所有权。
-- [ ] 定义 acquire wait、render-finished/present 信号、out-of-date/suboptimal、零尺寸与重建协议。
-- [ ] 实现取消时消费 acquire 信号/处理图像的完整协议，区分渲染完成和呈现引擎已释放资源。
+- [x] 对照[现有宿主合同](../../openspec/specs/native-window-host/spec.md)区分共用窗口行为和 OpenGL 专属前提。实现 instance/device/queue 组合、surface/swapchain、acquire token、窗口状态和 native 宿主所有权。
+- [x] 定义 acquire wait、render-finished/present 信号、out-of-date/suboptimal、零尺寸与重建协议。
+- [x] 实现取消时消费 acquire 信号/处理图像的完整协议，区分渲染完成和呈现引擎已释放资源。
 
 **完成条件：** 宿主可安全 acquire/取消/重建/退出，Engine 不获得 swapchain token 或平台原生类型。
+
+**状态**　2026-12-13 已验收归档。NVIDIA KHR 路径通过 Debug、Release 的原生窗口取得、提交、呈现、取消、重建和关闭检查。Intel 当前驱动缺少配套维护扩展。设备与表面丢失使用受控对照，仅 EXT 路径未实测。产品选择与整帧接入留 T06。[implement-vulkan-window-presentation](../../openspec/changes/archive/2026-12-13-implement-vulkan-window-presentation/proposal.md) · [主规格](../../openspec/specs/vulkan-window-presentation/spec.md) · [设计](../../openspec/changes/archive/2026-12-13-implement-vulkan-window-presentation/design.md) · [B2 签收](../../openspec/changes/archive/2026-12-13-implement-vulkan-window-presentation/review-signed.md#b2-evidence) · [验收与归档](../../openspec/changes/archive/2026-12-13-implement-vulkan-window-presentation/tasks.md#archive-close)
 
 <a id="d18-t03"></a>
 ### D18-T03 · 迁移 Vulkan 资源与视图

@@ -1,14 +1,21 @@
-# Platform 拥有 GLFW 窗口, context, RHI 装配和窗口呈现的寿命.
+# Platform 统一管理 GLFW 窗口. GL 路径装配 context 和 RHI, Vulkan 路径独立创建原生设备与交换链.
 # WindowSettings 在此实现 Win32 标题和 WGL 交换区间的原生确认.
 add_library(PhysaraPlatform STATIC
     DeviceHost.hpp
     DeviceHost.cpp
     DeviceHostInternal.hpp
+    HostOperation.hpp
     GlfwAccess.hpp
     GlfwWindow.cpp
     OpenGLDeviceHost.cpp
     VulkanLoader.hpp
     VulkanLoader.cpp
+    # 原生窗口持有设备, 每代交换链及提交与呈现的独立完成记录.
+    VulkanDeviceHost.hpp
+    VulkanDeviceHost.cpp
+    VulkanHostInternal.hpp
+    VulkanSwapchain.cpp
+    VulkanPresentation.cpp
     WindowSettings.cpp
     Presentation.hpp
     Presentation.cpp
@@ -19,7 +26,8 @@ add_library(PhysaraPlatform STATIC
     GlfwInput.cpp
 )
 target_include_directories(PhysaraPlatform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-# 宿主接口公开 Core 值和 RHI 句柄. GL 后端与 Vulkan 查询入口由实现私用, 原生头和分发宏不传给 Runtime 或 Editor.
+# 产品宿主接口只公开 Core 值和 RHI 句柄. 原生后端的头和分发宏不传给 Runtime 或 Editor.
+# 直接包含 VulkanDeviceHost.hpp 的内部消费者还需显式链接 PhysaraRHIVulkan 取得原生声明.
 target_link_libraries(PhysaraPlatform PUBLIC PhysaraCore PhysaraRHI
     PRIVATE PhysaraRHIOpenGL PhysaraRHIVulkan glfw glad opengl32 gdi32)
 # 各后端自行引入对应的原生声明, 避免 GLFW 在 Vulkan 加载单元中隐式引入 OpenGL 头.
