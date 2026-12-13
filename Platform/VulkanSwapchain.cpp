@@ -164,6 +164,19 @@ namespace Physara::Platform::Detail
         return {};
     }
 
+    bool HasWindowBorrowers(const WindowChain &chain) noexcept
+    {
+        // 宿主保留每个包装的一份引用. 直接观察计数, 不复制句柄或改变最后释放发生的线程.
+        for (const auto &target : chain.targets)
+        {
+            if (target && target->GetRefCount() > 1)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void DestroyChain(VulkanHostState &state) noexcept
     {
         // 首建中断时可能只有部分槽创建成功. 池统一释放命令缓冲, 链内图像随交换链销毁.
@@ -190,11 +203,19 @@ namespace Physara::Platform::Detail
                 }
             }
         }
+        // 重建在此释放纹理缓存的视图. 关闭可能已为核对设备引用而清空此表.
+        // 借用的 VkImage 随交换链释放, 不单独销毁.
+        chain.targets.clear();
         if (chain.handle)
         {
             state.device.destroySwapchain(device, chain.handle, nullptr);
         }
-        chain = {};
+        // 原地复位. 保留空表的容量供下一代使用, 避免在 noexcept 清理路径创建新的迭代器代理.
+        chain.handle = {};
+        chain.pool = {};
+        chain.images.clear();
+        chain.slots = {};
+        chain.rebuild = false;
         // 清空当前可用范围, 保留上次代号. 下次成功发布不能让旧凭据重新命中.
         state.info.imageCount = 0;
         state.info.extentPixels = {};

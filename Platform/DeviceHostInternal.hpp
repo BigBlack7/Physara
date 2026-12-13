@@ -108,7 +108,8 @@ namespace Physara::Platform::Detail
     };
 
     /// @brief 按实际取得的资源记录初始化进度, 支持中途失败后的逆序回滚.
-    /// @note 两条路径共用身份, 输入与错误捕获. 窗口设置, RHI 根引用和 PresentationState 仅由 GL 路径使用.
+    /// @note 两条路径共用身份, 输入与错误捕获. rawDevice 也可持有 Vulkan 资源设备.
+    /// 窗口设置, validatedDevice 和 PresentationState 仅由 GL 路径使用.
     /// @invariant ready 关闭后仍可能有在途引用. 只有完成窗口释放并归还进程占用后才置 stopped.
     struct DeviceHostState
     {
@@ -138,7 +139,10 @@ namespace Physara::Platform::Detail
         bool operationActive = false;
         // adapter 必须先于 Device 声明, 覆盖 raw/Validation 的全部 CPU 寿命.
         RhiMessageAdapter rhiMessages;
+        // Vulkan 在第一次窗口目标借用时才装配 rawDevice. 该引用跨链代保留, 由 Vulkan 宿主单独收拢.
         RHI::DeviceHandle rawDevice;
+        /// @brief 宿主遇到终止故障时同步关闭已借设备的新工作, 保留清理入口. 只由需要的后端安装.
+        void (*stopResourcesOnFailure)(RHI::Device &) noexcept = nullptr;
         RHI::DeviceHandle validatedDevice;
         PresentationState presentation;
     };

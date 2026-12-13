@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief Platform 内部的原生 Vulkan 窗口入口. 只交付宿主能力和单次取得, 不承诺 RHI 资源就绪.
+/// @brief Platform 内部的原生 Vulkan 窗口入口. 取得后可按需借用 RHI 目标, 呈现责任仍归宿主.
 
 #include <cstddef>
 #include <cstdint>
@@ -58,6 +58,14 @@ namespace Physara::Platform::Detail
         double waitSeconds{};
     };
 
+    /// @brief 同一次取得对应的直接资源设备和窗口纹理. 两个句柄均持有引用, 取得凭据仍由宿主核对.
+    /// @note 仅在该次取得允许访问时使用目标. 提交或取消后即使保留引用, 也不能据此再次访问图像.
+    struct VulkanTarget
+    {
+        RHI::DeviceHandle device; ///< 可创建独立资源, 最后引用会影响宿主关闭.
+        RHI::TextureHandle texture; ///< 对应实际 imageIndex, 只允许颜色附件和传输用途.
+    };
+
     /// @brief 独占窗口, 实例, 逻辑设备与交换链. 主线程创建, 同线程串行使用并关闭.
     /// @note 一次至多交付一个 CPU 取得. 提交与取消二选一, 正常提交后调用 Present.
     /// 调用方先显式 Shutdown 至 IsStopped, 不得在待收拢时丢弃宿主.
@@ -88,6 +96,10 @@ namespace Physara::Platform::Detail
         /// @note 两种状态都可在处理事件后重试. 原生取得成功但交付前发现窗口失配时, 宿主已接管取消.
         /// 槽或凭据拒绝不改变原取得, 原生操作故障交给 Shutdown 收拢.
         [[nodiscard]] AcquireResult BeginPresentation(std::size_t slotIndex) noexcept;
+        /// @brief 只为活动且未提交的取得按需包装本代实际图像. 重复调用共享纹理, 不重复取得.
+        /// @return 过期或阶段错误的凭据不消费当前取得. 装配故障后由 Shutdown 接管未结束的取得.
+        /// @note 纹理和附件的外部引用会延迟重建. 关闭前还须收回设备及所有自有资源.
+        [[nodiscard]] std::variant<VulkanTarget, HostError> BorrowTarget(PresentationToken token) noexcept;
         /// @brief 完整清色并交回 Present 布局. 非零票据只表示提交已接受, 此后应使用同一 token 呈现.
         /// @return 零且 error 为空表示已按窗口变化改走取消. 返回零并带错误时按拒绝或故障处理.
         [[nodiscard]] std::uint64_t SubmitClear(PresentationToken token, std::optional<HostError> &error) noexcept;
@@ -100,7 +112,7 @@ namespace Physara::Platform::Detail
 
         /// @brief 停止新取得并有限收拢. RhiDrainPending 或仍未停止的错误须保留宿主并重试.
         /// @note 设备可用时由宿主取消未提交的取得或接管已提交的呈现. 失效后只检查原生销毁条件.
-        /// 即使返回首错也应检查 IsStopped. 未停止时须保留宿主和诊断对象.
+        /// 已交还图像仍可能有外部引用. 即使返回首错也应检查 IsStopped, 未停止时须保留宿主和诊断对象.
         [[nodiscard]] std::optional<HostError> Shutdown() noexcept;
         /// @brief 仅关闭接管已提交取得并实际尝试呈现时有值. 关闭重试不覆盖, 停止后仍可按值读取.
         /// @note 在所属线程且无活动操作时查询. 呈现结果独立于关闭是否成功.

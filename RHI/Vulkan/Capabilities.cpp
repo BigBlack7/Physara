@@ -199,9 +199,14 @@ namespace Physara::RHI::Vulkan
         info.type = VK_IMAGE_TYPE_2D;
         info.tiling = VK_IMAGE_TILING_OPTIMAL;
         info.usage = use.usage;
+        // 同一 cube 也可以请求可变格式. 两项都影响本次组合上限, 须与实际图像的创建标志一致.
+        if (use.mutableFormat)
+        {
+            info.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+        }
         if (use.dimension == TextureDimension::TextureCube)
         {
-            info.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+            info.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
         }
         VkImageFormatProperties2 image{VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2};
         const auto status = adapter.imageProperties(adapter.physical, &info, &image);
@@ -230,7 +235,12 @@ namespace Physara::RHI::Vulkan
         {
             return Failure{"buffer.range"};
         }
-        // 已确认非空且不越界, size 等于容量时偏移必为零. 仅常量子区间额外遵守公共 256 字节约束.
+        // 已确认非空且不越界, size 等于容量时偏移必为零. 动态偏移只选择整版, 不允许绑定其中一段.
+        if (type == ResourceType::VolatileConstantBuffer && size != capacity)
+        {
+            return Failure{"buffer.volatileSubrange"};
+        }
+        // 仅普通常量子区间额外遵守公共 256 字节约束.
         if (constant && size != capacity &&
             (offset % ConstantBufferOffsetSizeAlignment || size % ConstantBufferOffsetSizeAlignment))
         {

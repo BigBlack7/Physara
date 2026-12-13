@@ -58,11 +58,17 @@ namespace Physara::Platform::Detail
     };
 
     /// @brief 同一代图像均借用自 swapchain. 命令池和同步对象归该代所有.
+    /// @note images 与非空的 targets 表按 imageIndex 对应. slots 以 CPU 槽号索引, 两张表的长度可以不同.
+    /// 旧代停止取得后仍保留图像根引用, 等待设备访问, 呈现和外部纹理引用分别结束.
     struct WindowChain
     {
+        /// @brief 以数量构造两张空表, 让 MSVC Debug 的迭代器代理分配失败可由宿主工厂捕获.
+        WindowChain() : images(0), targets(0) {}
+
         VkSwapchainKHR handle{};
         VkCommandPool pool{};
         std::vector<VkImage> images;
+        std::vector<RHI::TextureHandle> targets; ///< 首次借用时按 images 计数, 每个非空项保留一个根引用.
         std::array<WindowSlot, MaxPresentationSlots> slots{};
         bool rebuild{}; ///< 禁止该代新取得, 不撤销已经交付的图像或呈现责任.
     };
@@ -94,6 +100,11 @@ namespace Physara::Platform::Detail
 
     using WindowError = std::optional<HostError>;
 
+    /// @brief 检查宿主根引用以外的纹理持有者, 包括仍持有附件的 Framebuffer.
+    /// @pre 宿主串行维护根引用. 原生视图使用者须同时持有纹理, 裸句柄本身不参与计数.
+    /// @note 这里只观察 CPU 持有关系. 槽的在途责任和独立的设备引用由调用方分别检查.
+    [[nodiscard]] bool HasWindowBorrowers(const WindowChain &chain) noexcept;
+
     /// @brief 保留操作和 VkResult. 仅明确设备丢失时锁存失效并通知 Fatal.
     [[nodiscard]] HostError VulkanFailure(VulkanHostState &state, const char *operation, VkResult result = VK_SUCCESS);
     /// @brief 保留准入与图像查询中的请求值和实得值, 数量或位掩码由操作名区分.
@@ -102,7 +113,7 @@ namespace Physara::Platform::Detail
     /// @return 空错误也可能没有新链. 此时 rebuild 区分暂时失配与暂停.
     [[nodiscard]] WindowError BuildChain(VulkanHostState &state);
     /// @brief 释放当前代已创建的子对象及链, 保留设备时间线和最后发布的代号.
-    /// @pre 调用方负责确认相关原生对象可销毁, 本函数不执行等待.
+    /// @pre 调用方已确认相关原生对象可销毁且不再有外部纹理引用. 本函数不执行等待, 不分配新表.
     void DestroyChain(VulkanHostState &state) noexcept;
     /// @brief 关闭时接管活动取得并有限等待. 尚有未完成引用时保留整代.
     [[nodiscard]] WindowError DrainWindow(VulkanHostState &state);

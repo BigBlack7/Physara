@@ -86,6 +86,7 @@ namespace Physara::RHI::Validation
         bool CheckState(Device *device, ResourceStates state, bool allowUnknown = false,
                         std::source_location location = std::source_location::current());
         /// @brief 检查维度/层/mip/样本及 CPU 子资源表可表示性, 按需查询设备用途支持.
+        /// @note querySupport 仅控制二维格式能力查询. 创建 Vulkan 纹理时由底层按实际形状和完整用途检查.
         bool CheckTextureDesc(Device *device, const TextureDesc &desc, bool querySupport = false,
                               std::source_location location = std::source_location::current());
         /// @brief 检查容量, 用途和互斥描述选项, querySupport 时才查询相关设备能力.
@@ -111,7 +112,10 @@ namespace Physara::RHI::Validation
         /// @brief 使用剩余容量检查字节区间, 避免 offset+size 溢出, 零长度按命令合同解释.
         bool CheckBufferRange(Device *device, Buffer *buffer, uint64_t offset, uint64_t size,
                               std::source_location location = std::source_location::current());
-        /// @brief 核对资源/view 格式解释及请求用途, 保留 stencil-only 平面与完整深度资源的区别.
+        /// @brief 核对视图与存储的格式兼容性, 区分只取模板平面和使用完整深度资源.
+        /// @pre desc 已通过纹理描述检查. view 为 UNKNOWN 时沿用存储格式.
+        /// @return Vulkan 颜色或深度附件通过时仅确认格式解释, 调用方仍须交由后端核对实际图像及用途.
+        /// 其它请求还须满足设备对视图格式返回的 required 能力位.
         bool CheckViewFormat(Device *device, const TextureDesc &desc, Format view, FormatSupport required,
                              std::source_location location = std::source_location::current());
         /// @brief 检查可见阶段, 逻辑槽去重, 数组形状与 push constants 预算, 不建立原生布局.
@@ -575,6 +579,7 @@ namespace Physara::RHI::Validation
         GraphicsAPI GetGraphicsAPI() override;
 
         /// @brief 核对附件用途, 子资源和共同尺寸/样本后委托, 归属与原生完整性仍由底层检查.
+        /// @note 保留原始子资源请求. Vulkan 同格式附件沿用图像创建时的能力依据, 重解释时另查目标格式.
         FramebufferHandle CreateFramebuffer(const FramebufferDesc &desc) override;
         [[nodiscard]] std::optional<std::string> CheckGraphicsShaderBindings(
             Shader &vertex, Shader &fragment, const BindingLayoutVector &layouts) const override;

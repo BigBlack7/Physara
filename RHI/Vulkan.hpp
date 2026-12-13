@@ -1,8 +1,8 @@
 #pragma once
 
 /// @file
-/// @brief 单队列 Vulkan 设备准入. 宿主先取得 Loader, 再对实例中的每台物理设备分别建立 Adapter.
-/// 按实际消费者核对资源与布局, 用同一候选的请求创建逻辑设备. 原生对象的最终释放由宿主负责.
+/// @brief 单队列 Vulkan 设备准入和资源装配. 宿主从 Loader 逐台查询 Adapter, 按用途检查能力并创建设备.
+/// 宿主保有原生环境的销毁权. 资源消费者通过 CreateResourceDevice 取得公共 RHI 接口.
 
 #include <array>
 #include <cstdint>
@@ -78,6 +78,8 @@ namespace Physara::RHI::Vulkan
         VkPhysicalDeviceVulkan12Features features12{};
         VkPhysicalDeviceVulkan13Features features13{};
         VkPhysicalDeviceMemoryProperties memory{};
+        VkDeviceSize maxAllocationSize{}; ///< 单份分配的字节上限, 不表示当前堆空闲量.
+        VkDeviceSize maxBufferSize{}; ///< 包含版本和填充的 VkBuffer 上限.
         std::vector<VkExtensionProperties> extensions;
         std::vector<VkQueueFamilyProperties> families;
         SurfaceInfo window;
@@ -129,6 +131,7 @@ namespace Physara::RHI::Vulkan
         bool independentBlend{}; ///< 透明合成时 HDR 颜色混合, TAA 整数标记单独写入.
         bool extendedStorageFormats{};
         SwapchainMaintenance maintenance{}; ///< 非 None 时同时要求配套的扩展名, 特性位和图像释放入口.
+        bool operator==(const DeviceRequest &) const = default;
     };
 
     /// @brief 检查功能和同族队列, 选择首个满足需求的族. 缺项时只返回拒因, 不创建原生对象.
@@ -160,6 +163,19 @@ namespace Physara::RHI::Vulkan
         PFN_vkAcquireNextImageKHR acquire{};
         PFN_vkQueuePresentKHR present{};
         PFN_vkReleaseSwapchainImagesKHR releaseImages{}; ///< 仅在启用对应 KHR 或 EXT 路径后有效.
+
+        /// @brief 对照创建成功时留存的三项值, 识别替换过的设备, 队列或请求.
+        /// @note 只比较记录. 句柄是否仍然存活和分发入口的来源由持有原生环境的宿主保证.
+        [[nodiscard]] bool MatchesCreation() const noexcept
+        {
+            return device && device == m_Device && queue && queue == m_Queue && enabled == m_Enabled;
+        }
+
+    private:
+        friend Result<CreatedDevice> CreateProfileDevice(const Adapter &, Requirements, const DeviceRequest &);
+        VkDevice m_Device{};
+        VkQueue m_Queue{};
+        DeviceRequest m_Enabled{};
     };
 
     /// @brief 复核请求后创建单队列设备. 只有设备入口齐全且取得队列才交付 CreatedDevice.
@@ -168,7 +184,15 @@ namespace Physara::RHI::Vulkan
     [[nodiscard]] Result<CreatedDevice> CreateProfileDevice(const Adapter &adapter, Requirements needs,
                                                            const DeviceRequest &request);
 
-    /// @brief 一张图像的完整创建用途. 固定最优平铺和同格式视图, width 和 height 是基础级像素数.
+    /// @brief 借用同一次创建的环境并解析资源入口. 返回公共 Device 或带操作名的首错.
+    /// @pre 同一逻辑设备由宿主串行装配一个资源设备. 原生环境及不抛异常, 不重入的回调覆盖所有子对象.
+    /// @return 成功后可用 Validation 包装此设备. 失败时宿主保留原生对象及清理责任.
+    /// @note 创建, 取视图和映射由调用方串行化. 原生对象与视图均按所属资源的寿命借用.
+    /// 停止访问后可在其它线程释放最后引用. 宿主须等所有子对象与包装释放后再销毁原生设备.
+    [[nodiscard]] Result<DeviceHandle> CreateResourceDevice(const Adapter &adapter, const CreatedDevice &created,
+                                                            MessageCallback *messages);
+
+    /// @brief 一张图像的完整创建用途. 固定最优平铺, width 和 height 是基础级像素数.
     /// @note 数组按实际层数填写, 单 cube 为六面. 多样本只查询资源条件, 须指定对应的 MS 维度.
     struct ImageUse
     {
@@ -184,6 +208,7 @@ namespace Physara::RHI::Vulkan
         bool linear = false; ///< 单样本 Shader 读取需要线性过滤, 只按 texel 读取时不要求.
         bool filteredBlit = false; ///< 同格式单样本颜色图像做线性 blit, 需要传输源和目的两种用途.
         bool atomic = false; ///< 存储图像另需格式的原子操作位.
+        bool mutableFormat = false; ///< 查询与创建同时启用可变格式, 各视图用途另行检查.
     };
 
     /// @brief 核对描述, 格式特性和组合创建上限. 任一步失败只返回对应原因.
@@ -199,6 +224,7 @@ namespace Physara::RHI::Vulkan
                                     std::uint32_t colorAttachments);
 
     /// @brief 按常量或结构化缓冲的类别检查容量, 偏移对齐和一次绑定的最大范围. 单位均为字节.
+    /// volatile 常量的 capacity 为单版逻辑大小, 只能整版绑定.
     /// @pre range 是已解析的实际绑定区间. 结构化元素的步长约束由持有资源描述的调用方核对.
     [[nodiscard]] Issue CheckBuffer(const VkPhysicalDeviceLimits &limits, ResourceType type,
                                     std::uint64_t capacity, BufferRange range);

@@ -3,9 +3,13 @@
 /// @file
 /// @brief 将一次窗口取得交给清色提交或取消提交. GPU 和呈现各自返回完成证据,
 /// 对象只在所有相关责任结束后才允许复用, 重建或释放.
+/// 宿主按活动凭据交付可选的 RHI 包装, 包装不负责消费取得信号或归还图像.
 
 #include <chrono>
 #include <limits>
+#include <utility>
+
+#include <Vulkan/Window.hpp>
 
 #include "HostOperation.hpp"
 
@@ -200,8 +204,10 @@ namespace Physara::Platform::Detail
         {
             chain.rebuild = true;
         }
-        // 重建标记只阻止新取得, 在途槽继续保有原链. 一次调用至多尝试建立一代.
-        if (releasing || (chain.rebuild && busy) || chain.slots[index].phase != ImagePhase::Free)
+        // 重建须同时等到槽可退休和外部纹理引用归还. 同代正常取得仍由槽与呈现协议控制.
+        // 一次调用至多尝试建立一代, 等待期间可继续处理窗口事件.
+        if (releasing || (chain.rebuild && (busy || HasWindowBorrowers(chain))) ||
+            chain.slots[index].phase != ImagePhase::Free)
         {
             return PresentationStatus::Retry;
         }
@@ -269,10 +275,77 @@ namespace Physara::Platform::Detail
         return VulkanFrame{*state.active, state.info.extentPixels, image, chain.rebuild};
     }
 
+    /// @brief 资源分发和窗口分发使用同一逻辑设备. 任一路确认设备丢失后, 禁止另一侧继续工作.
+    template<class Operation>
+    static WindowError RunPresentation(VulkanHostState &state, Operation operation) noexcept
+    {
+        // 先由共用入口核对线程与重入, 再读取串行维护的资源状态. 失效后保留槽供关闭路径收拢.
+        return RunHostOperation(state.host, HostStage::Presentation, [&]() -> WindowError
+        {
+            if (state.host.rawDevice && RHI::Vulkan::ResourcesLost(*state.host.rawDevice))
+            {
+                return VulkanFailure(state, "Vulkan resources lost", VK_ERROR_DEVICE_LOST);
+            }
+            return operation();
+        });
+    }
+
+    std::variant<VulkanTarget, HostError> VulkanDeviceHost::BorrowTarget(PresentationToken token) noexcept
+    {
+        auto &state = *m_State;
+        VulkanTarget result;
+        auto error = RunPresentation(state, [&]() -> WindowError
+        {
+            const auto *slot = CurrentSlot(state, token, ImagePhase::Acquired);
+            if (!slot)
+            {
+                return Reject(state, "Window target requires the active acquisition");
+            }
+            // 仅资源消费者触发装配. 原生清色和取消无需额外设备包装或视图.
+            auto &owner = state.host.rawDevice;
+            if (!owner)
+            {
+                auto device = RHI::Vulkan::CreateResourceDevice(state.adapter, state.device, &state.host.rhiMessages);
+                if (const auto *failure = std::get_if<RHI::Vulkan::Failure>(&device))
+                {
+                    return VulkanFailure(state, *failure);
+                }
+                owner = std::move(std::get<RHI::DeviceHandle>(device));
+            }
+            auto &chain = state.chain;
+            if (chain.targets.empty())
+            {
+                // 分配按驱动实际返回的图像数进行. 此时已经取得图像, 装配失败也要保留 active.
+                chain.targets.resize(chain.images.size());
+            }
+            // 只使用当前凭据对应槽中的图像下标. 同一图像下次可能分配给另一个 CPU 槽.
+            auto &target = chain.targets[slot->imageIndex];
+            if (!target)
+            {
+                const auto pixels = state.info.extentPixels;
+                auto image = RHI::Vulkan::BorrowWindowImage(*owner, state.device, chain.images, slot->imageIndex,
+                                                            {pixels.width, pixels.height});
+                if (const auto *failure = std::get_if<RHI::Vulkan::Failure>(&image))
+                {
+                    return VulkanFailure(state, *failure);
+                }
+                target = std::move(std::get<RHI::TextureHandle>(image));
+            }
+            // 交付两个强引用的副本, 宿主分别保留跨代的设备和限本代的纹理.
+            result = {owner, target};
+            return {};
+        });
+        if (error)
+        {
+            return *error;
+        }
+        return result;
+    }
+
     VulkanDeviceHost::AcquireResult VulkanDeviceHost::BeginPresentation(std::size_t slotIndex) noexcept
     {
         AcquireResult result = PresentationStatus::Retry;
-        auto error = RunHostOperation(m_State->host, HostStage::Presentation, [&]() -> WindowError
+        auto error = RunPresentation(*m_State, [&]() -> WindowError
         {
             result = AcquireWindow(*m_State, slotIndex);
             if (auto *failure = std::get_if<HostError>(&result))
@@ -381,7 +454,7 @@ namespace Physara::Platform::Detail
     std::uint64_t VulkanDeviceHost::SubmitClear(PresentationToken token, WindowError &error) noexcept
     {
         std::uint64_t ticket{};
-        error = RunHostOperation(m_State->host, HostStage::Presentation, [&]() -> WindowError
+        error = RunPresentation(*m_State, [&]() -> WindowError
         {
             auto *slot = CurrentSlot(*m_State, token, ImagePhase::Acquired);
             if (!slot)
@@ -404,7 +477,7 @@ namespace Physara::Platform::Detail
 
     WindowError VulkanDeviceHost::CancelPresentation(PresentationToken token) noexcept
     {
-        return RunHostOperation(m_State->host, HostStage::Presentation, [&]() -> WindowError
+        return RunPresentation(*m_State, [&]() -> WindowError
         {
             auto *slot = CurrentSlot(*m_State, token, ImagePhase::Acquired);
             if (!slot)
@@ -464,7 +537,7 @@ namespace Physara::Platform::Detail
     VulkanPresentResult VulkanDeviceHost::Present(PresentationToken token, WindowError &error) noexcept
     {
         VulkanPresentResult result;
-        error = RunHostOperation(m_State->host, HostStage::Presentation, [&]() -> WindowError
+        error = RunPresentation(*m_State, [&]() -> WindowError
         {
             auto *slot = CurrentSlot(*m_State, token, ImagePhase::Submitted);
             if (!slot)

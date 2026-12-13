@@ -3,6 +3,7 @@
 /// @file
 /// @brief 在共用 GLFW 生命周期内装配独占的 Vulkan 窗口, 实例, 设备和队列.
 /// 本文件负责创建回滚和关闭入口. 交换链按代创建, 每次取得和在途工作分别由呈现协议跟踪.
+/// 关闭时先停止资源设备的新工作, 再按窗口责任与 RHI 引用两组条件决定是否能释放原生环境.
 
 #include <algorithm>
 #include <bit>
@@ -13,6 +14,8 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include <Vulkan/Window.hpp>
 
 #include "HostOperation.hpp"
 #include "VulkanHostInternal.hpp"
@@ -61,8 +64,16 @@ namespace Physara::Platform::Detail
         }
         if (result == VK_ERROR_DEVICE_LOST && !state.lost)
         {
+            // 丢失可先由窗口或资源操作发现. 停止另一侧工作, 资源回调已报 Fatal 时不重复发送.
             state.lost = true;
-            state.host.rhiMessages.Message(RHI::MessageSeverity::Fatal, operation);
+            if (state.host.rawDevice)
+            {
+                VK::StopResources(*state.host.rawDevice, result);
+            }
+            if (!state.host.rhiMessages.FatalSeen())
+            {
+                state.host.rhiMessages.Message(RHI::MessageSeverity::Fatal, operation);
+            }
         }
         return error;
     }
@@ -385,6 +396,8 @@ namespace Physara::Platform::Detail
     VulkanDeviceHost::VulkanDeviceHost(Core::Diagnostics &diagnostics)
         : m_State(std::make_unique<VulkanHostState>(diagnostics))
     {
+        // 输入和呈现共用故障出口. 资源设备按需创建, 由出口在故障发生时传入当时仍存活的直接设备.
+        m_State->host.stopResourcesOnFailure = [](RHI::Device &device) noexcept { VK::StopResources(device); };
     }
 
     VulkanDeviceHost::CreateResult VulkanDeviceHost::Create(const HostDesc &desc,
@@ -488,6 +501,12 @@ namespace Physara::Platform::Detail
         host.ready = false;
         host.inputAccepting = false;
         WindowError first;
+        if (host.rawDevice)
+        {
+            // 资源错误后调用方可能直接关闭, 不一定再进入呈现入口. 在选择清理协议前接收失效事实.
+            state.lost |= VK::ResourcesLost(*host.rawDevice);
+            VK::StopResources(*host.rawDevice);
+        }
         if (!state.lost && state.chain.handle)
         {
             first = DrainWindow(state);
@@ -505,6 +524,23 @@ namespace Physara::Platform::Detail
                 MergeCleanupError(first, cleanup);
                 return first;
             }
+        }
+        if (host.rawDevice)
+        {
+            // 只在没有外部借用时释放整张根引用表. 未清空时, 每个包装仍持有设备并阻止关闭.
+            if (!HasWindowBorrowers(state.chain))
+            {
+                state.chain.targets.clear();
+            }
+            // 设备应只剩宿主根引用. 独立资源和 Validation 包装也会延长其寿命, 队列空闲不能替代此检查.
+            if (host.rawDevice->GetRefCount() != 1)
+            {
+                auto pending = MakeError(&host, HostErrorReason::RhiDrainPending, HostStage::Shutdown,
+                                         "Vulkan resource references are still held");
+                MergeCleanupError(first, pending);
+                return first;
+            }
+            host.rawDevice.Reset();
         }
         // surface 依赖实例与原生窗口, GLFW 还持有 loader. 先释放设备树, 最后才允许终止 GLFW.
         ReleaseDevice(state);

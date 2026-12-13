@@ -26,6 +26,7 @@
 /// @file
 /// @brief Device 输入/profile 校验与一次委托, 保留固定来源算法, 项目适配不缓存原生 caps 或地址归属.
 /// Input/Profile 处理公共边界, 绑定摘要解释逻辑身份, 工厂完成预检后交给底层处理原生归属和设备限制.
+/// 资源描述检查也供命令入口复用. 校验仅借用调用方对象, 列表包装另行持有设备和底层列表.
 
 #include <algorithm>
 #include <array>
@@ -72,6 +73,7 @@ namespace Physara::RHI::Validation
 
         bool CheckTextureDesc(Device *device, const TextureDesc &desc, bool querySupport, std::source_location location)
         {
+            // 先排除当前 API 禁止的描述. 维度和格式合法后才允许查表, 展开子资源或按 mip 移位.
             if (Profile::IsOpenGL(device) &&
                 (desc.isVirtual || desc.isShadingRateSurface || desc.sharedResourceFlags != SharedResourceFlags::None ||
                  desc.sampleQuality != 0 || (desc.initialState & Profile::OpenGLExcludedStates) != 0))
@@ -130,6 +132,7 @@ namespace Physara::RHI::Validation
             {
                 return Reject(device, "format is incompatible with texture usage", &desc.debugName, location);
             }
+            // querySupport 只控制二维基线查询. 关闭它仍检查形状, 状态, 虚拟资源能力和静态用途冲突.
             if (querySupport)
             {
                 const auto support = device->QueryFormatSupport(desc.format);
@@ -156,6 +159,7 @@ namespace Physara::RHI::Validation
 
         bool CheckBufferDesc(Device *device, const BufferDesc &desc, bool querySupport, std::source_location location)
         {
+            // 此处检查逻辑描述. 实际版本步长, 物理容量和单次绑定上限由掌握设备限制的后端核对.
             if (Profile::IsOpenGL(device) &&
                 (desc.isVirtual || desc.isAccelStructBuildInput || desc.isAccelStructStorage ||
                  desc.isShaderBindingTable || desc.sharedResourceFlags != SharedResourceFlags::None ||
@@ -230,6 +234,7 @@ namespace Physara::RHI::Validation
         bool CheckTextureSlice(Device *device, const TextureDesc &desc, const TextureSlice &slice,
                                std::source_location location)
         {
+            // 先保护移位和层索引. 块压缩区域仅在抵达该 mip 的右边或下边时允许末块不完整.
             if (!CheckTextureDesc(device, desc, false, location))
             {
                 return false;
@@ -358,6 +363,15 @@ namespace Physara::RHI::Validation
             {
                 return Reject(device, "incompatible texture view format", &desc.debugName, location);
             }
+            // Vulkan 附件来自已核实用途的图像. 通过公共格式解释检查后, 由帧缓冲入口核对实际
+            // 图像用途和子资源, 重解释时再检查目标格式的附件能力. 不探查无关的二维采样或存储能力.
+            const bool attachment = required == FormatSupport::RenderTarget || required == FormatSupport::DepthStencil;
+            if (attachment && device->GetGraphicsAPI() == GraphicsAPI::VULKAN)
+            {
+                return true;
+            }
+
+            // 其它后端及非附件视图仍按视图格式取设备能力, 再筛选调用方所需的用途.
             const auto support = device->QueryFormatSupport(view);
             if ((support & required) != required)
             {
@@ -374,6 +388,7 @@ namespace Physara::RHI::Validation
             {
                 return Reject(device, "invalid binding layout visibility or count", nullptr, location);
             }
+            // 公共槽位先按寄存器类别区分. Vulkan 叠加该类的 binding 偏移时还需防止整数回绕.
             std::set<uint64_t> locations;
             uint32_t volatileCount = 0;
             uint32_t pushCount = 0;
@@ -449,6 +464,7 @@ namespace Physara::RHI::Validation
     }
     namespace Profile
     {
+        // 既检查新建描述也检查传入的现有布局和管线. 仅检查某个工厂无法覆盖其它入口传来的对象.
         bool HasExcludedShaderExtensions(const ShaderDesc &desc)
         {
             return (desc.shaderType & (ShaderType::AllRayTracing | ShaderType::Mesh | ShaderType::Amplification)) !=
@@ -694,6 +710,7 @@ namespace Physara::RHI::Validation
 
     DeviceHandle CreateValidationLayer(Device *underlyingDevice)
     {
+        // 包装强持有底层设备, 同步诊断仍借用原回调. 缺失任一依赖时无法建立可用的包装.
         if (!underlyingDevice)
         {
             return nullptr;
@@ -780,10 +797,14 @@ namespace Physara::RHI::Validation
 
     TextureHandle DeviceWrapper::CreateTexture(const TextureDesc &d)
     {
-        if (!Input::CheckTextureDesc(m_Device, d, true))
+        // Vulkan 在原生创建前按真实维度和整组用途检查, 包括 storage 能力. 这里仍校验公共描述,
+        // 避免用二维汇总位重复探查无关用途, 或把原生查询失败覆盖为通用的格式不支持.
+        const bool queryBaseline = m_Device->GetGraphicsAPI() != GraphicsAPI::VULKAN;
+        if (!Input::CheckTextureDesc(m_Device, d, queryBaseline))
         {
             return nullptr;
         }
+        // 只在本次副本上补名称, 不改写调用方的原始描述. 底层返回空句柄时直接传回.
         TextureDesc patchedDesc = d;
         if (patchedDesc.debugName.empty())
         {
@@ -934,6 +955,7 @@ namespace Physara::RHI::Validation
             return false;
         }
 
+        // 先确认需求可用且起点在堆内, 再按剩余容量核对整个区间. 缓冲和加速结构采用相同顺序.
         MemoryRequirements memReq = m_Device->GetTextureMemoryRequirements(texture);
 
         if (memReq.size == 0 || memReq.alignment == 0 || offset > heapDesc.capacity ||
@@ -1057,6 +1079,7 @@ namespace Physara::RHI::Validation
 
     void *DeviceWrapper::MapBuffer(Buffer *b, CpuAccessMode mapFlags)
     {
+        // 包装只按声明过滤方向. 是否属于当前设备, 是否已有映射和读写能否交接由底层判定.
         if (!b || mapFlags == CpuAccessMode::None || mapFlags > CpuAccessMode::Write)
         {
             Error("InvalidArgument: buffer and Read/Write access are required");
@@ -1077,6 +1100,7 @@ namespace Physara::RHI::Validation
 
     void DeviceWrapper::UnmapBuffer(Buffer *b)
     {
+        // 已借出的指针必须由原设备回收. 包装不另存映射标记, 也不从 void 返回推定写入成功.
         if (!b || b->GetDesc().cpuAccess == CpuAccessMode::None)
         {
             Error("InvalidArgument: CPU-visible buffer is required");
@@ -1302,6 +1326,7 @@ namespace Physara::RHI::Validation
             Error("InvalidArgument: vertex attribute storage/count is invalid");
             return nullptr;
         }
+        // 一个数组属性占多个输入位置. 按展开后的总量检查容量, 同一缓冲槽还须共享步长和步进频率.
         uint32_t totalAttributes = 0;
         for (uint32_t index = 0; index < attributeCount; ++index)
         {
@@ -1449,6 +1474,7 @@ namespace Physara::RHI::Validation
 
     FramebufferHandle DeviceWrapper::CreateFramebuffer(const FramebufferDesc &desc)
     {
+        // 逐项核对纹理及视图解释后再计算尺寸. 下方的 Resolve 只用于比较, 委托时仍传入原始范围.
         if (desc.shadingRateAttachment.texture && Profile::RejectOpenGL(m_Device))
         {
             return nullptr;
@@ -1480,6 +1506,7 @@ namespace Physara::RHI::Validation
             return nullptr;
         }
 
+        // 优先以深度附件为基准. 没有深度时由第一项颜色确定整组的尺寸, 层数和样本.
         uint32_t width = 0;
         uint32_t height = 0;
         uint32_t arraySize = 0;
@@ -1631,6 +1658,7 @@ namespace Physara::RHI::Validation
             }
         }
 
+        // 同一逻辑设备的归属, 实际挂载分量和原生视图寿命由最终组装附件的后端负责.
         return m_Device->CreateFramebuffer(desc);
     }
 
@@ -2101,6 +2129,7 @@ namespace Physara::RHI::Validation
 
     bool DeviceWrapper::ValidateRenderState(const RenderState &renderState, FramebufferInfo const &fbinfo) const
     {
+        // 此处只有管线兼容信息. 按颜色次序核对每个目标的混合需求, 不依赖某帧的纹理身份.
         if (fbinfo.sampleCount != 1 && fbinfo.sampleCount != 2 && fbinfo.sampleCount != 4 && fbinfo.sampleCount != 8)
         {
             Error("InvalidArgument: invalid framebuffer sample count");
@@ -2378,6 +2407,7 @@ namespace Physara::RHI::Validation
 
     BindingLayoutHandle DeviceWrapper::CreateBindlessLayout(const BindlessLayoutDesc &desc)
     {
+        // 固定布局逐项声明寄存器空间, 可变布局由其类别限定写入对象. 两类都须给出容量.
         if (Profile::RejectOpenGL(m_Device))
         {
             return nullptr;
@@ -3141,6 +3171,7 @@ namespace Physara::RHI::Validation
 
     bool DeviceWrapper::WriteDescriptorTable(DescriptorTable *descriptorTable, const BindingSetItem &item)
     {
+        // 先按目标表的布局校验活动载荷. 与普通集合一样, 仅在校验通过后解包副本中的资源引用.
         if (Profile::RejectOpenGL(m_Device))
         {
             return false;
@@ -3229,6 +3260,7 @@ namespace Physara::RHI::Validation
             return nullptr;
         }
 
+        // 仅在底层已创建且标志组合合法后发布包装. 后续构建检查需要保留层级, 更新权限及容量.
         AccelStructWrapper *wrapper = new AccelStructWrapper(as);
         wrapper->isTopLevel = desc.isTopLevel;
         wrapper->allowUpdate = !!(desc.buildFlags & RT::AccelStructBuildFlags::AllowUpdate);
@@ -3279,6 +3311,7 @@ namespace Physara::RHI::Validation
 
     bool DeviceWrapper::ValidateClusterOperationParams(const RT::Cluster::OperationParams &params) const
     {
+        // 构建或实例化 CLAS 时才核对其顶点格式和容量. 移动与 BLAS 构建使用各自的参数.
         bool isValid = true;
 
         const char *operationType = "Unknown";
@@ -3643,6 +3676,7 @@ namespace Physara::RHI::Validation
 
     FormatSupport DeviceWrapper::QueryFormatSupport(Format format)
     {
+        // UNKNOWN 是无格式哨兵, 越界枚举是输入错误. 合法格式透传设备实测位, 不从元数据补能力.
         if (format == Format::UNKNOWN)
         {
             return FormatSupport::None;
@@ -3769,6 +3803,7 @@ namespace Physara::RHI::Validation
                rangeUAV.OverlapsWith(other.rangeUAV) || rangeCB.OverlapsWith(other.rangeCB);
     }
 
+    // 只剥离本层认识的包装. 返回值仍是借用指针, 原对象的持有者须覆盖本次底层调用.
     Resource *UnwrapResource(Resource *resource)
     {
         if (!resource)

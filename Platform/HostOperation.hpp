@@ -38,7 +38,7 @@ namespace Physara::Platform
 
     /// @brief 输入和呈现共用线程及重入检查. 身份或配置拒绝可恢复, 操作故障锁存并解除光标捕获.
     /// @note operation 在当前作用域内同步执行. 可恢复只表示入口仍可用, 已执行的设置按字段记录结果.
-    /// 已取得的图像和已接受的票据由具体后端保留, 不随错误返回而撤销.
+    /// 终止故障同步通知已安装的后端停止新工作. 已取得的图像和已接受的票据仍由后端收拢.
     template <typename Operation>
     std::optional<HostError> RunHostOperation(Detail::DeviceHostState &state, HostStage stage,
                                                Operation &&operation) noexcept
@@ -91,6 +91,7 @@ namespace Physara::Platform
         {
             return std::nullopt;
         }
+        // 参数或身份错误只拒绝本次请求. 若同时出现清理错误, 不能继续假定宿主处于可用状态.
         const bool rejected = (error->reason == HostErrorReason::InvalidConfiguration ||
                                error->reason == HostErrorReason::RequestRejected) &&
                               !error->cleanupError;
@@ -100,6 +101,11 @@ namespace Physara::Platform
             // 已发图形工作及其引用保留给关闭路径收拢.
             state.ready = false;
             state.inputAccepting = false;
+            // 设备可能仍由调用方持有. 只在确定终止时封住新工作, 不把普通故障升级为设备丢失.
+            if (state.rawDevice && state.stopResourcesOnFailure)
+            {
+                state.stopResourcesOnFailure(*state.rawDevice);
+            }
             if (error->context.nativeCode)
             {
                 if (auto input = Detail::TakeInputFault(state))

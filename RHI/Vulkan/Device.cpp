@@ -1,0 +1,231 @@
+/*
+* Copyright (c) 2014-2021, NVIDIA CORPORATION. All rights reserved.
+*
+* Permission is hereby granted, free of charge, to any person obtaining a
+* copy of this software and associated documentation files (the "Software"),
+* to deal in the Software without restriction, including without limitation
+* the rights to use, copy, modify, merge, publish, distribute, sublicense,
+* and/or sell copies of the Software, and to permit persons to whom the
+* Software is furnished to do so, subject to the following conditions:
+*
+* The above copyright notice and this permission notice shall be included in
+* all copies or substantial portions of the Software.
+*
+* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+* IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+* FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+* THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+* LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+* FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+* DEALINGS IN THE SOFTWARE.
+*/
+#include "Device.hpp"
+
+#include <cstdio>
+#include <new>
+
+#include "Dispatch.hpp"
+#include "Window.hpp"
+
+/// @file
+/// @brief 核对借来的设备记录, 解析本设备的资源入口. 查询只公布已能建立的资源用途.
+
+namespace Physara::RHI::Vulkan
+{
+    Result<DeviceHandle> CreateResourceDevice(const Adapter &adapter, const CreatedDevice &created,
+                                              MessageCallback *messages)
+    {
+        // 先对照设备创建记录再用句柄查入口. 离屏请求即使曾查询过窗口也不依赖 surface.
+        if (!messages || !created.MatchesCreation() || !adapter.physical ||
+            created.enabled.physical != adapter.physical ||
+            (created.enabled.surface && created.enabled.surface != adapter.window.surface))
+        {
+            return Failure{"ResourceDevice.environment"};
+        }
+        if (!adapter.getDeviceProcAddr || !adapter.formatProperties || !adapter.imageProperties ||
+            !adapter.maxBufferSize || !adapter.maxAllocationSize || !adapter.memory.memoryTypeCount ||
+            adapter.memory.memoryTypeCount > VK_MAX_MEMORY_TYPES)
+        {
+            return Failure{"ResourceDevice.adapter"};
+        }
+        // 即使当前首份分配恰好是 coherent, 后续资源也可能选到需要显式维护的类型.
+        Issue missing;
+        const auto load = ResolveWith(adapter.getDeviceProcAddr, created.device, missing);
+        ResourceDispatch entries;
+        load(entries.createBuffer, "vkCreateBuffer");
+        load(entries.destroyBuffer, "vkDestroyBuffer");
+        load(entries.getBufferMemoryRequirements2, "vkGetBufferMemoryRequirements2");
+        load(entries.bindBufferMemory, "vkBindBufferMemory");
+        load(entries.createImage, "vkCreateImage");
+        load(entries.destroyImage, "vkDestroyImage");
+        load(entries.getImageMemoryRequirements2, "vkGetImageMemoryRequirements2");
+        load(entries.bindImageMemory, "vkBindImageMemory");
+        load(entries.allocateMemory, "vkAllocateMemory");
+        load(entries.freeMemory, "vkFreeMemory");
+        load(entries.mapMemory, "vkMapMemory");
+        load(entries.unmapMemory, "vkUnmapMemory");
+        load(entries.flushMappedMemoryRanges, "vkFlushMappedMemoryRanges");
+        load(entries.invalidateMappedMemoryRanges, "vkInvalidateMappedMemoryRanges");
+        load(entries.createImageView, "vkCreateImageView");
+        load(entries.destroyImageView, "vkDestroyImageView");
+        load(entries.createSampler, "vkCreateSampler");
+        load(entries.destroySampler, "vkDestroySampler");
+        if (missing)
+        {
+            return *missing;
+        }
+        try
+        {
+            // 只交付分发完整的设备. 快照复制失败时没有接管过宿主的原生句柄.
+            return DeviceHandle::Create(new ResourceDevice(adapter, created, *messages, entries));
+        }
+        catch (const std::bad_alloc &)
+        {
+            return Failure{"ResourceDevice.storage", VK_ERROR_OUT_OF_HOST_MEMORY};
+        }
+    }
+
+    ResourceDevice::ResourceDevice(const Adapter &source, const CreatedDevice &created, MessageCallback &messages,
+                                   const ResourceDispatch &entries)
+        : adapter(source), device(created.device), enabled(created.enabled), vk(entries), m_Messages(messages)
+    {
+    }
+
+    void ResourceDevice::Report(const char *operation, VkResult result) noexcept
+    {
+        // 回调只在调用期间借用栈上文本. 先记住失效事实, 普通错误不能清除已发生的设备丢失.
+        const bool lost = result == VK_ERROR_DEVICE_LOST;
+        m_Lost |= lost;
+        char text[256];
+        if (result != VK_SUCCESS)
+        {
+            std::snprintf(text, sizeof(text), "Vulkan %s (VkResult %d)", operation, static_cast<int>(result));
+        }
+        else
+        {
+            std::snprintf(text, sizeof(text), "Vulkan %s", operation);
+        }
+        m_Messages.Message(lost ? MessageSeverity::Fatal : MessageSeverity::Error, text);
+    }
+
+    void ResourceDevice::Unsupported(const char *operation) const noexcept
+    {
+        char text[160];
+        std::snprintf(text, sizeof(text), "Unsupported: Vulkan %s", operation);
+        m_Messages.Message(MessageSeverity::Error, text);
+    }
+
+    bool ResourceDevice::Ready() const noexcept
+    {
+        if (m_Lost || m_Stopped)
+        {
+            m_Messages.Message(MessageSeverity::Error, "Vulkan resource device stopped");
+        }
+        return !m_Lost && !m_Stopped;
+    }
+
+    Object ResourceDevice::GetNativeObject(ObjectType type)
+    {
+        if (type == ObjectTypes::VK_PhysicalDevice)
+        {
+            return adapter.physical;
+        }
+        return type == ObjectTypes::VK_Device ? device : nullptr;
+    }
+
+    GraphicsAPI ResourceDevice::GetGraphicsAPI()
+    {
+        return GraphicsAPI::VULKAN;
+    }
+
+    void StopResources(Device &owner, VkResult reason) noexcept
+    {
+        static_cast<ResourceDevice &>(owner).Stop(reason);
+    }
+
+    bool ResourcesLost(const Device &owner) noexcept
+    {
+        return static_cast<const ResourceDevice &>(owner).Lost();
+    }
+
+    MessageCallback *ResourceDevice::GetMessageCallback()
+    {
+        return &m_Messages;
+    }
+
+    bool ResourceDevice::IsAftermathEnabled()
+    {
+        return false;
+    }
+
+    bool ResourceDevice::QueryFeatureSupport(Feature, void *, size_t)
+    {
+        // 常量区间校验不表示已经可以创建绑定, 因此也不开放 ConstantBufferRanges.
+        return false;
+    }
+
+    FormatSupport ResourceDevice::QueryFormatSupport(Format format)
+    {
+        if (!Ready() || ConvertFormat(format) == VK_FORMAT_UNDEFINED)
+        {
+            return FormatSupport::None;
+        }
+        // 公共查询以单样本二维为基准. 每项都需满足实际存储的传输条件, 组合由创建入口再核对.
+        bool reported = false;
+        const auto supports = [&](VkImageUsageFlags usage, bool blend = false, bool linear = false)
+        {
+            const auto result = InspectImage(adapter, {.format = format, .usage = TransferUsage | usage,
+                .width = 1, .height = 1, .blend = blend, .linear = linear});
+            if (const auto *failure = std::get_if<Failure>(&result))
+            {
+                // 能力位不足或组合不支持是正常探查结果. 原生查询故障只报告首次, 仍保留其它已证实用途.
+                if (!reported && failure->result != VK_SUCCESS && failure->result != VK_ERROR_FORMAT_NOT_SUPPORTED)
+                {
+                    Report(failure->operation, failure->result);
+                    reported = true;
+                }
+                return false;
+            }
+            return true;
+        };
+        if (!supports(0))
+        {
+            return FormatSupport::None;
+        }
+        auto flags = FormatSupport::Texture;
+        // 逐 texel 读取不要求线性过滤. 深度只读与采样共用一张图像时还须验证两种用途的交集.
+        if (supports(VK_IMAGE_USAGE_SAMPLED_BIT))
+        {
+            flags = flags | FormatSupport::ShaderLoad;
+            if (supports(VK_IMAGE_USAGE_SAMPLED_BIT, false, true))
+            {
+                flags = flags | FormatSupport::ShaderSample;
+            }
+        }
+        if (format == Format::D32)
+        {
+            if (supports(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))
+            {
+                flags = flags | FormatSupport::DepthStencil;
+                if (supports(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT))
+                {
+                    flags = flags | FormatSupport::ReadOnlyDepthSampling;
+                }
+            }
+            return flags;
+        }
+        if (supports(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT))
+        {
+            flags = flags | FormatSupport::RenderTarget;
+            if (supports(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, true))
+            {
+                flags = flags | FormatSupport::Blendable;
+            }
+        }
+        if (StorageFormat(format) && supports(VK_IMAGE_USAGE_STORAGE_BIT))
+        {
+            flags = flags | FormatSupport::ShaderUavLoad | FormatSupport::ShaderUavStore;
+        }
+        return flags;
+    }
+}

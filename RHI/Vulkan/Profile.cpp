@@ -7,7 +7,8 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
-#include <type_traits>
+
+#include "Dispatch.hpp"
 
 namespace Physara::RHI::Vulkan
 {
@@ -39,21 +40,6 @@ namespace Physara::RHI::Vulkan
             return Failure{"vkCreateInstance"};
         }
         return Loader{resolve, create, api};
-    }
-
-    /// @brief 按目标函数指针的原型解析同一 owner 的入口. 整组只保留第一个缺项.
-    /// @note 闭包借用 missing, 仅供当前调用栈内组装分发表.
-    template<class Resolver, class Owner>
-    static auto ResolveWith(Resolver resolve, Owner owner, Issue &missing)
-    {
-        return [resolve, owner, &missing](auto &entry, const char *name)
-        {
-            entry = std::bit_cast<std::remove_reference_t<decltype(entry)>>(resolve(owner, name));
-            if (!entry && !missing)
-            {
-                missing = Failure{name};
-            }
-        };
     }
 
     /// @brief 对新建列表先查容量再读条目. 第二次实际写入可变少, VK_INCOMPLETE 等非成功结果拒绝整表.
@@ -208,8 +194,16 @@ namespace Physara::RHI::Vulkan
         adapter.identity.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
         adapter.driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
         adapter.identity.pNext = &adapter.driver;
+        // 版本展开后的缓冲容量和驱动返回的分配需求分别受限. 保存标量, 返回前解除对栈上结构的借用.
+        VkPhysicalDeviceMaintenance4Properties buffer{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_PROPERTIES};
+        VkPhysicalDeviceMaintenance3Properties allocation{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES, &buffer};
+        adapter.driver.pNext = &allocation;
         VkPhysicalDeviceProperties2 details{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &adapter.identity};
         properties(adapter.physical, &details);
+        adapter.driver.pNext = nullptr;
+        adapter.maxAllocationSize = allocation.maxMemoryAllocationSize;
+        adapter.maxBufferSize = buffer.maxBufferSize;
         adapter.identity.pNext = nullptr;
         adapter.properties = details.properties;
         memory(adapter.physical, &adapter.memory);
@@ -567,7 +561,8 @@ namespace Physara::RHI::Vulkan
                 ++info.enabledExtensionCount;
             }
         }
-        CreatedDevice created{request};
+        CreatedDevice created{};
+        created.enabled = request;
         const auto status = adapter.createDevice(request.physical, &info, nullptr, &created.device);
         if (status != VK_SUCCESS)
         {
@@ -579,6 +574,10 @@ namespace Physara::RHI::Vulkan
             adapter.destroyDevice(created.device, nullptr);
             return *error;
         }
+        // 队列和本次启用的入口均已就绪, 此时才留存资源工厂核对用的身份.
+        created.m_Enabled = request;
+        created.m_Device = created.device;
+        created.m_Queue = created.queue;
         return created;
     }
 }

@@ -5,7 +5,7 @@
 <a id="dev-d18"></a>
 ## 在同一渲染器中接入 Vulkan
 
-**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02) 已验收归档。[D18-T03](#d18-t03) 待维护者调度。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
+**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02)、[D18-T03](#d18-t03) 已验收归档。[D18-T04](#d18-t04) 待维护者调度。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
 
 **范围**　复用 Scene、Shader、RenderGraph 与编辑器，保留 OpenGL 基线。依照[架构 7.8](../Architecture.md#vulkan)接入首个单 Graphics 队列的 Vulkan profile。按任务验证实际行为，未满足的硬件条件明确记录。可选高级特性归[迭代候选池](../Iteration/Backlog.md)，不作为本阶段前置或验收项。
 
@@ -54,11 +54,13 @@
 
 **职责位置：** RHI/Vulkan、Common/Validation。**前置：** [D18-T01](#d18-t01)、[D18-T02](#d18-t02)。**架构依据：** [7.8](../Architecture.md#vulkan)、[7.2](../Architecture.md#rhi-objects)、[1.3](../Architecture.md#shader-build)。
 
-- [ ] 迁移 Buffer/Texture/views/Sampler/Framebuffer、原生存储与映射，按公共资源描述和引用模型实现。
-- [ ] 对照公共接口验证格式/usage/range/对齐、视图兼容、内存/引用关系和初始资源状态，保持来源可追踪。
-- [ ] 补齐非 coherent 主机映射：按 nonCoherentAtomSize 对齐所需范围，CPU 写后条件 flush、GPU 完成后 CPU 读前条件 invalidate，并建立主机访问依赖；本工作包检查映射范围、对齐和主机访问操作，GPU 可见性随 D18-T05 的正式 copy/readback 链验证，像素 Draw 随命令链接入。
+- [x] 迁移 Buffer/Texture/views/Sampler/Framebuffer、原生存储与映射，按公共资源描述和引用模型实现。
+- [x] 对照公共接口验证格式/usage/range/对齐、视图兼容、内存/引用关系和初始资源状态，保持来源可追踪。
+- [x] 补齐非 coherent 主机映射：按 nonCoherentAtomSize 对齐所需范围，CPU 写后条件 flush、GPU 完成后 CPU 读前条件 invalidate，并建立主机访问依赖；本工作包检查映射范围、对齐和主机访问操作，GPU 可见性随 D18-T05 的正式 copy/readback 链验证，像素 Draw 随命令链接入。
 
 **完成条件：** 实际 Vulkan 分配、映射与主机读写有证据，原生对象和内存生命周期可解释。设备可见性在 [T05](#d18-t05) 验收。
+
+**状态**　2026-12-13 已验收归档。Intel 与 NVIDIA 的资源、视图及主机读写通过 Debug、Release 验证，NVIDIA 完成窗口借用与按代释放。实机主机内存为 coherent，非 coherent 维护与设备丢失采用受控对照。GPU 可见性留 T05，整帧接入留 T06。[migrate-vulkan-resources-and-views](../../openspec/changes/archive/2026-12-13-migrate-vulkan-resources-and-views/proposal.md) · [主规格](../../openspec/specs/vulkan-device-resources/spec.md) · [设计](../../openspec/changes/archive/2026-12-13-migrate-vulkan-resources-and-views/design.md) · [B3 签收](../../openspec/changes/archive/2026-12-13-migrate-vulkan-resources-and-views/review-signed.md#b3-evidence) · [验收与归档](../../openspec/changes/archive/2026-12-13-migrate-vulkan-resources-and-views/tasks.md#archive-close)
 
 <a id="d18-t04"></a>
 ### D18-T04 · 迁移 Vulkan 绑定、Shader 与 Pipeline

@@ -175,14 +175,14 @@ ScopedMarker 和 descriptor 的头内转发仍需满足其调用对象/外部定
 |---|---|---|
 | `include/nvrhi/vulkan.h` | Vulkan.hpp 原生输入，队列接口留 T05 | `77a550f9f414474f991175510f0ae8019668473ecbf8233dd1be4ae9e57958ea` |
 | `src/common/versioning.h` | T05 版本编码 | `fe6fb46c5458893ef94a442a93fb8ac183c276ea6d4aabe7546a52679cef15f0` |
-| `src/vulkan/vulkan-allocator.cpp` | T03 内存 | `403c4533ee2594035402e33392e9baa0af09f812b04ffcbf14b98d85d2a7c5a4` |
-| `src/vulkan/vulkan-backend.h` | Vulkan.hpp 分发与能力子集 | `6e91f94aa4156f1f7c8a230b32f4a8fb65318be07ebd03897398eac4aaaed1c0` |
-| `src/vulkan/vulkan-buffer.cpp` | T03/T05 映射、复制及 VCB | `49b9a0614231961186ba53ba50372fd5ade92984c59a4b713cde09eec4e5d460` |
+| `src/vulkan/vulkan-allocator.cpp` | Vulkan/Memory.cpp 内存选择和绑定 | `403c4533ee2594035402e33392e9baa0af09f812b04ffcbf14b98d85d2a7c5a4` |
+| `src/vulkan/vulkan-backend.h` | Vulkan.hpp、Vulkan/Device.hpp 分发与资源设备 | `6e91f94aa4156f1f7c8a230b32f4a8fb65318be07ebd03897398eac4aaaed1c0` |
+| `src/vulkan/vulkan-buffer.cpp` | Vulkan/Buffer.cpp 映射和版本存储，复制与版本使用留 T05 | `49b9a0614231961186ba53ba50372fd5ade92984c59a4b713cde09eec4e5d460` |
 | `src/vulkan/vulkan-commandlist.cpp` | T05 录制与接受 | `2538ac2159413c35bf9d1dc6a369d14cbef93db40ca8f26a0e770bb3da15d03a` |
 | `src/vulkan/vulkan-compute.cpp` | T04/T05 计算 | `4cb17c59546f86084a7ff2227e0bf644559eb1335c6abaf088024744eebcebf0` |
 | `src/vulkan/vulkan-constants.cpp` | Vulkan/Capabilities.cpp 格式子集，状态留 T05 | `674136e027e429ea37911eaf22ed757191843c754fc4670561a93c568585aa1a` |
-| `src/vulkan/vulkan-device.cpp` | Vulkan/Profile.cpp 实际启用条件，Device 包装后续接入 | `34340f97c327234a1dc6f02c0c1a7febb17243393640b26e8ffb2129a01c0ef7` |
-| `src/vulkan/vulkan-graphics.cpp` | T03–T05 附件和绘制 | `f684ea661ec469b5a7d8d60696d1ab2260a33d40b2ddedb3b8d0c0f01b25eb3c` |
+| `src/vulkan/vulkan-device.cpp` | Vulkan/Profile.cpp 实际启用条件，Vulkan/Device.cpp 与 Unsupported.cpp 资源入口和拒绝边界 | `34340f97c327234a1dc6f02c0c1a7febb17243393640b26e8ffb2129a01c0ef7` |
+| `src/vulkan/vulkan-graphics.cpp` | Vulkan/Framebuffer.cpp 附件，管线与绘制留 T04/T05 | `f684ea661ec469b5a7d8d60696d1ab2260a33d40b2ddedb3b8d0c0f01b25eb3c` |
 | `src/vulkan/vulkan-meshlets.cpp` | 排除 Mesh | `4e988221b08c8df90a30ae1d02552c015ba066453c5b067fd7a54a052b4b797d` |
 | `src/vulkan/vulkan-queries.cpp` | T05 完成观察 | `112881dbd2098502c07b4e069ae14da5f1638137a9899b90e9dfb27ba7f3765f` |
 | `src/vulkan/vulkan-queue.cpp` | T05 提交与退休 | `0cf4b49a0e97d5ae69d3fa43ef629200dfc18628db5b8d9aedd0a987d434cc1e` |
@@ -191,7 +191,7 @@ ScopedMarker 和 descriptor 的头内转发仍需满足其调用对象/外部定
 | `src/vulkan/vulkan-shader.cpp` | T04 模块 | `eeae5421645c1391f057c5b1e0c25211673e961b8056075e7c430756ca59583c` |
 | `src/vulkan/vulkan-staging-texture.cpp` | T05 读回 | `65b7377b07ec4b8f70d549b401435ff9b69b45193596e8fa2f1dd04f329d44a7` |
 | `src/vulkan/vulkan-state-tracking.cpp` | T05 原生同步 | `943cf750732b276566c34128e0f74ae9a4fe3e41dd7ab5aafdb5615af2459975` |
-| `src/vulkan/vulkan-texture.cpp` | T03/T05 图像及上传 | `d0b26600c760f3be330fcda091e17aa64f9ad3ab0c08d0f9071400523fb3035c` |
+| `src/vulkan/vulkan-texture.cpp` | Vulkan/Texture.cpp、Sampler.cpp 图像与采样，上传留 T05 | `d0b26600c760f3be330fcda091e17aa64f9ad3ab0c08d0f9071400523fb3035c` |
 | `src/vulkan/vulkan-upload.cpp` | T05 上传区段 | `e81ee50657b52bc75568b26aea9837bf0b22377597c744496b798b5222bf8b0e` |
 
 沿用 `Physara::RHI`、去接口前缀和方法首字母大写规则。Vulkan 后端域为 `Physara::RHI::Vulkan`，原生函数指针、枚举及结构字段保留 Vulkan 拼写。T01 复用格式对应关系和设备接入条件，查询与拒因实现为本项目代码。后续工作包列出的行为尚未交付。
@@ -215,6 +215,23 @@ ScopedMarker 和 descriptor 的头内转发仍需满足其调用对象/外部定
 - `CheckLayout` 接收生成且按角色筛选的显式集合，t/s/b/u 偏移 0/128/256/384，逻辑 set 3 至少需 4 个位置。按集合可见性、全布局和颜色输出检查限额。完整材质与体积折射组合需 19 个片元可见采样器，核心 GBuffer 需四个同时使用的颜色附件。活动 IR、缓冲实际范围、顶点与间接批次、工作组仍须分别核对。以具体消费者的全部检查为准，不能从一个 UI 布局判定完整渲染支持。
 - `CreateProfileDevice` 复核所选请求，基础功能为 timelineSemaphore、dynamicRendering、synchronization2、multiDrawIndirect、drawIndirectFirstInstance、透明合成与 TAA 标记双附件所需的 independentBlend，以及显式需要且可用的 shaderStorageImageExtendedFormats。窗口请求启用 VK_KHR_swapchain，原生呈现宿主另需下述维护功能。成功后设备归调用宿主，先结束设备工作与子对象，再释放设备、实例和 loader。失败不返回部分设备。查询报告的可选扩展、内存 flags、计时位数和周期均不授予操作支持。
 
+<a id="vulkan-resources"></a>
+### Vulkan 资源和视图
+
+[资源工厂](Vulkan/Device.cpp)从一次成功创建借入设备。宿主为同一逻辑设备串行装配一个直接 Device，持有原生环境和诊断到最后子对象释放之后。资源持有直接设备，Validation 另行保活它。实际原生对象只按 ObjectTypes 对应类型借用，不增引用。传入窗口以外的原生对象、虚拟堆、共享与稀疏资源、设备地址和未交付操作走[拒绝路径](Vulkan/Unsupported.cpp)。
+
+| 入口 | 已接入的范围及与固定来源的差异 |
+|---|---|
+| [内存](Vulkan/Memory.cpp) | 每个自有 Buffer 或 Image 用一份分配，偏移零。核对内存类型掩码、实际大小与对齐、专用分配条件、单次及设备计数上限。分配仅在绑定成功后随资源交付。借入窗口图像不查询或释放其内存 |
+| [缓冲](Vulkan/Buffer.cpp) | 保留顶点、索引、常量、结构化、raw 存储及间接参数角色，结构化写需显式 UAV。宽度以逻辑字节计，绑定子范围按元素和设备偏移独立检查。volatile 使用主机可见存储，按动态 UBO 偏移与缓存原子对齐版本，保留原 byteSize、cpuAccess 和 maxVersions。范围哨兵展开后必须覆盖整版逻辑字节，普通常量可按公共和设备对齐要求使用子区间。版本选择、写入及退休留 T05 |
+| 主机访问 | 仅专用 Read 或 Write 缓冲，保持句柄至配对 Unmap，操作串行。映射覆盖全部自有分配，调用者仅访问逻辑区间。按实选类型，非 coherent 在写后解除前 flush、读指针交付前 invalidate，范围扩至所需原子或分配末尾。刷新失败封锁存储。当前仅无设备冲突的主机访问，T05 负责设备写入到 HOST_READ 的依赖、完成及真实交接 |
+| [纹理](Vulkan/Texture.cpp) | 最优平铺二维、数组、六面 cube 及受限 MS 存储按目标、样本和用途精确检查。可变解释限显式 typeless 的 RGBA8_UNORM 与 SRGBA8_UNORM。存储图像限单样本二维或数组的 R32_FLOAT、R32_UINT、RGBA8_UNORM、RGBA16_FLOAT，受原生能力限制。Common 保留已有内容时按 GENERAL 交接，新建存储和清除元数据不承诺内容有效 |
+| 视图 | 先检查显式范围，按格式、维度、层级、分量和用途复用。GetNativeView 未给用途时优先采样，随后为存储或附件，显式只读深度使用深度附件。仅采样继承默认分量映射，存储与附件使用恒等映射，拒绝显式非恒等覆盖。每纹理最多保留 256 个不同的公开借用视图，用尽后拒绝新解释。视图先于父图像释放 |
+| [采样器](Vulkan/Sampler.cpp) | 独立过滤与寻址，标准和比较 LESS。Border 限浮点透明黑、不透明黑或白。未启用各向异性、MirrorOnce 和 min/max 缩减，不近似替换 |
+| [帧缓冲](Vulkan/Framebuffer.cpp) | Validation 保留附件的公共范围、格式解释、角色和组合检查。Vulkan 按实际图像用途和选定子资源检查单层单 mip 附件，格式重解释时另核对目标格式的附件能力。组装不重查整张二维格式能力表。动态渲染持有实际纹理与独立短期视图。兼容信息按格式顺序与样本表达。没有传统 VkFramebuffer 或 VkRenderPass |
+
+[Validation 的纹理创建入口](Validation/ValidationDevice.cpp)检查公共描述。Vulkan 由创建入口在调用驱动分配前，按实际维度、格式、标志和全部用途执行 InspectImage，避免二维基线探查无关用途或掩盖原生失败。公开 QueryFormatSupport 逐项返回已核实的二维能力。正常缺项不发故障诊断，原生查询失败保留首次操作名与返回码。其它后端沿用原有校验。原生入口负责所属设备、组合能力、显式范围与设备限制。最后引用允许跨线程释放，使用方须先结束对对象的访问。CPU 引用不能证明 GPU 完成。当前资源能力不包含 Shader、BindingSet、命令列表、StagingTexture 传输或设备可见性。
+
 ### 原生窗口与呈现寿命
 
 [Platform 宿主](../Platform/VulkanDeviceHost.cpp)复用进程独占、所属线程及输入规则，持有实例、surface、逻辑设备和交换链。队列与交换链图像仅借用。宿主按实际实例依赖和设备扩展选择 KHR 或 EXT maintenance1，再核实特性、创建请求和释放入口。省略维护需求的基础请求不会自动启用该特性。`RefreshSurface` 只在原实例、原设备与同一个已核实的 surface 上更新窗口事实。
@@ -223,4 +240,4 @@ ScopedMarker 和 descriptor 的头内转发仍需满足其调用对象/外部定
 
 `InspectAdapter` 可选输出已读取的基本属性，便于保留版本不足候选的身份。宿主在切换候选前复制已知驱动、已选队列族及能力差值。关闭接管提交时，`ShutdownPresentation()` 的回执在停止后仍可读取。设备失效只停止正常工作，退出按各槽最后使用的原生证据收拢，不更新业务完成值。已结束设备访问的图像若因表面丢失无法显式归还，仍保留至整代可安全销毁。
 
-宿主的时间线、命令和资源仅服务该原生窗口路径，尚未提供通用 Vulkan RHI 资源、场景绘制或产品后端选择。通用 RHI 不包含 Vulkan 头，现有产品仍经 OpenGL 启动。
+在活动取得期间，Platform 私有 `BorrowTarget` 按本代实际图像下标复用[借入包装](Vulkan/Window.hpp)，仅允许颜色附件和传输。取消、提交和呈现仍由宿主处理。宿主终止故障同步关闭已借设备的新工作入口，普通拒绝保留合法取得。已有映射仍须解除，未丢失设备仍执行必要的缓存维护。外部视图使用者须持有纹理，重建前释放本代纹理及其附件，关闭前还须释放独立资源与设备。未收回时分别返回 Retry 或 RhiDrainPending。通用 RHI 不包含 Vulkan 头，现有产品仍经 OpenGL 启动。
