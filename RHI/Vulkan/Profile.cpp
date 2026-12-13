@@ -386,6 +386,11 @@ namespace Physara::RHI::Vulkan
         {
             return Failure{"supported.independentBlend"};
         }
+        // 关闭深度裁剪的光栅状态要求核心 depthClamp. 仅创建资源或只用深度裁剪的消费者可不请求.
+        if (needs.depthClamp && !adapter.features.depthClamp)
+        {
+            return Failure{"supported.depthClamp"};
+        }
         if (needs.extendedStorageFormats && !adapter.features.shaderStorageImageExtendedFormats)
         {
             return Failure{"supported.shaderStorageImageExtendedFormats"};
@@ -411,7 +416,8 @@ namespace Physara::RHI::Vulkan
                     .drawIndirectFirstInstance = true,
                     .independentBlend = true,
                     .extendedStorageFormats = needs.extendedStorageFormats,
-                    .maintenance = needs.maintenance};
+                    .maintenance = needs.maintenance,
+                    .depthClamp = needs.depthClamp};
             }
         }
         return Failure{needs.window ? "queue.graphicsComputePresent" : "queue.graphicsCompute"};
@@ -458,6 +464,10 @@ namespace Physara::RHI::Vulkan
         if (!request.independentBlend)
         {
             return Failure{"request.independentBlend"};
+        }
+        if (request.depthClamp != expected.depthClamp)
+        {
+            return Failure{"request.depthClamp"};
         }
         if (request.extendedStorageFormats != expected.extendedStorageFormats)
         {
@@ -532,6 +542,7 @@ namespace Physara::RHI::Vulkan
         core.multiDrawIndirect = request.multiDrawIndirect;
         core.drawIndirectFirstInstance = request.drawIndirectFirstInstance;
         core.independentBlend = request.independentBlend;
+        core.depthClamp = request.depthClamp;
         core.shaderStorageImageExtendedFormats = request.extendedStorageFormats;
         const float priority = 1.0f;
         VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};

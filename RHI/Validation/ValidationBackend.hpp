@@ -114,8 +114,8 @@ namespace Physara::RHI::Validation
                               std::source_location location = std::source_location::current());
         /// @brief 核对视图与存储的格式兼容性, 区分只取模板平面和使用完整深度资源.
         /// @pre desc 已通过纹理描述检查. view 为 UNKNOWN 时沿用存储格式.
-        /// @return Vulkan 颜色或深度附件通过时仅确认格式解释, 调用方仍须交由后端核对实际图像及用途.
-        /// 其它请求还须满足设备对视图格式返回的 required 能力位.
+        /// @return Vulkan 的附件和绑定视图通过时仅确认公共格式解释, 具体图像用途和视图能力由后端核对.
+        /// 其它 API 在此处还须满足设备对视图格式返回的 required 能力位.
         bool CheckViewFormat(Device *device, const TextureDesc &desc, Format view, FormatSupport required,
                              std::source_location location = std::source_location::current());
         /// @brief 检查可见阶段, 逻辑槽去重, 数组形状与 push constants 预算, 不建立原生布局.
@@ -144,7 +144,7 @@ namespace Physara::RHI::Validation
     };
 
     /// @brief 完整逻辑位置身份, 资源类/registerSpace/slot/arrayElement 共同参与相等与排序.
-    /// @note registerSpace 是调用点解释后的空间; GL 顺序 Pipeline 使用布局位置, 单独 Set 比较使用自身描述.
+    /// @note GL 和 Vulkan 的顺序布局用管线中的下标作为 registerSpace. 单独比较集合时用布局自身的空间.
     struct BindingLocation
     {
         GraphicsResourceType type = GraphicsResourceType::SRV;
@@ -188,6 +188,7 @@ namespace Physara::RHI::Validation
         [[nodiscard]] bool OverlapsWith(const BindingSummary &other) const;
     };
 
+    /// @brief 输出冲突位置的寄存器类别和槽, 非零空间及数组下标随对应位置打印.
     std::ostream &operator<<(std::ostream &os, const BindingLocationSet &set);
 
     enum class CommandListState
@@ -491,8 +492,8 @@ namespace Physara::RHI::Validation
         /// @brief 按 profile, layout, 单项和完整位置集合核对, 数组元素各有身份, 顺序不能代替匹配.
         bool ValidateBindingSetDesc(const BindingSetDesc &desc, BindingLayout *layout,
                                     std::source_location location = std::source_location::current());
-        /// @brief 逐阶段汇总逻辑位置并核对集合映射与 push constants, 校验完成前不创建 Pipeline.
-        /// @note GL 顺序模式按布局位置区分 set, 显式模式用 registerSpace; 其它 API 保留原空间语义.
+        /// @brief 先核对集合映射与唯一 push 声明, 再逐阶段汇总逻辑位置. 校验完成前不创建 Pipeline.
+        /// @note GL 和 Vulkan 的顺序模式按布局位置区分 set, 显式模式用 registerSpace. 两种模式不能混用.
         bool ValidatePipelineBindingLayouts(const StaticVector<BindingLayoutHandle, MaxBindingLayouts> &bindingLayouts,
                                             const std::vector<Shader *> &shaders) const;
         /// @brief 指定阶段必须匹配实际 Shader 描述, 不把非空句柄视为阶段正确.
@@ -581,6 +582,7 @@ namespace Physara::RHI::Validation
         /// @brief 核对附件用途, 子资源和共同尺寸/样本后委托, 归属与原生完整性仍由底层检查.
         /// @note 保留原始子资源请求. Vulkan 同格式附件沿用图像创建时的能力依据, 重解释时另查目标格式.
         FramebufferHandle CreateFramebuffer(const FramebufferDesc &desc) override;
+        /// @brief 用原始阶段和布局调用底层的绑定预检, 原样交还拒因. 该检查没有具体附件或集合实参.
         [[nodiscard]] std::optional<std::string> CheckGraphicsShaderBindings(
             Shader &vertex, Shader &fragment, const BindingLayoutVector &layouts) const override;
 
@@ -591,6 +593,7 @@ namespace Physara::RHI::Validation
 
         GraphicsPipelineHandle CreateGraphicsPipeline(const GraphicsPipelineDesc &desc, Framebuffer *fb) override;
 
+        /// @brief 检查必需的 CS, 阶段类型及布局组合. 固定工作组与存储接口由后端按反射结果判断.
         ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc &desc) override;
 
         MeshletPipelineHandle CreateMeshletPipeline(const MeshletPipelineDesc &desc,
@@ -600,6 +603,7 @@ namespace Physara::RHI::Validation
 
         RT::PipelineHandle CreateRayTracingPipeline(const RT::PipelineDesc &desc) override;
 
+        /// @brief 单独检查逻辑位置和容量. 跨集合冲突及有效 set 位置在组合管线时核对.
         BindingLayoutHandle CreateBindingLayout(const BindingLayoutDesc &desc) override;
         BindingLayoutHandle CreateBindlessLayout(const BindlessLayoutDesc &desc) override;
 

@@ -28,7 +28,7 @@
 #include "Window.hpp"
 
 /// @file
-/// @brief 核对借来的设备记录, 解析本设备的资源入口. 查询只公布已能建立的资源用途.
+/// @brief 核对借来的设备记录, 解析资源和管线入口. 查询只公布已实现的用途.
 
 namespace Physara::RHI::Vulkan
 {
@@ -70,6 +70,21 @@ namespace Physara::RHI::Vulkan
         load(entries.destroyImageView, "vkDestroyImageView");
         load(entries.createSampler, "vkCreateSampler");
         load(entries.destroySampler, "vkDestroySampler");
+        // 资源设备同时交付管线准备能力. 创建和释放入口成组取得, 描述符集合随独占池一起回收.
+        load(entries.createShaderModule, "vkCreateShaderModule");
+        load(entries.destroyShaderModule, "vkDestroyShaderModule");
+        load(entries.getDescriptorSetLayoutSupport, "vkGetDescriptorSetLayoutSupport");
+        load(entries.createDescriptorSetLayout, "vkCreateDescriptorSetLayout");
+        load(entries.destroyDescriptorSetLayout, "vkDestroyDescriptorSetLayout");
+        load(entries.createDescriptorPool, "vkCreateDescriptorPool");
+        load(entries.destroyDescriptorPool, "vkDestroyDescriptorPool");
+        load(entries.allocateDescriptorSets, "vkAllocateDescriptorSets");
+        load(entries.updateDescriptorSets, "vkUpdateDescriptorSets");
+        load(entries.createPipelineLayout, "vkCreatePipelineLayout");
+        load(entries.destroyPipelineLayout, "vkDestroyPipelineLayout");
+        load(entries.createGraphicsPipelines, "vkCreateGraphicsPipelines");
+        load(entries.createComputePipelines, "vkCreateComputePipelines");
+        load(entries.destroyPipeline, "vkDestroyPipeline");
         if (missing)
         {
             return *missing;
@@ -96,7 +111,7 @@ namespace Physara::RHI::Vulkan
         // 回调只在调用期间借用栈上文本. 先记住失效事实, 普通错误不能清除已发生的设备丢失.
         const bool lost = result == VK_ERROR_DEVICE_LOST;
         m_Lost |= lost;
-        char text[256];
+        char text[640];
         if (result != VK_SUCCESS)
         {
             std::snprintf(text, sizeof(text), "Vulkan %s (VkResult %d)", operation, static_cast<int>(result));
@@ -158,10 +173,10 @@ namespace Physara::RHI::Vulkan
         return false;
     }
 
-    bool ResourceDevice::QueryFeatureSupport(Feature, void *, size_t)
+    bool ResourceDevice::QueryFeatureSupport(Feature feature, void *, size_t)
     {
-        // 常量区间校验不表示已经可以创建绑定, 因此也不开放 ConstantBufferRanges.
-        return false;
+        // 只有普通常量子区间已经接入原生描述符. 此处不授予命令执行能力.
+        return feature == Feature::ConstantBufferRanges && Ready();
     }
 
     FormatSupport ResourceDevice::QueryFormatSupport(Format format)
@@ -188,11 +203,18 @@ namespace Physara::RHI::Vulkan
             }
             return true;
         };
+        // 顶点读取与最优图像布局无关. 即使二维存储不可用也保留已证实的流格式能力.
+        VkFormatProperties2 properties{VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2};
+        adapter.formatProperties(adapter.physical, ConvertFormat(format), &properties);
+        const auto &info = GetFormatInfo(format);
+        auto flags = info.kind != FormatKind::DepthStencil &&
+                     (properties.formatProperties.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT)
+                         ? FormatSupport::VertexBuffer : FormatSupport::None;
         if (!supports(0))
         {
-            return FormatSupport::None;
+            return flags;
         }
-        auto flags = FormatSupport::Texture;
+        flags = flags | FormatSupport::Texture;
         // 逐 texel 读取不要求线性过滤. 深度只读与采样共用一张图像时还须验证两种用途的交集.
         if (supports(VK_IMAGE_USAGE_SAMPLED_BIT))
         {

@@ -286,7 +286,8 @@ namespace Physara::RHI::OpenGL
         }
     }
 
-    /// @brief 对比活动阶段 IO、顶点类型与目标数值类型, 具体 framebuffer 身份不进入 Pipeline.
+    /// @brief 对比活动阶段 IO, 顶点类型与目标数值类型. 仅与 GL 格式比较时才转换反射标量.
+    /// 阶段之间直接比较公共位置, 标量, 分量数和插值方式. 具体帧缓冲身份不进入管线.
     static void CheckInterfaces(const OpenGLShader &vertex, const OpenGLShader *fragment,
                                 const OpenGLInputLayout *input, const FramebufferInfo &info)
     {
@@ -295,7 +296,7 @@ namespace Physara::RHI::OpenGL
             // 顶点存储到 Shader 的转换按数值类别核对, 跨阶段 varying 则在下方要求形状/插值完全一致.
             RequirePreparation(input != nullptr, "InterfaceMismatch: missing vertex input layout");
             const auto found = std::ranges::find(input->Inputs(), value.location, &VertexInput::location);
-            RequirePreparation(found != input->Inputs().end() && found->scalar == value.scalar,
+            RequirePreparation(found != input->Inputs().end() && found->scalar == NativeScalar(value.scalar),
                                "InterfaceMismatch: vertex input location/type");
         }
         if (!fragment)
@@ -315,7 +316,7 @@ namespace Physara::RHI::OpenGL
             const auto &format = GetFormatInfo(info.colorFormats[value.location]);
             const auto scalar =
                 format.kind == FormatKind::Integer ? (format.isSigned ? GL_INT : GL_UNSIGNED_INT) : GL_FLOAT;
-            RequirePreparation(value.scalar == GLenum(scalar), "InterfaceMismatch: fragment output numeric type");
+            RequirePreparation(NativeScalar(value.scalar) == GLenum(scalar), "InterfaceMismatch: fragment output numeric type");
         }
     }
 

@@ -363,15 +363,14 @@ namespace Physara::RHI::Validation
             {
                 return Reject(device, "incompatible texture view format", &desc.debugName, location);
             }
-            // Vulkan 附件来自已核实用途的图像. 通过公共格式解释检查后, 由帧缓冲入口核对实际
-            // 图像用途和子资源, 重解释时再检查目标格式的附件能力. 不探查无关的二维采样或存储能力.
-            const bool attachment = required == FormatSupport::RenderTarget || required == FormatSupport::DepthStencil;
-            if (attachment && device->GetGraphicsAPI() == GraphicsAPI::VULKAN)
+            // Vulkan 在创建图像时已按实际形状检查用途组合. 附件与描述符都保留原始视图请求,
+            // 由后端核对具体子资源与格式重解释, 避免此处的二维查询引入无关的探查错误.
+            if (device->GetGraphicsAPI() == GraphicsAPI::VULKAN)
             {
                 return true;
             }
 
-            // 其它后端及非附件视图仍按视图格式取设备能力, 再筛选调用方所需的用途.
+            // 其它后端视图仍按视图格式取设备能力, 再筛选调用方所需的用途.
             const auto support = device->QueryFormatSupport(view);
             if ((support & required) != required)
             {
@@ -391,7 +390,7 @@ namespace Physara::RHI::Validation
             // 公共槽位先按寄存器类别区分. Vulkan 叠加该类的 binding 偏移时还需防止整数回绕.
             std::set<uint64_t> locations;
             uint32_t volatileCount = 0;
-            uint32_t pushCount = 0;
+            std::optional<uint32_t> pushSlot;
             for (const auto &item : desc.bindings)
             {
                 if (Profile::IsOpenGL(device) && (item.type == ResourceType::RayTracingAccelStruct ||
@@ -433,19 +432,43 @@ namespace Physara::RHI::Validation
                     offset = desc.bindingOffsets.constantBuffer;
                     break;
                 }
+                // push 与常量共享 b 槽, 但同一布局中即使槽号不同也只能声明一次.
+                // 先检查唯一性和字节范围, 再与普通常量一起去重, 让首条诊断保留具体原因.
+                if (item.type == ResourceType::PushConstants)
+                {
+                    char detail[192];
+                    if (pushSlot)
+                    {
+                        std::snprintf(detail, sizeof(detail), "layout.duplicatePush set=%u slot=%u first slot=%u",
+                                      desc.registerSpace, item.slot, *pushSlot);
+                        return Reject(device, detail, nullptr, location);
+                    }
+                    if (item.size % 4)
+                    {
+                        std::snprintf(detail, sizeof(detail), "layout.pushAlignment set=%u slot=%u",
+                                      desc.registerSpace, item.slot);
+                        return Reject(device, detail, nullptr, location);
+                    }
+                    if (item.size > MaxPushConstantSize)
+                    {
+                        std::snprintf(detail, sizeof(detail), "layout.pushSize set=%u slot=%u required=%u available=%u",
+                                      desc.registerSpace, item.slot, unsigned(item.size), MaxPushConstantSize);
+                        return Reject(device, detail, nullptr, location);
+                    }
+                    pushSlot = item.slot;
+                }
                 if (!locations.insert((uint64_t(group) << 32) | item.slot).second)
                 {
-                    return Reject(device, "duplicate binding layout register location", nullptr, location);
+                    char detail[192];
+                    std::snprintf(detail, sizeof(detail), "layout.duplicateBinding set=%u slot=%u stage=%u type=%s",
+                                  desc.registerSpace, item.slot, unsigned(desc.visibility),
+                                  Utils::ResourceTypeToString(item.type));
+                    return Reject(device, detail, nullptr, location);
                 }
                 if (item.type == ResourceType::VolatileConstantBuffer &&
                     (item.size != 1 || ++volatileCount > MaxVolatileConstantBuffersPerLayout))
                 {
                     return Reject(device, "invalid volatile constant buffer array/count", nullptr, location);
-                }
-                if (item.type == ResourceType::PushConstants &&
-                    (++pushCount > 1 || item.size > MaxPushConstantSize || item.size % 4 != 0))
-                {
-                    return Reject(device, "invalid push constant block count/size/alignment", nullptr, location);
                 }
                 if (device->GetGraphicsAPI() == GraphicsAPI::VULKAN &&
                     item.slot > std::numeric_limits<uint32_t>::max() - offset)
@@ -1830,9 +1853,15 @@ namespace Physara::RHI::Validation
         const StaticVector<BindingLayoutHandle, MaxBindingLayouts> &bindingLayouts,
         const std::vector<Shader *> &shaders) const
     {
-        // 先检查每个 layout 的可读描述, 再按 shader visibility 汇总逻辑位置, 最后核对集合映射及 push constants.
-        for (const auto &layout : bindingLayouts)
+        // 先检查可读描述, 模式, set 与唯一 push 声明. 映射有误时不能先按阶段汇总,
+        // 否则相同 set 的声明可能被误报为普通槽位重复, 丢失两个布局下标.
+        std::array<std::optional<uint32_t>, MaxBindingLayouts> explicitSets{};
+        std::optional<uint32_t> firstLayout;
+        std::optional<uint32_t> pushLayout;
+        uint32_t pushSlot = 0;
+        for (uint32_t index = 0; index < bindingLayouts.size(); ++index)
         {
+            const auto &layout = bindingLayouts[index];
             if (!layout)
             {
                 Error("InvalidArgument: null pipeline binding layout");
@@ -1843,6 +1872,53 @@ namespace Physara::RHI::Validation
                 if (!Input::CheckBindingLayoutDesc(m_Device, *desc))
                 {
                     return false;
+                }
+                if (!firstLayout)
+                {
+                    firstLayout = index;
+                }
+                else if (desc->registerSpaceIsDescriptorSet !=
+                         bindingLayouts[*firstLayout]->GetDesc()->registerSpaceIsDescriptorSet)
+                {
+                    Error("layout.mixedSetModes layout=" + std::to_string(index) +
+                          " first layout=" + std::to_string(*firstLayout));
+                    return false;
+                }
+
+                const auto set = desc->registerSpace;
+                if (desc->registerSpaceIsDescriptorSet)
+                {
+                    // 非法 set 不能再用作映射下标; Debug/Release 都在底层 Pipeline 工作前结束校验.
+                    if (set >= MaxBindingLayouts)
+                    {
+                        Error("layout.setPositions layout=" + std::to_string(index) + " set=" + std::to_string(set) +
+                              " available=" + std::to_string(MaxBindingLayouts));
+                        return false;
+                    }
+                    if (explicitSets[set])
+                    {
+                        Error("layout.duplicateSet layout=" + std::to_string(index) + " set=" + std::to_string(set) +
+                              " first layout=" + std::to_string(*explicitSets[set]));
+                        return false;
+                    }
+                    explicitSets[set] = index;
+                }
+
+                for (const auto &item : desc->bindings)
+                {
+                    if (item.type != ResourceType::PushConstants)
+                    {
+                        continue;
+                    }
+                    if (pushLayout)
+                    {
+                        Error("layout.duplicatePush layout=" + std::to_string(index) +
+                              " slot=" + std::to_string(item.slot) + " first layout=" + std::to_string(*pushLayout) +
+                              " slot=" + std::to_string(pushSlot));
+                        return false;
+                    }
+                    pushLayout = index;
+                    pushSlot = item.slot;
                 }
             }
             else if (Profile::RejectOpenGL(m_Device))
@@ -1891,10 +1967,12 @@ namespace Physara::RHI::Validation
                         }
 
                         BindingLocationSet duplicates;
-                        // GL 顺序布局的 set 来自 Pipeline 位置, 其它 API 保留既有 register space 语义.
+                        // 顺序布局自身的空间都为零. GL 和 Vulkan 须先换成管线下标再求交集,
+                        // 否则两个不同集合的 t0 会被判为同一位置. 显式布局仍按声明空间逐一核对.
                         const uint32_t registerSpace =
                             ignoreRegisterSpaces ? 0u
-                            : (Profile::IsOpenGL(m_Device) && !layoutDesc->registerSpaceIsDescriptorSet)
+                            : ((Profile::IsOpenGL(m_Device) || m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN) &&
+                               !layoutDesc->registerSpaceIsDescriptorSet)
                                 ? uint32_t(layoutIndex)
                                 : layoutDesc->registerSpace;
                         FillBindingLayoutSummary(m_MessageCallback, *layoutDesc, registerSpace,
@@ -2005,103 +2083,6 @@ namespace Physara::RHI::Validation
             anyErrors = true;
         }
 
-        // 阶段内重复/覆盖检查完成后, 再核对整个 Pipeline 的 set 映射策略与唯一 push constants 声明.
-        int pushConstantCount = 0;
-        uint32_t pushConstantSize = 0;
-        enum class RegisterSpaceIsDescriptorSet
-        {
-            False,
-            True,
-            Undetermined,
-            Mixed
-        } registerSpaceIsDescriptorSet = RegisterSpaceIsDescriptorSet::Undetermined;
-        StaticVector<int, MaxBindingLayouts> registerSpaceToLayoutIdx(MaxBindingLayouts);
-        registerSpaceToLayoutIdx.fill(-1);
-
-        for (int layoutIndex = 0; layoutIndex < numBindingLayouts; layoutIndex++)
-        {
-            const BindingLayoutDesc *layoutDesc = bindingLayouts[layoutIndex]->GetDesc();
-            if (layoutDesc)
-            {
-                for (const auto &item : layoutDesc->bindings)
-                {
-                    if (item.type == ResourceType::PushConstants)
-                    {
-                        pushConstantCount++;
-                        pushConstantSize = std::max(pushConstantSize, uint32_t(item.size));
-                    }
-                }
-
-                if (layoutDesc->registerSpaceIsDescriptorSet)
-                {
-                    if (layoutDesc->registerSpace >= MaxBindingLayouts)
-                    {
-                        std::stringstream errorStream;
-                        errorStream << "Binding layout at index " << layoutIndex
-                                    << " has registerSpace = " << layoutDesc->registerSpace
-                                    << ". Largest supported registerSpace index is " << (MaxBindingLayouts - 1);
-                        Error(errorStream.str());
-                        // 非法 set 不能再用作映射下标; Debug/Release 都在底层 Pipeline 工作前结束校验.
-                        return false;
-                    }
-                    else if (registerSpaceToLayoutIdx[layoutDesc->registerSpace] != -1)
-                    {
-                        std::stringstream errorStream;
-                        errorStream << "Binding layout at index " << layoutIndex
-                                    << " has registerSpace = " << layoutDesc->registerSpace
-                                    << ". That register space has already been used in layout index "
-                                    << registerSpaceToLayoutIdx[layoutDesc->registerSpace];
-                        Error(errorStream.str());
-                        anyErrors = true;
-                    }
-                    registerSpaceToLayoutIdx[layoutDesc->registerSpace] = layoutIndex;
-                    if (registerSpaceIsDescriptorSet == RegisterSpaceIsDescriptorSet::Undetermined)
-                    {
-                        registerSpaceIsDescriptorSet = RegisterSpaceIsDescriptorSet::True;
-                    }
-                    else if (registerSpaceIsDescriptorSet == RegisterSpaceIsDescriptorSet::False)
-                    {
-                        registerSpaceIsDescriptorSet = RegisterSpaceIsDescriptorSet::Mixed;
-                    }
-                }
-                else
-                {
-                    if (registerSpaceIsDescriptorSet == RegisterSpaceIsDescriptorSet::Undetermined)
-                    {
-                        registerSpaceIsDescriptorSet = RegisterSpaceIsDescriptorSet::False;
-                    }
-                    else if (registerSpaceIsDescriptorSet == RegisterSpaceIsDescriptorSet::True)
-                    {
-                        registerSpaceIsDescriptorSet = RegisterSpaceIsDescriptorSet::Mixed;
-                    }
-                }
-            }
-        }
-        if (registerSpaceIsDescriptorSet == RegisterSpaceIsDescriptorSet::Mixed)
-        {
-            Error("Pipeline contains Binding layouts with differing values of `registerSpaceIsDescriptorSet`");
-            anyErrors = true;
-        }
-
-        if (pushConstantCount > 1)
-        {
-            std::stringstream errorStream;
-            errorStream << "Binding layout contains more than one (" << pushConstantCount << ") push constant blocks";
-            Error(errorStream.str());
-            anyErrors = true;
-        }
-
-        if (pushConstantSize > MaxPushConstantSize)
-        {
-            std::stringstream errorStream;
-            errorStream << "Binding layout declares " << pushConstantSize
-                        << " bytes of push constant data, "
-                           "which exceeds the limit of "
-                        << MaxPushConstantSize << " bytes";
-            Error(errorStream.str());
-            anyErrors = true;
-        }
-
         return !anyErrors;
     }
 
@@ -2189,7 +2170,8 @@ namespace Physara::RHI::Validation
                 Error("InvalidArgument: invalid blend state");
                 return false;
             }
-            if (format != Format::UNKNOWN)
+            // Vulkan 工厂会将附件格式和本位置的混合需求一起检查. 此处保留公共枚举和写掩码检查.
+            if (format != Format::UNKNOWN && m_Device->GetGraphicsAPI() != GraphicsAPI::VULKAN)
             {
                 const auto required = target.blendEnable ? (FormatSupport::RenderTarget | FormatSupport::Blendable)
                                                          : FormatSupport::RenderTarget;
@@ -2643,8 +2625,9 @@ namespace Physara::RHI::Validation
                 return false;
             }
             const auto &textureDesc = texture->GetDesc();
+            const bool vulkan = m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN;
             const bool openGLImage = Profile::IsOpenGL(m_Device) && binding.type == ResourceType::Texture_UAV;
-            if (openGLImage)
+            if (openGLImage || vulkan)
             {
                 // 公共范围检查接受与纹理相交的集合. 这里用原始计数区分剩余范围哨兵和显式越界.
                 const auto &range = binding.subresources;
@@ -2655,20 +2638,20 @@ namespace Physara::RHI::Validation
                     (range.numArraySlices != TextureSubresourceSet::AllArraySlices &&
                      range.numArraySlices > textureDesc.arraySize - range.baseArraySlice))
                 {
-                    errorStream << "OpenGL storage image binding range exceeds texture subresources";
+                    errorStream << "Image binding range exceeds texture subresources";
                     return false;
                 }
-                // GL storage view 保持 sized format. 目标相关的 load/store 能力由底层按实际维度检查.
-                if (binding.format != Format::UNKNOWN && binding.format != textureDesc.format)
+                // 两种后端的存储图像均保留原格式. 设备按实际维度检查对应的读写能力.
+                if (binding.type == ResourceType::Texture_UAV && binding.format != Format::UNKNOWN &&
+                    binding.format != textureDesc.format)
                 {
-                    errorStream << "OpenGL storage image requires the original format";
+                    errorStream << "Storage image requires the original format";
                     return false;
                 }
             }
-            else if (!Input::CheckViewFormat(m_Device, textureDesc, binding.format,
-                                             binding.type == ResourceType::Texture_UAV ? FormatSupport::ShaderUavStore
-                                                                                       : FormatSupport::Texture,
-                                             location))
+            const auto use = binding.type == ResourceType::Texture_UAV ? FormatSupport::ShaderUavStore
+                                                                       : FormatSupport::Texture;
+            if (!openGLImage && !Input::CheckViewFormat(m_Device, textureDesc, binding.format, use, location))
             {
                 return false;
             }
@@ -2676,7 +2659,7 @@ namespace Physara::RHI::Validation
             {
                 const Format view = binding.format == Format::UNKNOWN ? textureDesc.format : binding.format;
                 if (!textureDesc.isShaderResource ||
-                    !(QueryFormatSupport(view) & (FormatSupport::ShaderLoad | FormatSupport::ShaderSample)))
+                    (!vulkan && !(QueryFormatSupport(view) & (FormatSupport::ShaderLoad | FormatSupport::ShaderSample))))
                 {
                     errorStream << "Texture lacks SRV usage/format support";
                     return false;
@@ -2713,15 +2696,18 @@ namespace Physara::RHI::Validation
 
             if (binding.dimension != TextureDimension::Unknown)
             {
-                // GL 的采样与 storage view 均可选择 2DArray 的单层. cube 单面仅属于采样 profile.
-                const bool singleLayerOpenGLView = Profile::IsOpenGL(m_Device) &&
+                // GL 和 Vulkan 的采样与 storage view 均可选择 2DArray 的单层. cube 单面仅属于采样 profile.
+                const bool singleLayerView = (Profile::IsOpenGL(m_Device) || vulkan) &&
                     binding.dimension == TextureDimension::Texture2D && desc.sampleCount == 1 &&
                     subresources.numArraySlices == 1 &&
                     (desc.dimension == TextureDimension::Texture2DArray ||
                      (binding.type == ResourceType::Texture_SRV &&
                       (desc.dimension == TextureDimension::TextureCube ||
                        desc.dimension == TextureDimension::TextureCubeArray)));
-                if (!singleLayerOpenGLView && !TextureDimensionsCompatible(desc.dimension, binding.dimension))
+                // Vulkan 单层二维图像也能显式给出单层数组视图, 其接口仍按数组解释.
+                const bool arrayView = vulkan && desc.dimension == TextureDimension::Texture2D &&
+                    binding.dimension == TextureDimension::Texture2DArray;
+                if (!singleLayerView && !arrayView && !TextureDimensionsCompatible(desc.dimension, binding.dimension))
                 {
                     errorStream << "Requested binding dimension (" << Utils::TextureDimensionToString(binding.dimension)
                                 << ") "
@@ -2761,9 +2747,9 @@ namespace Physara::RHI::Validation
                 errorStream << "Buffer binding carries an incompatible live resource type";
                 return false;
             }
-            if (!buffer && Profile::IsOpenGL(m_Device))
+            if (!buffer && (Profile::IsOpenGL(m_Device) || m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN))
             {
-                errorStream << "OpenGL buffer binding requires a resource";
+                errorStream << "Buffer binding requires a resource";
                 return false;
             }
 
@@ -2799,10 +2785,12 @@ namespace Physara::RHI::Validation
             bool isConstantView = (binding.type == ResourceType::ConstantBuffer) ||
                                   (binding.type == ResourceType::VolatileConstantBuffer);
 
-            // Resolve 会截断显式长度. 常量及 GL 结构化视图先按原字节区间验证, 零长度和全一表示剩余范围.
+            // 常量视图及 GL, Vulkan 的结构化视图都要求精确范围. Resolve 会裁短显式长度,
+            // 因而先验证起点和原始长度. 零和全一仅表示从合法起点到逻辑末尾的剩余字节.
             const auto &range = binding.range;
             const bool remaining = range.byteSize == 0 || range.byteSize == ~0ull;
-            const bool exactRange = isConstantView || (isStructuredView && Profile::IsOpenGL(m_Device));
+            const bool exactRange = isConstantView || (isStructuredView &&
+                (Profile::IsOpenGL(m_Device) || m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN));
             if (exactRange && (range.byteOffset >= desc.byteSize ||
                 (!remaining && range.byteSize > desc.byteSize - range.byteOffset)))
             {

@@ -19,7 +19,7 @@
 * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 * DEALINGS IN THE SOFTWARE.
 */
-#include "Device.hpp"
+#include "Bindings.hpp"
 
 #include <cmath>
 #include <new>
@@ -50,12 +50,20 @@ namespace Physara::RHI::Vulkan
             return type == ObjectTypes::VK_Sampler ? handle : nullptr;
         }
 
+        ResourceDevice *Owner() const noexcept { return m_Device.Get(); }
         VkSampler handle{};
 
     private:
         const RefCountPtr<ResourceDevice> m_Device;
         const SamplerDesc m_Desc;
     };
+
+    VkSampler OwnedSampler(ResourceDevice &device, Resource *resource) noexcept
+    {
+        // 相同描述或相同句柄值不能证明来自同一设备. 集合取得借用后还会保活传入的资源.
+        const auto *sampler = dynamic_cast<SamplerImpl *>(resource);
+        return sampler && sampler->Owner() == &device ? sampler->handle : nullptr;
+    }
 
     /// @brief 只转换已支持的寻址模式, 其它值用无效枚举标记并在创建前拒绝.
     static VkSamplerAddressMode AddressMode(SamplerAddressMode mode)

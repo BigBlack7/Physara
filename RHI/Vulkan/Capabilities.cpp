@@ -30,6 +30,7 @@
 #include <span>
 
 #include "../Common/Transfer.hpp"
+#include "Bindings.hpp"
 
 /// @file
 /// @brief 将图像, 缓冲, 绘制和调度请求与单台设备的原生能力比较. 描述符按可见阶段和整条管线分别结算.
@@ -347,64 +348,61 @@ namespace Physara::RHI::Vulkan
         }
     };
 
-    /// @brief 按基础包的四个寄存器分区计算 Vulkan binding. 遇到非法项时调用方丢弃整个局部计数.
-    static Issue CountSet(const BindingLayoutDesc &layout, DescriptorCounts &counts)
+    /// @brief 按 t, s, b, u 各 128 个槽检查冲突. push 也占用一个 b 槽, 但不消耗 UBO 额度.
+    /// 每项的 size 在非 push 情况下才是数组长度. 遇到非法项时调用方丢弃整个局部计数.
+    static Issue CountSet(const BindingLayoutDesc &layout, LayoutLocation position, DescriptorCounts &counts)
     {
         const VulkanBindingOffsets canonical{};
         const auto &offsets = layout.bindingOffsets;
         if (offsets.shaderResource != canonical.shaderResource || offsets.sampler != canonical.sampler ||
             offsets.constantBuffer != canonical.constantBuffer || offsets.unorderedAccess != canonical.unorderedAccess)
         {
-            return Failure{"layout.bindingOffsets"};
+            return Failure{"layout.bindingOffsets", VK_SUCCESS, 0, 0, layout.visibility, position};
         }
         std::bitset<512> occupied;
         for (const auto &item : layout.bindings)
         {
+            position.slot = item.slot;
             if (!item.size || item.slot >= 128)
             {
-                return Failure{"layout.slotOrCount"};
+                return Failure{"layout.slotOrCount", VK_SUCCESS, 0, 0, layout.visibility, position};
             }
-            std::uint32_t offset{};
             switch (item.type)
             {
             case ResourceType::Texture_SRV:
-                offset = offsets.shaderResource;
                 counts.sampled += item.size;
                 break;
             case ResourceType::Texture_UAV:
-                offset = offsets.unorderedAccess;
                 counts.images += item.size;
                 break;
             case ResourceType::Sampler:
-                offset = offsets.sampler;
                 counts.samplers += item.size;
                 break;
             case ResourceType::ConstantBuffer:
-                offset = offsets.constantBuffer;
                 counts.uniform += item.size;
                 break;
             case ResourceType::VolatileConstantBuffer:
                 if (item.size != 1 || counts.dynamic >= MaxVolatileConstantBuffersPerLayout)
                 {
-                    return Failure{"layout.volatile"};
+                    return Failure{"layout.volatile", VK_SUCCESS, 0, 0, layout.visibility, position};
                 }
-                offset = offsets.constantBuffer;
                 ++counts.dynamic;
                 break;
             case ResourceType::StructuredBuffer_SRV:
             case ResourceType::StructuredBuffer_UAV:
-                offset = item.type == ResourceType::StructuredBuffer_SRV ? offsets.shaderResource :
-                                                                          offsets.unorderedAccess;
                 counts.storage += item.size;
                 break;
-            default: return Failure{"layout.unsupportedResourceType"};
+            case ResourceType::PushConstants: break;
+            default:
+                return Failure{"layout.unsupportedResourceType", VK_SUCCESS, 0, 0, layout.visibility, position};
             }
             // 描述符数组的每个元素都占限额, 但整个数组只占一个 binding 编号.
-            if (occupied.test(offset + item.slot))
+            if (occupied.test(BindingNumber(item.type, item.slot)))
             {
-                return Failure{"layout.duplicateBinding"};
+                position.binding = BindingNumber(item.type, item.slot);
+                return Failure{"layout.duplicateBinding", VK_SUCCESS, 0, 0, layout.visibility, position};
             }
-            occupied.set(offset + item.slot);
+            occupied.set(BindingNumber(item.type, item.slot));
         }
         return {};
     }
@@ -436,9 +434,11 @@ namespace Physara::RHI::Vulkan
             return Failure{"layout.storageBuffers", VK_SUCCESS, counts.storage, storage, stage};
         }
         const auto buffers = counts.uniform + counts.dynamic;
-        if (buffers > uniform)
+        // 每阶段普通和动态 UBO 合计, 跨集合的两项总额度分开比较.
+        const auto uniformCount = all ? counts.uniform : buffers;
+        if (uniformCount > uniform)
         {
-            return Failure{"layout.uniformBuffers", VK_SUCCESS, buffers, uniform, stage};
+            return Failure{"layout.uniformBuffers", VK_SUCCESS, uniformCount, uniform, stage};
         }
         const auto dynamic = (std::min)(MaxVolatileConstantBuffers, limits.maxDescriptorSetUniformBuffersDynamic);
         if (all && counts.dynamic > dynamic)
@@ -466,25 +466,73 @@ namespace Physara::RHI::Vulkan
         constexpr std::array stages{ShaderType::Vertex, ShaderType::Pixel, ShaderType::Compute};
         const auto supported = ShaderType::Vertex | ShaderType::Pixel | ShaderType::Compute;
         const auto sets = (std::min)(MaxBindingLayouts, limits.maxBoundDescriptorSets);
-        std::bitset<MaxBindingLayouts> occupied;
+        std::array<std::optional<LayoutLocation>, MaxBindingLayouts> occupied{};
         std::array<DescriptorCounts, stages.size()> visible{};
         DescriptorCounts total;
-        for (const auto &layout : layouts)
+        // 首个布局决定整条管线的位置解释. 顺序模式下单独创建的布局尚不知道最终下标,
+        // 因而组合后还要按完整列表重新检查 set 上限, 可见占用和唯一 push 范围.
+        const bool explicitSets = !layouts.empty() && layouts.front().registerSpaceIsDescriptorSet;
+        std::optional<LayoutLocation> push;
+        for (std::uint32_t index = 0; index < layouts.size(); ++index)
         {
-            const auto set = layout.registerSpace;
+            const auto &layout = layouts[index];
+            const auto set = layout.registerSpaceIsDescriptorSet ? layout.registerSpace : index;
+            const LayoutLocation here{index, set};
+            if (layout.registerSpaceIsDescriptorSet != explicitSets)
+            {
+                const LayoutLocation first{0, explicitSets ? layouts.front().registerSpace : 0u};
+                return Failure{"layout.mixedSetModes", VK_SUCCESS, 0, 0, layout.visibility, here, first};
+            }
+            if (!explicitSets && layout.registerSpace)
+            {
+                return Failure{"layout.sequentialRegisterSpace", VK_SUCCESS, 0, 0, layout.visibility, here};
+            }
             // 位置由逻辑 set 决定. 即使只有 set 3, 原生布局也要容纳前面的三个空位.
             if (set >= sets)
             {
-                return Failure{"layout.setPositions", VK_SUCCESS, std::uint64_t(set) + 1, sets};
+                return Failure{"layout.setPositions", VK_SUCCESS, std::uint64_t(set) + 1, sets,
+                               layout.visibility, here};
             }
-            if (!layout.registerSpaceIsDescriptorSet || occupied.test(set) ||
-                layout.visibility == ShaderType::None || (layout.visibility & ~supported) != ShaderType::None)
+            // 表按有效 set 索引, 值保留调用方下标. 逆序交付或稀疏集合发生冲突时能指出两处声明.
+            if (occupied[set])
             {
-                return Failure{"layout.setOrVisibility"};
+                return Failure{"layout.duplicateSet", VK_SUCCESS, 0, 0, layout.visibility, here, occupied[set]};
             }
-            occupied.set(set);
+            if (layout.visibility == ShaderType::None || (layout.visibility & ~supported) != ShaderType::None)
+            {
+                return Failure{"layout.visibility", VK_SUCCESS, 0, 0, layout.visibility, here};
+            }
+            occupied[set] = here;
+            for (const auto &item : layout.bindings)
+            {
+                if (item.type == ResourceType::PushConstants)
+                {
+                    // push 在整条管线内唯一, 不按集合或可见阶段拆分. 重复声明与单个范围超限分别报告.
+                    const LayoutLocation declaration{index, set, item.slot};
+                    if (push)
+                    {
+                        return Failure{"layout.duplicatePush", VK_SUCCESS, 0, 0, layout.visibility, declaration, push};
+                    }
+                    if (!item.size || item.size % 4)
+                    {
+                        return Failure{"layout.pushAlignment", VK_SUCCESS, 0, 0, layout.visibility, declaration};
+                    }
+                    const auto limit = (std::min)(MaxPushConstantSize, limits.maxPushConstantsSize);
+                    if (item.size > limit)
+                    {
+                        return Failure{"layout.pushSize", VK_SUCCESS, item.size, limit, layout.visibility, declaration};
+                    }
+                    push = declaration;
+                }
+                if ((item.type == ResourceType::StructuredBuffer_UAV || item.type == ResourceType::Texture_UAV) &&
+                    layout.visibility != ShaderType::Compute)
+                {
+                    return Failure{"layout.storageVisibility", VK_SUCCESS, 0, 0, layout.visibility,
+                                   LayoutLocation{index, set, item.slot, BindingNumber(item.type, item.slot)}};
+                }
+            }
             DescriptorCounts local;
-            if (auto error = CountSet(layout, local))
+            if (auto error = CountSet(layout, here, local))
             {
                 return error;
             }
@@ -498,6 +546,7 @@ namespace Physara::RHI::Vulkan
                 }
             }
         }
+        // 阶段按可见性累加, 全布局按集合累加. 多阶段共享的绑定不能把各阶段小计相加后再算总额.
         for (std::size_t i = 0; i < stages.size(); ++i)
         {
             const auto count = stages[i] == ShaderType::Pixel ? colorAttachments : 0u;

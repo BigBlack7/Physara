@@ -2,7 +2,7 @@
 
 /// @file
 /// @brief 单队列 Vulkan 设备准入和资源装配. 宿主从 Loader 逐台查询 Adapter, 按用途检查能力并创建设备.
-/// 宿主保有原生环境的销毁权. 资源消费者通过 CreateResourceDevice 取得公共 RHI 接口.
+/// 宿主保有原生环境的销毁权. 资源, 描述符和管线通过同一个 CreateResourceDevice 结果准备.
 
 #include <array>
 #include <cstdint>
@@ -17,6 +17,17 @@
 
 namespace Physara::RHI::Vulkan
 {
+    /// @brief 布局冲突的坐标. index 是调用方列表下标, set 是按布局模式解析的集合号.
+    /// 只检查单个顺序布局时下标和集合号均为零. slot 是逻辑槽, binding 包含类别偏移.
+    /// 两项可选坐标用空值表示未提供, 零是有效位置.
+    struct LayoutLocation
+    {
+        std::uint32_t index;
+        std::uint32_t set;
+        std::optional<std::uint32_t> slot;
+        std::optional<std::uint32_t> binding; ///< push 不占原生描述符, 只有逻辑槽.
+    };
+
     /// @brief operation 指向静态诊断名. result 为 VK_SUCCESS 时仍可能缺入口, 缺功能或超限.
     /// @note 限额诊断按 operation 解释为数量, 位掩码或对齐要求与实际偏移. 候选和角色由调用方关联.
     struct Failure
@@ -26,6 +37,8 @@ namespace Physara::RHI::Vulkan
         std::uint64_t required = 0;
         std::uint64_t available = 0;
         ShaderType stage = ShaderType::None; ///< None 用于跨阶段合计或与阶段无关的检查.
+        std::optional<LayoutLocation> location; ///< 只在能定位声明时填写, 不复用限额字段表示下标.
+        std::optional<LayoutLocation> first; ///< 两处声明冲突时的首次声明位置.
     };
 
     /// @brief 产出值的操作只交付成功值或失败原因之一. 纯检查用空 Issue 表示通过.
@@ -110,11 +123,14 @@ namespace Physara::RHI::Vulkan
     void RefreshSurface(Adapter &adapter, const Loader &loader, VkInstance instance);
 
     /// @brief 从当前消费者提取的附加条件. 计划和创建时传入同一组需求.
+    /// 默认 RasterState 关闭深度裁剪, 使用该状态的宿主须提前请求 depthClamp.
+    /// 物理设备支持某项可选功能并不会自动启用它.
     struct Requirements
     {
         bool window = false; ///< 要求核对当前 surface, 选择可呈现的族并请求交换链扩展.
         bool extendedStorageFormats = false; ///< 由待用 Shader 的 StorageImageExtendedFormats 能力决定.
         SwapchainMaintenance maintenance{}; ///< 实际管理呈现退休时显式指定, 只适用于窗口请求.
+        bool depthClamp = false; ///< 使用关闭深度裁剪的光栅状态时显式申请.
     };
 
     /// @brief 保存候选身份和拟启用项. 不借用创建结构或查询链, 也不接管 physical 和 surface.
@@ -131,6 +147,7 @@ namespace Physara::RHI::Vulkan
         bool independentBlend{}; ///< 透明合成时 HDR 颜色混合, TAA 整数标记单独写入.
         bool extendedStorageFormats{};
         SwapchainMaintenance maintenance{}; ///< 非 None 时同时要求配套的扩展名, 特性位和图像释放入口.
+        bool depthClamp{}; ///< 实际启用后才允许将深度限制到视口范围.
         bool operator==(const DeviceRequest &) const = default;
     };
 
@@ -216,10 +233,10 @@ namespace Physara::RHI::Vulkan
     /// @note 不分配图像, 也不查询 surface 或承诺 Shader 已启用所需功能.
     [[nodiscard]] Result<VkImageFormatProperties> InspectImage(const Adapter &adapter, const ImageUse &use);
 
-    /// @brief 对同一管线的普通显式集合检查最高 set 位置, 各阶段可见量及全布局合计.
-    /// @param layouts 已按角色裁剪的布局, 可保留集合空洞. 按集合可见性统计全部描述符.
+    /// @brief 检查同一管线的普通集合位置, 各阶段可见量及全布局合计.
+    /// @param layouts 顺序布局按下标落位, 显式布局可保留集合空洞. 按集合可见性统计全部描述符.
     /// @param colorAttachments 同时使用的颜色附件数, 另计入片元资源. 计算管线传 0.
-    /// @note 包消费者另按活动 IR 核对存储资源与片元输出的合计限制.
+    /// @note 单项检查不能证明整条管线兼容. 管线规划还要按活动 IR 核对存储资源与片元输出的合计限制.
     [[nodiscard]] Issue CheckLayout(const VkPhysicalDeviceLimits &limits, std::span<const BindingLayoutDesc> layouts,
                                     std::uint32_t colorAttachments);
 
@@ -236,6 +253,7 @@ namespace Physara::RHI::Vulkan
                                   std::uint32_t indirectCount);
 
     /// @brief 按编译期 local size 和实际组数检查三个轴及每组调用总量. 本路径要求各轴非零.
+    /// 该检查没有模块信息. 每组共享存储的字节限制由计算管线工厂结合反射结果另行核对.
     [[nodiscard]] Issue CheckDispatch(const VkPhysicalDeviceLimits &limits,
                                       std::array<std::uint32_t, 3> local, std::array<std::uint32_t, 3> groups);
 }

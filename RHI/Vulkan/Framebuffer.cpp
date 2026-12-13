@@ -133,6 +133,8 @@ namespace Physara::RHI::Vulkan
             return true;
         }
 
+        // 仅成功交付的帧缓冲可被查询. 非空与同设备条件已由整组附件检查保证.
+        ResourceDevice *Owner() const noexcept { return m_Textures[0]->storage.device.Get(); }
         const FramebufferDesc &GetDesc() const override { return m_Desc; }
         const FramebufferInfoEx &GetFramebufferInfo() const override { return m_Info; }
 
@@ -143,6 +145,18 @@ namespace Physara::RHI::Vulkan
         std::array<VkImageView, MaxRenderTargets + 1> m_Views{};
         std::size_t m_Count{};
     };
+
+    GraphicsPipelineHandle ResourceDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc &desc, Framebuffer *fb)
+    {
+        // 转成兼容信息后将丢失设备和附件身份. 先核对归属, 再复用只按格式与样本准备的入口.
+        const auto *target = dynamic_cast<FramebufferImpl *>(fb);
+        if (!target || target->Owner() != this)
+        {
+            Report("CreateGraphicsPipeline missing or foreign framebuffer");
+            return {};
+        }
+        return CreateGraphicsPipeline(desc, target->GetFramebufferInfo());
+    }
 
     FramebufferHandle ResourceDevice::CreateFramebuffer(const FramebufferDesc &desc)
     {

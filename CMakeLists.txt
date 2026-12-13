@@ -16,6 +16,8 @@ add_subdirectory(ThirdParty)
 
 # 通用 RHI 不配置原生依赖. 各后端分别声明其消费边界.
 add_subdirectory(RHI)
+# 两个原生后端私用相同的 SPIR-V 接口反射, 通用层保持独立.
+add_subdirectory(RHI/Spirv)
 add_subdirectory(RHI/OpenGL)
 add_subdirectory(RHI/Vulkan)
 

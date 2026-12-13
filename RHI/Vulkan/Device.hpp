@@ -22,11 +22,15 @@
 #pragma once
 
 /// @file
-/// @brief 资源设备持有创建时的能力副本, 借用原生设备和诊断. 每个子资源强持有该设备.
+/// @brief 资源设备持有创建时的能力副本, 借用原生设备和诊断. 每个子资源直接或间接持有该设备.
+/// 资源与管线工厂共用一次创建的分发和停机状态, 未交付的操作统一由 Unsupported.cpp 拒绝.
 
 #include <atomic>
+#include <memory>
+#include <vector>
 
 #include "../Vulkan.hpp"
+#include "../GraphicsShaderBindings.hpp"
 
 namespace Physara::RHI::Vulkan
 {
@@ -61,12 +65,28 @@ namespace Physara::RHI::Vulkan
         PFN_vkDestroyImageView destroyImageView{};
         PFN_vkCreateSampler createSampler{};
         PFN_vkDestroySampler destroySampler{};
+        PFN_vkCreateShaderModule createShaderModule{};
+        PFN_vkDestroyShaderModule destroyShaderModule{};
+        PFN_vkGetDescriptorSetLayoutSupport getDescriptorSetLayoutSupport{};
+        PFN_vkCreateDescriptorSetLayout createDescriptorSetLayout{};
+        PFN_vkDestroyDescriptorSetLayout destroyDescriptorSetLayout{};
+        PFN_vkCreateDescriptorPool createDescriptorPool{};
+        PFN_vkDestroyDescriptorPool destroyDescriptorPool{};
+        PFN_vkAllocateDescriptorSets allocateDescriptorSets{};
+        PFN_vkUpdateDescriptorSets updateDescriptorSets{};
+        PFN_vkCreatePipelineLayout createPipelineLayout{};
+        PFN_vkDestroyPipelineLayout destroyPipelineLayout{};
+        PFN_vkCreateGraphicsPipelines createGraphicsPipelines{};
+        PFN_vkCreateComputePipelines createComputePipelines{};
+        PFN_vkDestroyPipeline destroyPipeline{};
     };
+
+    struct NativePipeline;
 
     /// @brief 代表一个借入的逻辑设备. 直接入口核对资源归属和原生限制, Validation 可在其上叠加公共检查.
     /// @note 宿主串行推进使用和停机. 只有创建方增加占用, 异线程析构在原生释放后减计数.
-    /// 设备不持有子资源表, 资源的强引用覆盖其析构期间需要的分发与额度.
-    class ResourceDevice final : public RefCounter<Device>
+    /// 设备只弱索引活跃管线, 子对象强引用覆盖其析构期间需要的分发与额度.
+    class ResourceDevice final : public RefCounter<Device>, public GraphicsShaderBindingPreparation
     {
     public:
         ResourceDevice(const Adapter &source, const CreatedDevice &created, MessageCallback &messages,
@@ -78,6 +98,14 @@ namespace Physara::RHI::Vulkan
         const ResourceDispatch vk;
         std::atomic_uint32_t allocations{};
         std::atomic_uint32_t samplers{};
+
+        /// @brief 产品候选代与管线工厂共用活动绑定校验, 此入口不创建原生对象.
+        /// @return 不匹配时返回首个原因. 空值不证明实际顶点输入, 目标格式或固定状态已通过检查.
+        std::optional<std::string> CheckGraphicsShaderBindings(Shader &vertex, Shader &fragment,
+            const BindingLayoutVector &layouts) const override;
+
+        /// @brief 仅在串行准备时查询和清理弱索引. 索引满时新对象仍可独立创建.
+        std::vector<std::weak_ptr<NativePipeline>> pipelines;
 
         /// @brief 原生失败保留 VkResult. 设备失效锁存 Fatal, 只允许资源收拢.
         void Report(const char *operation, VkResult result = VK_SUCCESS) noexcept;
@@ -126,11 +154,16 @@ namespace Physara::RHI::Vulkan
         MemoryRequirements GetBufferMemoryRequirements(Buffer *buffer) override;
         bool BindBufferMemory(Buffer *, Heap *, uint64_t) override;
         BufferHandle CreateHandleForNativeBuffer(ObjectType, Object, const BufferDesc &) override;
+        /// @brief 接收独立 canonical 模块, 返回前完成复制, 指令检查, 反射与原生创建.
+        /// @pre 调用期间可读的字节区间, 长度以字节计. 包的程序身份和预期 ABI 由包消费者核对.
+        /// @return 失败时报告阶段及原因并返回空句柄. 成功对象不借用传入的字节存储.
         ShaderHandle CreateShader(const ShaderDesc &, const void *, size_t) override;
         ShaderHandle CreateShaderSpecialization(Shader *, const ShaderSpecialization *, uint32_t) override;
         ShaderLibraryHandle CreateShaderLibrary(const void *, size_t) override;
         /// @brief 独立创建标准或 LESS 比较采样器. 参数无法准确表达或额度不足时拒绝创建.
         SamplerHandle CreateSampler(const SamplerDesc &d) override;
+        /// @brief 保留原属性及展开后的顶点位置. 可选 VS 只在调用期间借用并核对阶段和归属.
+        /// 零属性时允许空指针. 创建管线时再与当前 VS 声明的全部用户输入匹配.
         InputLayoutHandle CreateInputLayout(const VertexAttributeDesc *, uint32_t, Shader *) override;
         EventQueryHandle CreateEventQuery() override;
         void SetEventQuery(EventQuery *, CommandQueue) override;
@@ -145,14 +178,22 @@ namespace Physara::RHI::Vulkan
         /// @brief 为同设备的单层单级附件建立动态渲染视图. 调用期间由传入方持有纹理.
         /// @return 成功后组合对象保活全部附件. 中途失败撤销本次视图和引用, 返回空句柄.
         FramebufferHandle CreateFramebuffer(const FramebufferDesc &desc) override;
+        /// @brief 两种图形入口共用目标兼容检查. 实际帧缓冲只在调用期间借用.
+        /// 成功时包装持有本次描述依赖, 仅同设备等价请求可共享原生结果. 失败不替换既有管线.
         GraphicsPipelineHandle CreateGraphicsPipeline(const GraphicsPipelineDesc &, FramebufferInfo const &) override;
         GraphicsPipelineHandle CreateGraphicsPipeline(const GraphicsPipelineDesc &, Framebuffer *) override;
+        /// @brief 检查 CS 和静态工作组, 仅在管线和布局全部就绪后交付.
         ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc &) override;
         MeshletPipelineHandle CreateMeshletPipeline(const MeshletPipelineDesc &, FramebufferInfo const &) override;
         MeshletPipelineHandle CreateMeshletPipeline(const MeshletPipelineDesc &, Framebuffer *) override;
         RT::PipelineHandle CreateRayTracingPipeline(const RT::PipelineDesc &) override;
+        /// @brief 从普通逻辑槽建立不可变描述符布局. 顺序集合位置在组装管线时确定.
+        /// 单个布局通过后仍须在管线工厂检查所有布局的合计额度和阶段可见性.
         BindingLayoutHandle CreateBindingLayout(const BindingLayoutDesc &) override;
         BindingLayoutHandle CreateBindlessLayout(const BindlessLayoutDesc &) override;
+        /// @brief 写入完整独立集合并保活实参, 不隐式转换图像或选定 volatile 版本.
+        /// @pre 调用期间持有布局和实参资源. 数组按元素给齐, push 只提交槽和字节数.
+        /// @return 失败回收本次取得的池与视图, 返回空句柄, 已发布集合不变.
         BindingSetHandle CreateBindingSet(const BindingSetDesc &, BindingLayout *) override;
         DescriptorTableHandle CreateDescriptorTable(BindingLayout *) override;
         void ResizeDescriptorTable(DescriptorTable *, uint32_t, bool) override;
@@ -168,9 +209,9 @@ namespace Physara::RHI::Vulkan
         bool WaitForIdle() override;
         CommandListLifetimeTrackerHandle CreateCommandListLifetimeTracker(CommandQueue) override;
         void RunGarbageCollection() override;
-        /// @brief 当前资源设备不公布扩展操作, 返回 false 并保留调用方输出.
+        /// @brief 仅支持普通常量子范围查询. 未支持项返回 false 并保留调用方输出.
         bool QueryFeatureSupport(Feature feature, void *pInfo, size_t infoSize) override;
-        /// @brief 返回单样本二维资源各用途的能力位. 创建时须另查实际形状和全部用途的组合.
+        /// @brief 独立报告顶点和单样本二维图像能力. 创建时须另查实际形状和全部用途的组合.
         /// @note 未支持的组合不置位. 原生探查故障另报首错, 其它已证实的独立用途仍可查询.
         FormatSupport QueryFormatSupport(Format format) override;
         CoopVec::DeviceFeatures QueryCoopVecFeatures() override;

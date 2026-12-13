@@ -5,7 +5,7 @@
 <a id="dev-d18"></a>
 ## 在同一渲染器中接入 Vulkan
 
-**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02)、[D18-T03](#d18-t03) 已验收归档。[D18-T04](#d18-t04) 待维护者调度。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
+**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02)、[D18-T03](#d18-t03) 已验收归档。[D18-T04](#d18-t04) 已验收归档。[D18-T05](#d18-t05) 待启动。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
 
 **范围**　复用 Scene、Shader、RenderGraph 与编辑器，保留 OpenGL 基线。依照[架构 7.8](../Architecture.md#vulkan)接入首个单 Graphics 队列的 Vulkan profile。按任务验证实际行为，未满足的硬件条件明确记录。可选高级特性归[迭代候选池](../Iteration/Backlog.md)，不作为本阶段前置或验收项。
 
@@ -67,11 +67,13 @@
 
 **职责位置：** RHI/Vulkan Binding/Shader/Pipeline。**前置：** [D18-T03](#d18-t03)。**架构依据：** [7.8](../Architecture.md#vulkan)、[7.2](../Architecture.md#rhi-objects)、[1.3](../Architecture.md#shader-build)。
 
-- [ ] 迁移 binding layout/set、descriptor 管理、canonical SPIR-V Shader 与 graphics/compute Pipeline，保持公开 Texture/Sampler 语义。
-- [ ] 验证 Shader ABI、layout/Framebuffer 兼容、缓存 key、动态状态和 descriptor 版本/保活的准备与所有权。在途更新与退休在 [T05](#d18-t05) 验收。
-- [ ] 对照固定上游行为和现有公共消费者完成有效/非法绑定、不同 sampler、PSO 和资源限额用例；GL lowering 不进入上层。
+- [x] 迁移 binding layout/set、descriptor 管理、canonical SPIR-V Shader 与 graphics/compute Pipeline，保持公开 Texture/Sampler 语义。
+- [x] 验证 Shader ABI、layout/Framebuffer 兼容、缓存 key、动态状态和 descriptor 版本/保活的准备与所有权。在途更新与退休在 [T05](#d18-t05) 验收。
+- [x] 对照固定上游行为和现有公共消费者完成有效/非法绑定、不同 sampler、PSO 和资源限额用例；GL lowering 不进入上层。
 
 **完成条件：** 既有 Shader 包和绑定合同可在 Vulkan 建立有效 Pipeline，来源差异和真实能力可追踪。
+
+**状态**　2026-12-13 已验收归档。Intel 与 NVIDIA 的 Debug、Release 均验证了描述符写入、图形与计算管线准备及执行前保活。离屏绘制仅验证剔面。命令、在途更新与完成退休留 T05，整帧接入留 T06。[migrate-vulkan-bindings-shaders-and-pipelines](../../openspec/changes/archive/2026-12-13-migrate-vulkan-bindings-shaders-and-pipelines/proposal.md) · [主规格](../../openspec/specs/vulkan-shader-pipelines/spec.md) · [设计](../../openspec/changes/archive/2026-12-13-migrate-vulkan-bindings-shaders-and-pipelines/design.md) · [B3 签收](../../openspec/changes/archive/2026-12-13-migrate-vulkan-bindings-shaders-and-pipelines/review-signed.md#b3-evidence) · [验收与归档](../../openspec/changes/archive/2026-12-13-migrate-vulkan-bindings-shaders-and-pipelines/tasks.md#archive-close)
 
 <a id="d18-t05"></a>
 ### D18-T05 · 迁移命令、上传、barrier 与完成退休

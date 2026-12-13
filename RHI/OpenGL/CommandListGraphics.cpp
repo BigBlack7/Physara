@@ -205,10 +205,11 @@ namespace Physara::RHI::OpenGL
                         Utils::TextureDimensionToString(binding.dimension));
                     return fail(reason);
                 }
-                // 可重解释的 storage 由 SRV 选定数值类型. 用该视图格式与活动 Shader 操作数比较.
+                // 可重解释的存储由本次 SRV 决定数值类别. 将反射标量转成 GL 类型后与视图比较,
+                // 防止把整数 texel 读取误配给同维度的浮点或归一化视图.
                 const auto &format = GetFormatInfo(binding.imageFormat);
                 const auto scalar = format.kind == FormatKind::Integer ? (format.isSigned ? GL_INT : GL_UNSIGNED_INT) : GL_FLOAT;
-                if (entry.resource.sampledScalar != GLenum(scalar))
+                if (NativeScalar(entry.resource.sampledScalar) != GLenum(scalar))
                 {
                     return fail("InterfaceMismatch: active sampled texture numeric type");
                 }

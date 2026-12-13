@@ -24,8 +24,9 @@
 #include <stdexcept>
 
 /// @file
-/// @brief 本阶段只实现资源侧入口. 拒绝未交付操作时不读专用载荷, 不覆写调用方输出, 不发出设备工作.
+/// @brief 拒绝未交付操作时不读专用载荷, 不覆写调用方输出, 不发出设备工作.
 /// 各组沿用公共 Device 签名. 按操作名同步报告, 句柄和查询值返回空结果, void 操作仅报告.
+/// 普通集合与单入口模块可独立准备. 可变描述符表, 特化, 扩展管线及命令提交仍走此处的拒绝路径.
 
 namespace Physara::RHI::Vulkan
 {
@@ -108,12 +109,6 @@ namespace Physara::RHI::Vulkan
         return {};
     }
 
-    ShaderHandle ResourceDevice::CreateShader(const ShaderDesc &, const void *, size_t)
-    {
-        Unsupported("CreateShader");
-        return {};
-    }
-
     ShaderHandle ResourceDevice::CreateShaderSpecialization(Shader *, const ShaderSpecialization *, uint32_t)
     {
         Unsupported("CreateShaderSpecialization");
@@ -123,12 +118,6 @@ namespace Physara::RHI::Vulkan
     ShaderLibraryHandle ResourceDevice::CreateShaderLibrary(const void *, size_t)
     {
         Unsupported("CreateShaderLibrary");
-        return {};
-    }
-
-    InputLayoutHandle ResourceDevice::CreateInputLayout(const VertexAttributeDesc *, uint32_t, Shader *)
-    {
-        Unsupported("CreateInputLayout");
         return {};
     }
 
@@ -182,24 +171,6 @@ namespace Physara::RHI::Vulkan
         Unsupported("ResetTimerQuery");
     }
 
-    GraphicsPipelineHandle ResourceDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc &, FramebufferInfo const &)
-    {
-        Unsupported("CreateGraphicsPipeline");
-        return {};
-    }
-
-    GraphicsPipelineHandle ResourceDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc &, Framebuffer *)
-    {
-        Unsupported("CreateGraphicsPipeline");
-        return {};
-    }
-
-    ComputePipelineHandle ResourceDevice::CreateComputePipeline(const ComputePipelineDesc &)
-    {
-        Unsupported("CreateComputePipeline");
-        return {};
-    }
-
     MeshletPipelineHandle ResourceDevice::CreateMeshletPipeline(const MeshletPipelineDesc &, FramebufferInfo const &)
     {
         Unsupported("CreateMeshletPipeline");
@@ -218,21 +189,9 @@ namespace Physara::RHI::Vulkan
         return {};
     }
 
-    BindingLayoutHandle ResourceDevice::CreateBindingLayout(const BindingLayoutDesc &)
-    {
-        Unsupported("CreateBindingLayout");
-        return {};
-    }
-
     BindingLayoutHandle ResourceDevice::CreateBindlessLayout(const BindlessLayoutDesc &)
     {
         Unsupported("CreateBindlessLayout");
-        return {};
-    }
-
-    BindingSetHandle ResourceDevice::CreateBindingSet(const BindingSetDesc &, BindingLayout *)
-    {
-        Unsupported("CreateBindingSet");
         return {};
     }
 
