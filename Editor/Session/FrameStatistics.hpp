@@ -21,8 +21,9 @@ namespace Physara::Editor
     /// @brief 当前提交的计时状态. Skipped 表示已有查询全在用, Unavailable 表示设备未提供可用查询.
     enum class GpuIntervalState { Unavailable, Skipped, Pending, Ready, Failed };
 
-    /// @brief 有限事件等待按本轮宿主状态分类. 上传暂忙仍属于已取得 FrameSlot 的轮次.
-    enum class HostWaitKind : std::size_t { Pacing, SlotBusy, Suspended, UploadPending, Count };
+    /// @brief 本轮有限事件等待的原因. SlotBusy 表示轮询完候选槽仍忙, WindowPending 表示等待取得或重建.
+    /// UploadPending 已经取得过槽. 这些等待与本次实际呈现调用的耗时分开统计.
+    enum class HostWaitKind : std::size_t { Pacing, SlotBusy, Suspended, UploadPending, WindowPending, Count };
 
     /// @brief 本轮取得与各等待类别的最近样本. 所有时间均为 CPU 单调秒.
     struct HostIterationStatistics
@@ -180,6 +181,7 @@ namespace Physara::Editor
         bool safeUi{}, accepted{};
     };
 
+    /// @brief 记录录制前拒绝的位置和性质. 同轮缩小候选时保留原尝试身份.
     enum class GraphAdmissionStage : std::uint8_t { Reserve, Declare, Attachments, Seal, Compile, Upload, Pool };
     enum class GraphAdmissionStatus : std::uint8_t { Rejected, Capacity, Waiting };
 
@@ -261,7 +263,7 @@ namespace Physara::Editor
         /// 本轮已就绪的全部整图区间, 与 latestGpu 的最大票据选择独立.
         std::array<std::optional<SceneGpuInterval>, Platform::MaxPresentationSlots> resolvedGpu;
         HostIterationStatistics host;
-        std::optional<Platform::PresentationResult> latestPresent; ///< 最近实际交换, 含安全 UI 的交换票据.
+        std::optional<Platform::PresentationResult> latestPresent; ///< 最近一次呈现尝试, 含安全 UI 和失败结果.
         OperationPoolStatistics wholeTimers, passTimers, picks;
         ScreenshotCapacityStatistics screenshots;
         DiagnosticsPresentationStatistics diagnostics;

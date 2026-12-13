@@ -47,12 +47,13 @@ namespace Physara::Platform::Detail
     struct WindowSlot
     {
         VkSemaphore available{}; ///< 取得时发信号, 正常提交或取消提交等待一次.
-        VkSemaphore finished{}; ///< 仅清色提交发信号, 由同一次呈现等待.
+        VkSemaphore finished{}; ///< 清色或编辑器提交发信号, 由同一次呈现等待.
         VkFence acquired{}; ///< 即使等待提交未接受, 仍能观察取得信号操作完成.
         VkFence submitted{}; ///< 证明整批工作和同批信号都已完成, 包括没有入队呈现的失败路径.
         VkFence presented{}; ///< 呈现队列及呈现引擎对关联对象的引用已满足安全回收条件时发信号.
         VkCommandBuffer commands{};
         ImagePhase phase{};
+        std::uint64_t ticket{}; ///< 编辑器图的 RHI 接受值. 清色和取消保留零, submission 另用于窗口退休.
         std::uint32_t imageIndex{};
         std::uint64_t submission{}; ///< 仅提交接受后设置. 失败退出时可能只有取得 fence.
     };
@@ -70,6 +71,7 @@ namespace Physara::Platform::Detail
         std::vector<VkImage> images;
         std::vector<RHI::TextureHandle> targets; ///< 首次借用时按 images 计数, 每个非空项保留一个根引用.
         std::array<WindowSlot, MaxPresentationSlots> slots{};
+        bool presented{}; ///< 本代曾有入队的呈现, 显式取消后须在下次取得前换代.
         bool rebuild{}; ///< 禁止该代新取得, 不撤销已经交付的图像或呈现责任.
     };
 
@@ -93,12 +95,28 @@ namespace Physara::Platform::Detail
         VulkanWindowInfo info;
         std::size_t slotCount{};
         std::uint64_t acquisition{};
+        std::uint64_t recording{}; ///< 活动取得授权的物理包, 不跨取得复用.
+        RHI::CommandListHandle prepared; ///< 准备成功后持有验证列表至提交, 取消或关闭撤权. 仍须核对物理包.
+        bool discard{}; ///< 仅对已准备的列表有效. 无效颜色改走宿主取消, 不提交图形包.
+        bool windowPending{}; ///< 上次 Retry 是否由窗口或呈现归还造成.
         std::optional<PresentationToken> active;
         std::optional<VulkanPresentResult> shutdownPresentation; ///< 单次关闭接管的回执, 寿命独立于链.
         bool lost{}; ///< 原生 DEVICE_LOST 的停止标记, 不代表各槽已完成.
     };
 
     using WindowError = std::optional<HostError>;
+    /// @brief 复用当前原生设备的唯一资源包装, 不触发窗口取得.
+    [[nodiscard]] WindowError EnsureResourceDevice(VulkanHostState &state);
+
+    /// @brief 活动取得只授权给同设备刚打开的物理录制. 调用方在宿主操作保护内串行推进.
+    [[nodiscard]] WindowError AuthorizeEditor(VulkanHostState &, PresentationToken, RHI::CommandList &);
+    /// @brief 复核已关闭的同一录制. 无效颜色也须匹配原授权, 拒绝不改变已登记的取得.
+    [[nodiscard]] WindowError PrepareEditorSubmission(VulkanHostState &, PresentationToken, RHI::CommandList &, bool);
+    /// @brief 消费已准备的取得. 有效图与窗口信号一次提交, 窗口失配或放弃颜色时只提交取消等待.
+    /// @note 原生接受与对外回执分别记录. 返回错误时不得据零票据再次取消.
+    [[nodiscard]] WindowError SubmitEditor(VulkanHostState &, PresentationToken, PresentationSubmission &);
+    /// @brief 在清除 active 前撤销图像授权并释放准备引用. 不解除在途包或呈现槽的责任.
+    void ReleaseEditorRecording(VulkanHostState &state) noexcept;
 
     /// @brief 检查宿主根引用以外的纹理持有者, 包括仍持有附件的 Framebuffer.
     /// @pre 宿主串行维护根引用. 原生视图使用者须同时持有纹理, 裸句柄本身不参与计数.

@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "Input.hpp"
 
@@ -28,17 +29,17 @@ namespace Physara::Platform
         bool operator==(const PresentationToken &) const = default;
     };
 
-    /// @brief 拥有型 RHI 目标快照, extentPixels 是 framebuffer 的物理像素宽高.
-    /// @note 纹理为单层, 单 mip, 单样本 SRGBA8_UNORM. 新代入口为 Common, 接受正常交接后为 ShaderResource.
-    /// 入口状态不证明颜色内容有效. 每次取得的首个写入须清除或完整覆盖, 取消未执行取得不推进状态.
-    /// 使用者在宿主 Shutdown 前释放句柄, 快照不替代 token 的单次取得校验.
+    /// @brief 取得时的 RHI 强引用与实际目标像素范围. GL 另持末端复制的 framebuffer, Vulkan 由图创建附件.
+    /// @note 纹理为单层, 单 mip, 单样本 SRGBA8_UNORM. 首次入口为 Common, 已用图像按各自的接受状态进入.
+    /// 每次合成前完整清除. 未提交的取消不推进布局. 持有快照只延长对象寿命, 操作仍需本次 token.
+    /// Vulkan 的额外引用会延迟旧代销毁, 使用完及时归还.
     struct PresentTarget
     {
         RHI::TextureHandle texture;
         RHI::FramebufferHandle framebuffer;
         WindowExtent extentPixels;
         RHI::ResourceStates entryState = RHI::ResourceStates::Common; ///< 本目标代已建立的 RHI 状态事实.
-        RHI::ResourceStates finalState = RHI::ResourceStates::ShaderResource; ///< 图与 Close 交回后供末端复制读取.
+        RHI::ResourceStates finalState = RHI::ResourceStates::ShaderResource; ///< GL 交给末端复制, Vulkan 交回 Present.
     };
 
     /// @brief 本次取得的目标及凭据. 目标供绘制使用, token 由 Runtime 交回同一宿主.
@@ -48,29 +49,32 @@ namespace Physara::Platform
         PresentationToken token;
     };
 
-    /// @brief 本轮无可用目标时的正常结果. Suspended 表示窗口不可渲染, Retry 表示槽仍在等待完成.
+    /// @brief 未取得目标时的正常结果. Suspended 等待窗口可绘制, Retry 允许尝试其它槽, WindowPending 等待窗口进展.
     enum class PresentationStatus : std::uint8_t
     {
         Suspended,
+        WindowPending, ///< 窗口尚待取得或重建, 不是帧槽全忙.
         Retry
     };
 
     /// @brief 本次闭合录制的接受票据及颜色资格, 供调用者确认完整录制的结果.
-    /// @note 非零票据也可仅保活已发前缀. colorValid 为 true 时可确认上传并尝试窗口交换.
+    /// @note 先核对宿主错误和本次图形诊断. 仅有效颜色的非零票据可确认上传, GL 的失败前缀票据只用于保活.
     struct PresentationSubmission
     {
         std::uint64_t ticket = 0;
         bool colorValid = false;
+        bool cancelled = false; ///< 未发出渲染, 宿主已接管取得. 不能再次取消或呈现.
     };
 
     /// @brief 消费取得后的交换结果. ticket 记录设备接受, swapped 记录交换成功.
     /// @note attempted 为 true 时, presentWaitSeconds 记录实际交换调用所在的单调 CPU 秒区间.
-    /// 尺寸过期或颜色无效时保留接受票据, attempted 保持 false. GPU 完成由设备观察.
+    /// GL 可因尺寸过期或颜色无效跳过交换. Vulkan 记录原生呈现结果, GPU 完成另由设备观察.
     struct PresentationResult
     {
         std::uint64_t ticket = 0;
         bool swapped = false;
         bool attempted = false;
         double presentWaitSeconds = 0.0;
+        std::optional<std::int32_t> nativeResult; ///< 实际调用后保留 Vulkan 原生结果, GL 不填.
     };
 }

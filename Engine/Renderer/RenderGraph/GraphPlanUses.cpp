@@ -140,6 +140,20 @@ namespace Physara::Renderer::Detail
             return CompileError(GraphErrorCode::UnsupportedCapability, "Unsupported texture format, sample or storage",
                                 location);
         }
+        // 普通纹理可用的采样状态不适用于借入窗口. 窗口入口限于首次 Common 或已交回的 Present.
+        // 编译时核对角色与边界. 具体入口与本图像已接受的历史是否相符, 留给录制时的状态跟踪确认.
+        if ((desc.initialState == ResourceStates::Present ||
+             (resource.importState && (resource.importState->entry == ResourceStates::Present ||
+                                       resource.importState->final == ResourceStates::Present))) &&
+            (!resource.imported || !resource.importState || !support->presentation ||
+             options.presentationFinalState != ResourceStates::Present ||
+             (resource.importState->entry != ResourceStates::Common &&
+              resource.importState->entry != ResourceStates::Present) ||
+             resource.importState->final != ResourceStates::Present || !desc.keepInitialState ||
+             desc.initialState != ResourceStates::Present || !desc.isRenderTarget || desc.isShaderResource))
+        {
+            return CompileError(GraphErrorCode::UnsupportedCapability, "Unsupported window image boundary", location);
+        }
         if (auto error = ValidateBoundary(resource, options.textureBoundaryStates, location))
         {
             return *error;
@@ -509,7 +523,7 @@ namespace Physara::Renderer::Detail
             if (support.presentation && desc.isRenderTarget && desc.sampleCount == 1 &&
                 desc.mipLevels == 1 && desc.arraySize == 1)
             {
-                // 声明已保证呈现来自导入资源. 通用状态可用仍须满足宿主的完整交接值.
+                // 声明已要求导入的颜色范围. 与宿主提供的完整值比较, 防止附加状态位或另一后端的出口混入.
                 assert(resource.importState);
                 const auto final = resource.importState->final;
                 if (final == presentationFinalState)

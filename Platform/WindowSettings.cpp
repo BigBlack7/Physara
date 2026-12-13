@@ -1,8 +1,8 @@
 #include "DeviceHostInternal.hpp"
 
 /// @file
-/// @brief 在宿主的请求边界应用标题和交换区间, 分别用 Win32 与 WGL 结果确认.
-/// 每个字段单独保留最新合法请求, 最后确认值及拒绝原因.
+/// @brief 在宿主请求边界应用标题和垂直同步. Win32 确认标题, GL 用 WGL 读回区间, Vulkan 使用交换链模式.
+/// 请求, 最后确认值和拒因按字段独立保存.
 
 #include <bit>
 #include <limits>
@@ -104,6 +104,15 @@ namespace Physara::Platform::Detail
             settings.titleFailure.emplace("Initial window caption could not be confirmed");
         }
         settings.requestedSwapInterval = state.info.requestedSwapInterval;
+        if (state.info.backend == GraphicsBackend::Vulkan)
+        {
+            // 模式由本代交换链实际确认, 请求关闭同步不能改变 FIFO.
+            if (!desc.vsync)
+            {
+                settings.swapIntervalFailure.emplace("Vulkan supports FIFO presentation only");
+            }
+            return;
+        }
         if (const auto query = HasCurrentDrawable(state) ? FindSwapIntervalQuery() : nullptr)
         {
             settings.effectiveSwapInterval = query();
@@ -142,9 +151,20 @@ namespace Physara::Platform::Detail
         return std::nullopt;
     }
 
-    // 确认原生归属后提交 0 或 1. 窗口设置记录读回结果, 实际交换等待由 Present 单独观测.
+    // Vulkan 只记录意图和可能的拒因, 模式在建链时确认. GL 核对当前窗口后设置并读回区间.
     std::optional<HostError> ApplyWindowVSync(DeviceHostState &state, bool enabled)
     {
+        if (state.info.backend == GraphicsBackend::Vulkan)
+        {
+            auto &settings = state.windowSettings;
+            settings.requestedSwapInterval = enabled ? 1 : 0;
+            if (!enabled)
+            {
+                return RejectSetting(state, settings.swapIntervalFailure, "Vulkan supports FIFO presentation only");
+            }
+            settings.swapIntervalFailure.reset();
+            return {};
+        }
         if (!HasCurrentDrawable(state))
         {
             return MakeError(&state, HostErrorReason::ContextActivation, HostStage::RequestApplication,

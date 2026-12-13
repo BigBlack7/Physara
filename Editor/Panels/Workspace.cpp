@@ -71,6 +71,7 @@ namespace Physara::Editor::Detail
         CommandItem{ActionId::Redo, "Redo", "Ctrl+Y", Platform::Key::Y, Control},
         CommandItem{ActionId::DeleteSelection, "Delete", "Delete", Platform::Key::Delete, 0}};
 
+    /// @brief 将当前 View 请求的状态转换为面板用语. 是否存在仍可显示的上一代颜色另由 View 提供.
     const char *ViewStatus(Renderer::ViewSettingReason reason) noexcept
     {
         using enum Renderer::ViewSettingReason;
@@ -943,7 +944,7 @@ namespace Physara::Editor::Detail
         return display;
     }
 
-    // 菜单读已发布的宿主设置. 同一轮可产生两个各自携带窗口身份的值请求.
+    // 菜单勾选表示同步请求, 实际区间或呈现模式另行显示. 标题和同步意图均携带原窗口身份.
     void Workspace::DrawWindowMenu(const Platform::WindowSettings *window, WorkspaceFrame &frame, bool allowActions)
     {
         if (!window || !ImGui::BeginMenu("Window"))
@@ -956,13 +957,18 @@ namespace Physara::Editor::Detail
         {
             frame.vsync = Platform::SetWindowVSync{window->window, !requested};
         }
-        if (window->effectiveSwapInterval)
+        // FIFO 在建链时确认. 即使用户请求关闭同步, 仍同时展示已确认的模式和对应拒因.
+        if (window->fifo)
+        {
+            ImGui::TextUnformatted("Vulkan presentation: FIFO");
+        }
+        else if (window->effectiveSwapInterval)
         {
             ImGui::Text("Effective interval %d", *window->effectiveSwapInterval);
         }
         else
         {
-            ImGui::TextUnformatted("Effective interval unavailable");
+            ImGui::TextUnformatted("Presentation setting unavailable");
         }
         if (window->swapIntervalFailure)
         {

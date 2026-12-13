@@ -1,15 +1,15 @@
 #include "VulkanHostInternal.hpp"
 
 /// @file
-/// @brief 将一次窗口取得交给清色提交或取消提交. GPU 和呈现各自返回完成证据,
-/// 对象只在所有相关责任结束后才允许复用, 重建或释放.
-/// 宿主按活动凭据交付可选的 RHI 包装, 包装不负责消费取得信号或归还图像.
+/// @brief 将一次窗口取得交给编辑器图, 独立清色或取消提交. 三条路径只允许一个消费者等待取得信号.
+/// 活动凭据控制本轮操作权, 物理包控制录制访问, 槽保留提交和呈现的退休责任. 三者的寿命不同.
 
 #include <chrono>
 #include <limits>
 #include <utility>
 
 #include <Vulkan/Window.hpp>
+#include <Validation/CommandListInterop.hpp>
 
 #include "HostOperation.hpp"
 
@@ -45,7 +45,7 @@ namespace Physara::Platform::Detail
         return state.dispatch.waitFences(state.device.device, count, fences, VK_TRUE, timeoutNs);
     }
 
-    /// @brief 逐项观察已经交给宿主的槽. 只有未入队呈现的 Releasing 路径需要显式归还图像.
+    /// @brief 检查一个待退休槽. Releasing 包括主动取消及未能入队呈现的图像, 需要显式归还.
     /// @pre 调用方已结束活动取得. timeoutNs 是单次观察的纳秒上限, 零表示仅轮询.
     /// @return 超时不报错也不清槽. 由调用方检查 phase 区分等待中与可复用.
     static WindowError CollectSlot(VulkanHostState &state, WindowSlot &slot, std::uint64_t timeoutNs)
@@ -103,6 +103,9 @@ namespace Physara::Platform::Detail
                 }
                 return VulkanFailure(state, "vkReleaseSwapchainImages", status);
             }
+            // 实机在连续呈现后显式归还, 再次取得虽已完成, 等待其信号的提交却可能不前进.
+            // 停止从该代再次取得. 仍由通常的 fence 与外借检查决定何时销毁, 不阻塞等空闲.
+            state.chain.rebuild |= state.chain.presented;
         }
         slot.submission = 0;
         slot.phase = ImagePhase::Free;
@@ -186,6 +189,8 @@ namespace Physara::Platform::Detail
         {
             return Reject(state, "Invalid slot or active acquisition");
         }
+        // 默认是全窗口等待. 仅指定槽仍忙且其它槽可能继续时, 才允许上层在同轮改试另一槽.
+        state.windowPending = true;
         bool busy = false;
         bool releasing = false;
         if (auto failure = CollectWindow(state, false, busy, releasing))
@@ -209,6 +214,7 @@ namespace Physara::Platform::Detail
         if (releasing || (chain.rebuild && (busy || HasWindowBorrowers(chain))) ||
             chain.slots[index].phase != ImagePhase::Free)
         {
+            state.windowPending = releasing || chain.rebuild;
             return PresentationStatus::Retry;
         }
         if (chain.rebuild)
@@ -258,6 +264,7 @@ namespace Physara::Platform::Detail
             return VulkanFailure(state, "vkAcquireNextImageKHR", result);
         }
         // 成功返回的图像只归此槽的这一次取得持有. 后续交付只复制值, 不再分配.
+        slot.ticket = 0;
         slot.imageIndex = image;
         slot.phase = ImagePhase::Acquired;
         chain.rebuild = result == VK_SUBOPTIMAL_KHR;
@@ -301,17 +308,11 @@ namespace Physara::Platform::Detail
             {
                 return Reject(state, "Window target requires the active acquisition");
             }
-            // 仅资源消费者触发装配. 原生清色和取消无需额外设备包装或视图.
-            auto &owner = state.host.rawDevice;
-            if (!owner)
+            if (auto failure = EnsureResourceDevice(state))
             {
-                auto device = RHI::Vulkan::CreateResourceDevice(state.adapter, state.device, &state.host.rhiMessages);
-                if (const auto *failure = std::get_if<RHI::Vulkan::Failure>(&device))
-                {
-                    return VulkanFailure(state, *failure);
-                }
-                owner = std::move(std::get<RHI::DeviceHandle>(device));
+                return failure;
             }
+            auto &owner = state.host.rawDevice;
             auto &chain = state.chain;
             if (chain.targets.empty())
             {
@@ -475,6 +476,115 @@ namespace Physara::Platform::Detail
         return ticket;
     }
 
+    // 对未提交的包撤权不依赖帧槽的存储. 已接受的包自己保留图像至真实完成.
+    void ReleaseEditorRecording(VulkanHostState &state) noexcept
+    {
+        if (state.recording && state.active)
+        {
+            const auto &slot = state.chain.slots[state.active->slotIndex];
+            RHI::Vulkan::RevokeWindow(*state.chain.targets[slot.imageIndex]);
+        }
+        state.recording = 0;
+        state.prepared.Reset();
+        state.discard = false;
+    }
+
+    WindowError AuthorizeEditor(VulkanHostState &state, PresentationToken token, RHI::CommandList &commands)
+    {
+        const auto *slot = CurrentSlot(state, token, ImagePhase::Acquired);
+        if (!slot || state.recording || slot->imageIndex >= state.chain.targets.size() ||
+            !state.chain.targets[slot->imageIndex])
+        {
+            return Reject(state, "Window recording requires a new current target");
+        }
+        // 校验层只借出当前列表. 后端再按实际图像和取得序号登记访问, 返回值标识这一份物理包.
+        auto *native = RHI::Validation::BorrowOpenCommandList(state.host.validatedDevice.Get(), &commands);
+        state.recording = RHI::Vulkan::AuthorizeWindow(native, *state.chain.targets[slot->imageIndex], token.acquisition);
+        return state.recording ? WindowError{} : Reject(state, "Window recording owner or stage mismatch");
+    }
+
+    WindowError PrepareEditorSubmission(VulkanHostState &state, PresentationToken token,
+                                        RHI::CommandList &commands, bool valid)
+    {
+        const auto *slot = CurrentSlot(state, token, ImagePhase::Acquired);
+        if (!slot || !state.recording || state.prepared)
+        {
+            return Reject(state, "Missing or repeated window preparation");
+        }
+        auto *native = RHI::Validation::BorrowClosedCommandList(state.host.validatedDevice.Get(), &commands);
+        if (!RHI::Vulkan::WindowReady(native, *state.chain.targets[slot->imageIndex], token.acquisition,
+                                       state.recording, valid))
+        {
+            return Reject(state, "Window image, recording or terminal layout mismatch");
+        }
+        // 从此处到提交由宿主持有包装. 即使调用者释放引用, 提交时仍用原验证设备并复核同一包.
+        state.prepared = &commands;
+        state.discard = !valid;
+        return {};
+    }
+
+    // 先记原生接受事实, 再核对包装返回值和诊断. 失败时不能交出业务票据.
+    WindowError SubmitEditor(VulkanHostState &state, PresentationToken token, PresentationSubmission &receipt)
+    {
+        auto *slot = CurrentSlot(state, token, ImagePhase::Acquired);
+        if (!slot || !state.prepared)
+        {
+            return Reject(state, "Editor submission requires prepared window commands");
+        }
+        const auto &window = state.host.input.Window();
+        const bool stale = !window.Renderable() || window.framebufferSizePixels != state.info.requestedPixels;
+        if (stale || state.discard)
+        {
+            state.chain.rebuild |= stale;
+            // 归还只借用槽内同步对象. 先撤权再消费 available, 失败时也不能把录制改交普通队列.
+            ReleaseEditorRecording(state);
+            receipt.cancelled = true;
+            return SubmitWindow(state, *slot, false);
+        }
+        auto &host = state.host;
+        auto *native = RHI::Validation::BorrowClosedCommandList(host.validatedDevice.Get(), state.prepared.Get());
+        auto &target = *state.chain.targets[slot->imageIndex];
+        if (!RHI::Vulkan::WindowReady(native, target, token.acquisition, state.recording))
+        {
+            return Reject(state, "Prepared window recording changed");
+        }
+        const auto errors = host.rhiMessages.ErrorCount().load();
+        if (host.rhiMessages.FatalSeen() || errors == (std::numeric_limits<std::uint64_t>::max)())
+        {
+            return VulkanFailure(state, "Stopped before editor submission");
+        }
+        // 同一次 Execute 给宿主和 RHI 各留一条时间线. 取消也推进宿主序号, 不能按两个数值相等配对.
+        RHI::Vulkan::WindowSubmission sync{slot->available, slot->finished, state.timeline,
+                                           state.info.submitted + 1, slot->submitted};
+        const auto ticket = RHI::Vulkan::ExecuteWindow(*host.validatedDevice, *state.prepared, *native, sync);
+        if (sync.result == VK_NOT_READY)
+        {
+            // 尚无原生提交结果. 不动 active, 让关闭路径按未提交取得处理.
+            return VulkanFailure(state, "Window submission preflight failed");
+        }
+        ReleaseEditorRecording(state);
+        if (sync.result != VK_SUCCESS)
+        {
+            state.active.reset();
+            slot->phase = sync.result == VK_ERROR_DEVICE_LOST ? ImagePhase::Uncertain : ImagePhase::Releasing;
+            return VulkanFailure(state, "vkQueueSubmit(editor)", sync.result);
+        }
+        // 此时 available 已被消费. 即使后续诊断拒绝业务回执, 仍要按真实提交等待槽的信号操作.
+        slot->submission = ++state.info.submitted;
+        slot->ticket = sync.accepted;
+        if (host.rhiMessages.FatalSeen() || host.rhiMessages.ErrorCount() != errors ||
+            !ticket || ticket != sync.accepted)
+        {
+            // 已消费取得, 不能再次取消. 提交 fence 证明未被呈现等待的信号可以回收.
+            slot->phase = ImagePhase::Releasing;
+            state.active.reset();
+            return VulkanFailure(state, "Window submission diagnostic after acceptance");
+        }
+        slot->phase = ImagePhase::Submitted;
+        receipt = {ticket, true};
+        return {};
+    }
+
     WindowError VulkanDeviceHost::CancelPresentation(PresentationToken token) noexcept
     {
         return RunPresentation(*m_State, [&]() -> WindowError
@@ -484,6 +594,7 @@ namespace Physara::Platform::Detail
             {
                 return Reject(*m_State, "Cancel requires the active unsubmitted acquisition");
             }
+            ReleaseEditorRecording(*m_State);
             return SubmitWindow(*m_State, *slot, false);
         });
     }
@@ -503,7 +614,8 @@ namespace Physara::Platform::Detail
         present.pImageIndices = &slot.imageIndex;
         receipt.token = *state.active;
         receipt.imageIndex = slot.imageIndex;
-        receipt.ticket = slot.submission;
+        // 两种提交共用呈现入口. 编辑器保留图形票据, 只有独立清色才以窗口提交号作为回执.
+        receipt.ticket = slot.ticket ? slot.ticket : slot.submission;
         receipt.attempted = true;
         const auto start = std::chrono::steady_clock::now();
         receipt.result = state.device.present(state.device.queue, &present);
@@ -518,6 +630,7 @@ namespace Physara::Platform::Detail
         case VK_SUBOPTIMAL_KHR:
         case VK_ERROR_OUT_OF_DATE_KHR:
             slot.phase = ImagePhase::Presented;
+            state.chain.presented = true;
             state.chain.rebuild |= receipt.result != VK_SUCCESS;
             return {};
         case VK_ERROR_SURFACE_LOST_KHR:

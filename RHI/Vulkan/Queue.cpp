@@ -22,7 +22,8 @@
 #include "Queue.hpp"
 
 /// @file
-/// @brief 队列接受和时间线完成是两个独立发布点. 提交后不再分配保活存储.
+/// @brief 按队列顺序衔接首用并接受完整批次, 由渲染时间线回收物理包. 接受后不再分配保活存储.
+/// 窗口同步只借给一次匹配的提交. 宿主另行观察提交 fence 与呈现 fence.
 
 #include <algorithm>
 #include <array>
@@ -71,8 +72,23 @@ namespace Physara::RHI::Vulkan
         device.Report("queue owner thread required");
         return false;
     }
-    /// @brief 只消费真实计数器证明的前缀. 观察失败封住新工作, 原批次仍归队列.
-    bool Queue::Collect()
+    /// @brief 超时保留待收拢的工作. 其它错误停止新工作, 关闭时向宿主回传原因, 避免重试覆盖首错.
+    static bool ObservationFailed(ResourceDevice &device, Issue *failure, const char *operation, VkResult result)
+    {
+        if (result != VK_TIMEOUT)
+        {
+            device.Stop(result);
+            if (failure)
+            {
+                *failure = Failure{operation, result};
+            }
+        }
+        device.Report(operation, result);
+        return false;
+    }
+
+    /// @brief 只按计数器证明的前缀退休. 查询失败不推进 completed, 未确认的批次继续由队列保管.
+    bool Queue::Collect(Issue *failure)
     {
         if (!OnThread() || device.Lost())
         {
@@ -86,9 +102,7 @@ namespace Physara::RHI::Vulkan
         const auto status = device.vk.getSemaphoreCounterValue(device.device, timeline, &value);
         if (status != VK_SUCCESS || value < completed || value > accepted)
         {
-            device.Stop(status);
-            device.Report("vkGetSemaphoreCounterValue", status);
-            return false;
+            return ObservationFailed(device, failure, "vkGetSemaphoreCounterValue", status);
         }
         // 一个票据可能覆盖多份列表. 依次发布完成观察, 移除包时才释放该包实际持有的依赖.
         completed = value;
@@ -102,8 +116,8 @@ namespace Physara::RHI::Vulkan
         });
         return true;
     }
-    // 显式等待只针对调用者的快照. 超时允许重试, 其它错误封住新工作但保留未确认的在途包.
-    bool Queue::Wait(uint64_t target)
+    // 等待成功后, 计数器查询仍可能首次报告设备丢失. 只由 Collect 根据实际观察值推进完成前缀.
+    bool Queue::Wait(uint64_t target, Issue *failure)
     {
         if (!OnThread() || device.Lost())
         {
@@ -125,28 +139,21 @@ namespace Physara::RHI::Vulkan
         const auto rc = device.vk.waitSemaphores(device.device, &wait, 1000000000ull);
         if (rc != VK_SUCCESS)
         {
-            if (rc != VK_TIMEOUT)
-            {
-                device.Stop(rc);
-            }
-            device.Report("vkWaitSemaphores", rc);
-            return false;
+            return ObservationFailed(device, failure, "vkWaitSemaphores", rc);
         }
         // 复用轮询的唯一退休路径. 等待期间也可能已有更多批次完成.
-        if (!Collect())
+        if (!Collect(failure))
         {
             return false;
         }
         if (completed < target)
         {
-            device.Stop(VK_SUCCESS);
-            device.Report("timeline wait below target");
-            return false;
+            return ObservationFailed(device, failure, "timeline wait below target", VK_SUCCESS);
         }
         return true;
     }
     /// @brief 正常退出只等待本队列最后一次接受. 丢失时可能在用的批次须另行收拢, 不发布完成.
-    bool Queue::Drain()
+    bool Queue::Drain(Issue *failure)
     {
         if (!OnThread())
         {
@@ -154,7 +161,7 @@ namespace Physara::RHI::Vulkan
         }
         if (!device.Lost())
         {
-            return Wait(accepted);
+            return Wait(accepted, failure);
         }
         if (pending.empty())
         {
@@ -164,11 +171,83 @@ namespace Physara::RHI::Vulkan
         const auto result = device.vk.queueWaitIdle(native);
         if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST)
         {
-            device.Report("vkQueueWaitIdle(lost)", result);
-            return false;
+            return ObservationFailed(device, failure, "vkQueueWaitIdle(lost)", result);
         }
         pending.clear();
         return true;
+    }
+
+    // 同一包装可以跨取得复用, 授权只覆盖当前打开的物理包.
+    uint64_t AuthorizeWindow(CommandList *commands, Texture &target, uint64_t acquisition)
+    {
+        auto *list = dynamic_cast<Commands *>(commands);
+        auto *image = dynamic_cast<TextureImpl *>(&target);
+        if (!list || !image || !image->window || image->storage.device.Get() != list->owner.Get() ||
+            !list->owner->queue->OnThread() || !list->owner->Ready() || !list->HasOpenRecording() ||
+            list->packet->invalid || list->packet->windowTarget || !acquisition || image->acquisition)
+        {
+            return 0;
+        }
+        auto &work = *list->packet;
+        work.windowTarget = image;
+        work.acquisition = acquisition;
+        image->acquisition = acquisition;
+        return work.recording;
+    }
+
+    // 清除图像上的取得号, 使旧包无法再次通过归属检查. 强引用仍由弃包或完成退休解除.
+    void RevokeWindow(Texture &target) noexcept
+    {
+        static_cast<TextureImpl &>(target).acquisition = 0;
+    }
+
+    // 准备与实际提交分别核对同一包. 取消准备可省去颜色条件, 仍须命中原取得和录制身份.
+    bool WindowReady(CommandList *commands, Texture &target, uint64_t acquisition, uint64_t recording,
+                     bool requireColor)
+    {
+        auto *list = dynamic_cast<Commands *>(commands);
+        if (!list || !list->HasUnsubmittedRecording())
+        {
+            return false;
+        }
+        const auto &work = *list->packet;
+        if (work.windowTarget.Get() != &target || work.recording != recording ||
+            work.acquisition != acquisition || static_cast<TextureImpl &>(target).acquisition != acquisition)
+        {
+            return false;
+        }
+        if (!requireColor)
+        {
+            return true;
+        }
+        // 窗口只有一个子资源. 以实际访问尾部核对 Close, 不能依靠声明的 final.
+        const auto it = work.uses.find(&target);
+        return work.windowCleared && it != work.uses.end() && !it->second.ranges.empty() &&
+               it->second.ranges.begin()->second.last.layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    }
+
+    // 将同步对象限于本次验证委托. 由物理编号排除同一逻辑列表重开后产生的另一份录制.
+    uint64_t ExecuteWindow(Device &device, CommandList &list, CommandList &native, WindowSubmission &sync)
+    {
+        auto &commands = static_cast<Commands &>(native);
+        auto &queue = *commands.owner->queue;
+        if (queue.window || !commands.HasUnsubmittedRecording())
+        {
+            return 0;
+        }
+        // Validation 必须观察 Execute 成败. 任何拒绝或异常都不能把借用留给下一次调用.
+        struct Scope
+        {
+            Queue &queue;
+            ~Scope()
+            {
+                queue.window = nullptr;
+                queue.windowRecording = 0;
+            }
+        } scope{queue};
+        queue.windowRecording = commands.packet->recording;
+        queue.window = &sync;
+        return device.ExecuteCommandList(&list);
     }
 
     /// @brief 先核对整个批次, 确认可提交后才移动物理录制. 时间线只在驱动接受后前进.
@@ -183,6 +262,10 @@ namespace Physara::RHI::Vulkan
                         !list->packet->invalid,
                     "foreign, open or invalid list");
             Require(std::find(batch.begin(), batch.begin() + i, list) == batch.begin() + i, "duplicate command list");
+            // 普通路径即使持有正确图像也不能提交窗口包, 反之离屏工作不得拿走窗口信号.
+            const auto &packet = *list->packet;
+            Require(window ? count == 1 && packet.windowTarget && packet.recording == windowRecording
+                           : !packet.windowTarget, "missing or foreign window handoff");
             batch[i] = list;
         }
         // 只在差值受限时主动观察完成. 不能为本次尝试提前消耗时间线值.
@@ -204,14 +287,35 @@ namespace Physara::RHI::Vulkan
         }
         const auto value = accepted + 1;
         VkTimelineSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
-        signal.signalSemaphoreValueCount = 1;
-        signal.pSignalSemaphoreValues = &value;
+        // 等待范围覆盖首用前缀. 两条时间线分别服务 RHI 批次和宿主窗口操作.
+        const uint64_t waitValue = 0;
+        // 只有窗口包才追加宿主时间线和二进制 finished. 二进制项仍须保留对应的值下标.
+        const uint64_t values[] = {value, window ? window->value : 0, 0};
+        const VkSemaphore signals[] = {timeline, window ? window->timeline : VK_NULL_HANDLE,
+                                       window ? window->finished : VK_NULL_HANDLE};
+        const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        signal.signalSemaphoreValueCount = window ? 3u : 1u;
+        signal.pSignalSemaphoreValues = values;
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO, &signal};
+        if (window)
+        {
+            signal.waitSemaphoreValueCount = 1;
+            signal.pWaitSemaphoreValues = &waitValue;
+            submit.waitSemaphoreCount = 1;
+            submit.pWaitSemaphores = &window->available;
+            submit.pWaitDstStageMask = &stage;
+        }
         submit.commandBufferCount = n;
         submit.pCommandBuffers = buffers.data();
-        submit.signalSemaphoreCount = 1;
-        submit.pSignalSemaphores = &timeline;
-        const auto rc = device.vk.queueSubmit(native, 1, &submit, VK_NULL_HANDLE);
+        submit.signalSemaphoreCount = signal.signalSemaphoreValueCount;
+        submit.pSignalSemaphores = signals;
+        const auto rc = device.vk.queueSubmit(native, 1, &submit, window ? window->fence : VK_NULL_HANDLE);
+        if (window)
+        {
+            // 先把原生结果留给宿主. 即使返回时有额外诊断, 仍可区分已接受, 未发出和须隔离的提交.
+            window->result = rc;
+            window->accepted = rc == VK_SUCCESS ? value : 0;
+        }
         // 丢失返回不能证明没有原生访问. 批次保留在隔离的停机路径, 不给它一个可等待的值.
         for (size_t i = 0; i < count; ++i)
         {
@@ -301,10 +405,23 @@ namespace Physara::RHI::Vulkan
         }
         queue->Collect();
     }
-    // Platform 的停机入口仍持有直接设备, 包装设备不能代替该设备的队列所有者.
-    bool DrainResources(Device &owner) noexcept
+    // 仅读取已观察的完成前缀, 不发起新查询. 平台在同一线程按此前缀解除帧内短期引用.
+    uint64_t CompletedGraphics(Device &owner) noexcept
+    {
+        return static_cast<ResourceDevice &>(owner).queue->completed;
+    }
+
+    // 窗口只有一个子资源. 历史由已接受的包写回, 取消和未提交的清除不改变下一次入口.
+    ResourceStates WindowEntry(Texture &target) noexcept
+    {
+        return static_cast<TextureImpl &>(target).history.empty() ? State::Common : State::Present;
+    }
+
+    // 停机入口仍持有直接设备, 包装设备不能代替该设备的队列所有者.
+    bool DrainResources(Device &owner, Issue &failure) noexcept
     {
         auto *impl = dynamic_cast<ResourceDevice *>(&owner);
-        return impl && impl->queue->Drain();
+        failure.reset();
+        return impl && impl->queue->Drain(&failure);
     }
 }

@@ -277,6 +277,9 @@ namespace Physara::RHI::Vulkan
             region.imageSubresource = Layers(t.desc, s);
             region.imageExtent = {s.width, s.height, 1};
             p.EndRendering();
+            // 统计复制到图像的有效纹素字节. 源行尾填充和上传块预留空间不属于传输量.
+            ++owner->counts.uploads;
+            owner->counts.uploadBytes += row * s.height;
             owner->vk.cmdCopyBufferToImage(p.cmd, upload.buffer, t.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
                                            &region);
         });
@@ -300,6 +303,8 @@ namespace Physara::RHI::Vulkan
         if (color)
         {
             p.owner.vk.cmdClearColorImage(p.cmd, t.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, color, 1, &affected);
+            // 单层单级窗口的合法范围覆盖整张图像. 只标记当前包, 不向下一次取得继承内容有效性.
+            p.windowCleared |= t.window;
         }
         else
         {

@@ -51,7 +51,11 @@ namespace Physara::Renderer
             return *error;
         }
         const auto id = std::get<PassId>(pass);
+        // 已写版本确定真实目标格式. 上传块内起点的对齐单位取自格式块, 不能从整行长度反推.
+        const auto &desc = graph.Textures()[written.Identity().index].desc;
+        const auto texel = RHI::GetFormatInfo(desc.format).bytesPerBlock;
         uploads.push_back({id, pixels.size(), true});
+        uploads.back().texelBytes = static_cast<std::uint8_t>(texel);
         return GraphTextureWrite{written, id};
     }
 
@@ -93,6 +97,8 @@ namespace Physara::Renderer
             return *error;
         }
         uploads.push_back({std::get<PassId>(pass), bytes.size(), false});
+        // 内联更新同时受源指针和页内目标偏移约束. 保留两者的共同条件, 长度交给后端按实际写入判断.
+        uploads.back().wordAligned = offset % 4 == 0 && reinterpret_cast<std::uintptr_t>(bytes.data()) % 4 == 0;
         return written;
     }
 
@@ -163,7 +169,7 @@ namespace Physara::Renderer
             assert(upload->gizmoBytes <= upload->bytes && (!upload->texture || upload->gizmoBytes == 0));
             // 设备按每笔写入的大小选择直接更新或暂存块. 从顶点和索引各自扣减, 才能复用实际准入规则.
             const auto bytes = omitGizmo ? upload->bytes - upload->gizmoBytes : upload->bytes;
-            (upload->texture ? budget.textures : budget.buffers).push_back(bytes);
+            budget.Append(*upload, bytes);
         }
         return budget;
     }

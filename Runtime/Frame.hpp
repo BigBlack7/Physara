@@ -1,8 +1,8 @@
 #pragma once
 
 /// @file
-/// @brief Runtime 的一次窗口帧编排. 正常候选, 安全 UI 和取消共享同一图及宿主提交链.
-/// Main 只调度安全帧槽, 输入和退出; Renderer/Editor 继续拥有渲染声明和 UI 请求.
+/// @brief 编排一次窗口取得. 正常图与安全 UI 图独立编译, 共用设备预算和宿主提交协议.
+/// Main 调度帧槽, 输入和退出. Renderer 与 Editor 各自持有场景声明及 UI 请求.
 
 #include <array>
 #include <cstddef>
@@ -49,13 +49,14 @@ namespace Physara::Runtime
     private:
         // 核心附件、影图和 R32F 层级按需要登记. 二维 R32F 与 R32_UINT 各自共用图形和存储能力行.
         std::array<Renderer::GraphTextureSupport, 19> m_Textures{};
-        std::array<RHI::ResourceStates, 3> m_States{RHI::ResourceStates::Common, RHI::ResourceStates::ShaderResource};
+        // 前两项也供缓冲使用. 其余按需容纳深度采样的复合状态和窗口 Present.
+        std::array<RHI::ResourceStates, 4> m_States{RHI::ResourceStates::Common, RHI::ResourceStates::ShaderResource};
         Renderer::GraphCompileOptions m_Options;
     };
 
-    /// @brief 同槽 Ready 后才可复用的 CPU 载荷, 图存储和最近提交记账.
-    /// @note Platform 拥有 Event 和目标代. 本值只保存 Runtime 的存储与预算, 不自行判定 GPU 完成.
-    /// Scene、各路 View 和 Forward 独立于两份 arena, 图重试继续使用冻结记录.
+    /// @brief 一份有界的帧内存储. 按宿主授予的槽号选择, 与交换链返回的图像下标无关.
+    /// @note Vulkan 渲染时间线完成后可以解除短期引用. 再次取得仍须由宿主确认呈现同步对象可用.
+    /// Scene, 各路 View 和 Forward 独立于两份 arena, 图重试继续使用冻结记录.
     struct FrameSlot
     {
         Renderer::SceneFrameStorage sceneFrame; ///< 在输入边界合并索引, 仅在同槽 Ready 后更新快照.
@@ -65,8 +66,9 @@ namespace Physara::Runtime
         Core::FrameArena arena;
         Core::FrameArena graphArena; ///< 图析构回退不影响 UI/上传载荷.
         Editor::FrameSlotUiFrameBindings bindings;
+        bool discardRecording = false; ///< 确认从未提交的窗口录制, 返回主循环后释放列表.
         std::uint64_t lastSubmission = 0; ///< 本次取得的接受票据, 0 表示本轮尚未提交; 非零不代表颜色有效.
-        std::size_t diagnosticUploadBytes = 0; ///< 同槽 Ready 后归还诊断上传额度.
+        std::size_t diagnosticUploadBytes = 0; ///< 以字节计. 完成或确认弃包后归还诊断上传额度.
     };
 
     /// @brief 调用方借出本轮的 View 及其像素请求, 以 ShaderRead 导出这路显示色.
@@ -94,7 +96,8 @@ namespace Physara::Runtime
         UploadPending
     };
 
-    /// @brief 有界轮询各槽, 只在 Retry 时尝试其它槽, 失败不视作忙.
+    /// @brief 从 next 起有界轮询各槽. 只对 Retry 换槽, 取得成功才推进 next. WindowPending 留到下一轮.
+    /// @note 挂起时仍须进入宿主, 使 Vulkan 在不取得新图像时也能推进取消归还和呈现退休.
     [[nodiscard]] Platform::DeviceHost::PresentationAcquire
         AcquireFrame(Platform::DeviceHost &host, std::size_t &next);
 
@@ -123,6 +126,7 @@ namespace Physara::Runtime
     /// @param benchmark 显式测量时借用. 当前正常主 View 发布后交给它核对交换与入样资格.
     /// 未发布主 View 的轮次由调用者另行结算, 不用上次接受的快照推进计数.
     /// @return 正常或可恢复状态; 文本错误表示必须退出, 未证明完成的工作仍归 RHI/宿主收拢.
+    /// 若 slot.discardRecording 为真, 宿主已接管取消, 主循环须释放未提交列表并另建下一份录制.
     /// @note 准备值和图的 CPU 借用在返回前结束, 已发 GPU 引用由原物理包保活.
     [[nodiscard]] std::variant<FrameStatus, Core::BoundedText> RenderFrame(
         Platform::DeviceHost &host, Editor::EditorSession &editor, Renderer::View &view,

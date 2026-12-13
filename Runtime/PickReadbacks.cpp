@@ -8,10 +8,11 @@
 #include <Session/EditorSession.hpp>
 
 /// @file
-/// @brief 复制所属票据是 staging 复用的唯一依据. 失去观察者时放弃旧端点, 由实际 RHI 包继续保活.
+/// @brief 将单像素实体索引与本次拾取的映射表配对. 按复制票据轮询, 由编辑器复核选择是否仍有效.
 
 namespace Physara::Runtime
 {
+    // 只按未退休的复制计占用. 已撤销交付资格的失败前缀仍会占用端点.
     Editor::OperationPoolStatistics PickReadbacks::Statistics() const noexcept
     {
         const auto inFlight = std::ranges::count_if(m_Slots, [](const Slot &slot) { return slot.ticket != 0; });
@@ -46,16 +47,18 @@ namespace Physara::Runtime
         return &slot;
     }
 
+    // 在后继 Graphics 提交前结算本次复制. 只有业务接受时才把身份表留给轮询.
     void PickReadbacks::Submitted(Platform::DeviceHost &host, Editor::EditorSession &editor, Core::Diagnostics &log,
         Slot &slot, std::uint64_t ticket, bool accepted, Renderer::PickRequest request,
         std::vector<Scene::EntityHandle> lookup) noexcept
     {
         assert(slot.ticket == 0 && slot.staging && slot.event);
-        if (ticket != 0 && !host.HasFatalGraphicsError())
+        // 票据证明已提交, 不保证呈现后仍能借用设备. 表面丢失可以撤销借用而没有 RHI Fatal.
+        if (auto *device = host.GetDevice(); ticket && device && !host.HasFatalGraphicsError())
         {
             const auto errors = host.CaptureRhiErrors();
             // Event 捕获此刻队列最后一次提交. 失败前缀也要等它完成, 此时不移交身份表.
-            host.GetDevice()->SetEventQuery(slot.event, RHI::CommandQueue::Graphics);
+            device->SetEventQuery(slot.event, RHI::CommandQueue::Graphics);
             if (errors.IsClear())
             {
                 slot.ticket = ticket;
@@ -78,7 +81,7 @@ namespace Physara::Runtime
         static_cast<void>(log.Write(Core::Severity::Error, "Viewport pick copy has no accepted result"));
     }
 
-    // 逐槽观察原票据. 普通失败只撤销该请求, Fatal 后跳过其余槽, 由 Runtime 读取触发停止的正文.
+    // 后续轮只在宿主仍就绪时进入. 普通失败撤销对应请求, Fatal 后跳过其余槽, 由 Runtime 保留首错.
     void PickReadbacks::Poll(Platform::DeviceHost &host, Editor::EditorSession &editor, const Renderer::View &view,
         Core::Diagnostics &log) noexcept
     {

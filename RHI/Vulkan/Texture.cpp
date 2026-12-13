@@ -54,6 +54,7 @@ namespace Physara::RHI::Vulkan
         }
     }
 
+    // 包装保活设备, 原生图像仍归宿主. 按实际图像下标复用包装, 让已接受的布局跨槽延续.
     Result<TextureHandle> BorrowWindowImage(Device &owner, const CreatedDevice &created,
         std::span<const VkImage> images, std::uint32_t index, VkExtent2D extent)
     {
@@ -247,6 +248,8 @@ namespace Physara::RHI::Vulkan
                 return nullptr;
             }
             // 仅登记已成功创建的句柄. 分配或绑定中途失败时先销毁图像, 再释放已取得的分配.
+            // 计数点是原生图像创建成功. 显存绑定另有失败出口, 借入的窗口包装不经过这里.
+            ++counts.textureStorages;
             result->image = image;
             if (!result->storage.Bind(image))
             {

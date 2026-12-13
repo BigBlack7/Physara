@@ -26,6 +26,7 @@
 
 #include "../Common/Transfer.hpp"
 #include "Bindings.hpp"
+#include "Window.hpp"
 
 namespace Physara::RHI::Vulkan
 {
@@ -40,14 +41,18 @@ namespace Physara::RHI::Vulkan
     {
         auto &tex = p.Owned(t);
         // 图尾和下次导入按公开状态逐位匹配. 资源角色与跨列表的永久约束只需要实际访问位.
+        // Present 只用于本次借入图像的状态交接. 永久声明会跨越取得边界, 因而不能授予窗口图像.
+        Require(!tex.window || !permanent, "window state cannot be permanent");
         const auto role = tex.AccessState(state);
         Require(state != State::Unknown && state != State::ResolveDest && state != State::ResolveSource &&
-                    ValidImageState(tex.desc, role),
+                    (ValidImageState(tex.desc, role) || (tex.window && role == State::Present)),
                 "unsupported texture state");
         auto &use = p.Track(tex);
         Require(Transfer::ExactRange(tex.desc, range), "texture tracking range");
         if (begin)
         {
+            // 图编译只能核对允许的状态集合. 交接时再与当前借入图像上一次接受的状态核对.
+            Require(!tex.window || state == WindowEntry(tex), "window entry disagrees with accepted state");
             p.tracker.BeginTrackingTextureState(&tex.state, range, state);
             return;
         }

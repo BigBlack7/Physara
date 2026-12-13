@@ -262,7 +262,8 @@ namespace Physara::RHI::Validation
     {
       public:
         friend class DeviceWrapper;
-        /// @brief 允许宿主互操作在不消费包装提交资格的情况下短借原生列表.
+        /// @brief 两个借用入口只核对本层归属和阶段. 不转移即时占用, 不消费提交资格.
+        friend CommandList *BorrowOpenCommandList(Device *device, CommandList *commands);
         friend CommandList *BorrowClosedCommandList(Device *device, CommandList *commands);
 
         CommandListWrapper(DeviceWrapper *device, CommandList *commandList, bool isImmediate, CommandQueue queueType);
@@ -371,6 +372,7 @@ namespace Physara::RHI::Validation
         void Close() override;
         void ClearState() override;
 
+        /// @brief 清除和传输先检查公开范围, 格式及用途. 原生存储方向和窗口图像的访问权由实际录制核对.
         void ClearTextureFloat(Texture *t, TextureSubresourceSet subresources, const Color &clearColor) override;
         void ClearDepthStencilTexture(Texture *t, TextureSubresourceSet subresources, bool clearDepth, float depth,
                                       bool clearStencil, uint8_t stencil) override;
@@ -413,6 +415,7 @@ namespace Physara::RHI::Validation
         void DrawIndexedIndirectCount(uint32_t paramOffsetBytes, uint32_t countOffsetBytes,
                                       uint32_t maxDrawCount) override;
 
+        /// @brief 核对计算管线与集合后再委托. Vulkan 准备新候选时撤销旧执行状态, 调度仍须核对当前常量.
         void SetComputeState(const ComputeState &state) override;
         void Dispatch(uint32_t groupsX, uint32_t groupsY = 1, uint32_t groupsZ = 1) override;
         void DispatchIndirect(uint32_t offsetBytes) override;
@@ -440,6 +443,7 @@ namespace Physara::RHI::Validation
 
         void ConvertCoopVecMatrices(CoopVec::ConvertMatrixLayoutDesc const *convertDescs, size_t numDescs) override;
 
+        /// @brief 查询起止都要求列表已打开且查询非空. 同包配对与结果交付由底层管理.
         void BeginTimerQuery(TimerQuery *query) override;
         /// @brief 校验已打开的 Graphics 列表及选层, 调用同一底层列表的即时 mip 扩展并传回其结果.
         [[nodiscard]] bool GenerateMipmaps(Texture *texture, TextureSubresourceSet range) override;
@@ -454,6 +458,7 @@ namespace Physara::RHI::Validation
         void SetEnableUavBarriersForTexture(Texture *texture, bool enableBarriers) override;
         void SetEnableUavBarriersForBuffer(Buffer *buffer, bool enableBarriers) override;
 
+        /// @brief 前态, 用途和永久状态先校验公共输入. 录制能否访问窗口及何时发布状态由底层判断.
         void BeginTrackingTextureState(Texture *texture, TextureSubresourceSet subresources,
                                        ResourceStates stateBits) override;
         void BeginTrackingBufferState(Buffer *buffer, ResourceStates stateBits) override;

@@ -81,6 +81,7 @@ namespace Physara::RHI::Vulkan
         });
     }
     // 先按当前对象核对附件和深度写权限, 再保存绘制所需的管线, 几何和动态区域.
+    // 此处保活 framebuffer. 真正进入动态渲染时再核对其中的窗口附件是否属于当前取得.
     void Commands::SetGraphicsState(const GraphicsState &state)
     {
         Record("SetGraphicsState", [&](Packet &p) {
@@ -307,8 +308,11 @@ namespace Physara::RHI::Vulkan
                 }
                 used.push_back(&item);
             }
+            // 按实际发出的集合绑定计数. 一个集合可以包含多种资源和多个动态偏移.
+            ++owner.counts.bindings;
             owner.vk.cmdBindDescriptorSets(cmd, point, pipeline.layout, set, 1, &bound.handle, count, offsets.data());
         }
+        ++owner.counts.bindings;
         owner.vk.cmdBindPipeline(cmd, point, pipeline.handle);
     }
 
@@ -341,6 +345,8 @@ namespace Physara::RHI::Vulkan
         // 即使绑定无需新依赖, 计算也必须在动态渲染域外进行.
         EndRendering();
         Bind(*active, compute.bindings, VK_PIPELINE_BIND_POINT_COMPUTE);
+        // 只有准备成功且确实要发出的调度计一次. 间接参数对应的工作组数留在设备端.
+        ++owner.counts.dispatches;
         if (indirect)
         {
             owner.vk.cmdDispatchIndirect(cmd, Owned(compute.indirectParams).buffer, x);

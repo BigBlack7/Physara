@@ -23,6 +23,8 @@ namespace Physara::Renderer
         bool texture = false;
         GraphUploadSource source{};
         std::size_t gizmoBytes = 0; ///< UI 顶点或索引写入中由视口手柄占用的字节, 包含在 bytes 内.
+        std::uint8_t texelBytes = 1; ///< 格式块字节数. 单纹素格式用于上传块内的起点对齐.
+        bool wordAligned = true; ///< 源地址与目标字节偏移均为四字节对齐.
     };
 
     /// @brief 一次纹理写的版本和终结 Pass. 局部更新的终结 Pass 可以是后续复制.
@@ -61,11 +63,29 @@ namespace Physara::Renderer
     /// @brief 借用该版本的物理纹理, 供同录制操作或对象身份比较. 跨帧所有者从出口取得持有.
     [[nodiscard]] RHI::Texture *FindTextureOutput(const GraphExecutionOutputList &outputs, TextureId id) noexcept;
 
-    /// @brief 与设备准入顺序一致的写入清单, 纹理写在所有 Buffer 写之前.
+    /// @brief 按存活 Pass 排序的写入清单. 顺序为纹理后接缓冲, 尺寸均为单笔有效字节数.
+    /// texels 与 textures 同下标, aligned 与 buffers 同下标. 试算删减写入时要一起更新对应条件.
     struct GraphUploadBudget
     {
         std::vector<std::size_t> textures = std::vector<std::size_t>(0);
         std::vector<std::size_t> buffers = std::vector<std::size_t>(0);
+        std::vector<std::uint8_t> texels, aligned;
+
+        /// @brief 追加一笔写入及其对齐条件. bytes 可扣除被省去的几何, 后端仍按这一笔的最终长度选择上传方式.
+        /// @note 分配失败时放弃整份临时清单, 不以部分写入继续准入.
+        void Append(const GraphUpload &write, std::size_t bytes)
+        {
+            if (write.texture)
+            {
+                textures.push_back(bytes);
+                texels.push_back(write.texelBytes);
+            }
+            else
+            {
+                buffers.push_back(bytes);
+                aligned.push_back(write.wordAligned ? 1u : 0u);
+            }
+        }
     };
     /// @brief 从实际计划筛选写入. 拒绝 Buffer 之后的纹理写, 避免准入次序与执行次序不同.
     /// @pre uploads 来自本图的上传声明, 每个写 Pass 恰有一个账单项.

@@ -285,7 +285,7 @@ namespace Physara::Runtime
         return {{"count", count}, {"medianMs", median}, {"p95Ms", values[(95 * count + 99) / 100 - 1]}};
     }
 
-    /// @brief 只拆解已知的原生版本格式. 原始字符始终保留供识别其他驱动.
+    /// @brief 保留所选设备的原始版本信息. 仅 GL 从已知版本串提取驱动号, Vulkan 沿用物理设备属性.
     static Json Device(const Platform::HostInfo &host)
     {
         auto version = host.version.View();
@@ -303,6 +303,12 @@ namespace Physara::Runtime
                 break;
             }
         }
+        if (host.backend == Platform::GraphicsBackend::Vulkan)
+        {
+            return {{"backend", "Vulkan"}, {"platform", "Win32 x64"}, {"vendor", host.vendor.View()},
+                    {"renderer", host.renderer.View()}, {"nativeVersion", version},
+                    {"driverVersionSource", "VkPhysicalDeviceProperties"}};
+        }
         return {{"backend", "OpenGL"}, {"platform", "Win32 x64"}, {"vendor", host.vendor.View()},
                 {"renderer", host.renderer.View()}, {"nativeVersion", version}, {"glslVersion", host.shadingLanguageVersion.View()},
                 {"coreProfile", host.coreProfile}, {"debugContext", host.debugContext}, {"doubleBuffered", host.doubleBuffered},
@@ -310,9 +316,15 @@ namespace Physara::Runtime
                 {"driverVersionSource", driver.is_null() ? "unavailable" : "GL_VERSION"}};
     }
 
-    /// @brief 窗口逻辑尺寸, framebuffer 像素及系统缩放各自取值, 不从任意两项推算第三项.
+    /// @brief 独立记录逻辑尺寸, 实际像素和缩放. FIFO 以模式名输出, 缺席的交换区间不能写成零.
     static Json Window(const BenchmarkWindow &value)
     {
+        if (value.fifo)
+        {
+            return {{"clientLogical", Extent(value.logical)}, {"framebufferPixels", Extent(value.pixels)},
+                    {"contentScale", {value.scale.x, value.scale.y}}, {"confirmedPresentMode", "FIFO"},
+                    {"confirmedSwapInterval", nullptr}};
+        }
         return {{"clientLogical", Extent(value.logical)}, {"framebufferPixels", Extent(value.pixels)},
                 {"contentScale", {value.scale.x, value.scale.y}}, {"confirmedSwapInterval", Nullable(value.swapInterval)}};
     }
@@ -322,7 +334,8 @@ namespace Physara::Runtime
         constexpr std::array phaseNames{"preparing", "warmup", "sampling", "settling", "complete"};
         constexpr std::array roundNames{"no_new_scene", "slot_busy", "suspended", "safe_ui", "cancelled",
                                        "upload_pending", "not_presented", "pending_quality", "rejected_work", "accepted"};
-        constexpr std::array waitNames{"pacing", "slot_busy", "suspended", "upload_pending"};
+        // 名称顺序与 HostWaitKind 一致. window_pending 记录事件等待, 各样本的 presentWaitMs 只计实际交换.
+        constexpr std::array waitNames{"pacing", "slot_busy", "suspended", "upload_pending", "window_pending"};
         static_assert(roundNames.size() == static_cast<std::size_t>(RoundResult::Count));
         static_assert(waitNames.size() == static_cast<std::size_t>(Editor::HostWaitKind::Count));
         const auto work = [](const AcceptedWork &value) -> Json

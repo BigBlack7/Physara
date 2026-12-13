@@ -176,6 +176,9 @@ namespace Physara::RHI::Vulkan
 
         ResourceDevice &owner;
         const uint64_t recording;
+        TextureHandle windowTarget; ///< 本包持有的实际图像. 保留引用不能延长取得的操作权限.
+        uint64_t acquisition{}; ///< 授权时复制的取得序号, 访问时与图像当前授权配对. 零表示离屏包.
+        bool windowCleared{}; ///< 本包已记录过窗口整图清除. 不表示已接受或已完成.
         uint64_t ticket{};
         VkCommandPool pool{};
         VkCommandBuffer prefix{}, cmd{};

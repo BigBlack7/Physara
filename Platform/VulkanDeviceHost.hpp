@@ -18,8 +18,8 @@ namespace Physara::Platform::Detail
     struct VulkanHostState;
 
     /// @brief 活动窗口的设备和交换链事实. imageCount 非零表示有完整的链, 仍可能暂停或等待旧代退休.
-    /// @note generation 只在发布整代时递增. submitted 包含宿主取消提交, completed 是已观察到的队列完成下界.
-    /// 这两个值跨交换链代延续, 都不能单独证明呈现引擎已释放引用.
+    /// @note generation 只在发布整代时递增. submitted 和 completed 属于窗口时间线, 包含宿主取消工作.
+    /// 数值跨代延续. 产品使用独立的 RHI 票据确认图的接受, 两条时间线均不能证明呈现退休.
     struct VulkanWindowInfo
     {
         WindowId identity;
@@ -52,7 +52,7 @@ namespace Physara::Platform::Detail
     {
         PresentationToken token{}; ///< 关联窗口, 槽, 交换链代和取得号.
         std::uint32_t imageIndex{}; ///< 本次实际尝试的原生图像下标.
-        std::uint64_t ticket{};
+        std::uint64_t ticket{}; ///< 编辑器路径为 RHI 票据, 独立清色为窗口提交号. 按 token 和 imageIndex 核对本次尝试.
         bool attempted{};
         VkResult result = VK_NOT_READY;
         double waitSeconds{};
@@ -77,6 +77,7 @@ namespace Physara::Platform::Detail
 
         /// @brief 使用无客户端 API 的窗口和 FIFO 呈现. GL 调试与交换区间参数不参与 Vulkan 协商.
         /// @pre 进程主线程调用, diagnostics 的寿命覆盖宿主.
+        /// @note 内部独立窗口可按需借图. 经产品工厂选择 Vulkan 时, 在第一次取得前即建立验证设备.
         /// @return 成功时独占窗口和设备, 暂停时可尚无交换链. 创建失败返回自持错误并回滚已取得的对象.
         [[nodiscard]] static CreateResult Create(const HostDesc &desc, Core::Diagnostics &diagnostics) noexcept;
         ~VulkanDeviceHost();
@@ -120,6 +121,7 @@ namespace Physara::Platform::Detail
         [[nodiscard]] bool IsStopped() const noexcept;
 
     private:
+        friend class Physara::Platform::DeviceHost;
         explicit VulkanDeviceHost(Core::Diagnostics &diagnostics);
         std::unique_ptr<VulkanHostState> m_State;
     };

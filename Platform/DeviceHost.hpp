@@ -46,11 +46,15 @@ namespace Physara::Platform
     namespace Detail
     {
         struct DeviceHostState;
+        class VulkanDeviceHost;
         struct DeviceHostFactory;
         struct GlfwAccess;
     }
 
-    /// @brief 创建一个窗口及 OpenGL context 的配置, 尺寸使用窗口逻辑单位.
+    /// @brief 创建后端在整个窗口寿命内固定, 省略时沿用 OpenGL.
+    enum class GraphicsBackend : std::uint8_t { OpenGL, Vulkan };
+
+    /// @brief 创建一个产品窗口的配置, 尺寸使用窗口逻辑单位.
     struct HostDesc
     {
         std::uint32_t clientWidthLogical = 1280;
@@ -61,6 +65,7 @@ namespace Physara::Platform
         bool vsync = true;
         bool debugContext = false;
         std::size_t presentationSlotCount = 1; ///< Runtime 传入其固定帧槽数, 须位于 [1, MaxPresentationSlots].
+        GraphicsBackend backend = GraphicsBackend::OpenGL;
     };
 
     enum class HostPlatform : std::uint8_t
@@ -77,14 +82,14 @@ namespace Physara::Platform
         SRGB
     };
 
-    /// @brief 创建成功时的自持环境快照, 可在宿主关闭后保留.
-    /// @note 当前窗口尺寸和缩放以 PollEvents 的 WindowState 为准, 此值不充当实时能力缓存.
+    /// @brief 自持的创建快照. backend 区分两套设备信息, GL 上下文和默认后缓冲字段只由 GL 填充.
+    /// @note 当前尺寸和缩放以 PollEvents 的 WindowState 为准, 呈现设置另查 GetWindowSettings.
     struct HostInfo
     {
-        // 创建时的自持环境快照, 不是当前窗口尺寸或实时 caps 的第二份权威状态.
-        // 当前逻辑尺寸/像素尺寸/缩放由 PollEvents 返回的 WindowState 表达.
+        // Vulkan 的 vendor, renderer 和 version 来自同一候选, 缓冲范围与对齐均按该设备的实际限制填写.
         WindowId identity;
         HostPlatform platform = HostPlatform::Unknown;
+        GraphicsBackend backend = GraphicsBackend::OpenGL;
         std::uint32_t glfwMajor = 0;
         std::uint32_t glfwMinor = 0;
         std::uint32_t glfwRevision = 0;
@@ -193,16 +198,15 @@ namespace Physara::Platform
         std::string title;
     };
 
-    /// @brief 指定窗口的交换区间意图. enabled 为 true 时请求 1, 否则请求 0.
+    /// @brief 对原窗口提出同步意图. GL 请求交换区间 1 或 0, Vulkan 只能满足开启同步的请求.
     struct SetWindowVSync
     {
         WindowId window;
         bool enabled;
     };
 
-    /// @brief 实时窗口设置, 标题与交换区间各自保存请求, 确认值和拒绝原因.
-    /// @note 运行期合法值可成为 requested, effective 仅在原生确认后更新.
-    /// 原生拒绝保留该字段上次确认值, 首次无法确认时为空.
+    /// @brief 分别记录标题和垂直同步的请求, 确认值及拒因. 更新一个字段不抹去另一个字段的结果.
+    /// @note requestedSwapInterval 表示用户意图. GL 读回 effectiveSwapInterval, Vulkan 用 fifo 表示已确认的模式.
     struct WindowSettings
     {
         WindowId window;
@@ -211,6 +215,7 @@ namespace Physara::Platform
         std::optional<Core::BoundedText> titleFailure;
         int requestedSwapInterval = 0;
         std::optional<int> effectiveSwapInterval;
+        bool fifo = false; ///< 仅在当前 Vulkan 交换链已确认 FIFO 时为真. 无链时为假, 不代表已关闭同步.
         std::optional<Core::BoundedText> swapIntervalFailure;
     };
 
@@ -230,7 +235,7 @@ namespace Physara::Platform
         std::uint64_t m_InitialCount = 0;
     };
 
-    /// @brief 独占进程 GLFW 生命周期, 拥有窗口, context, 输入与 raw/Validation Device.
+    /// @brief 独占进程 GLFW 生命周期, 拥有窗口, 原生环境, 输入与 raw/Validation Device.
     /// 按应用提供的索引保有窗口目标和完成观察, 每次只推进一个活动取得.
     /// @par 线程与寿命
     /// 首次 Create 从进程 main 线程调用; 活跃操作限创建线程且不可重入.
@@ -250,11 +255,10 @@ namespace Physara::Platform
         DeviceHost(DeviceHost &&) = delete;
         DeviceHost &operator=(DeviceHost &&) = delete;
 
-        /// @brief 收拢 RHI 后按逆序释放窗口/context/GLFW, owner 线程重复关闭成功.
+        /// @brief 收拢 RHI 后按依赖释放原生环境和 GLFW, owner 线程重复关闭成功.
         /// @pre 先停止并 join 资源使用者, 释放全部资源及额外 Device owner.
         /// @return 宿主先释放自有呈现句柄. ResourceInUse 保留设备和窗口, 释放外部引用后可重试.
-        /// RhiDrainPending 停止新工作并保留 context/owner, 须重试至停止后再析构.
-        /// 最终删除开始后即使带错也完成停止.
+        /// RhiDrainPending 时保留原生环境和 owner. 关闭也可能先交回错误而仍未停止, 应保留首错并重试至 IsStopped.
         /// @note 无硬实时保证; 错误线程析构或析构前未收拢 owner 是致命合同违例.
         [[nodiscard]] std::optional<HostError> Shutdown() noexcept;
         /// @brief 查询宿主是否就绪. 排空期间也会返回 false, 判断能否结束关闭应使用 IsStopped.
@@ -264,7 +268,7 @@ namespace Physara::Platform
         /// @brief 取得自持环境值, 拷贝可跨线程或关闭保留; 活跃 host 本身不并发访问.
         [[nodiscard]] HostInfo GetInfo() const noexcept;
         /// @brief 仅在 owner/Ready 状态借出 Validation Device, 其他情况返回空指针.
-        /// @note 不增加引用, 借用止于成功 Shutdown; 构造 owning handle 取得的额外引用须先释放.
+        /// @note 借用不增加引用计数. 后续操作失败可能使宿主退出就绪状态, 已有票据不能保证仍可借用设备.
         [[nodiscard]] RHI::Device *GetDevice() const noexcept;
         /// @brief 在就绪宿主的 owner 线程复制原生图形计数. 调度方可对同一设备的两次采样取差.
         /// @return 所属线程及就绪条件满足时返回当时的累计值, 其它情况返回全零.
@@ -298,40 +302,51 @@ namespace Physara::Platform
         [[nodiscard]] bool HasFatalGraphicsError() const noexcept;
 
         /// @brief 预检新 Graphics 包的纹理和缓冲写入. 尺寸为单次写入的紧密字节数, 0 表示省略.
-        /// @pre 宿主就绪且 owner 持有 current context. 无开放录制, chunkSize 取自拟使用的列表.
+        /// @pre 在宿主所属线程上调用, GL 路径持有当前 context. 无开放录制, chunkSize 取自拟使用的列表.
         /// 提供的序列与实际录制一致, 纹理写入后录制缓冲写入.
+        /// @param texels 每笔纹理写的纹素字节数. 非空时与 textureWrites 等长.
+        /// @param aligned 每笔缓冲写的源地址与目标偏移是否均按四字节对齐. 非空时与 bufferWrites 等长.
         /// @return Ready 表示物理录制包槽和上传余量均可用. Pending 可在释放占用并收集后重试.
-        /// @note 只读取容量. 准入后须在同一 owner 上先录制该包.
+        /// @note Vulkan 省略附加表时按单字节纹素和字对齐缓冲估算. 准入不预留空间, 调用方须按原序录制.
         [[nodiscard]] UploadAdmission CheckUploadCapacity(std::size_t chunkSize,
                                                            std::span<const std::size_t> textureWrites,
-                                                           std::span<const std::size_t> bufferWrites) const noexcept;
+                                                           std::span<const std::size_t> bufferWrites,
+                                                           std::span<const std::uint8_t> texels = {},
+                                                           std::span<const std::uint8_t> aligned = {}) const noexcept;
 
         /// @brief 一次取得返回拥有型帧, 正常暂不可用状态或宿主错误.
         using PresentationAcquire = std::variant<PresentationFrame, PresentationStatus, HostError>;
         /// @brief 按索引取得最近发布的窗口像素目标, 返回帧时可复用该槽的帧内存储.
         /// @pre 宿主就绪, 由 owner 线程调用. 可用的取得经 Present 或 CancelPresentation 结束.
         /// @note 返回的 entryState 属于本目标代; 取得次数, CPU 帧号及交换结果都不代替该状态事实.
-        /// @return 槽未完成时为 Retry, 窗口暂停时为 Suspended. 返回错误时无新取得.
+        /// @return 槽忙为 Retry, 等待窗口为 WindowPending, 暂停为 Suspended. 借图出错由宿主收拢取得.
         [[nodiscard]] PresentationAcquire BeginPresentation(std::size_t slotIndex) noexcept;
-        /// @brief 关联本次取得和闭合 Graphics 列表. 颜色有效且尺寸仍匹配时发出末端复制.
+        /// @brief 在 Open 后, 图接管前交付本次窗口访问. GL 沿已有离屏目标路径录制.
+        /// @pre Vulkan 要求活动凭据与同一验证设备的即时 Graphics 列表. 授权后不能将该录制交给普通 Execute.
+        /// @return 拒绝不消费本次取得. 成功后使用同一物理录制准备提交, 或由宿主取消.
+        [[nodiscard]] std::optional<HostError> AuthorizePresentation(PresentationToken token,
+                                                                    RHI::CommandList &commands) noexcept;
+        /// @brief 返回已观察的 Vulkan 渲染完成前缀. 不轮询, 不证明呈现退休. GL 或无法借用设备时返回零.
+        [[nodiscard]] std::uint64_t CompletedGraphics() const noexcept;
+        /// @brief 关联本次取得和闭合 Graphics 列表. 仅 GL 在此发出末端复制.
         /// @param frameSucceeded 表示本次录制已完整初始化颜色, 并且录制与 Close 区间均成功.
         /// 有效颜色已按取得值的 finalState 交回. 失败前缀的目标在完成后换代, 不作为有效颜色读取.
         /// 调用者须保证可再用的其它持久导入状态可靠; 无法证明时沿设备关闭收拢.
         /// @pre commands 来自此宿主的验证设备. 准备成功后由 SubmitPresentation 消费同一次录制.
-        /// @return 空值表示可进入提交, 失败帧或尺寸过期时提交仅保护已发前缀.
+        /// @return 空值表示可进入提交. GL 保护已发前缀, Vulkan 可以丢弃未提交包并接管取消.
         /// RequestRejected 保留当前取得. 末端原生失败进入宿主关闭收拢.
         [[nodiscard]] std::optional<HostError> PrepareSubmission(PresentationToken token, RHI::CommandList &commands,
                                                                 bool frameSucceeded) noexcept;
-        /// @brief 委托验证设备提交已关联的列表, 将接受票据绑定到槽的 Event 观察.
-        /// @return 设备接受的票据与颜色资格. 即使后续 Event 设置失败, 非零票据仍会返回.
-        /// @param error 写入本次操作错误. 为空时继续调用 Present 消费取得.
+        /// @brief 委托验证设备提交已关联的列表. Vulkan 可能改走未提交取消, 此时返回 cancelled.
+        /// @return 票据与颜色资格. GL 观察登记失败仍返回保护票据, Vulkan 异常接受由宿主独立保活.
+        /// @param error 写入本次操作错误. 无错误且未取消时继续调用 Present 消费取得.
         [[nodiscard]] PresentationSubmission SubmitPresentation(PresentationToken token,
                                                                 std::optional<HostError> &error) noexcept;
-        /// @brief 结束本次已提交取得, 颜色和窗口仍有效时尝试一次交换.
-        /// @return 已接受票据始终关联该次提交. error 报告交换故障时仍可读实际尝试及等待区间.
+        /// @brief 消费已提交取得. GL 可跳过交换, Vulkan 已接受的有效图即使遇到尺寸变化也须处理呈现信号.
+        /// @return 实际调用后以 attempted, swapped 和原生结果区分已尝试和已成功. 出错不撤销此前接受的票据.
         [[nodiscard]] PresentationResult Present(PresentationToken token, std::optional<HostError> &error) noexcept;
-        /// @brief 退还尚未关联列表的取得, 供准备阶段取消.
-        /// @note 若已经发出命令, 调用者须在原列表上完成提交或沿设备退出合同收拢前缀.
+        /// @brief 归还未提交取得. GL 仅允许在关联前取消, 已发前缀须提交或随设备收拢.
+        /// @note Vulkan 取消时撤销录制授权. 调用者仍须释放未交给队列的列表, 不能将其重新提交.
         [[nodiscard]] std::optional<HostError> CancelPresentation(PresentationToken token) noexcept;
 
         /// @brief 消费原生事件并发布一批有序输入; 接受的 poll 开始即结束上批 events 借用.
@@ -343,22 +358,25 @@ namespace Physara::Platform
         /// @return 成功为空; 失败的 HostError 通过 requestIndex 定位首个失败项.
         [[nodiscard]] std::optional<HostError> ApplyDeferredRequests(std::span<const HostRequest> requests) noexcept;
 
-        /// @brief 在就绪 owner 线程借用实时设置, 内容随下次设置应用更新.
+        /// @brief 在就绪 owner 线程借用实时设置. 应用请求或重建交换链都可能更新结果.
         /// @return 其它线程或宿主已停止接收操作时为空.
-        /// @note 借用仅在当前宿主寿命内使用. 跨请求保留的内容应先拷贝.
+        /// @note 仅在当前宿主寿命内有效. 若要跨请求或跨取得保留观察值, 先复制所需字段.
         [[nodiscard]] const WindowSettings *GetWindowSettings() const noexcept;
 
         /// @brief 回调与录制之外分别应用窗口设置, 只在原生确认后更新有效值.
         /// @pre 由宿主 owner 线程在本轮 CPU 请求边界调用, 目标身份来自活动窗口.
         /// @return RequestRejected 表示字段拒绝, 宿主仍可用. 其它失败沿宿主合同处理.
         [[nodiscard]] std::optional<HostError> ApplyWindowTitle(const SetWindowTitle &request) noexcept;
-        /// @brief 在同一请求边界更新当前 WGL drawable 的交换区间, 以原生读回作为确认.
+        /// @brief 按当前宿主确认垂直同步请求. WGL 回读区间, Vulkan 只支持 FIFO.
         /// @see ApplyWindowTitle
         [[nodiscard]] std::optional<HostError> ApplyWindowVSync(SetWindowVSync request) noexcept;
 
     private:
         explicit DeviceHost(std::unique_ptr<Detail::DeviceHostState> state) noexcept;
-        std::unique_ptr<Detail::DeviceHostState> m_State;
+        explicit DeviceHost(std::unique_ptr<Detail::VulkanDeviceHost> host) noexcept;
+        std::unique_ptr<Detail::DeviceHostState> m_OpenGL;
+        std::unique_ptr<Detail::VulkanDeviceHost> m_Vulkan;
+        Detail::DeviceHostState *const m_State; ///< 借用当前唯一宿主的稳定回调状态.
         friend struct Detail::DeviceHostFactory;
         friend struct Detail::GlfwAccess;
     };

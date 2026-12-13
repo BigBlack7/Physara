@@ -24,9 +24,9 @@
 #include "CommandListInterop.hpp"
 
 /// @file
-/// @brief 列表调用协议, 状态/绑定输入检查与一次底层委托, 包装 claim 不表示原生命令成功.
-/// GL 的 Draw 和 Dispatch 由底层物理包确认当前执行状态. 闭合列表可供宿主短借.
-/// Vulkan 的录制资格和实际接受分别由物理包与队列确认. 包装保留公开调用顺序和参数快照.
+/// @brief 维护公开列表的调用顺序与参数快照. 即时占用只限制同时打开的列表数, 不确认原生命令成功.
+/// GL 的执行状态由实际录制检查. Vulkan 还要核对底层打开和关闭结果, 由队列决定最终接受.
+/// 宿主按阶段短借同一列表, 普通图命令和整批提交仍经过本层校验.
 
 #include "Common/Misc.hpp"
 #include "Common/Transfer.hpp"
@@ -67,7 +67,19 @@ namespace Physara::RHI::Validation
                              &desc.debugName, location);
     }
 
-    // 与 Execute 共享 Closed 前置. 原生复制借用底层列表, 正式提交仍沿验证设备入口.
+    // 只借出本层持有的即时列表. 不修改包装状态, 原生设备和物理录制身份由窗口后端继续核对.
+    CommandList *BorrowOpenCommandList(Device *device, CommandList *commands)
+    {
+        auto *wrapper = dynamic_cast<CommandListWrapper *>(commands);
+        if (!wrapper || wrapper->m_Device.Get() != device || !wrapper->m_HasImmediateClaim ||
+            wrapper->m_QueueType != CommandQueue::Graphics || !wrapper->RequireOpenState())
+        {
+            return nullptr;
+        }
+        return wrapper->GetUnderlyingCommandList();
+    }
+
+    // GL 末端复制和 Vulkan 窗口提交前复核共用 Closed 检查. 两者仍由原包装执行正式提交.
     CommandList *BorrowClosedCommandList(Device *device, CommandList *commands)
     {
         auto *wrapper = dynamic_cast<CommandListWrapper *>(commands);
@@ -829,6 +841,7 @@ namespace Physara::RHI::Validation
         m_CommandList->WriteBuffer(b, data, dataSize, destOffsetBytes);
     }
 
+    // 传输填充以四字节重复写满缓冲, 即使底层用复制命令实现也要求公开的 UAV 用途.
     void CommandListWrapper::ClearBufferUInt(Buffer *b, uint32_t clearValue)
     {
         if (!RequireOpenState())
@@ -1994,6 +2007,7 @@ namespace Physara::RHI::Validation
         m_CommandList->SetResourceStatesForBindingSet(bindingSet);
     }
 
+    // 排序开关只改变已有资源的依赖策略. 各后端仍按当前录制检查资源归属和图权限.
     void CommandListWrapper::SetEnableUavBarriersForTexture(Texture *texture, bool enableBarriers)
     {
         if (!RequireOpenState())

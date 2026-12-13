@@ -17,19 +17,19 @@ cmake --build build --config Debug --parallel
 cmake --build build --config Release --parallel
 ```
 
-可在配置时用 `-DCMAKE_SYSTEM_VERSION=<版本>` 选择已安装的 SDK。构建产物进入指定的 binary 目录。运行需可用的 Windows 图形环境和 OpenGL 4.6 Core 驱动。各路径仍须满足设备的格式、绑定与输出资源限制。
+可在配置时用 `-DCMAKE_SYSTEM_VERSION=<版本>` 选择已安装的 SDK。构建产物进入指定的 binary 目录。运行需可用的 Windows 图形环境，默认后端要求 OpenGL 4.6 Core 驱动。各路径仍须满足设备的格式、绑定与输出资源限制。
 
 ### Vulkan 设备、资源、管线与原生窗口组件
 
 普通构建同时生成 `PhysaraRHIVulkan` 静态库。直接原生消费者链接该目标并包含 `Vulkan.hpp`，通过固定 [Vulkan C 头](../ThirdParty/README.md) 与动态分发访问设备，无需 Vulkan SDK、导入库或网络。单独构建通用 `PhysaraRHI` 不引入原生依赖。`PhysaraPlatform` 私有接入 GLFW 的动态加载入口与[原生 Vulkan 宿主](../Platform/VulkanDeviceHost.hpp)。直接使用该内部宿主的原生消费者需同时链接 `PhysaraPlatform` 与 `PhysaraRHIVulkan`。
 
-Vulkan 探查需要系统 loader 与可用的 Vulkan 1.3 驱动。原生窗口另需 Win32 surface、同族 Graphics/Compute/Present、交换链和可安全退休的呈现路径。当前实现选择 FIFO 和 R8G8B8A8_SRGB / SRGB_NONLINEAR，要求实例支持 VK_KHR_get_surface_capabilities2 及配套 surface_maintenance1，设备支持相应的 KHR 或 EXT swapchain_maintenance1 扩展与特性、呈现 fence 和未用图像释放入口。仅通过设备基础检查的候选仍可能无法创建该窗口。开发诊断可用 Khronos 验证层。系统运行时、驱动、SDK 和验证层均不从开发机复制进产品。缺加载入口、缺设备能力及窗口条件不符应按各自原因处理。详见 [RHI 能力边界](../RHI/README.md#vulkan-profile)。当前编辑器仍走 OpenGL，不提供 Vulkan 启动参数。
+Vulkan 探查需要系统 loader 与可用的 Vulkan 1.3 驱动。原生窗口另需 Win32 surface、同族 Graphics/Compute/Present、交换链和可安全退休的呈现路径。当前实现选择 FIFO 和 R8G8B8A8_SRGB / SRGB_NONLINEAR，要求实例支持 VK_KHR_get_surface_capabilities2 及配套 surface_maintenance1，设备支持相应的 KHR 或 EXT swapchain_maintenance1 扩展与特性、呈现 fence 和未用图像释放入口。仅通过设备基础检查的候选仍可能无法创建该窗口。开发诊断可用 Khronos 验证层。外部启用该层时，诊断可能与采样报告共用标准输出，自动读取前应分离层消息。系统运行时、驱动、SDK 和验证层均不从开发机复制进产品。缺加载入口、缺设备能力及窗口条件不符应按各自原因处理。详见 [RHI 能力边界](../RHI/README.md#vulkan-profile)。选择 Vulkan 时还要能为同一设备启用产品光栅状态需要的 depthClamp。设备选择或窗口准入失败时保留实际拒因，不会自动换到 OpenGL。
 
 资源消费者在 `CreateProfileDevice` 成功后，将原 Adapter、创建记录和长寿命诊断回调传给 `RHI::Vulkan::CreateResourceDevice`。每台逻辑设备仅装配一个资源设备，按需用 `Validation::CreateValidationLayer` 包装。离屏分配和映射无需窗口扩展。原生宿主负责串行调用和收拢最后引用，在全部资源、包装和回调借用结束后销毁设备。资源工厂不会接管实例、队列、设备或交换链。
 
 离屏 Shader、绑定和管线准备使用同一个 Device，无需 surface。使用现有默认光栅状态（关闭深度裁剪）时，规划和创建设备均须显式指定 `Requirements.depthClamp=true`。通过 CMake 目标 `PhysaraRHIVulkan` 链接固定 SPIR-V 校验与反射实现。直接模块输入只需要公共 ShaderDesc 和 canonical 字节，消费现有编译包时另链接 `PhysaraShader`。GL 的 GLSL 转换与驱动链接仍属于 OpenGL 后端。支持范围见[绑定与管线](../RHI/README.md#vulkan-pipelines)。管线创建成功只表明静态准备完成。
 
-离屏执行在装配线程使用默认 Graphics 命令列表，按 Open、录制、Close、ExecuteCommandLists 的顺序推进。调用方在接纳非零提交值前先核对本次错误和持续锁存的 Fatal。读回先录入复制，成功提交后立即设置 Event，后续 Poll 成功再映射并按实际行距读取。由设备 owner 定期执行 RunGarbageCollection。正常退出先停止新录制，确认最后已接受的提交完成并解除所有持有，再销毁原生设备。发生设备丢失时不得等待失败编号，按[失效收拢协议](../RHI/README.md#vulkan-commands)处理。窗口宿主另行负责交换链与呈现退休。以上是 RHI 开发入口，产品仍以 OpenGL 启动。
+离屏执行在装配线程使用默认 Graphics 命令列表，按 Open、录制、Close、ExecuteCommandLists 的顺序推进。调用方在接纳非零提交值前先核对本次错误和持续锁存的 Fatal。读回先录入复制，成功提交后立即设置 Event，后续 Poll 成功再映射并按实际行距读取。由设备 owner 定期执行 RunGarbageCollection。正常退出先停止新录制，确认最后已接受的提交完成并解除所有持有，再销毁原生设备。发生设备丢失时不得等待失败编号，按[失效收拢协议](../RHI/README.md#vulkan-commands)处理。窗口宿主另行负责交换链与呈现退休。产品使用同一编辑器与图执行路径。Vulkan 在第一次取得前装配资源设备和公共校验层，每次合成和呈现使用当前取得的图像。
 
 <a id="run-options"></a>
 ## 运行
@@ -38,6 +38,7 @@ Vulkan 探查需要系统 loader 与可用的 Vulkan 1.3 驱动。原生窗口�
 ./build/bin/Debug/Physara.exe
 ./build/bin/Debug/Physara.exe --help
 ./build/bin/Debug/Physara.exe --hidden --poll-limit=3
+./build/bin/Debug/Physara.exe --backend=vulkan --hidden --poll-limit=6
 ```
 
 Release 入口是 `build/bin/Release/Physara.exe`。可见与隐藏模式使用同一真实宿主、RHI 和编辑器。开发构建的资源根是当前 exe 所在目录，请按[资产登记](../Assets/README.md#forward-参考场景)放入所需素材，或使用已含参考输入的[安装副本](#runtime-install)。
@@ -45,14 +46,15 @@ Release 入口是 `build/bin/Release/Physara.exe`。可见与隐藏模式使用�
 | 选项 | 含义 |
 |---|---|
 | `--help` | 显示用法后退出, 无需创建 Diagnostics 或初始化原生库。其余参数仍须通过语法检查 |
-| `--hidden` | 创建隐藏窗口 |
+| `--backend=opengl` / `--backend=vulkan` | 只选择一次，区分大小写。省略时使用 OpenGL，无需可用的 Vulkan 运行时 |
+| `--hidden` | 创建隐藏窗口，仍需真实窗口和呈现能力 |
 | `--screen-timing` | 启动时开启屏幕效果、TAA、DoF 和 Bloom 的 GPU 分项采集，记录写入标准输出。也可在 `View > Frame Statistics` 通过 `Capture screen GPU timings to stdout` 启停。 |
 | `--width=N` / `--height=N` | 十进制无符号 32 位逻辑尺寸, 默认 1280×720。零值或超过原生 int 范围由宿主配置校验拒绝 |
 | `--poll-limit=N` | 成功消费指定次数的 poll 后退出。N 为正的无符号 64 位整数 |
 | `--shader-source-root=<checkout>` | 从指定工作区的绝对路径显式启用产品 Shader 的开发热重载 |
 | `--benchmark-scene=Assets/Scenes/<name>.scene.json` | 从程序资源根打开指定场景，进入固定输入采样 |
 | `--benchmark-warmup=N` / `--benchmark-samples=N` | 合格预热帧数与采样帧数，均为 1 至 10,000 的十进制整数 |
-| `--benchmark-vsync=0` / `--benchmark-vsync=1` | 请求并核对宿主的实际交换区间 |
+| `--benchmark-vsync=0` / `--benchmark-vsync=1` | OpenGL 核对实际交换区间。Vulkan 仅支持同步请求 1，按实际 FIFO 确认，报告的 WGL 区间为空 |
 
 选项不可重复。未知选项、位置参数、符号、空值、尾随字符、溢出和零 poll limit 属于参数错误.
 

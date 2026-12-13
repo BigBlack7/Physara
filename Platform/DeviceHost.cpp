@@ -1,8 +1,8 @@
 #include "DeviceHost.hpp"
 
 /// @file
-/// @brief 装配产品的 OpenGL 宿主, 将实时设置和索引呈现交给相应原生阶段.
-/// 两条窗口路径共用参数预检, 错误归并和输入发布. 只有产品工厂交付可借用的验证设备.
+/// @brief 在产品入口选择 OpenGL 或 Vulkan 宿主. 窗口身份, 输入和错误由同一份稳定状态承载.
+/// GL 在此分阶段创建, Vulkan 由内部宿主装配. 取得和提交按创建时的后端分派.
 
 #include <algorithm>
 #include <array>
@@ -15,10 +15,12 @@
 #include <utility>
 
 #include <OpenGL.hpp>
+#include <Vulkan/Window.hpp>
 
 #include "DeviceHostInternal.hpp"
 #include "GlfwAccess.hpp"
 #include "HostOperation.hpp"
+#include "VulkanHostInternal.hpp"
 
 namespace Physara::Platform
 {
@@ -60,7 +62,7 @@ namespace Physara::Platform
         return std::nullopt;
     }
 
-    // 依次取得 GLFW, 窗口/context, 入口/环境, RHI 和输入, 首错后停止进入后继阶段.
+    /// @brief 依次建立 GL 窗口, 当前上下文, 设备与输入. 失败时工厂按已取得的所有权回滚.
     static std::optional<HostError> StartNativeHost(Detail::DeviceHostState &state, const HostDesc &desc)
     {
         // 固定进入顺序与统一回滚是一项完整算法, 保留在一起便于核对每个已取得阶段.
@@ -102,7 +104,7 @@ namespace Physara::Platform
         return error;
     }
 
-    // Ready 日志与环境条目都携带同一窗口代, 便于区分关闭后重建的宿主.
+    /// @brief 输出 GL 环境和窗口代. Vulkan 在自身装配完成后单独报告设备及队列族.
     static void ReportReady(Physara::Core::Diagnostics &diagnostics, const HostInfo &info) noexcept
     {
         Physara::Core::BoundedText message("DeviceHost.Ready");
@@ -237,17 +239,17 @@ namespace Physara::Platform::Detail
         }
         catch (const std::bad_alloc &)
         {
-            return fail(MakeError(host ? host->m_State.get() : nullptr, HostErrorReason::OutOfMemory,
+            return fail(MakeError(host ? host->m_State : nullptr, HostErrorReason::OutOfMemory,
                                   host ? host->m_State->stage : HostStage::Reservation, "Host allocation failed"));
         }
         catch (const std::exception &error)
         {
-            return fail(MakeError(host ? host->m_State.get() : nullptr, HostErrorReason::InternalFailure,
+            return fail(MakeError(host ? host->m_State : nullptr, HostErrorReason::InternalFailure,
                                   host ? host->m_State->stage : HostStage::Reservation, error.what()));
         }
         catch (...)
         {
-            return fail(MakeError(host ? host->m_State.get() : nullptr, HostErrorReason::InternalFailure,
+            return fail(MakeError(host ? host->m_State : nullptr, HostErrorReason::InternalFailure,
                                   host ? host->m_State->stage : HostStage::Reservation,
                                   "Unknown host initialization failure"));
         }
@@ -309,7 +311,14 @@ namespace Physara::Platform
         return message;
     }
 
-    DeviceHost::DeviceHost(std::unique_ptr<Detail::DeviceHostState> state) noexcept : m_State(std::move(state))
+    // 两种构造都只移动唯一所有者. 回调和 GlfwAccess 继续借用创建时的同一地址.
+    DeviceHost::DeviceHost(std::unique_ptr<Detail::DeviceHostState> state) noexcept
+        : m_OpenGL(std::move(state)), m_State(m_OpenGL.get())
+    {
+    }
+
+    DeviceHost::DeviceHost(std::unique_ptr<Detail::VulkanDeviceHost> host) noexcept
+        : m_Vulkan(std::move(host)), m_State(&m_Vulkan->m_State->host)
     {
     }
 
@@ -332,19 +341,47 @@ namespace Physara::Platform
 
     DeviceHost::CreateResult DeviceHost::Create(const HostDesc &desc, Core::Diagnostics &diagnostics) noexcept
     {
-        return Detail::DeviceHostFactory::Create(desc, diagnostics);
+        // 在接触窗口系统前完成分派. 显式路径创建失败时保留原拒因, 不再尝试其它后端.
+        if (desc.backend == GraphicsBackend::OpenGL)
+        {
+            return Detail::DeviceHostFactory::Create(desc, diagnostics);
+        }
+        if (desc.backend != GraphicsBackend::Vulkan)
+        {
+            return Detail::MakeError(nullptr, HostErrorReason::InvalidConfiguration, HostStage::Validation,
+                                     "Unknown graphics backend");
+        }
+        auto result = Detail::VulkanDeviceHost::Create(desc, diagnostics);
+        if (auto *error = std::get_if<HostError>(&result))
+        {
+            return *error;
+        }
+        auto &owner = std::get<std::unique_ptr<Detail::VulkanDeviceHost>>(result);
+        try
+        {
+            return std::unique_ptr<DeviceHost>(new DeviceHost(std::move(owner)));
+        }
+        catch (const std::bad_alloc &)
+        {
+            return Detail::MakeError(&owner->m_State->host, HostErrorReason::OutOfMemory, HostStage::RhiCreation,
+                                     "Vulkan host allocation failed");
+        }
     }
 
     std::optional<HostError> DeviceHost::Shutdown() noexcept
     {
+        if (m_Vulkan)
+        {
+            return m_Vulkan->Shutdown();
+        }
         if (m_State->ownerThread != std::this_thread::get_id())
         {
-            return Detail::MakeError(m_State.get(), HostErrorReason::WrongThread, HostStage::Shutdown,
+            return Detail::MakeError(m_State, HostErrorReason::WrongThread, HostStage::Shutdown,
                                      "Shutdown requires the host owner thread");
         }
         if (m_State->operationActive)
         {
-            return Detail::MakeError(m_State.get(), HostErrorReason::ReentrantCall, HostStage::Shutdown,
+            return Detail::MakeError(m_State, HostErrorReason::ReentrantCall, HostStage::Shutdown,
                                      "Shutdown is not reentrant");
         }
         OperationScope scope(*m_State, HostStage::Shutdown);
@@ -396,17 +433,74 @@ namespace Physara::Platform
 
     RHI::FormatSupport DeviceHost::QueryCubeFormatSupport(RHI::Format format, std::uint32_t &maxEdge) const noexcept
     {
+        if (m_Vulkan)
+        {
+            maxEdge = 0;
+            if (!GetDevice())
+            {
+                return RHI::FormatSupport::None;
+            }
+            const auto &adapter = m_Vulkan->m_State->adapter;
+            // 环境贴图按完整六面和线性采样查询. 原生尺寸还须受 cube 专用边长限制.
+            auto result = RHI::Vulkan::InspectImage(adapter, {format, VK_IMAGE_USAGE_SAMPLED_BIT |
+                VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1, 1,
+                RHI::TextureDimension::TextureCube, 6, 1, 1, false, true});
+            if (const auto *image = std::get_if<VkImageFormatProperties>(&result))
+            {
+                maxEdge = (std::min)({image->maxExtent.width, image->maxExtent.height,
+                                      adapter.properties.limits.maxImageDimensionCube});
+                return GetDevice()->QueryFormatSupport(format);
+            }
+            return RHI::FormatSupport::None;
+        }
         return RHI::OpenGL::QueryCubeFormatSupport(GetDevice() ? m_State->rawDevice.Get() : nullptr, format, maxEdge);
     }
 
     bool DeviceHost::SupportsDirectCompute() const noexcept
     {
+        if (m_Vulkan)
+        {
+            return GetDevice() != nullptr; // 同一已启用队列族已验证 Graphics 和 Compute.
+        }
         return RHI::OpenGL::SupportsDirectCompute(GetDevice() ? m_State->rawDevice.Get() : nullptr);
     }
 
     RHI::FormatSupport DeviceHost::QueryStorageImageFormatSupport(RHI::Format format,
         RHI::TextureDimension dimension, std::uint32_t &maxLayers) const noexcept
     {
+        if (m_Vulkan)
+        {
+            maxLayers = 0;
+            auto *device = GetDevice();
+            if (!device || (dimension != RHI::TextureDimension::Texture2D &&
+                            dimension != RHI::TextureDimension::Texture2DArray))
+            {
+                return RHI::FormatSupport::None;
+            }
+            const auto &adapter = m_Vulkan->m_State->adapter;
+            // 当前消费方同时要求采样与存储. 原子操作能力单独探查, 普通存储不依赖该附加位.
+            RHI::Vulkan::ImageUse request{format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
+                VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1, 1, dimension, 1};
+            auto result = RHI::Vulkan::InspectImage(adapter, request);
+            if (const auto *image = std::get_if<VkImageFormatProperties>(&result))
+            {
+                // 驱动接受该用途仍不足以创建后端 UAV. 与实际纹理创建共用设备公布的存储格式集合.
+                auto support = device->QueryFormatSupport(format);
+                if (!(support & (RHI::FormatSupport::ShaderUavLoad | RHI::FormatSupport::ShaderUavStore)))
+                {
+                    return RHI::FormatSupport::None;
+                }
+                maxLayers = dimension == RHI::TextureDimension::Texture2D ? 1u :
+                    (std::min)(image->maxArrayLayers, adapter.properties.limits.maxImageArrayLayers);
+                request.atomic = true;
+                if (std::holds_alternative<VkImageFormatProperties>(RHI::Vulkan::InspectImage(adapter, request)))
+                {
+                    support = support | RHI::FormatSupport::ShaderAtomic;
+                }
+                return support;
+            }
+            return RHI::FormatSupport::None;
+        }
         return RHI::OpenGL::QueryStorageImageFormatSupport(GetDevice() ? m_State->rawDevice.Get() : nullptr,
                                                           format, dimension, maxLayers);
     }
@@ -415,6 +509,27 @@ namespace Physara::Platform
                                            std::uint32_t &maxLayers) const noexcept
     {
         // GetDevice 检查线程和就绪状态. 格式表由同一宿主的原生根持有, 帧准备只取回两个数值.
+        if (m_Vulkan)
+        {
+            maxEdge = maxLayers = 0;
+            if (!GetDevice())
+            {
+                return false;
+            }
+            const auto &adapter = m_Vulkan->m_State->adapter;
+            auto result = RHI::Vulkan::InspectImage(adapter, {format, VK_IMAGE_USAGE_SAMPLED_BIT |
+                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                VK_IMAGE_USAGE_TRANSFER_DST_BIT, 1, 1, RHI::TextureDimension::Texture2DArray, 1});
+            if (const auto *image = std::get_if<VkImageFormatProperties>(&result))
+            {
+                const auto &limits = adapter.properties.limits;
+                maxEdge = (std::min)({image->maxExtent.width, image->maxExtent.height, limits.maxImageDimension2D,
+                                      limits.maxFramebufferWidth, limits.maxFramebufferHeight});
+                maxLayers = (std::min)(image->maxArrayLayers, limits.maxImageArrayLayers);
+                return true;
+            }
+            return false;
+        }
         return RHI::OpenGL::QueryDepthArrayLimits(GetDevice() ? m_State->rawDevice.Get() : nullptr,
                                                  format, maxEdge, maxLayers);
     }
@@ -460,9 +575,33 @@ namespace Physara::Platform
         return m_State->rhiMessages.FatalSeen().load(std::memory_order_relaxed);
     }
 
-    // 呈现包装层统一执行宿主操作检查. Suspended 和 Retry 沿值结果返回, 域错误走宿主诊断.
+    // 两条路径都返回通用目标和单次凭据. 只有指定槽尚未退休时, Runtime 才应换槽再试.
     DeviceHost::PresentationAcquire DeviceHost::BeginPresentation(std::size_t slotIndex) noexcept
     {
+        if (m_Vulkan)
+        {
+            // 两个原生入口各自拥有操作保护, 不在外层重复进入. 借图中断由宿主保留取得.
+            auto acquired = m_Vulkan->BeginPresentation(slotIndex);
+            if (const auto *error = std::get_if<HostError>(&acquired))
+            {
+                return *error;
+            }
+            if (const auto *status = std::get_if<PresentationStatus>(&acquired))
+            {
+                return *status == PresentationStatus::Retry && m_Vulkan->m_State->windowPending
+                    ? PresentationStatus::WindowPending : *status;
+            }
+            const auto &frame = std::get<Detail::VulkanFrame>(acquired);
+            auto target = m_Vulkan->BorrowTarget(frame.token);
+            if (const auto *error = std::get_if<HostError>(&target))
+            {
+                return *error;
+            }
+            // Vulkan 的附件由图按实际使用物化. 这里交出本图像的入口和本代像素范围, 不缓存跨帧 framebuffer.
+            auto &image = std::get<Detail::VulkanTarget>(target).texture;
+            return PresentationFrame{{image, {}, frame.extentPixels, RHI::Vulkan::WindowEntry(*image),
+                                       RHI::ResourceStates::Present}, frame.token};
+        }
         PresentationAcquire result = PresentationStatus::Retry;
         auto error = RunHostOperation(*m_State, HostStage::Presentation, [&]() -> std::optional<HostError>
         {
@@ -476,14 +615,33 @@ namespace Physara::Platform
         return error ? PresentationAcquire{*error} : std::move(result);
     }
 
+    std::uint64_t DeviceHost::CompletedGraphics() const noexcept
+    {
+        return m_Vulkan && GetDevice() ? RHI::Vulkan::CompletedGraphics(*m_State->rawDevice) : 0;
+    }
+
+    std::optional<HostError> DeviceHost::AuthorizePresentation(PresentationToken token,
+                                                              RHI::CommandList &commands) noexcept
+    {
+        if (!m_Vulkan)
+        {
+            return {};
+        }
+        return RunHostOperation(*m_State, HostStage::Presentation,
+                                [&] { return Detail::AuthorizeEditor(*m_Vulkan->m_State, token, commands); });
+    }
+
     std::optional<HostError> DeviceHost::PrepareSubmission(PresentationToken token, RHI::CommandList &commands,
                                                          bool frameSucceeded) noexcept
     {
         return RunHostOperation(*m_State, HostStage::Presentation,
-                                [&] { return Detail::PrepareSubmission(*m_State, token, commands, frameSucceeded); });
+                                [&] {
+            return m_Vulkan ? Detail::PrepareEditorSubmission(*m_Vulkan->m_State, token, commands, frameSucceeded)
+                            : Detail::PrepareSubmission(*m_State, token, commands, frameSucceeded);
+        });
     }
 
-    // 错误经统一操作边界报告. 返回值独立保存 Execute 已接受的票据, 包括观察绑定失败时.
+    // 分开读取 error 与回执. GL 可能带回保护前缀的票据, Vulkan 在受理后报错时由宿主和队列保活.
     PresentationSubmission DeviceHost::SubmitPresentation(PresentationToken token,
                                                           std::optional<HostError> &error) noexcept
     {
@@ -491,6 +649,10 @@ namespace Physara::Platform
         error = RunHostOperation(*m_State, HostStage::Presentation, [&]() -> std::optional<HostError>
         {
             std::optional<HostError> failure;
+            if (m_Vulkan)
+            {
+                return Detail::SubmitEditor(*m_Vulkan->m_State, token, result);
+            }
             result = Detail::SubmitPresentation(*m_State, token, failure);
             return failure;
         });
@@ -499,7 +661,14 @@ namespace Physara::Platform
 
     PresentationResult DeviceHost::Present(PresentationToken token, std::optional<HostError> &error) noexcept
     {
-        // 交换错误经宿主边界锁存. 已接受的票据和实际交换区间仍通过 result 交付.
+        // 原生呈现可能已入队且返回过期. 保留实际结果和等待时间, 不改变先前的图形接受事实.
+        if (m_Vulkan)
+        {
+            const auto result = m_Vulkan->Present(token, error);
+            const bool success = result.result == VK_SUCCESS || result.result == VK_SUBOPTIMAL_KHR;
+            return {result.ticket, result.attempted && success, result.attempted, result.waitSeconds,
+                    result.attempted ? std::optional<std::int32_t>(result.result) : std::nullopt};
+        }
         PresentationResult result;
         error = RunHostOperation(*m_State, HostStage::Presentation, [&]() -> std::optional<HostError>
         {
@@ -512,6 +681,10 @@ namespace Physara::Platform
 
     std::optional<HostError> DeviceHost::CancelPresentation(PresentationToken token) noexcept
     {
+        if (m_Vulkan)
+        {
+            return m_Vulkan->CancelPresentation(token);
+        }
         return RunHostOperation(*m_State, HostStage::Presentation,
                                 [&] { return Detail::CancelPresentation(*m_State, token); });
     }
@@ -573,7 +746,7 @@ namespace Physara::Platform
         {
             if (request.window != m_State->info.identity)
             {
-                return Detail::MakeError(m_State.get(), HostErrorReason::RequestRejected, HostStage::RequestApplication,
+                return Detail::MakeError(m_State, HostErrorReason::RequestRejected, HostStage::RequestApplication,
                                          "Title request belongs to an expired window");
             }
             return Detail::ApplyWindowTitle(*m_State, request.title);
@@ -586,7 +759,7 @@ namespace Physara::Platform
         {
             if (request.window != m_State->info.identity)
             {
-                return Detail::MakeError(m_State.get(), HostErrorReason::RequestRejected, HostStage::RequestApplication,
+                return Detail::MakeError(m_State, HostErrorReason::RequestRejected, HostStage::RequestApplication,
                                          "VSync request belongs to an expired window");
             }
             return Detail::ApplyWindowVSync(*m_State, request.enabled);

@@ -49,7 +49,7 @@ namespace Physara::Editor::Detail
     /// @brief 取得状态属于本轮, 各类事件等待来自最近结束的对应轮次, 交换等待另按窗口票据标识.
     static void FormatHostStatistics(Lines &rows, const FrameStatistics &stats)
     {
-        constexpr const char *kinds[]{"Pacing", "FrameSlot busy", "Suspended", "Upload pending"};
+        constexpr const char *kinds[]{"Pacing", "FrameSlot busy", "Suspended", "Upload pending", "Window pending"};
         const auto &host = stats.host;
         rows.Print("Host round %llu / %s / %zu slots / %llu busy rounds", Count(host.sequence),
                    kinds[static_cast<std::size_t>(host.acquisition)], host.slotCapacity, Count(host.slotBusyRounds));
@@ -65,6 +65,11 @@ namespace Physara::Editor::Detail
         {
             rows.Print("PresentWait %.3f ms / window ticket %llu / %s", present->presentWaitSeconds * 1000,
                        Count(present->ticket), present->swapped ? "swapped" : "failed");
+            // 原生成功码也有值. 按同一次尝试显示返回码, 不用最近的场景票据解释安全 UI 的呈现.
+            if (present->nativeResult)
+            {
+                rows.Print("Vulkan present result %d", *present->nativeResult);
+            }
         }
     }
 
@@ -651,6 +656,7 @@ namespace Physara::Editor::Detail
         return {std::max(1.f, ImGui::GetContentRegionAvail().x), height - ImGui::GetStyle().ItemSpacing.y};
     }
 
+    // 只有可见列表才重建筛选索引. 返回值交给 Runtime 决定是否继续取得日志快照.
     bool DiagnosticsPanels::DrawLog(const WorkspaceState &state)
     {
         const auto &stats = *state.statistics;
@@ -723,6 +729,7 @@ namespace Physara::Editor::Detail
         return true;
     }
 
+    // 先核对可见范围, 再收集本轮需求. 历史曲线逐帧取值, 大段文本只在各自的刷新期限到达后重建.
     void DiagnosticsPanels::Draw(DiagnosticPanel panel, const WorkspaceState &state, WorkspaceFrame &frame)
     {
         const auto *draw = ImGui::GetWindowDrawList();

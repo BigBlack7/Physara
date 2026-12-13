@@ -1,34 +1,56 @@
 #include "DeviceHostInternal.hpp"
 
 /// @file
-/// @brief 在 GLFW context 与 RHI 互操作边界装配 raw/Validation 根, 捕获诊断并收拢工作.
-/// 上传准入直接读取 raw Device 的保留容量, 在宿主侧返回供帧调度使用的结果.
-/// 统计采样沿同一个原生根读取命令和绑定计数, 对外只交付值快照.
+/// @brief 将两个后端的原生计数和上传容量交给帧调度, 用同一诊断回调记录区间错误与永久 Fatal.
+/// 此处还负责 GL 上下文上的资源根装配和收尾. Vulkan 的原生根和队列由 VulkanDeviceHost 收拢.
 
 #include <limits>
 
 #include <OpenGL.hpp>
 #include <Validation.hpp>
+#include <Vulkan/Window.hpp>
 
 namespace Physara::Platform
 {
     RHI::GraphicsOperationCounts DeviceHost::ReadGraphicsCounts() const noexcept
     {
+        if (m_Vulkan && GetDevice())
+        {
+            return RHI::Vulkan::ReadGraphicsCounts(*m_State->rawDevice);
+        }
         return GetDevice() ? RHI::OpenGL::ReadGraphicsCounts(m_State->rawDevice.Get()) : RHI::GraphicsOperationCounts{};
     }
 
     RHI::GraphicsUploadStorage DeviceHost::ReadUploadStorage() const noexcept
     {
+        if (m_Vulkan && GetDevice())
+        {
+            return RHI::Vulkan::ReadUploadStorage(*m_State->rawDevice);
+        }
         return GetDevice() ? RHI::OpenGL::ReadUploadStorage(m_State->rawDevice.Get()) : RHI::GraphicsUploadStorage{};
     }
 
-    // 就绪宿主才可借用设备. 原生入口随后核对 current context 与录制状态.
+    // 预检只借用本轮的有序账单. GL 只用字节数, Vulkan 还按实际对齐判断直接写入与分块占用.
     UploadAdmission DeviceHost::CheckUploadCapacity(std::size_t chunkSize,
                                                      std::span<const std::size_t> textureWrites,
-                                                     std::span<const std::size_t> bufferWrites) const noexcept
+                                                     std::span<const std::size_t> bufferWrites,
+                                                     std::span<const std::uint8_t> texels,
+                                                     std::span<const std::uint8_t> aligned) const noexcept
     {
         if (GetDevice() == nullptr)
         {
+            return UploadAdmission::InvalidState;
+        }
+        if (m_Vulkan)
+        {
+            switch (RHI::Vulkan::CheckUploadCapacity(*m_State->rawDevice, chunkSize, textureWrites,
+                                                       bufferWrites, texels, aligned))
+            {
+            case RHI::Vulkan::UploadAdmission::Ready: return UploadAdmission::Ready;
+            case RHI::Vulkan::UploadAdmission::Pending: return UploadAdmission::Pending;
+            case RHI::Vulkan::UploadAdmission::ExceedsLimit: return UploadAdmission::ExceedsLimit;
+            case RHI::Vulkan::UploadAdmission::InvalidState: return UploadAdmission::InvalidState;
+            }
             return UploadAdmission::InvalidState;
         }
         switch (RHI::OpenGL::CheckUploadCapacity(m_State->rawDevice.Get(), chunkSize, textureWrites, bufferWrites))

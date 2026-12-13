@@ -38,6 +38,7 @@ namespace Physara::Runtime
         }
     }
 
+    // 分项记录保留原 View, Pass 与票据. 只有已取得有效秒数的终态才填写时长列.
     void ScreenTiming::WriteInterval(const Interval &interval, const char *state, std::optional<double> seconds)
     {
         const char *row = interval.group < Output::Taa ? "screen-pass" : "post-pass";
@@ -50,6 +51,7 @@ namespace Physara::Runtime
         std::fputc('\n', &m_Output);
     }
 
+    // 只借用本轮 Forward 输出到 Finish. 图的首次使用位置须还原为原声明中的 Pass 身份.
     void ScreenTiming::Prepare(const Renderer::ForwardGraph &scene, const Renderer::CompiledGraphPlan &plan) noexcept
     {
         m_Views = {};
@@ -82,6 +84,7 @@ namespace Physara::Runtime
         account(plan.buffers, &Work::bufferBytes);
     }
 
+    // 先核对所属 View 的 Pass, 再定位该路计时组. 未标记的工作不占分项查询槽.
     std::optional<ScreenTiming::Owner> ScreenTiming::FindOwner(Renderer::PassId pass) const noexcept
     {
         for (std::size_t i = 0; i < m_Views.size(); ++i)
@@ -104,6 +107,7 @@ namespace Physara::Runtime
         return std::nullopt;
     }
 
+    // 按实际进入的 Pass 累计工作量. 计时可选, 无空槽时只记跳采, 不等待旧区间.
     RHI::TimerQuery *ScreenTiming::Begin(Renderer::PassId pass, RHI::GraphRecording &recording)
     {
         const auto owner = FindOwner(pass);
@@ -163,6 +167,7 @@ namespace Physara::Runtime
             display.rect.extent.width, display.rect.extent.height);
     }
 
+    // 逐路配对图形接受回执. 有票据但未发布颜色的查询只做退休. 已确认弃包时传零以撤销预借.
     void ScreenTiming::Finish(std::uint64_t ticket, const std::array<const Renderer::RenderedScene *,
                               Renderer::ForwardViewCount> &accepted)
     {
@@ -208,6 +213,12 @@ namespace Physara::Runtime
         {
             if (slot.pass.IsValid() && !slot.ticket)
             {
+                if (!ticket)
+                {
+                    // 只归还本次预借的槽. 已有票据的旧区间仍归原帧, 实际查询的录制占用随弃包解除.
+                    slot.pass = {};
+                    continue;
+                }
                 ++m_Pending;
                 slot.ticket = ticket;
                 slot.accepted = accepted[slot.owner] != nullptr;
@@ -216,6 +227,7 @@ namespace Physara::Runtime
         m_Views = {};
     }
 
+    // 轮询已提交的区间, 就绪或失败时结束该次占用. 未发布颜色的区间也要收回查询资格.
     void ScreenTiming::Poll(Platform::DeviceHost &host)
     {
         if (!m_Pending)

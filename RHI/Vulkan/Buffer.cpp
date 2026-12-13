@@ -39,13 +39,18 @@ namespace Physara::RHI::Vulkan
     BufferImpl::~BufferImpl()
     {
         // 未配对的写入不能交接, 析构只收回意外遗留的映射.
-        const auto &owner = *storage.device;
+        auto &owner = *storage.device;
         if (access == HostAccess::Mapped)
         {
             owner.vk.unmapMemory(owner.device, storage.memory);
         }
         if (buffer)
         {
+            if (desc.isVolatile)
+            {
+                // 按实际版本步长归还整份容量, 与创建后登记的字节数配对. 绑定失败也由本析构处理.
+                owner.volatileBytes -= versionStride * desc.maxVersions;
+            }
             owner.vk.destroyBuffer(owner.device, buffer, nullptr);
         }
     }
@@ -65,6 +70,7 @@ namespace Physara::RHI::Vulkan
         return true;
     }
 
+    // 保留显式偏移和长度, 同时检查描述符绑定限制与结构化元素边界.
     Result<BufferRange> BufferImpl::ViewRange(ResourceType role, BufferRange range) const
     {
         // 结构化写比读多一项授权. 常量的普通和动态角色由创建描述区分.
@@ -222,7 +228,16 @@ namespace Physara::RHI::Vulkan
             }
             // 先由局部对象接管已创建的缓冲. 后续找不到类型或绑定失败均走同一析构顺序.
             result->buffer = buffer;
+            // 普通存储以原生缓冲创建为计数点. 专用主机缓冲中的上传块由录制单独核算.
+            if (desc.cpuAccess == CpuAccessMode::None)
+            {
+                ++counts.bufferStorages;
+            }
             result->versionStride = stride;
+            if (desc.isVolatile)
+            {
+                volatileBytes += stride * desc.maxVersions;
+            }
             if (!result->storage.Bind(buffer, desc.isVolatile ? CpuAccessMode::Write : desc.cpuAccess))
             {
                 return nullptr;

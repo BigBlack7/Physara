@@ -90,6 +90,7 @@ namespace Physara::RHI::Vulkan
                 out.imageLayout = !depth            ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
                                   : item.isReadOnly ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
                                                     : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+                // 合成继续使用先前定义的颜色. 即使首次绘制也需前置写入, 借入窗口还要求本次取得已整幅清除.
                 out.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
                 // 只读深度没有需要写回的结果. STORE 本身会在晚深度阶段产生写访问,
                 // 使同一只读范围的后继布局转换缺少写后写依赖.
@@ -282,6 +283,7 @@ namespace Physara::RHI::Vulkan
             }
             owner.vk.cmdBindIndexBuffer(cmd, b.buffer, idx.offset,
                                         width == 2 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+            ++owner.counts.bindings;
         }
         auto *input = static_cast<InputLayoutImpl *>(graphics.pipeline->GetDesc().inputLayout.Get());
         if (!input)
@@ -336,6 +338,7 @@ namespace Physara::RHI::Vulkan
                 }
             }
             owner.vk.cmdBindVertexBuffers(cmd, stream.binding, 1, &b.buffer, &it->offset);
+            ++owner.counts.bindings;
         }
         // 只传入两端已填充的区间. 同组所有属性须有共同编号, 组间独立, 例如实例 2 可使用顶点 3 到 5.
         const std::span<const GeometryElement> attributes(fields);
@@ -365,6 +368,8 @@ namespace Physara::RHI::Vulkan
         Geometry(indexed, direct);
         Bind(*active, graphics.bindings, VK_PIPELINE_BIND_POINT_GRAPHICS);
         Render();
+        // 每次原生 Draw 只计一次, 间接批次中的参数条数由 Renderer 独立记录.
+        ++owner.counts.draws;
         if (direct)
         {
             if (indexed)

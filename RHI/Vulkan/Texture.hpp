@@ -92,6 +92,7 @@ namespace Physara::RHI::Vulkan
         History history; ///< 最近一次已接受提交留下的物理访问, 不代表已完成.
         const VkImageUsageFlags usage;
         const bool window;
+        uint64_t acquisition{}; ///< 当前获权录制的取得序号. 撤权时清零, 与保留到下一次取得的 history 独立.
         VkImage image{};
 
     private:

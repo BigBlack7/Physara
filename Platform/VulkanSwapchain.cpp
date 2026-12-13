@@ -211,10 +211,13 @@ namespace Physara::Platform::Detail
             state.device.destroySwapchain(device, chain.handle, nullptr);
         }
         // 原地复位. 保留空表的容量供下一代使用, 避免在 noexcept 清理路径创建新的迭代器代理.
+        // 当前模式属于已建成的这一代. 请求和拒绝原因属于窗口, 跨重建保留.
+        state.host.windowSettings.fifo = false;
         chain.handle = {};
         chain.pool = {};
         chain.images.clear();
         chain.slots = {};
+        chain.presented = false;
         chain.rebuild = false;
         // 清空当前可用范围, 保留上次代号. 下次成功发布不能让旧凭据重新命中.
         state.info.imageCount = 0;
@@ -272,6 +275,8 @@ namespace Physara::Platform::Detail
         info.requestedImages = desc.minImageCount;
         info.imageCount = static_cast<std::uint32_t>(state.chain.images.size());
         info.mode = desc.presentMode;
+        // 只有整代创建成功才得到原生模式. 不从创建请求或窗口同步意图推算它.
+        state.host.windowSettings.fifo = info.mode == VK_PRESENT_MODE_FIFO_KHR;
         ++info.generation;
         return {};
     }

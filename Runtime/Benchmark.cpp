@@ -26,6 +26,7 @@ namespace Physara::Runtime
     {
     }
 
+    // 重试次数由主循环累计. 此处只保存最后一次关闭的结果, 不改写运行期首错.
     void Benchmark::ObserveShutdown(bool stopped, const std::optional<Platform::HostError> &error) noexcept
     {
         m_HostStopped = stopped;
@@ -152,9 +153,20 @@ namespace Physara::Runtime
         if (input.window.Renderable())
         {
             m_ObservedWindow = BenchmarkWindow{input.window.clientSizeLogical, input.window.framebufferSizePixels,
-                input.window.contentScale, settings ? settings->effectiveSwapInterval : std::nullopt};
+                input.window.contentScale, settings ? settings->effectiveSwapInterval : std::nullopt, settings && settings->fifo};
         }
-        if (!settings || settings->requestedSwapInterval != requested || settings->effectiveSwapInterval != requested)
+        // 按实际宿主核对同步请求. FIFO 只能满足开启同步的条件, 报告中不把它换算成交换区间.
+        const bool confirmed = settings && settings->requestedSwapInterval == requested &&
+            (settings->fifo ? m_Options.vsync : settings->effectiveSwapInterval == requested);
+        // 等待新交换链时没有可采样的窗口, 也没有已确认的同步模式. 明确拒绝仍按失败报告.
+        const bool rebuilding = m_Host && m_Host->backend == Platform::GraphicsBackend::Vulkan && settings &&
+            requested == 1 && settings->requestedSwapInterval == requested && !settings->fifo &&
+            !settings->swapIntervalFailure;
+        if (rebuilding)
+        {
+            m_ObservedWindow.reset();
+        }
+        else if (!confirmed)
         {
             Core::BoundedText reason("The host did not confirm the benchmark swap interval");
             if (settings && settings->swapIntervalFailure)
@@ -165,7 +177,7 @@ namespace Physara::Runtime
             Fail(reason);
             return;
         }
-        if (input.window.Renderable() && m_Window && m_ObservedWindow != m_Window)
+        if (input.window.Renderable() && !rebuilding && m_Window && m_ObservedWindow != m_Window)
         {
             Fail(Core::BoundedText("Benchmark window extent, DPI or swap interval changed"));
             return;
@@ -592,6 +604,7 @@ namespace Physara::Runtime
             if (waitKind == Editor::HostWaitKind::SlotBusy) { m_RoundResult = RoundResult::SlotBusy; }
             if (waitKind == Editor::HostWaitKind::Suspended) { m_RoundResult = RoundResult::Suspended; }
         }
+        // 轮次结果与事件等待分别记账. 等待窗口取得或重建时可没有新场景, 也不计三槽全忙.
         ++rounds.outcomes[static_cast<std::size_t>(m_RoundResult)];
         if (waitSeconds)
         {

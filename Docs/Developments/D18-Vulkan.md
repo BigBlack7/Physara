@@ -5,7 +5,7 @@
 <a id="dev-d18"></a>
 ## 在同一渲染器中接入 Vulkan
 
-**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02)、[D18-T03](#d18-t03) 已验收归档。[D18-T04](#d18-t04) 已验收归档。[D18-T05](#d18-t05) 已验收归档。[D18-T06](#d18-t06) 待启动。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
+**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02)、[D18-T03](#d18-t03) 已验收归档。[D18-T04](#d18-t04) 已验收归档。[D18-T05](#d18-t05) 已验收归档。[D18-T06](#d18-t06) 已验收归档。[D18-T07](#d18-t07) 待调度。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
 
 **范围**　复用 Scene、Shader、RenderGraph 与编辑器，保留 OpenGL 基线。依照[架构 7.8](../Architecture.md#vulkan)接入首个单 Graphics 队列的 Vulkan profile。按任务验证实际行为，未满足的硬件条件明确记录。可选高级特性归[迭代候选池](../Iteration/Backlog.md)，不作为本阶段前置或验收项。
 
@@ -93,11 +93,13 @@
 
 **职责位置：** RenderGraph、Runtime、Editor/ImGui、Platform。**前置：** [D18-T02](#d18-t02)、[D18-T03](#d18-t03)、[D18-T05](#d18-t05)。**架构依据：** [7.8](../Architecture.md#vulkan)、[frame-flow](../Architecture.md#frame-flow)、[10.2](../Architecture.md#imgui-renderer)、[10.3](../Architecture.md#present)。
 
-- [ ] 在[同一产品入口](../../openspec/specs/runtime-lifecycle/spec.md)明确后端选择、无参数默认行为、隐藏运行及设备不可用时的诊断。把 acquire 的 RHI 目标/状态导入相同 Graph，在提交边界接入 wait/signal，按宿主协议 present。
-- [ ] 复用同一 UI RHI renderer、稳定纹理 ID、资源池和完成驱动 FrameSlot，核对 clip/viewport/winding 与 sRGB。
-- [ ] 验证主图失败/UI fallback、未提交取消、窗口最小化、out-of-date 和在途重建，不新增第二套渲染主循环。
+- [x] 在[同一产品入口](../../openspec/specs/runtime-lifecycle/spec.md)明确后端选择、无参数默认行为、隐藏运行及设备不可用时的诊断。把 acquire 的 RHI 目标/状态导入相同 Graph，在提交边界接入 wait/signal，按宿主协议 present。
+- [x] 复用同一 UI RHI renderer、稳定纹理 ID、资源池和完成驱动 FrameSlot，核对 clip/viewport/winding 与 sRGB。
+- [x] 验证主图失败/UI fallback、未提交取消、窗口最小化、out-of-date 和在途重建，不新增第二套渲染主循环。
 
 **完成条件：** 唯一产品入口可选择 Vulkan 并启动完整编辑器，平台语义差异局限于指定边界。
+
+**状态**　2026-12-13 已验收归档。默认 OpenGL，显式 Vulkan 可沿同一编辑器整帧图绘制并呈现。已在 NVIDIA 窗口核对正常帧、安全 UI、取消、回收及换代。设备和表面丢失使用受控返回。跨后端一致性留 T07。[integrate-vulkan-editor-frame-presentation](../../openspec/changes/archive/2026-12-13-integrate-vulkan-editor-frame-presentation/proposal.md) · [设计](../../openspec/changes/archive/2026-12-13-integrate-vulkan-editor-frame-presentation/design.md) · [B2 签收](../../openspec/changes/archive/2026-12-13-integrate-vulkan-editor-frame-presentation/review-signed.md#b2) · [规格同步](../../openspec/changes/archive/2026-12-13-integrate-vulkan-editor-frame-presentation/tasks.md#spec-sync) · [验收与归档](../../openspec/changes/archive/2026-12-13-integrate-vulkan-editor-frame-presentation/tasks.md#archive-close)
 
 <a id="d18-t07"></a>
 ### D18-T07 · 核对 OpenGL 与 Vulkan 的渲染与能力一致性

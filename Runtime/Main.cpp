@@ -1,6 +1,6 @@
 /// @file
-/// @brief 唯一产品入口. 先验证启动参数, 再装配诊断, 宿主, CPU 资产及带空 Scene 的 Editor.
-/// 会话封存布局后应用领域编辑, 宿主在录制前处理窗口请求.
+/// @brief 唯一产品入口. 先验证全部参数, 再为选定后端装配诊断, 宿主和带空 Scene 的 Editor.
+/// 默认 OpenGL. 两个后端共用轮询, UI 封存与事务边界, 显式请求失败时按原后端报告.
 /// 设备级 Forward 缓存和有界帧槽分别保有驻留代及本帧 Draw, 同图组织场景, 显示转换与 UI.
 /// 继续的输入轮次在取得帧槽前发布 CPU 资产, 场景文件和有效模型实例. 退出按依赖顺序收拢作业.
 /// 显式采样复用此循环. 最后一笔合格交换后只轮询在途计时, 宿主关闭后才输出报告.
@@ -45,13 +45,14 @@ namespace Physara::Runtime
 {
     static constexpr std::string_view Usage =
         "Physara - native window and RHI editor runtime\n"
-        "Usage: Physara [--help] [--hidden] [--width=N] [--height=N] [--poll-limit=N]\n"
+        "Usage: Physara [--help] [--backend=opengl|vulkan] [--hidden] [--width=N] [--height=N] [--poll-limit=N]\n"
         "               [--shader-source-root=<checkout>] [--screen-timing]\n"
         "       Physara [--hidden] [--width=N] [--height=N] --benchmark-scene=Assets/Scenes/<name>.scene.json\n"
         "               --benchmark-warmup=N --benchmark-samples=N --benchmark-vsync=0|1\n"
         "Benchmark frame counts are 1..10000. Reports use UTF-8 JSON on stdout.\n"
         "Dimensions are unsigned 32-bit logical units. Poll limit is a positive unsigned 64-bit value.\n"
-        "Visible and hidden modes use the same editor session and require a real graphics context.\n"
+        "OpenGL is the default. Vulkan requires a compatible device and presentation surface.\n"
+        "Visible and hidden modes use the same editor session and selected graphics device.\n"
         "Renderable frames compose the editor through RHI and present the window color.\n";
 
     /// @brief 通过语法验证的启动配置. 源码根借用 argv 至装配完成, 窗口尺寸由宿主进一步检查.
@@ -130,6 +131,14 @@ namespace Physara::Runtime
             {
                 bit = 1;
                 options.help = true;
+            }
+            else if (argument.starts_with("--backend="))
+            {
+                bit = 1u << 11;
+                const auto backend = argument.substr(10);
+                valid = backend == "opengl" || backend == "vulkan";
+                options.host.backend = backend == "vulkan" ? Platform::GraphicsBackend::Vulkan :
+                                                              Platform::GraphicsBackend::OpenGL;
             }
             else if (argument == "--hidden")
             {
@@ -383,14 +392,14 @@ namespace Physara::Runtime
                 {
                     return 0;
                 }
-                // 末端复制和交换会重查 GLFW 的关闭标记. 清除它才能继续呈现提示, 本批输入快照仍是原值.
+                // 未保存的文档还要显示关闭提示. 撤销当前原生关闭标记, 保留本批输入快照中的原始意图.
                 const Platform::HostRequest clearClose = Platform::SetCloseRequested{false};
                 if (const auto error = host.ApplyDeferredRequests(std::span(&clearClose, 1)))
                 {
                     return RuntimeFailure(benchmark, Platform::DescribeHostError(*error));
                 }
             }
-            // 此时持有宿主 context 且还未打开录制. 上一提交的计时若已可读, 本轮布局即可显示.
+            // 此时设备仍可借用且尚未打开新录制. 上一提交的计时若已可读, 本轮布局即可显示.
             static_cast<void>(host.BeginFrameGraphicsDiagnostics());
             statistics.Poll(host);
             if (benchmark)
@@ -409,6 +418,13 @@ namespace Physara::Runtime
             {
                 return 0;
             }
+            // 挂起时宿主仍需非阻塞回收已提交和已取消的窗口槽. 取得也可能重建交换链, 随后再核对模式.
+            auto acquired = AcquireFrame(host, nextSlot);
+            if (const auto *error = std::get_if<Platform::HostError>(&acquired))
+            {
+                return RuntimeFailure(benchmark, Platform::DescribeHostError(*error));
+            }
+            const auto *presentation = std::get_if<Platform::PresentationFrame>(&acquired);
             if (benchmark)
             {
                 // AdvanceSceneDocument 可以整体替换 Scene. 在发布后重取借用, 使摘要与活动文档配对.
@@ -422,14 +438,12 @@ namespace Physara::Runtime
                 }
                 if (benchmark->Failure())
                 {
+                    if (presentation)
+                    {
+                        static_cast<void>(host.CancelPresentation(presentation->token));
+                    }
                     return RuntimeFailure(benchmark, *benchmark->Failure());
                 }
-            }
-            auto acquired = input.window.Renderable() ? AcquireFrame(host, nextSlot) :
-                            Platform::DeviceHost::PresentationAcquire{Platform::PresentationStatus::Suspended};
-            if (const auto *error = std::get_if<Platform::HostError>(&acquired))
-            {
-                return RuntimeFailure(benchmark, Platform::DescribeHostError(*error));
             }
             const auto *status = std::get_if<Platform::PresentationStatus>(&acquired);
             const bool slotBusy = status && *status == Platform::PresentationStatus::Retry;
@@ -438,10 +452,12 @@ namespace Physara::Runtime
                 static_cast<void>(diagnostics.Write(Core::Severity::Info, "FrameSlot backpressure: all 3 slots pending"));
             }
             wasSlotBusy = slotBusy;
-            const auto *presentation = std::get_if<Platform::PresentationFrame>(&acquired);
             using Editor::HostWaitKind;
+            // 无目标时区分整窗等待, 三槽繁忙与挂起. 取得后的上传背压另在 RenderFrame 返回时登记.
             auto waitKind = presentation ? HostWaitKind::Pacing :
-                slotBusy ? HostWaitKind::SlotBusy : HostWaitKind::Suspended;
+                slotBusy ? HostWaitKind::SlotBusy :
+                status && *status == Platform::PresentationStatus::WindowPending ? HostWaitKind::WindowPending :
+                                                                                   HostWaitKind::Suspended;
             statistics.BeginIteration(input.sequence, waitKind);
             std::optional<FrameStatus> frameResult;
             statistics.PublishReadbacks(picks.Statistics(), screenshots.Statistics());
@@ -578,6 +594,18 @@ namespace Physara::Runtime
                     return RuntimeFailure(benchmark, *error);
                 }
                 // SafeUi 和 Cancelled 都已处理本次取得. 保持同一事件/退休节奏, 不把已处理帧错误当成退出失败.
+                if (slot.discardRecording)
+                {
+                    // 取消只归还窗口取得. 先销毁旧验证列表和未提交包, 再为下一帧申请新的即时列表.
+                    commands.Reset();
+                    commands = device.CreateCommandList();
+                    slot.diagnosticUploadBytes = 0;
+                    slot.bindings.Reset();
+                    if (!commands || host.HasFatalGraphicsError())
+                    {
+                        return RuntimeFailure(benchmark, Core::BoundedText("Cannot replace discarded recording"));
+                    }
+                }
                 frameResult = std::get<FrameStatus>(rendered);
                 const bool uploadPending = frameResult == FrameStatus::UploadPending;
                 if (uploadPending)
@@ -608,10 +636,9 @@ namespace Physara::Runtime
                 view.Defer(slotBusy && frame.viewport ? Renderer::ViewSettingReason::SlotPending :
                                                          Renderer::ViewSettingReason::LayoutPending);
             }
-            // 帧快照持有的 framebuffer 在原生回收前释放, 以便及时排空被替换目标的删除记录.
+            // 先释放本轮取得快照持有的纹理和可选 framebuffer. 在途原生访问仍由提交包和宿主各自保护.
             acquired = Platform::PresentationStatus::Suspended;
-            // Event 证明槽可复用. 帧临时引用释放后, 在 owner context 零超时收集并排空原生删除队列.
-            // 窗口暂停, 槽忙和上传背压都推进回收. 完成观察或删除失败后交显式关闭收拢.
+            // 无法绘制时也轮询 RHI 完成. 完成观察或删除失败后停止分配, 由显式关闭继续收拢.
             if (host.HasFatalGraphicsError())
             {
                 return RuntimeFailure(benchmark,
@@ -625,7 +652,19 @@ namespace Physara::Runtime
                 return RuntimeFailure(benchmark,
                     host.FirstGraphicsError().value_or(Core::BoundedText("Window Graphics retirement failed")));
             }
-            // 包退休后它持有的 FBO 和纹理已可释放, 此时按空闲上限整理池并发布新的占用值.
+            // Vulkan 按已观察的渲染前缀解除短期引用, 不依赖重新取得旧代. 呈现同步对象仍由宿主保管.
+            // GL 继续由同槽取得时的 Event 查询确认复用, 此处没有可用的完成前缀.
+            const auto completed = host.CompletedGraphics();
+            for (auto &slot : slots)
+            {
+                if (slot.lastSubmission && slot.lastSubmission <= completed)
+                {
+                    slot.bindings.Reset();
+                    slot.arena.Reset();
+                    slot.diagnosticUploadBytes = 0;
+                    slot.lastSubmission = 0;
+                }
+            }
             graphPool.Collect();
             statistics.PublishPool(graphPool.Statistics());
             if (benchmark && (benchmark->Failure() || benchmark->ReadyToSettle()))
@@ -816,10 +855,15 @@ int wmain(int argc, wchar_t **argv)
         return Runtime::FinishRun(benchmark, Runtime::RuntimeFailure(benchmark, error->context.description));
     }
     auto diagnostics = std::move(std::get<std::unique_ptr<Core::Diagnostics>>(diagnosticsResult));
+    static_cast<void>(diagnostics->Write(Core::Severity::Info,
+        options.host.backend == Platform::GraphicsBackend::Vulkan ? "Selected backend: Vulkan" :
+                                                                   "Selected backend: OpenGL"));
     auto creation = Platform::DeviceHost::Create(options.host, *diagnostics);
     if (const auto *error = std::get_if<Platform::HostError>(&creation))
     {
-        return Runtime::FinishRun(benchmark, Runtime::RuntimeFailure(benchmark, Platform::DescribeHostError(*error)));
+        Core::BoundedText reason(options.host.backend == Platform::GraphicsBackend::Vulkan ? "Vulkan: " : "OpenGL: ");
+        reason.Append(Platform::DescribeHostError(*error).View());
+        return Runtime::FinishRun(benchmark, Runtime::RuntimeFailure(benchmark, reason));
     }
     auto host = std::move(std::get<std::unique_ptr<Platform::DeviceHost>>(creation));
     // Editor, View 和逻辑列表在宿主关闭前释放. 已发 GPU 工作由原物理包保留到设备收拢.
@@ -854,20 +898,24 @@ int wmain(int argc, wchar_t **argv)
     {
         exitCode = Runtime::RuntimeFailure(benchmark, Core::BoundedText("Unknown runtime failure"));
     }
-    // 排空未完成时保留 owner 和 context. 先记首次 Pending, 再单独交付重试后的最终关闭回执.
+    // 关闭可能需要多次收拢. 在 IsStopped 前保留宿主与诊断, 防止原生环境先于仍被引用的对象销毁.
     auto shutdown = host->Shutdown();
-    if (shutdown && shutdown->reason == Platform::HostErrorReason::RhiDrainPending)
+    if (shutdown && !host->IsStopped())
     {
-        exitCode = Runtime::RuntimeFailure(benchmark, Platform::DescribeHostError(*shutdown));
         do
         {
+            if (options.host.backend != Platform::GraphicsBackend::Vulkan ||
+                shutdown->reason != Platform::HostErrorReason::RhiDrainPending || shutdown->cleanupError)
+            {
+                exitCode = Runtime::RuntimeFailure(benchmark, Platform::DescribeHostError(*shutdown));
+            }
             if (benchmark)
             {
                 benchmark->CountShutdownRetry();
             }
             shutdown = host->Shutdown();
         }
-        while (shutdown && shutdown->reason == Platform::HostErrorReason::RhiDrainPending);
+        while (shutdown && !host->IsStopped());
     }
     if (shutdown)
     {

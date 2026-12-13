@@ -34,6 +34,7 @@
 namespace Physara::RHI::Vulkan
 {
     struct Packet;
+    struct WindowSubmission;
 
     /// @brief 宿主与 RHI 共用相同的队列 owner. 只有 owner 可以提交和推进完成前缀.
     struct Queue
@@ -43,14 +44,16 @@ namespace Physara::RHI::Vulkan
         /// @brief 提前保留全部在途槽并建立初值为零的私有时间线. 创建失败时不交付资源设备.
         Issue Initialize();
         bool OnThread() const noexcept;
-        /// @brief 非阻塞收割. true 表示本次观察未失败, 可回收范围以 completed 为准.
-        bool Collect();
-        /// @brief 只等已接受目标, 超时保留原批次. 失效后的收拢另走 Drain.
-        bool Wait(uint64_t target);
-        /// @brief 停机时由 owner 调用. 正常只等已接受前缀, 失效另行收拢. 返回 false 时保留清理责任.
-        bool Drain();
+        /// @brief 非阻塞观察队列. true 表示本次观察未失败, 可回收范围以 completed 为准.
+        /// @param failure 关闭时接收终止错误, 普通轮询只经设备回调报告.
+        bool Collect(Issue *failure = nullptr);
+        /// @brief 只等已接受的目标. 超时保留原批次, 等待或后续查询的终止错误经 failure 交回.
+        bool Wait(uint64_t target, Issue *failure = nullptr);
+        /// @brief 停机时由 owner 收拢已接受的工作. 失效后只确认可销毁性. 返回 false 时仍须保留队列.
+        bool Drain(Issue *failure = nullptr);
         /// @brief 非空批先整体预检并按提交顺序准备入口, 再一次委托原生队列.
         /// @return 成功时所有列表共享非零票据. 原生提交已尝试后不重放, 异常交由设备入口报告.
+        /// @note 存在 window 时只允许匹配 windowRecording 的单包. 普通批次一律拒绝带窗口目标的录制.
         uint64_t Submit(CommandList *const *lists, size_t count);
 
         static constexpr size_t MaxPackets = 128;
@@ -58,6 +61,8 @@ namespace Physara::RHI::Vulkan
         VkQueue native;
         const std::thread::id thread;
         VkSemaphore timeline{};
+        WindowSubmission *window{}; ///< 仅在匹配提交调用栈内有效, 预检失败也须归还.
+        uint64_t windowRecording{}; ///< 对应授权包的物理编号. 与 window 在同一作用域撤销.
         // recording 在准备物理包时分配. accepted 和 completed 只统计本队列的真实接受和完成前缀.
         uint64_t recording{}, accepted{}, completed{};
         // 创建和认领串行进行. 最后一个 CPU 引用可能在其它线程解除, 因此退还额度使用原子操作.

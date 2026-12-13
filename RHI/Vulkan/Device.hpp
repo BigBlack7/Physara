@@ -31,6 +31,7 @@
 
 #include "../Vulkan.hpp"
 #include "../GraphicsShaderBindings.hpp"
+#include "../GraphicsStatistics.hpp"
 
 namespace Physara::RHI::Vulkan
 {
@@ -143,6 +144,9 @@ namespace Physara::RHI::Vulkan
         const VkDevice device;
         const DeviceRequest enabled; ///< 本次实际启用项, 物理支持项另见 adapter.
         const ResourceDispatch vk;
+        GraphicsOperationCounts counts{}; ///< 所属线程累计实际录制和创建调用, 包括提交前录入的首用屏障.
+        uint64_t uploadHighWater{}; ///< 同时占用的上传块总容量峰值, 单位为字节.
+        std::atomic_uint64_t volatileBytes{}; ///< 存活的 volatile 物理版本总字节, 允许在最后释放线程扣减.
         std::atomic_uint32_t allocations{};
         std::atomic_uint32_t samplers{};
 

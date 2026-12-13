@@ -107,6 +107,15 @@ namespace Physara::RHI::Vulkan
         add(State::UnorderedAccess, shaders, access, storage != StorageAccess::Read);
         add(State::Common, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
             VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, true);
+        // 呈现是外部消费. 图尾在此交回布局, 窗口等待由整批提交承担.
+        // Present 不产生着色器读权限. 保留交回的布局, 后继取得由提交等待与首用前缀衔接.
+        if (image && image->window && state == State::Present)
+        {
+            out.stages = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            out.layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+            out.reads = state;
+            return out;
+        }
         Require(out.stages != 0, "unsupported resource state");
         if (!out.writes)
         {
@@ -201,6 +210,7 @@ namespace Physara::RHI::Vulkan
             info.pBufferMemoryBarriers = &buffer;
         }
         work.owner.vk.cmdPipelineBarrier2(cmd, &info);
+        ++work.owner.counts.barriers;
     }
     // 按两个端点切开已有区间. 每段的第一道依赖留到提交, 后续访问之间的依赖放在当前命令之前.
     void Packet::AccessRange(Usage &use, uint64_t start, uint64_t size, Access access)
@@ -240,6 +250,7 @@ namespace Physara::RHI::Vulkan
     }
 
     /// @brief 按真实提交顺序将首用与前序尾部衔接. 所有分配和冲突检查都在提交之前.
+    /// @note 窗口的历史按实际图像保存. 首次转换可丢弃旧内容, 换槽再次取得时仍须接续已接受的布局.
     void Packet::Prefix(Transitions &batch)
     {
         // 上次准备可能因批内后项失败而中止. 重试时前序列表或已接受历史都可能改变, 须重算入口.
@@ -312,11 +323,12 @@ namespace Physara::RHI::Vulkan
                 "invalid buffer owner or host access");
         return *impl;
     }
-    // 通用离屏录制没有取得和呈现信号, 不允许直接消费宿主借入的交换链图像.
+    // 持有包装本身不能获得窗口访问权. 同一图像再次取得时序号已经不同.
     TextureImpl &Packet::Owned(Texture *t)
     {
         auto *impl = dynamic_cast<TextureImpl *>(t);
-        Require(impl && impl->storage.device.Get() == &owner && !impl->window,
+        Require(impl && impl->storage.device.Get() == &owner &&
+                    (!impl->window || (windowTarget.Get() == impl && acquisition && impl->acquisition == acquisition)),
                 "invalid texture owner or acquired image");
         return *impl;
     }
@@ -335,6 +347,11 @@ namespace Physara::RHI::Vulkan
     // 纹理引用覆盖历史中借用的原生身份, 同包多个子资源共享一个登记项.
     Usage &Packet::Track(TextureImpl &t)
     {
+        // 登记附件访问或状态请求时也要核对授权. 即使本包已登记过该纹理, 宿主也可能已经撤权.
+        if (t.window)
+        {
+            Owned(&t);
+        }
         auto &item = uses[&t];
         item.texture = &t;
         item.hold = &t;
@@ -439,6 +456,9 @@ namespace Physara::RHI::Vulkan
             {
                 Commit();
             }
+            // 内部布局切换不读取颜色. 实际复制源和动态渲染 LOAD 必须看到本次取得的完整清除.
+            Require(!t.window || windowCleared || state == State::CopyDest,
+                    "window image read before full clear");
             Authorize(t, range, state, storage);
         }
         auto &use = Track(t);

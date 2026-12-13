@@ -20,6 +20,7 @@
  * DEALINGS IN THE SOFTWARE.
  */
 #include "CommandList.hpp"
+#include "Window.hpp"
 
 /// @file
 /// @brief 普通更新使用命令自带字节或录制独占上传块, volatile 写入直接选择物理版本.
@@ -67,20 +68,111 @@ namespace Physara::RHI::Vulkan
         CheckNative(status, "vkFlushMappedMemoryRanges(upload)");
     }
 
+    // 在录制及未完成提交间共享的物理上传预算.
+    static constexpr uint64_t UploadLimit = 256ull << 20;
+
+    /// @brief 单次紧密写入的块内偏移, 下一游标及新分配字节数. allocation 为零时沿用当前块.
+    struct UploadSlice
+    {
+        uint64_t offset, next, allocation;
+    };
+
+    /// @brief 预检和录制共用的放置规则. 对齐后余量不足时另起一块, 原块尾部不再用于后继写入.
+    /// @pre texel 非零. 调用方已按设备预算限制写入长度.
+    static UploadSlice PlaceUpload(uint64_t cursor, uint64_t capacity, uint64_t chunkSize, uint64_t bytes,
+                                   size_t texel) noexcept
+    {
+        const auto alignment = std::lcm<size_t, size_t>(16, texel);
+        auto offset = (cursor + alignment - 1) / alignment * alignment;
+        const bool allocate = offset > capacity || bytes > capacity - offset;
+        if (allocate)
+        {
+            offset = 0;
+        }
+        return {offset, (offset + bytes + 15u) & ~uint64_t(15), allocate ? (std::max)(bytes, chunkSize) : 0};
+    }
+
+    /// @brief 源地址和目标偏移都按字对齐, 且长度为四的倍数并在 64 KiB 内时可使用内联更新.
+    static bool DirectUpdate(size_t bytes, bool aligned) noexcept
+    {
+        return aligned && bytes <= 65536 && !(bytes % 4);
+    }
+
+    // 从新包的空游标试排, 先判断该包独占设备时是否可行, 再考虑其它包尚未释放的额度.
+    UploadAdmission CheckUploadCapacity(Device &device, size_t chunkSize, std::span<const size_t> textures,
+        std::span<const size_t> buffers, std::span<const uint8_t> texels, std::span<const uint8_t> aligned) noexcept
+    {
+        auto &owner = static_cast<ResourceDevice &>(device);
+        const auto &q = *owner.queue;
+        if (!q.OnThread() || !owner.Ready() || q.immediate || (!texels.empty() && texels.size() != textures.size()) ||
+            (!aligned.empty() && aligned.size() != buffers.size()))
+        {
+            return UploadAdmission::InvalidState;
+        }
+        uint64_t capacity = 0, cursor = 0, needed = 0;
+        const auto admit = [&](size_t bytes, size_t unit)
+        {
+            if (!bytes)
+            {
+                return true;
+            }
+            if (bytes > UploadLimit || !unit)
+            {
+                return false;
+            }
+            const auto slice = PlaceUpload(cursor, capacity, chunkSize, bytes, unit);
+            if (slice.allocation > UploadLimit - needed || slice.allocation > owner.adapter.maxBufferSize ||
+                slice.allocation > owner.adapter.maxAllocationSize)
+            {
+                return false;
+            }
+            // 计入整块容量和换块损耗. 同一块后续写入只前移游标, 不再为该块计费.
+            needed += slice.allocation;
+            capacity = slice.allocation ? slice.allocation : capacity;
+            cursor = slice.next;
+            return true;
+        };
+        for (size_t i = 0; i < textures.size(); ++i)
+        {
+            if (!admit(textures[i], texels.empty() ? 1 : texels[i]))
+            {
+                return UploadAdmission::ExceedsLimit;
+            }
+        }
+        for (size_t i = 0; i < buffers.size(); ++i)
+        {
+            if (!DirectUpdate(buffers[i], aligned.empty() || aligned[i]) && !admit(buffers[i], 1))
+            {
+                return UploadAdmission::ExceedsLimit;
+            }
+        }
+        return q.packets >= Queue::MaxPackets || q.uploadBytes > UploadLimit - needed ?
+            UploadAdmission::Pending : UploadAdmission::Ready;
+    }
+
+    // 包退休即释放上传块, 设备不保留空闲块. available 为零, 新包还能分配的额度由 limit 与占用决定.
+    GraphicsUploadStorage ReadUploadStorage(Device &device) noexcept
+    {
+        auto &owner = static_cast<ResourceDevice &>(device);
+        return {owner.queue->uploadBytes.load(), 0, owner.uploadHighWater, UploadLimit, owner.volatileBytes.load()};
+    }
+
+    GraphicsOperationCounts ReadGraphicsCounts(Device &device) noexcept
+    {
+        return static_cast<ResourceDevice &>(device).counts;
+    }
+
     // 先验证源的最后一次有效读取和紧排后的总量. 上传块只在同一物理包内追加使用.
     Packet::Slice Packet::Upload(const void *data, size_t stride, size_t row, size_t rows, size_t texel)
     {
-        constexpr uint64_t budget = 256ull << 20;
+        constexpr uint64_t budget = UploadLimit;
         Require(data && row && stride >= row && rows && rows <= budget / row && (rows - 1) <= (SIZE_MAX - row) / stride,
                 "invalid upload pitch or size");
         const uint64_t bytes = row * rows;
-        // 同一块可混放多种格式. 先把游标补到 16 和纹素字节数的公倍数, 再判断余量能否容纳本次数据.
-        const auto alignment = std::lcm<size_t, size_t>(16, texel);
-        cursor = (cursor + alignment - 1) / alignment * alignment;
-        if (!chunk || cursor > chunk->desc.byteSize || bytes > chunk->desc.byteSize - cursor)
+        const auto slice = PlaceUpload(cursor, chunk ? chunk->desc.byteSize : 0, chunkSize, bytes, texel);
+        if (slice.allocation)
         {
-            // 大请求可独占更大的块. 总额不足时先收割已完成的包, 不等待仍在途的上传.
-            const auto size = (std::max)(bytes, chunkSize);
+            const auto size = slice.allocation;
             auto &used = owner.queue->uploadBytes;
             Require(size <= budget, "upload exceeds device budget");
             if (used > budget - size)
@@ -95,13 +187,14 @@ namespace Physara::RHI::Vulkan
             // 即使后续换块, 先前命令借用的缓冲也要随本包保留.
             holds.emplace_back(buf.Get());
             chunk = static_cast<BufferImpl *>(buf.Get());
-            cursor = 0;
+            ++owner.counts.uploadChunksAllocated;
             used += size;
+            owner.uploadHighWater = (std::max)(owner.uploadHighWater, used.load());
             uploadCharge += size;
         }
-        auto offset = cursor;
+        const auto offset = slice.offset;
         WriteMemory(*chunk, offset, data, stride, row, rows);
-        cursor = (offset + bytes + 15u) & ~uint64_t(15);
+        cursor = slice.next;
         return {chunk->buffer, offset};
     }
 
@@ -155,12 +248,14 @@ namespace Physara::RHI::Vulkan
                 Require(!start, "volatile write offset");
                 p.Authorize(b, {0, bytes}, State::CopyDest, StorageAccess::None);
                 p.WriteVersion(b, data, bytes);
+                ++owner->counts.uploads;
+                owner->counts.uploadBytes += bytes;
                 return;
             }
             p.Use(b, {start, bytes}, State::CopyDest);
             p.EndRendering();
             // 原生内联条件全部满足时直接记录源字节. 其余更新用精确长度复制, 避免覆盖相邻数据.
-            if (bytes <= 65536 && !(start % 4) && !(bytes % 4) && !(reinterpret_cast<uintptr_t>(data) % 4))
+            if (DirectUpdate(bytes, !(start % 4) && !(reinterpret_cast<uintptr_t>(data) % 4)))
             {
                 owner->vk.cmdUpdateBuffer(p.cmd, b.buffer, start, bytes, data);
             }
@@ -170,6 +265,8 @@ namespace Physara::RHI::Vulkan
                 VkBufferCopy region{src.offset, start, bytes};
                 owner->vk.cmdCopyBuffer(p.cmd, src.buffer, b.buffer, 1, &region);
             }
+            ++owner->counts.uploads;
+            owner->counts.uploadBytes += bytes;
         });
     }
     // 整缓冲按四字节重复填充. 先核对 UAV 角色, 实际发出的是传输写.

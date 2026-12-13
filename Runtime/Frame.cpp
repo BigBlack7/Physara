@@ -20,9 +20,9 @@
 #include <Viewport/ViewportOverlay.hpp>
 
 /// @file
-/// @brief 分别完成候选准备, 图声明/编译和原列表执行, 在明确边界选择恢复或退出.
-/// 失败尝试销毁后才重建图; 一旦 Open, 只处理原前缀而不追加恢复命令.
-/// Scene/View 在候选循环前准备一次, 图尝试只消费准备结果及各 owner 已持有的依赖.
+/// @brief 从一次窗口取得组织候选图. Scene 与 View 准备一次, 每次重建都从封存输入重新声明依赖和预算.
+/// Open 后只处理本次录制. GL 已发前缀需要保活, Vulkan 确认未提交时可放弃原包并归还取得.
+/// 颜色, 上传和历史按各自的图版本及可信提交发布. 原窗口的呈现结果另行记录.
 
 namespace Physara::Runtime
 {
@@ -61,7 +61,7 @@ namespace Physara::Runtime
         editor.AcknowledgeSceneRenderChanges();
     }
 
-    // 只跳过仍在等待的槽. 取得失败时原样交回宿主错误, 避免轮转到其它槽掩盖完成观察失败.
+    // Retry 只针对当前槽. 遇到挂起, 全窗口等待或失败即返回, 不在同轮反复重建或重新取得.
     Platform::DeviceHost::PresentationAcquire AcquireFrame(Platform::DeviceHost &host, std::size_t &next)
     {
         for (std::size_t offset = 0; offset < FrameSlotCount; ++offset)
@@ -149,7 +149,14 @@ namespace Physara::Runtime
             }
         }
         // 普通二维 D32 历史与阴影数组使用同一深度采样状态. 各格式的可读性另由能力表核对.
-        m_States.back() = Renderer::Detail::SampledState(TextureAspect::Depth);
+        m_States[2] = Renderer::Detail::SampledState(TextureAspect::Depth);
+        // 先确定是否需要深度采样的复合状态. Present 只追加到纹理表的有效末尾, 缓冲始终只取前两项.
+        const bool vulkan = info.backend == Platform::GraphicsBackend::Vulkan;
+        const auto boundaries = scene || shadowBytes != 0 ? 3u : 2u;
+        if (vulkan)
+        {
+            m_States[boundaries] = RHI::ResourceStates::Present;
+        }
         if (shadowBytes != 0)
         {
             std::uint32_t edge{}, layers{};
@@ -251,11 +258,12 @@ namespace Physara::Runtime
         // 没有正常场景色的图也可交付模型候选, 此时仍需要几何和材质表的 Buffer 能力.
         m_Options = {.textures = std::span(m_Textures).first(count),
             .buffers = FrameBufferSupport(info, scene || modelAssets, structuredUav),
-            .textureBoundaryStates = std::span(m_States).first(scene || shadowBytes != 0 ? 3u : 2u),
+            .textureBoundaryStates = std::span(m_States).first(boundaries + (vulkan ? 1u : 0u)),
             .bufferBoundaryStates = std::span(m_States).first<2>(),
             .maxColorAttachments = coreGBuffer ? 4u : depthOfField ? 3u : taa ? 2u : 1u,
             .transientByteBudget = sceneViews * ForwardAttachmentBudget + 32 * 1024 * 1024 + 4 +
                 shadowBytes + ((!scene || diagnostic) ? DiagnosticUploadBudget : 0),
+            .presentationFinalState = vulkan ? RHI::ResourceStates::Present : RHI::ResourceStates::ShaderResource,
             .transientObjectBudget = GraphResourcePool::DefaultLimit.objects};
     }
 
@@ -454,11 +462,14 @@ namespace Physara::Runtime
         GraphUploadBudget budget;
         for (const auto &write : declared)
         {
-            (write.texture ? budget.textures : budget.buffers).push_back(write.bytes);
+            budget.Append(write, write.bytes);
         }
         const auto geometry = ui.GeometryUploadBytes(issue);
         budget.buffers.insert(budget.buffers.end(), geometry.begin(), geometry.end());
-        return host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers) == Platform::UploadAdmission::Ready;
+        // UI 几何先按字对齐试算, 不改已有的场景写入条件. 最终准入仍按存活写入的实际对齐条件计算.
+        budget.aligned.resize(budget.buffers.size(), 1);
+        return host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers, budget.texels, budget.aligned) ==
+                Platform::UploadAdmission::Ready;
     }
 
     // 主视口按实际 UI 采样选择新生产者或导入旧颜色. 附加 View 通过独立的 ShaderRead 出口保持活性.
@@ -475,6 +486,7 @@ namespace Physara::Runtime
         {
             declared.surfacePreviewIssue = previewIssue;
         }
+        // 外部状态说明如何接入这张图像. 内容每次都从未定义开始, 即使 UI 全被裁剪也保留整幅清除.
         auto imported = graph.ImportTexture(target.texture, {target.entryState, target.finalState, false});
         if (const auto *error = std::get_if<GraphError>(&imported))
         {
@@ -680,7 +692,7 @@ namespace Physara::Runtime
         return declared;
     }
 
-    // 成功 Close 恢复 keepInitialState. 失败目标将换代, 其它持久导入必须仍满足下次入口事实.
+    // GL 已发失败前缀时, 窗口目标可单独换代. 其余持久导入必须在 Close 后仍满足下次入口事实.
     // 不推测未执行到哪个 Pass, 按整个存活计划保守检查可能已消费的导入.
     // 池导入还检查所保留出口是否可读. 该检查会影响本轮能否继续处理后续帧, UI 请求由其 owner 确认.
     static bool ImportsCanRetry(const RenderGraph &graph, const CompiledGraphPlan &plan, RHI::Texture *target) noexcept
@@ -847,12 +859,17 @@ namespace Physara::Runtime
         {
             return Failed(host, messages, AttemptStatus::Stopped, "Frame.Open", "Cannot open Graphics list");
         }
+        // 物理包在 Open 时才确定. 先把取得绑定到本包, 再允许图接触实际附件或发起窗口复制.
+        if (auto error = host.AuthorizePresentation(presentation.token, commands))
+        {
+            return stopped("Frame.Authorize", Platform::DescribeHostError(*error).View());
+        }
         commands.CommitBarriers();
         if (host.HasFatalGraphicsError())
         {
             return Failed(host, messages, AttemptStatus::Stopped, "Frame.Open", "Fatal before graph execution");
         }
-        // 以本图实际声明的 Forward 分支界定候选. 记录区间含场景和 UI, 到图执行结束即截止.
+        // 以本图实际声明的 Forward 分支界定候选. 计数含场景和 UI, 按后端实际发出命令的边界截取.
         const bool measure = declared.scene.has_value();
         const auto before = measure ? host.ReadGraphicsCounts() : RHI::GraphicsOperationCounts{};
         auto timer = measure && errors.IsClear() ? measurements.statistics.ReserveTimer() :
@@ -901,7 +918,6 @@ namespace Physara::Runtime
         auto executed = ExecuteRenderGraph(graph, plan, *host.GetDevice(), commands, graphErrors, &reservation);
         measurements.cpu.graphExecute = SecondsSince(graphStart);
         const auto afterGraph = host.ReadGraphicsCounts();
-        const auto native = measure ? afterGraph - before : RHI::GraphicsOperationCounts{};
         measurements.statistics.GraphStorageCreated(afterGraph - graphStorageBefore);
         ViewId rejectedView;
         if (const auto *error = std::get_if<GraphError>(&executed))
@@ -950,6 +966,38 @@ namespace Physara::Runtime
         // 图错误已复制到 failure. 单独取样 Close, 允许合法前缀退休而不把原图重新判成成功.
         const auto closeErrors = host.CaptureRhiErrors();
         commands.Close();
+        if (!closeErrors.IsClear() && host.HasFatalGraphicsError())
+        {
+            return stopped("Frame.Close", "Fatal while closing Graphics list");
+        }
+        // 只有在宿主已接管取消后才调用. 主循环随后释放列表, 让未提交包解除查询, 上传和图池占用.
+        const auto discarded = [&]() -> AttemptResult
+        {
+            slot.discardRecording = true;
+            measurements.statistics.GraphReceipt(0, false);
+            if (screen)
+            {
+                screen->Finish(0, {});
+            }
+            if (!editor.BaseFontReady() && failure)
+            {
+                return stopped("Frame.InitialUi", "Required base font was not accepted");
+            }
+            return {.status = AttemptStatus::Cancelled, .rejectedView = rejectedView};
+        };
+        // Vulkan 的普通录制错误可能连有效关闭包都没有. 只用 token 归还本轮取得, 不走 GL 前缀提交.
+        if (presentation.target.finalState == RHI::ResourceStates::Present && (failure || !closeErrors.IsClear()))
+        {
+            if (!failure)
+            {
+                failure = DescribeFrameFailure(host, "Frame.Close", "Cannot close Graphics list");
+            }
+            if (auto error = host.CancelPresentation(presentation.token))
+            {
+                return stopped("Frame.Cancel", Platform::DescribeHostError(*error).View());
+            }
+            return discarded();
+        }
         if (!closeErrors.IsClear())
         {
             return stopped("Frame.Close", "Cannot close Graphics list");
@@ -966,20 +1014,29 @@ namespace Physara::Runtime
         }
         std::optional<Platform::HostError> hostError;
         const auto receipt = host.SubmitPresentation(presentation.token, hostError);
-        // 非零 ticket 先记账. 随后的 Event 或诊断失败只撤销继续运行资格, 不能抹去已接受工作.
-        slot.lastSubmission = receipt.ticket;
-        const bool accepted = recorded && receipt.colorValid && receipt.ticket != 0 && !hostError &&
-            handoffErrors.IsClear();
-        measurements.statistics.GraphReceipt(receipt.ticket, accepted);
-        if (receipt.ticket != 0)
-        {
-            ReportTicket(diagnostics, "Window Graphics submission accepted", receipt.ticket);
-        }
-        if (hostError || !handoffErrors.IsClear() || receipt.ticket == 0)
+        // 原生接受后的保活由宿主负责. 此处只采纳通过当前诊断和持久 Fatal 检查的回执.
+        if (hostError || !handoffErrors.IsClear() || host.HasFatalGraphicsError())
         {
             return stopped("Frame.Submit", hostError ? Platform::DescribeHostError(*hostError).View() :
-                                                       "Submission has no reliable receipt");
+                                                       "Submission diagnostics rejected the result");
         }
+        if (receipt.cancelled)
+        {
+            // 录制成功后仍可能因尺寸变化转为取消. 此时没有图形票据, UI 准备值随候选析构撤销.
+            return discarded();
+        }
+        if (!receipt.ticket)
+        {
+            return stopped("Frame.Submit", "Submission has no reliable receipt");
+        }
+        // Vulkan 到提交准备时才录入本批首用屏障. GL 仍在图尾截断, 排除窗口复制.
+        const auto graphEnd = measure && presentation.target.finalState == RHI::ResourceStates::Present
+            ? host.ReadGraphicsCounts() : afterGraph;
+        const auto native = measure ? graphEnd - before : RHI::GraphicsOperationCounts{};
+        slot.lastSubmission = receipt.ticket;
+        const bool accepted = recorded && receipt.colorValid;
+        measurements.statistics.GraphReceipt(receipt.ticket, accepted);
+        ReportTicket(diagnostics, "Window Graphics submission accepted", receipt.ticket);
         const bool usedViewport = prepared && prepared->UsesViewOutput();
         const auto gizmo = prepared ? prepared->Gizmo() : Editor::GizmoPresentation::Absent;
         // 确认只消费当前图实际执行的 UI 请求. 安全图可以确认自己的上传, 但永不发布旧 View 快照.
@@ -1146,7 +1203,7 @@ namespace Physara::Runtime
         // 已发布的场景颜色按本次票据登记整图计时. 只有失败前缀时, 已发查询交回计时池等待回收.
         // Present 失败会直接返回, 所以在交换前完成登记. 交换结果和等待耗时在下方另行发布.
         measurements.statistics.FinishTimer(timer, measuredSource ? &*measuredSource : nullptr);
-        // Present 只结算窗口交换. 即使它失败, 上面登记的计时仍按原票据轮询或在关闭时给出终态.
+        // 图形提交已结算. 呈现过期只影响交换和后续重建, 已发布的历史和计时查询继续使用原票据.
         const auto result = host.Present(presentation.token, hostError);
         // 安全 UI 也可能交换窗口. 先登记实际尝试, 只有下方的正常场景才可更新场景统计.
         measurements.statistics.PublishPresent(result);
@@ -1357,7 +1414,8 @@ namespace Physara::Runtime
             const auto source = omit.overlay ? std::optional{GraphUploadSource::EditorOverlay} : std::nullopt;
             const auto measured = CollectGraphUploads(plan, uploads, source, omit.gizmo);
             const auto &budget = std::get<GraphUploadBudget>(measured);
-            if (host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers) == Platform::UploadAdmission::Ready)
+            if (host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers, budget.texels, budget.aligned) ==
+                Platform::UploadAdmission::Ready)
             {
                 return omit;
             }
@@ -1399,7 +1457,8 @@ namespace Physara::Runtime
             // 删除分支内的写入不改变原计划剩余写入的顺序. 重组后仍用新图核对准入, 不消费这里的试算结果.
             const auto measured = CollectGraphUploads(plan, remaining);
             const auto &budget = std::get<GraphUploadBudget>(measured);
-            if (host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers) == Platform::UploadAdmission::Ready)
+            if (host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers, budget.texels, budget.aligned) ==
+                Platform::UploadAdmission::Ready)
             {
                 return {omit[MainViewIndex] ? std::optional{reason} : std::nullopt,
                         omit[OffscreenViewIndex] ? std::optional{reason} : std::nullopt};
@@ -1795,7 +1854,8 @@ namespace Physara::Runtime
             }
             const auto &budget = std::get<GraphUploadBudget>(measured);
             const auto chunkSize = commands.GetDesc().uploadChunkSize;
-            const auto admission = host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers);
+            const auto admission = host.CheckUploadCapacity(chunkSize, budget.textures, budget.buffers,
+                                                            budget.texels, budget.aligned);
             if (!errors.IsClear())
             {
                 statistics.RejectGraph(admissionStage, GraphAdmissionStatus::Rejected, "Upload admission failed");
@@ -1827,7 +1887,8 @@ namespace Physara::Runtime
             {
                 const auto ordinary = CollectGraphUploads(plan, declared.uploads, GraphUploadSource::ViewportPick);
                 if (const auto *withoutPick = std::get_if<GraphUploadBudget>(&ordinary);
-                    withoutPick && host.CheckUploadCapacity(chunkSize, withoutPick->textures, withoutPick->buffers) ==
+                    withoutPick && host.CheckUploadCapacity(chunkSize, withoutPick->textures, withoutPick->buffers,
+                                                               withoutPick->texels, withoutPick->aligned) ==
                         Platform::UploadAdmission::Ready)
                 {
                     return dropPick("Viewport pick uploads exceed the Graphics list admission");
@@ -2846,7 +2907,8 @@ namespace Physara::Runtime
              .extraction = extracted ? extracted->extraction : SceneExtractionStatistics{},
              .encodings = slot.forward.EncodingCounts(), .views = culling,
              .uploadDemand = {requestedWrites, requestedBytes}}};
-        // 本次取得已证明同槽上次工作完成. 后续失败分支只检查本轮是否真的提交过前缀.
+        // 取得证明同槽上次工作已安全结束. 本次提交票据和弃包标志分别记录, 零票据本身不授权再次取消.
+        slot.discardRecording = false;
         slot.lastSubmission = 0;
         slot.diagnosticUploadBytes = 0;
         auto combinedAdmissionReason = ViewSettingReason::None;
@@ -2933,7 +2995,7 @@ namespace Physara::Runtime
                 }
                 screenshotComparison.reset();
             }
-            // EventQuery 捕获最近一次 Graphics 提交. 在尝试后续候选前用本次票据交回截图槽.
+            // 回交实际开始录制的截图候选. 取得取消没有图形票据, 不能借最近一次成功提交交付本次复制.
             if (screenshot.opened)
             {
                 screenshots->Submitted(host, screenshot, slot.lastSubmission);
@@ -3215,8 +3277,8 @@ namespace Physara::Runtime
                 return safe ? FrameStatus::SafeUi : FrameStatus::Rendered;
             }
             editor.SetAcceptedViewport(nullptr, view);
-            // 已发前缀的取得由 ExecuteFrame 消费; 没有票据的剩余普通分支均尚未 Open.
-            if (slot.lastSubmission == 0)
+            // GL 前缀由宿主跟踪. Vulkan 未提交取消已消费取得, 不可再次归还.
+            if (slot.lastSubmission == 0 && !slot.discardRecording)
             {
                 if (auto error = host.CancelPresentation(presentation.token))
                 {

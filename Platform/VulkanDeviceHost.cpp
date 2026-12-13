@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <Vulkan/Window.hpp>
+#include <Validation.hpp>
 
 #include "HostOperation.hpp"
 #include "VulkanHostInternal.hpp"
@@ -149,7 +150,11 @@ namespace Physara::Platform::Detail
         }
         state.adapter = std::move(std::get<VK::Adapter>(candidate));
         // 先按该候选的扩展交集检查基础条件. None 可生成基础窗口计划, 但不能承担这里的显式归还和呈现退休.
-        const VK::Requirements needs{.window = true, .maintenance = state.adapter.maintenance};
+        // 产品管线需要 depthClamp. 规划和创建设备使用同一组要求, 避免只查支持而未启用.
+        const bool editor = state.host.info.backend == GraphicsBackend::Vulkan;
+        const VK::Requirements needs{.window = true,
+            .extendedStorageFormats = editor && state.adapter.features.shaderStorageImageExtendedFormats != 0,
+            .maintenance = state.adapter.maintenance, .depthClamp = editor};
         const auto plan = VK::PlanDevice(state.adapter, needs);
         if (const auto *failure = std::get_if<VK::Failure>(&plan))
         {
@@ -368,7 +373,70 @@ namespace Physara::Platform::Detail
         return SelectDevice(state, creation);
     }
 
-    /// @brief 在唯一进程占用内完成创建. 输入先提供 framebuffer 像素事实, Vulkan 再协商首代.
+    // 产品在第一次取得前装配, 独立窗口延迟到首次借图. 两个入口共用同一个逻辑设备和原生队列.
+    WindowError EnsureResourceDevice(VulkanHostState &state)
+    {
+        auto &owner = state.host.rawDevice;
+        if (!owner)
+        {
+            auto device = VK::CreateResourceDevice(state.adapter, state.device, &state.host.rhiMessages);
+            if (const auto *failure = std::get_if<VK::Failure>(&device))
+            {
+                return VulkanFailure(state, *failure);
+            }
+            owner = std::move(std::get<RHI::DeviceHandle>(device));
+        }
+        return {};
+    }
+
+    /// @brief 在窗口候选选定后装配产品的 Validation 设备并复制上层需要的限制.
+    /// @note 此时可能尚无交换链. 创建成功只表示可以准备资源, 编辑器就绪仍须等待 UI 初始化.
+    static WindowError PrepareEditor(VulkanHostState &state, const HostDesc &desc)
+    {
+        if (auto error = EnsureResourceDevice(state))
+        {
+            return error;
+        }
+        auto &host = state.host;
+        host.validatedDevice = RHI::Validation::CreateValidationLayer(host.rawDevice.Get());
+        if (!host.validatedDevice || host.rhiMessages.FatalSeen())
+        {
+            return VulkanFailure(state, "Vulkan RHI validation assembly failed");
+        }
+        auto &info = host.info;
+        const auto &properties = state.adapter.properties;
+        const auto &limits = properties.limits;
+        info.platform = HostPlatform::Win32;
+        info.vendor = Core::BoundedText("Vulkan");
+        AppendField(info.vendor, " vendor=", properties.vendorID);
+        info.renderer = Core::BoundedText(properties.deviceName);
+        info.version = Core::BoundedText(state.adapter.driver.driverName);
+        AppendField(info.version, " driver=", properties.driverVersion);
+        AppendField(info.version, " api=", properties.apiVersion);
+        info.shadingLanguageVersion = Core::BoundedText("SPIR-V");
+        info.maxTextureSizePixels = limits.maxImageDimension2D;
+        info.maxRenderbufferSizePixels = (std::min)(limits.maxFramebufferWidth, limits.maxFramebufferHeight);
+        info.maxUniformBufferBindings = limits.maxPerStageDescriptorUniformBuffers;
+        info.maxStorageBufferBindings = limits.maxPerStageDescriptorStorageBuffers;
+        info.maxCombinedTextureUnits = limits.maxDescriptorSetSampledImages;
+        info.uniformBufferOffsetAlignmentBytes = static_cast<std::uint32_t>(limits.minUniformBufferOffsetAlignment);
+        info.storageBufferOffsetAlignmentBytes = static_cast<std::uint32_t>(limits.minStorageBufferOffsetAlignment);
+        info.maxUniformBufferBlockBytes = limits.maxUniformBufferRange;
+        info.maxStorageBufferBlockBytes = limits.maxStorageBufferRange;
+        info.requestedSwapInterval = desc.vsync ? 1 : 0;
+        InspectWindowSettings(host, desc);
+        info.creationSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - host.started).count();
+        Core::BoundedText message("Vulkan editor device ready: ");
+        message.Append(info.renderer.View());
+        message.Append(" ");
+        message.Append(info.version.View());
+        AppendField(message, " family=", state.info.family);
+        message.Append(" depthClamp=1 validation=1");
+        static_cast<void>(host.diagnostics.Write(Core::Severity::Info, message.View()));
+        return {};
+    }
+
+    /// @brief 在唯一进程占用内创建无客户端 API 的窗口. 输入先提供像素事实, 再由 surface 协商首代.
     static WindowError StartWindow(VulkanHostState &state, const HostDesc &desc)
     {
         auto &host = state.host;
@@ -378,6 +446,7 @@ namespace Physara::Platform::Detail
         }
         state.info.identity = host.info.identity;
         state.slotCount = desc.presentationSlotCount;
+        host.info.backend = desc.backend;
         if (auto error = InitializeGlfw(host))
         {
             return error;
@@ -390,7 +459,11 @@ namespace Physara::Platform::Detail
         {
             return error;
         }
-        return OpenSurface(state);
+        if (auto error = OpenSurface(state))
+        {
+            return error;
+        }
+        return desc.backend == GraphicsBackend::Vulkan ? PrepareEditor(state, desc) : WindowError{};
     }
 
     VulkanDeviceHost::VulkanDeviceHost(Core::Diagnostics &diagnostics)
@@ -501,6 +574,8 @@ namespace Physara::Platform::Detail
         OperationScope scope(host, HostStage::Shutdown);
         host.ready = false;
         host.inputAccepting = false;
+        // 先撤销未消费的授权, 此时 active 仍能定位原图像. 后续关闭由槽阶段决定取消或呈现.
+        ReleaseEditorRecording(state);
         WindowError first;
         if (host.rawDevice)
         {
@@ -508,10 +583,14 @@ namespace Physara::Platform::Detail
             state.lost |= VK::ResourcesLost(*host.rawDevice);
             VK::StopResources(*host.rawDevice, state.lost ? VK_ERROR_DEVICE_LOST : VK_SUCCESS);
             // 普通命令和窗口提交使用独立的时间线. 收拢失败时保留所有根引用, 下次从本入口重试.
-            if (!VK::DrainResources(*host.rawDevice))
+            VK::Issue failure;
+            if (!VK::DrainResources(*host.rawDevice, failure))
             {
                 // 等待或查询本身也可能首次发现设备丢失, 下次关闭须按失效协议继续.
-                state.lost |= VK::ResourcesLost(*host.rawDevice);
+                if (failure)
+                {
+                    return VulkanFailure(state, *failure);
+                }
                 return MakeError(&host, HostErrorReason::RhiDrainPending, HostStage::Shutdown,
                                  "Vulkan command batches still require retirement");
             }
@@ -537,6 +616,8 @@ namespace Physara::Platform::Detail
         if (host.rawDevice)
         {
             // 只在没有外部借用时释放整张根引用表. 未清空时, 每个包装仍持有设备并阻止关闭.
+            // 普通入口已停止. 先归还内部 Validation 根, 外部包装或资源仍通过 rawDevice 维持原生环境.
+            host.validatedDevice.Reset();
             if (!HasWindowBorrowers(state.chain))
             {
                 state.chain.targets.clear();

@@ -38,12 +38,14 @@ namespace Physara::Runtime
         bool vsync{};
     };
 
-    /// @brief 呈现条件的稳定部分. 最小化时的临时空尺寸只用于归类轮次.
+    /// @brief 固定采样核对的窗口条件. 最小化时保留最后可绘制的观测, 恢复后重新比对.
+    /// GL 按实际区间确认, Vulkan 按已建链的 FIFO 模式确认. 等待重建时撤销本轮观测, 保留冻结条件.
     struct BenchmarkWindow
     {
         Platform::WindowExtent logical, pixels;
         Platform::ContentScale scale;
         std::optional<int> swapInterval;
+        bool fifo{}; ///< 仅由实际 Vulkan 交换链确认.
         bool operator==(const BenchmarkWindow &) const = default;
     };
 
@@ -125,7 +127,7 @@ namespace Physara::Runtime
                              const Renderer::View &view, std::string_view uiShader);
         [[nodiscard]] bool HasDocument() const noexcept { return m_Document.has_value(); }
 
-        /// @brief 记录本轮窗口事实, 检查无进展时限及已冻结输入. 失败时本轮尚未取得帧槽.
+        /// @brief 取得尝试后核对本轮窗口事实, 无进展时限和已冻结输入. 失败时调用方归还已有取得.
         void BeginRound(const Platform::HostFrameInput &input, const Platform::WindowSettings *settings,
                         const Scene::Scene &scene, const Renderer::View &view) noexcept;
         /// @brief 读取本轮主 View 的接受事实与实际合成. prepared, forward 和错误只在调用内借用.
@@ -137,7 +139,8 @@ namespace Physara::Runtime
                           const std::optional<Renderer::ForwardFailure> &overlayFailure);
         /// @brief 保留没有新正常场景时的实际拒绝或等待, 不使用历史输出续计.
         void ObserveRejection(const Renderer::View &view, const Editor::FrameStatistics &statistics) noexcept;
-        /// @brief 按本轮所属阶段累计一次结果. 未取得目标时 frame 为空, 未执行等待时 waitSeconds 为空.
+        /// @brief 按轮次开始时的阶段累计一次结果. 未取得目标时 frame 为空, 未执行事件等待时 waitSeconds 为空.
+        /// waitKind 标识宿主等待原因, 不能据此推断呈现调用时长或该轮是否入样.
         void FinishRound(std::optional<FrameStatus> frame, Editor::HostWaitKind waitKind,
                          std::optional<double> waitSeconds) noexcept;
 

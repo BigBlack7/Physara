@@ -10,7 +10,7 @@
 #include <Scene/Scene.hpp>
 
 /// @file
-/// @brief 从图声明推进到 staging 完成及文件交付. 业务取消不会归还仍被设备使用的端点.
+/// @brief 在宿主线程将截图请求关联到图中的具体颜色版本和提交票据. 复制退休后才向编码队列交付独立像素.
 
 namespace Physara::Runtime
 {
@@ -51,6 +51,7 @@ namespace Physara::Runtime
         }
     }
 
+    // 活动项按值复制. 最近结果和拒因仍借用本对象, 在推进请求前由 UI 消费.
     Editor::ScreenshotSnapshot ScreenshotReadbacks::Snapshot() const noexcept
     {
         Editor::ScreenshotSnapshot result;
@@ -65,6 +66,7 @@ namespace Physara::Runtime
         return result;
     }
 
+    // 请求, GPU 复制和 CPU 像素分别结算. 空闲槽保留的 staging 仍占用设备预算.
     Editor::ScreenshotCapacityStatistics ScreenshotReadbacks::Statistics() const noexcept
     {
         Editor::ScreenshotCapacityStatistics result{.requests = {m_Slots.size(), 0, m_Deferred, m_Failed},
@@ -92,6 +94,7 @@ namespace Physara::Runtime
         return camera ? Renderer::ResolveViewLayouts(camera->projection, area) : std::nullopt;
     }
 
+    // 先按本轮窗口和 View 撤销过期请求, 再轮询旧结果并受理新请求. 这一步不依赖取得新窗口图像.
     void ScreenshotReadbacks::Advance(Platform::DeviceHost &host, const Platform::WindowState &window,
         Platform::WindowId windowId, const Scene::Scene *scene, const Renderer::View &view,
         const std::optional<Renderer::ViewportRequest> &area, Editor::ScreenshotActions actions) noexcept
@@ -223,6 +226,7 @@ namespace Physara::Runtime
         Finish(slot, {activity, {}, reason});
     }
 
+    // 拒绝指定来源尚未录制的请求. 已提交的复制和已排队的写入仍由各自的完成路径结算.
     void ScreenshotReadbacks::RejectQueued(ScreenshotTarget target, std::string_view reason) noexcept
     {
         const bool window = target == ScreenshotTarget::Window;
@@ -236,6 +240,7 @@ namespace Physara::Runtime
         }
     }
 
+    // 先复用已退休的端点, 再按整块预算分配. 返回 false 且无错误表示暂时被其它复制占用.
     bool ScreenshotReadbacks::PrepareEndpoint(Platform::DeviceHost &host, Slot &slot, RHI::Format format,
         Renderer::ViewExtent extent, std::size_t bytes, std::optional<Core::BoundedText> &error)
     {
@@ -366,6 +371,7 @@ namespace Physara::Runtime
         return {};
     }
 
+    // 按请求顺序寻找本图能交付的一项. 选定的 slot 也用于回交准入错误, 尚未执行复制时不消费票据.
     std::optional<Core::BoundedText> ScreenshotReadbacks::Declare(Platform::DeviceHost &host,
         Renderer::RenderGraph &graph, const ScreenshotSources &sources, ScreenshotCopy &copy)
     {
@@ -455,6 +461,7 @@ namespace Physara::Runtime
         return {};
     }
 
+    // 终结尚未提交复制的排队请求, 保留端点供后续截图复用.
     void ScreenshotReadbacks::Reject(std::size_t slot, Core::BoundedText reason) noexcept
     {
         auto &request = m_Slots[slot];
@@ -462,6 +469,7 @@ namespace Physara::Runtime
         Finish(request, ScreenshotPhase::Failed, reason);
     }
 
+    // 每次越过 Open 的截图候选都从这里结算. 区分未发出复制, 只能退休的前缀和可交付的整帧结果.
     void ScreenshotReadbacks::Submitted(Platform::DeviceHost &host, const ScreenshotCopy &copy,
                                         std::uint64_t ticket) noexcept
     {
@@ -472,11 +480,12 @@ namespace Physara::Runtime
             Finish(slot, ScreenshotPhase::Failed, Core::BoundedText("Screenshot copy did not execute"));
             return;
         }
-        if (ticket && !host.HasFatalGraphicsError())
+        // 提交有效时, 后续呈现失败仍可能撤销设备借用. 此时放弃本次端点, 由原提交包保活已发出的复制.
+        if (auto *device = host.GetDevice(); ticket && device && !host.HasFatalGraphicsError())
         {
             const auto errors = host.CaptureRhiErrors();
             // 捕获此次最近接受的提交. 失败前缀只能用相同观察者退休, 不具备交付资格.
-            host.GetDevice()->SetEventQuery(slot.endpoint.event, RHI::CommandQueue::Graphics);
+            device->SetEventQuery(slot.endpoint.event, RHI::CommandQueue::Graphics);
             if (errors.IsClear())
             {
                 slot.image = copy.image;
