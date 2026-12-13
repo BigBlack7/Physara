@@ -21,6 +21,7 @@
 */
 #pragma once
 
+#include "Access.hpp"
 #include "Memory.hpp"
 #include "../Common/StateTracking.hpp"
 
@@ -29,12 +30,11 @@
 
 namespace Physara::RHI::Vulkan
 {
-    /// @brief 整份存储的互斥访问状态, 由串行调用方推进. 缓存一致性不解除占用.
+    /// @brief 主机借用由串行调用方推进. 设备占用由 reservations 单独计数, 缓存一致性不解除占用.
     enum class HostAccess
     {
         Idle,        ///< 当前无冲突访问, 不代表内容已写入.
         Mapped,      ///< 调用方须持有引用直到 Unmap.
-        DeviceBusy,  ///< 设备访问尚未交还主机. 命令侧确认依赖和完成后才能回到 Idle.
         Failed       ///< 写后刷新失败或解除映射时设备已丢失, 不再允许消费本次存储.
     };
 
@@ -64,6 +64,10 @@ namespace Physara::RHI::Vulkan
         Allocation storage;
         const BufferDesc desc;
         BufferStateExtension state;
+        History history; ///< 最近一次已接受提交留下的物理访问, 不代表已完成.
+        std::atomic_uint32_t reservations{}; ///< 未提交与在途的设备借用共同排斥主机映射.
+        // 首次 volatile 写入时建立定长槽表. 跨线程归还通过原子访问单个槽, 不改变表长.
+        std::vector<std::uint64_t> versions; ///< 非零时为当前占用者的 recording ID, 直到物理批次退休.
         VkBuffer buffer{};
         VkDeviceSize versionStride{}; ///< 普通存储为零. 每个 volatile 版本独占其覆盖的缓存原子.
         HostAccess access{};

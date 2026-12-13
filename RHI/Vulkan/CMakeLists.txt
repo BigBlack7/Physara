@@ -28,6 +28,21 @@ add_library(PhysaraRHIVulkan STATIC
     Pipeline.cpp
     Graphics.cpp
     Compute.cpp
+    # 逻辑命令列表与实际飞行批次分离. 只有队列接受和完成能推进在途责任.
+    Access.hpp
+    # Synchronization 只在后端内解释访问范围. Queue 和 Queries 共用设备分发, 不引入额外加载库.
+    Synchronization.cpp
+    CommandStates.cpp
+    CommandBuffers.cpp
+    CommandTextures.cpp
+    CommandBindings.cpp
+    CommandGraphics.cpp
+    Queue.hpp
+    Queue.cpp
+    Queries.cpp
+    CommandList.hpp
+    CommandList.cpp
+    CommandListExtra.cpp
     Unsupported.cpp
 )
 # Vulkan.hpp 同时暴露 RHI 和 Vulkan 类型. 直接消费者须使用同一份 C 头和 VK_NO_PROTOTYPES.

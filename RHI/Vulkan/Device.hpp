@@ -23,7 +23,7 @@
 
 /// @file
 /// @brief 资源设备持有创建时的能力副本, 借用原生设备和诊断. 每个子资源直接或间接持有该设备.
-/// 资源与管线工厂共用一次创建的分发和停机状态, 未交付的操作统一由 Unsupported.cpp 拒绝.
+/// 资源, 管线与命令共用一次创建的分发和停机状态, 未交付的操作统一由 Unsupported.cpp 拒绝.
 
 #include <atomic>
 #include <memory>
@@ -44,7 +44,7 @@ namespace Physara::RHI::Vulkan
                format == Format::RGBA16_FLOAT;
     }
 
-    /// @brief 只按所属逻辑设备解析. 销毁设备和队列提交始终归宿主.
+    /// @brief 只按所属逻辑设备解析. 原生设备由宿主销毁, 命令提交借用同一队列.
     struct ResourceDispatch
     {
         PFN_vkCreateBuffer createBuffer{};
@@ -79,8 +79,53 @@ namespace Physara::RHI::Vulkan
         PFN_vkCreateGraphicsPipelines createGraphicsPipelines{};
         PFN_vkCreateComputePipelines createComputePipelines{};
         PFN_vkDestroyPipeline destroyPipeline{};
+        // 录制与完成观察共用同一设备分发. 查询池和时间戳作为可选组单独准入.
+        PFN_vkCreateSemaphore createSemaphore{};
+        PFN_vkDestroySemaphore destroySemaphore{};
+        PFN_vkGetSemaphoreCounterValue getSemaphoreCounterValue{};
+        PFN_vkWaitSemaphores waitSemaphores{};
+        PFN_vkQueueSubmit queueSubmit{};
+        PFN_vkQueueWaitIdle queueWaitIdle{};
+        PFN_vkCreateCommandPool createCommandPool{};
+        PFN_vkDestroyCommandPool destroyCommandPool{};
+        PFN_vkAllocateCommandBuffers allocateCommandBuffers{};
+        PFN_vkBeginCommandBuffer beginCommandBuffer{};
+        PFN_vkEndCommandBuffer endCommandBuffer{};
+        PFN_vkResetCommandBuffer resetCommandBuffer{};
+        PFN_vkCmdPipelineBarrier2 cmdPipelineBarrier2{};
+        PFN_vkCmdBeginRendering cmdBeginRendering{};
+        PFN_vkCmdEndRendering cmdEndRendering{};
+        PFN_vkCmdCopyBuffer cmdCopyBuffer{};
+        PFN_vkCmdCopyImage cmdCopyImage{};
+        PFN_vkCmdCopyBufferToImage cmdCopyBufferToImage{};
+        PFN_vkCmdCopyImageToBuffer cmdCopyImageToBuffer{};
+        PFN_vkCmdBlitImage cmdBlitImage{};
+        PFN_vkCmdClearColorImage cmdClearColorImage{};
+        PFN_vkCmdClearDepthStencilImage cmdClearDepthStencilImage{};
+        PFN_vkCmdFillBuffer cmdFillBuffer{};
+        PFN_vkCmdUpdateBuffer cmdUpdateBuffer{};
+        PFN_vkCmdBindPipeline cmdBindPipeline{};
+        PFN_vkCmdBindDescriptorSets cmdBindDescriptorSets{};
+        PFN_vkCmdBindVertexBuffers cmdBindVertexBuffers{};
+        PFN_vkCmdBindIndexBuffer cmdBindIndexBuffer{};
+        PFN_vkCmdSetViewport cmdSetViewport{};
+        PFN_vkCmdSetScissor cmdSetScissor{};
+        PFN_vkCmdSetBlendConstants cmdSetBlendConstants{};
+        PFN_vkCmdPushConstants cmdPushConstants{};
+        PFN_vkCmdDraw cmdDraw{};
+        PFN_vkCmdDrawIndexed cmdDrawIndexed{};
+        PFN_vkCmdDrawIndirect cmdDrawIndirect{};
+        PFN_vkCmdDrawIndexedIndirect cmdDrawIndexedIndirect{};
+        PFN_vkCmdDispatch cmdDispatch{};
+        PFN_vkCmdDispatchIndirect cmdDispatchIndirect{};
+        PFN_vkCreateQueryPool createQueryPool{};
+        PFN_vkDestroyQueryPool destroyQueryPool{};
+        PFN_vkGetQueryPoolResults getQueryPoolResults{};
+        PFN_vkCmdResetQueryPool cmdResetQueryPool{};
+        PFN_vkCmdWriteTimestamp2 cmdWriteTimestamp2{};
     };
 
+    struct Queue;
     struct NativePipeline;
 
     /// @brief 代表一个借入的逻辑设备. 直接入口核对资源归属和原生限制, Validation 可在其上叠加公共检查.
@@ -92,6 +137,8 @@ namespace Physara::RHI::Vulkan
         ResourceDevice(const Adapter &source, const CreatedDevice &created, MessageCallback &messages,
                        const ResourceDispatch &entries);
 
+        ~ResourceDevice() override;
+        std::unique_ptr<Queue> queue; ///< 命令完成域, 与窗口信号分离.
         const Adapter adapter; ///< 复制设备能力供资源检查. 窗口重建使用宿主另行刷新的表.
         const VkDevice device;
         const DeviceRequest enabled; ///< 本次实际启用项, 物理支持项另见 adapter.
@@ -133,8 +180,12 @@ namespace Physara::RHI::Vulkan
         MemoryRequirements GetTextureMemoryRequirements(Texture *texture) override;
         bool BindTextureMemory(Texture *, Heap *, uint64_t) override;
         TextureHandle CreateHandleForNativeTexture(ObjectType, Object, const TextureDesc &) override;
+        /// @brief 按固定主机方向创建分层传输存储. Map 仅在完整切片可用时更新字节行距.
         StagingTextureHandle CreateStagingTexture(const TextureDesc &, CpuAccessMode) override;
+        /// @brief 按创建方向借用一个完整切片. 读回尚未交付或底层分配仍被占用时返回空且不改写行距.
+        /// @pre 非空行距输出指针. 成功后保持 staging 引用到配对 Unmap, 按返回行距定位已复制的矩形.
         void *MapStagingTexture(StagingTexture *, const TextureSlice &, CpuAccessMode, size_t *) override;
+        /// @brief 结束本次借用, 写入方向须在解除映射并完成必要刷新后才可用于复制.
         void UnmapStagingTexture(StagingTexture *) override;
         void GetTextureTiling(Texture *, uint32_t *, PackedMipDesc *, TileShape *, uint32_t *,
                               SubresourceTiling *) override;
@@ -165,13 +216,19 @@ namespace Physara::RHI::Vulkan
         /// @brief 保留原属性及展开后的顶点位置. 可选 VS 只在调用期间借用并核对阶段和归属.
         /// 零属性时允许空指针. 创建管线时再与当前 VS 声明的全部用户输入匹配.
         InputLayoutHandle CreateInputLayout(const VertexAttributeDesc *, uint32_t, Shader *) override;
+        /// @brief 事件快照捕获设置时的接受前缀, 不包含随后提交或未关闭的录制.
         EventQueryHandle CreateEventQuery() override;
+        /// @brief 非零快照须复位后才能重设. 空快照轮询即满足, 不包含尚未提交的工作.
         void SetEventQuery(EventQuery *, CommandQueue) override;
         bool PollEventQuery(EventQuery *) override;
+        /// @brief 只等待设置时捕获的值. 超时经回调报告, 可保留快照继续观察.
         void WaitEventQuery(EventQuery *) override;
         void ResetEventQuery(EventQuery *) override;
+        /// @brief 时间戳能力可选. 同一物理录制内成对使用, 直到本代结果已解析才可复位.
         TimerQueryHandle CreateTimerQuery() override;
+        /// @brief 非阻塞检查本代完成与两个时间戳的可用性, 成功时缓存秒数.
         bool PollTimerQuery(TimerQuery *) override;
+        /// @brief 必要时有限等待. 错误通过回调报告, 返回的零值不能单独用来判断是否就绪.
         float GetTimerQueryTime(TimerQuery *) override;
         void ResetTimerQuery(TimerQuery *) override;
         GraphicsAPI GetGraphicsAPI() override;
@@ -203,11 +260,17 @@ namespace Physara::RHI::Vulkan
         MemoryRequirements GetAccelStructMemoryRequirements(RT::AccelStruct *) override;
         RT::Cluster::OperationSizeInfo GetClusterOperationSizeInfo(const RT::Cluster::OperationParams &) override;
         bool BindAccelStructMemory(RT::AccelStruct *, Heap *, uint64_t) override;
+        /// @brief 串行录制并向同一 Graphics 队列提交. 回收由宿主在设备有效时显式推进.
         CommandListHandle CreateCommandList(const CommandListParameters &) override;
+        /// @brief 整批按数组顺序提交, 仅接受本设备已关闭且有效的物理录制. 空批或失败返回零.
+        /// @note 调用方采纳票据前须检查本次诊断与持续失效状态. 接受不等于完成.
         uint64_t ExecuteCommandLists(CommandList *const *, size_t, CommandQueue) override;
+        /// @brief 只接受本设备同一 Graphics 队列已接受的非零前序值, 不阻塞 CPU.
         void QueueWaitForCommandList(CommandQueue, CommandQueue, uint64_t) override;
+        /// @brief 对最后已接受的 RHI 值做有限等待, 不证明窗口提交或呈现退休.
         bool WaitForIdle() override;
         CommandListLifetimeTrackerHandle CreateCommandListLifetimeTracker(CommandQueue) override;
+        /// @brief 正常按时间线前缀回收. 设备丢失时只收拢引用, 不发布正常完成.
         void RunGarbageCollection() override;
         /// @brief 仅支持普通常量子范围查询. 未支持项返回 false 并保留调用方输出.
         bool QueryFeatureSupport(Feature feature, void *pInfo, size_t infoSize) override;
@@ -218,6 +281,7 @@ namespace Physara::RHI::Vulkan
         CoopVec::MatMulFormatSupport QueryCoopVecMatMulFormatSupport(const CoopVec::MatMulFormatCombo &) override;
         CoopVec::TrainingFormatSupport QueryCoopVecTrainingFormatSupport(CoopVec::DataType) override;
         size_t GetCoopVecMatrixSize(CoopVec::DataType, CoopVec::MatrixLayout, int, int) override;
+        /// @brief 借用本设备的 Graphics 队列, 操作仍须服从装配线程的串行提交协议.
         Object GetNativeQueue(ObjectType, CommandQueue) override;
         MessageCallback *GetMessageCallback() override;
         bool IsAftermathEnabled() override;

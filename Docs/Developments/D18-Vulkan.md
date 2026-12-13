@@ -5,7 +5,7 @@
 <a id="dev-d18"></a>
 ## 在同一渲染器中接入 Vulkan
 
-**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02)、[D18-T03](#d18-t03) 已验收归档。[D18-T04](#d18-t04) 已验收归档。[D18-T05](#d18-t05) 待启动。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
+**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02)、[D18-T03](#d18-t03) 已验收归档。[D18-T04](#d18-t04) 已验收归档。[D18-T05](#d18-t05) 已验收归档。[D18-T06](#d18-t06) 待启动。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
 
 **范围**　复用 Scene、Shader、RenderGraph 与编辑器，保留 OpenGL 基线。依照[架构 7.8](../Architecture.md#vulkan)接入首个单 Graphics 队列的 Vulkan profile。按任务验证实际行为，未满足的硬件条件明确记录。可选高级特性归[迭代候选池](../Iteration/Backlog.md)，不作为本阶段前置或验收项。
 
@@ -80,11 +80,13 @@
 
 **职责位置：** RHI/Vulkan CommandList/Queue/Upload/Queries。**前置：** [D18-T03](#d18-t03)、[D18-T04](#d18-t04)。**架构依据：** [7.8](../Architecture.md#vulkan)、[7.5](../Architecture.md#barriers)、[7.4](../Architecture.md#uploads)、[11.1](../Architecture.md#retirement)、[11.3](../Architecture.md#readbacks)。
 
-- [ ] 迁移图形/compute、copy/clear/indirect、staging、query 和公共状态转换；接入同一 GraphManaged 用途入口，copy 入口独立退出活动 rendering scope，不能依赖空 barrier 列表偶然触发退出。
-- [ ] 接续 T03 的主机映射和 T04 的描述符版本，验证真实提交/完成值、版本化上传、在途更新、绑定/资源引用与 native 删除；设备失效必须锁存 Fatal，Execute 返回后先检查再推进历史，停止新提交且不等待失败 ID。
-- [ ] 检查 producer/consumer、跨帧上传、释放后提交、coherent/非 coherent copy/readback 可见性、非紧密 row pitch、查询及设备失效退出；首发保持单线程录制，未来启用并行时先以每列表/线程 VCB 状态或原子游标解决共享 cursor，并审核其余共享字段，slot CAS 不能代替该协议。
+- [x] 迁移图形/compute、copy/clear/indirect、staging、query 和公共状态转换；接入同一 GraphManaged 用途入口，copy 入口独立退出活动 rendering scope，不能依赖空 barrier 列表偶然触发退出。
+- [x] 接续 T03 的主机映射和 T04 的描述符版本，验证真实提交/完成值、版本化上传、在途更新、绑定/资源引用与 native 删除；设备失效必须锁存 Fatal，Execute 返回后先检查再推进历史，停止新提交且不等待失败 ID。
+- [x] 检查 producer/consumer、跨帧上传、释放后提交、coherent/非 coherent copy/readback 可见性、非紧密 row pitch、查询及设备失效退出；首发保持单线程录制，未来启用并行时先以每列表/线程 VCB 状态或原子游标解决共享 cursor，并审核其余共享字段，slot CAS 不能代替该协议。
 
 **完成条件：** 已有 GL 合同用例可按 Vulkan native 行为验证，状态与寿命正确性不靠 deviceWaitIdle。
+
+**状态**　2026-12-13 已验收归档。Intel 与 NVIDIA 的直接和 Validation 路径已验证离屏执行、图授权、跨批同步、主机读回、查询及按完成值退休。两卡均使用 coherent 内存，非 coherent 维护与设备丢失为受控对照。整帧、UI 和窗口信号接入留 T06。[migrate-vulkan-commands-and-retirement](../../openspec/changes/archive/2026-12-13-migrate-vulkan-commands-and-retirement/proposal.md) · [主规格](../../openspec/specs/vulkan-command-execution/spec.md) · [设计](../../openspec/changes/archive/2026-12-13-migrate-vulkan-commands-and-retirement/design.md) · [B5 签收](../../openspec/changes/archive/2026-12-13-migrate-vulkan-commands-and-retirement/review-signed.md#b5-evidence) · [验收与归档](../../openspec/changes/archive/2026-12-13-migrate-vulkan-commands-and-retirement/tasks.md#archive-close)
 
 <a id="d18-t06"></a>
 ### D18-T06 · 接通整帧图、UI 与窗口呈现

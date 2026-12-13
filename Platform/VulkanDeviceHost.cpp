@@ -3,7 +3,7 @@
 /// @file
 /// @brief 在共用 GLFW 生命周期内装配独占的 Vulkan 窗口, 实例, 设备和队列.
 /// 本文件负责创建回滚和关闭入口. 交换链按代创建, 每次取得和在途工作分别由呈现协议跟踪.
-/// 关闭时先停止资源设备的新工作, 再按窗口责任与 RHI 引用两组条件决定是否能释放原生环境.
+/// 关闭先停收并收拢 RHI 命令, 再处理窗口提交和呈现责任. 两者都结束后还须等外部引用解除.
 
 #include <algorithm>
 #include <bit>
@@ -174,7 +174,7 @@ namespace Physara::Platform::Detail
             return error;
         }
 
-        // 设备只建一条时间线. 交换链暂停或换代时不重置已有的提交序号.
+        // 这是窗口自己的时间线, 换代不重置序号. 按需装配的资源设备另建时间线, 两者共用同一原生队列.
         VkSemaphoreTypeCreateInfo type{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
         type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
         VkSemaphoreCreateInfo desc{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, &type};
@@ -480,6 +480,7 @@ namespace Physara::Platform::Detail
         return m_State->host.stopped;
     }
 
+    // 关闭可重复进入. 先收拢会持有设备的已接受批次, 再按原生失效事实选择窗口清理路径.
     WindowError VulkanDeviceHost::Shutdown() noexcept
     {
         auto &state = *m_State;
@@ -505,7 +506,15 @@ namespace Physara::Platform::Detail
         {
             // 资源错误后调用方可能直接关闭, 不一定再进入呈现入口. 在选择清理协议前接收失效事实.
             state.lost |= VK::ResourcesLost(*host.rawDevice);
-            VK::StopResources(*host.rawDevice);
+            VK::StopResources(*host.rawDevice, state.lost ? VK_ERROR_DEVICE_LOST : VK_SUCCESS);
+            // 普通命令和窗口提交使用独立的时间线. 收拢失败时保留所有根引用, 下次从本入口重试.
+            if (!VK::DrainResources(*host.rawDevice))
+            {
+                // 等待或查询本身也可能首次发现设备丢失, 下次关闭须按失效协议继续.
+                state.lost |= VK::ResourcesLost(*host.rawDevice);
+                return MakeError(&host, HostErrorReason::RhiDrainPending, HostStage::Shutdown,
+                                 "Vulkan command batches still require retirement");
+            }
         }
         if (!state.lost && state.chain.handle)
         {

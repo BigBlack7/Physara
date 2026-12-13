@@ -37,6 +37,10 @@
 
 namespace Physara::RHI::Vulkan
 {
+    /// @brief 仅在调用方持有同设备帧缓冲期间借用, 颜色在前, 可选深度在末尾.
+    /// @return 空序列表示无法借用, 绘制时须使用实际目标的视图与尺寸.
+    [[nodiscard]] std::span<const VkImageView> AttachmentViews(ResourceDevice &owner, Framebuffer *target);
+
     /// @brief 原生 set 位置到调用方布局下标的映射. 只遍历前 count 项, 跳过值为 -1 的空位.
     /// 按此顺序访问各集合已排序的动态常量即可取得原生偏移次序. push 独立于这些偏移.
     struct PipelineInterface

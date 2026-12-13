@@ -256,11 +256,10 @@ namespace Physara::RHI::Validation
     };
 
     /// @brief 单写者公共调用协议与输入验证, 强持有父设备及底层列表.
-    /// @note Open/Closed 表示通过的调用顺序, 不证明 void 原生调用成功; 即时 claim 只限制录制重叠.
-    /// GL 的图形生效状态与 IB 范围由底层 owning recording 统一维护, 包装仍负责公共输入和录制协议.
+    /// @note 每层独立维护即时占用. Vulkan 在打开和关闭后查询内层的实际阶段, 操作被拒时保留尚存的录制.
+    /// GL 的图形生效状态与索引范围由底层录制维护. 包装负责公共输入和调用顺序.
     class CommandListWrapper : public RefCounter<CommandList>, public ImmediateGraphicsRecording
     {
-        // 状态描述已通过的公共调用顺序; 底层 void 方法的原生失败仍由底层诊断/停止协议处理.
       public:
         friend class DeviceWrapper;
         /// @brief 允许宿主互操作在不消费包装提交资格的情况下短借原生列表.
@@ -270,6 +269,14 @@ namespace Physara::RHI::Validation
         ~CommandListWrapper() override;
 
       private:
+        /// @brief 多层包装逐层返回已与底层核对过的阶段, 不以 void 调用是否返回推断发生了转换.
+        [[nodiscard]] bool HasOpenRecording() const noexcept override { return m_State == CommandListState::Open; }
+        [[nodiscard]] bool HasUnsubmittedRecording() const noexcept override
+        {
+            return m_State == CommandListState::Closed;
+        }
+        /// @brief 任一层拒绝更新时向下传递失效事实, 避免重设候选后消费旧版本.
+        void RejectConstantWrite() noexcept override;
         /// @brief 核对本包装的即时 Graphics 录制身份, 将观察交给持有实际包和 tracker 的底层列表.
         [[nodiscard]] std::shared_ptr<const GraphicsResourceUse> ObserveResource(
             Device &device, Resource &resource, const GraphicsResourceUse *previous) override;
@@ -295,7 +302,7 @@ namespace Physara::RHI::Validation
         RefCountPtr<DeviceWrapper> m_Device;
         MessageCallback *m_MessageCallback;
         bool m_IsImmediate;
-        bool m_HasImmediateClaim = false;
+        bool m_HasImmediateClaim = false; ///< 仅对应父包装的计数, 由本层打开失败, 实际关闭或析构时归还.
         CommandQueue m_QueueType;
         std::uint64_t m_GraphRecording = 0; ///< 包装层借用的底层身份, 防止图回调推进列表生命周期.
 
@@ -358,7 +365,9 @@ namespace Physara::RHI::Validation
 
         // ICommandList implementation
 
+        /// @brief 先检查本层的重开规则. Vulkan 普通列表重开被拒时, 尚未消费的旧关闭包仍可提交.
         void Open() override;
+        /// @brief 图接管期间禁止关闭. Vulkan 若仍有打开包则保留占用, 无效包完成关闭后只允许重新录制.
         void Close() override;
         void ClearState() override;
 
@@ -400,7 +409,7 @@ namespace Physara::RHI::Validation
         void DrawIndirect(uint32_t offsetBytes, uint32_t drawCount) override;
         /// @brief 固定数量的 GL indexed indirect 由实际录制核对当前参数缓冲, 索引绑定及请求的记录范围.
         void DrawIndexedIndirect(uint32_t offsetBytes, uint32_t drawCount) override;
-        /// @brief GL 拒绝计数缓冲方式. 其余 API 另检查计数缓冲和最大记录数.
+        /// @brief GL 和 Vulkan 均在检查计数缓冲载荷前拒绝此扩展.
         void DrawIndexedIndirectCount(uint32_t paramOffsetBytes, uint32_t countOffsetBytes,
                                       uint32_t maxDrawCount) override;
 
@@ -623,7 +632,7 @@ namespace Physara::RHI::Validation
 
         /// @brief 检查队列/profile 后创建底层列表并包装, 包装失败释放本次底层句柄.
         CommandListHandle CreateCommandList(const CommandListParameters &params = CommandListParameters()) override;
-        /// @brief 全批校验及解包成功后消费 Closed 状态并委托一次, 返回零或异常均不自动重放.
+        /// @brief 全批校验并解包后消费 Closed 状态, 只委托一次. Vulkan 返回零时逐层确认哪些关闭包仍可重试.
         uint64_t ExecuteCommandLists(CommandList *const *pCommandLists, size_t numCommandLists,
                                      CommandQueue executionQueue = CommandQueue::Graphics) override;
         void QueueWaitForCommandList(CommandQueue waitQueue, CommandQueue executionQueue, uint64_t instance) override;

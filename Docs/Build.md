@@ -27,7 +27,9 @@ Vulkan 探查需要系统 loader 与可用的 Vulkan 1.3 驱动。原生窗口�
 
 资源消费者在 `CreateProfileDevice` 成功后，将原 Adapter、创建记录和长寿命诊断回调传给 `RHI::Vulkan::CreateResourceDevice`。每台逻辑设备仅装配一个资源设备，按需用 `Validation::CreateValidationLayer` 包装。离屏分配和映射无需窗口扩展。原生宿主负责串行调用和收拢最后引用，在全部资源、包装和回调借用结束后销毁设备。资源工厂不会接管实例、队列、设备或交换链。
 
-离屏 Shader、绑定和管线准备使用同一个 Device，无需 surface。使用现有默认光栅状态（关闭深度裁剪）时，规划和创建设备均须显式指定 `Requirements.depthClamp=true`。通过 CMake 目标 `PhysaraRHIVulkan` 链接固定 SPIR-V 校验与反射实现。直接模块输入只需要公共 ShaderDesc 和 canonical 字节，消费现有编译包时另链接 `PhysaraShader`。GL 的 GLSL 转换与驱动链接仍属于 OpenGL 后端。支持范围见[绑定与管线](../RHI/README.md#vulkan-pipelines)。创建成功不代表已支持录制、提交或产品 Vulkan 入口。
+离屏 Shader、绑定和管线准备使用同一个 Device，无需 surface。使用现有默认光栅状态（关闭深度裁剪）时，规划和创建设备均须显式指定 `Requirements.depthClamp=true`。通过 CMake 目标 `PhysaraRHIVulkan` 链接固定 SPIR-V 校验与反射实现。直接模块输入只需要公共 ShaderDesc 和 canonical 字节，消费现有编译包时另链接 `PhysaraShader`。GL 的 GLSL 转换与驱动链接仍属于 OpenGL 后端。支持范围见[绑定与管线](../RHI/README.md#vulkan-pipelines)。管线创建成功只表明静态准备完成。
+
+离屏执行在装配线程使用默认 Graphics 命令列表，按 Open、录制、Close、ExecuteCommandLists 的顺序推进。调用方在接纳非零提交值前先核对本次错误和持续锁存的 Fatal。读回先录入复制，成功提交后立即设置 Event，后续 Poll 成功再映射并按实际行距读取。由设备 owner 定期执行 RunGarbageCollection。正常退出先停止新录制，确认最后已接受的提交完成并解除所有持有，再销毁原生设备。发生设备丢失时不得等待失败编号，按[失效收拢协议](../RHI/README.md#vulkan-commands)处理。窗口宿主另行负责交换链与呈现退休。以上是 RHI 开发入口，产品仍以 OpenGL 启动。
 
 <a id="run-options"></a>
 ## 运行

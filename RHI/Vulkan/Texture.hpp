@@ -23,6 +23,7 @@
 
 #include <vector>
 
+#include "Access.hpp"
 #include "Memory.hpp"
 #include "../Common/StateTracking.hpp"
 
@@ -72,9 +73,23 @@ namespace Physara::RHI::Vulkan
         /// @brief 仅针对 Common 边界. 由调用方提供实际子资源是否已有保留布局, 不推断内容覆盖.
         [[nodiscard]] VkImageLayout CommonLayout(bool retained) const noexcept;
 
+        /// @brief 从公开跟踪状态提取实际访问位, 供创建角色检查, 永久约束及原生依赖共用.
+        /// @note 仅采样 D32 可在图交接时附带 DepthRead. 单独请求 DepthRead 时保留该位,
+        /// 让角色检查拒绝缺少附件用途的访问. 本函数不修改跟踪状态或图授权.
+        [[nodiscard]] ResourceStates AccessState(ResourceStates requested) const noexcept
+        {
+            if (desc.format == Format::D32 && !desc.isRenderTarget && (requested & ResourceStates::ShaderResource) != 0)
+            {
+                return requested & ~ResourceStates::DepthRead;
+            }
+            return requested;
+        }
+
         Allocation storage;
         const TextureDesc desc;
         TextureStateExtension state;
+        // 访问历史按层和 mip 分开, 不从整图的 stateInitialized 推断单元内容.
+        History history; ///< 最近一次已接受提交留下的物理访问, 不代表已完成.
         const VkImageUsageFlags usage;
         const bool window;
         VkImage image{};

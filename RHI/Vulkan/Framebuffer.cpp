@@ -26,6 +26,7 @@
 #include <new>
 
 #include "../Common/Transfer.hpp"
+#include "Pipeline.hpp"
 
 /// @file
 /// @brief 动态渲染只需附件视图与兼容信息. 先校验整组, 再保活纹理并为这次组合取得独立视图.
@@ -134,6 +135,8 @@ namespace Physara::RHI::Vulkan
         }
 
         // 仅成功交付的帧缓冲可被查询. 非空与同设备条件已由整组附件检查保证.
+        /// @brief 借出当前组合持有的视图序列, 不随管线缓存转移所有权.
+        std::span<const VkImageView> Views() const noexcept { return {m_Views.data(), m_Count}; }
         ResourceDevice *Owner() const noexcept { return m_Textures[0]->storage.device.Get(); }
         const FramebufferDesc &GetDesc() const override { return m_Desc; }
         const FramebufferInfoEx &GetFramebufferInfo() const override { return m_Info; }
@@ -145,6 +148,13 @@ namespace Physara::RHI::Vulkan
         std::array<VkImageView, MaxRenderTargets + 1> m_Views{};
         std::size_t m_Count{};
     };
+
+    // 在丢失具体附件身份之前核对设备. 空结果也用于拒绝其它后端的帧缓冲.
+    std::span<const VkImageView> AttachmentViews(ResourceDevice &owner, Framebuffer *target)
+    {
+        auto *fb = dynamic_cast<FramebufferImpl *>(target);
+        return fb && fb->Owner() == &owner ? fb->Views() : std::span<const VkImageView>{};
+    }
 
     GraphicsPipelineHandle ResourceDevice::CreateGraphicsPipeline(const GraphicsPipelineDesc &desc, Framebuffer *fb)
     {

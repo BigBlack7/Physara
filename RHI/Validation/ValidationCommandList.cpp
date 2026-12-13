@@ -26,7 +26,7 @@
 /// @file
 /// @brief 列表调用协议, 状态/绑定输入检查与一次底层委托, 包装 claim 不表示原生命令成功.
 /// GL 的 Draw 和 Dispatch 由底层物理包确认当前执行状态. 闭合列表可供宿主短借.
-/// 原生包检查与完成由后端负责. 其余 API 沿用上游图形和 push constants 快照.
+/// Vulkan 的录制资格和实际接受分别由物理包与队列确认. 包装保留公开调用顺序和参数快照.
 
 #include "Common/Misc.hpp"
 #include "Common/Transfer.hpp"
@@ -88,6 +88,7 @@ namespace Physara::RHI::Validation
     {
     }
 
+    // 只有持有即时资格的打开列表才能为图池登记. 观察结果直接来自当前物理包.
     std::shared_ptr<const GraphicsResourceUse> CommandListWrapper::ObserveResource(
         Device &device, Resource &resource, const GraphicsResourceUse *previous)
     {
@@ -121,6 +122,7 @@ namespace Physara::RHI::Validation
         return 0;
     }
 
+    // 仅在接管成功后经 GraphRecording 到达. 可选计时未开始时由调用方检查设备诊断.
     bool CommandListWrapper::TryBeginGraphTimer(TimerQuery &query)
     {
         return m_GraphRecorder->TryBeginGraphTimer(query);
@@ -139,6 +141,7 @@ namespace Physara::RHI::Validation
         return recording->EndGraphManaged(recordingId, executionSucceeded);
     }
 
+    // 图操作沿已绑定的底层录制转交. 包装不复制另一套状态或权限, 本阶段结束由执行器撤权.
     void CommandListWrapper::TrackGraphTexture(Texture &texture, TextureSubresourceSet range, ResourceStates state)
     {
         m_GraphRecorder->TrackGraphTexture(texture, range, state);
@@ -176,6 +179,7 @@ namespace Physara::RHI::Validation
         m_GraphRecorder->RevokeGraphPipelineState();
     }
 
+    // 列表可能未 Close 即释放. 只退还本对象持有的即时资格, 未提交工作的清理交给底层.
     CommandListWrapper::~CommandListWrapper()
     {
         if (m_HasImmediateClaim)
@@ -229,6 +233,7 @@ namespace Physara::RHI::Validation
         }
     }
 
+    // 包装状态只回答调用顺序. 实际录制仍须满足底层的线程和设备约束.
     bool CommandListWrapper::RequireOpenState(std::source_location location) const
     {
         if (m_State == CommandListState::Open)
@@ -245,6 +250,7 @@ namespace Physara::RHI::Validation
         return false;
     }
 
+    // 供整批预检和宿主借用共用, 检查本身不消耗关闭状态.
     bool CommandListWrapper::RequireExecuteState(std::source_location location) const
     {
 
@@ -256,6 +262,7 @@ namespace Physara::RHI::Validation
         return true;
     }
 
+    // 按公开队列类型判断命令类别. 能否创建对应队列由设备入口另行检查.
     bool CommandListWrapper::RequireType(CommandQueue queueType, const char *operation) const
     {
         if ((int)m_QueueType > (int)queueType)
@@ -276,9 +283,18 @@ namespace Physara::RHI::Validation
         return m_CommandList->GetNativeObject(objectType);
     }
 
+    // 外层拦截了写入, 内层不会再收到原命令. 沿包装链传递失败, 让物理包撤销提交资格.
+    void CommandListWrapper::RejectConstantWrite() noexcept
+    {
+        if (auto *recording = dynamic_cast<ImmediateGraphicsRecording *>(m_CommandList.Get()))
+        {
+            recording->RejectConstantWrite();
+        }
+    }
+
     void CommandListWrapper::Open()
     {
-        // 只有合法生命周期才能取得包装层 claim; 底层 void Open 的执行结果仍由后端故障边界报告.
+        // 先按包装状态决定能否尝试打开. 即时资格只约束本层列表, 设备还可能被直接入口占用.
         switch (m_State)
         {
         case CommandListState::Open:
@@ -313,6 +329,23 @@ namespace Physara::RHI::Validation
         }
 
         m_CommandList->Open();
+        if (m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN)
+        {
+            // 底层 Open 没有返回值. 若未取得可用包, 只退还本列表刚取得的包装层资格.
+            auto *recording = dynamic_cast<ImmediateGraphicsRecording *>(m_CommandList.Get());
+            if (!recording || !recording->HasOpenRecording())
+            {
+                if (m_HasImmediateClaim)
+                {
+                    --m_Device->m_NumOpenImmediateCommandLists;
+                    m_HasImmediateClaim = false;
+                }
+                // 错误线程重开普通列表时, 底层没有弃掉原来的有效关闭包. 真正准备失败才回到 Initial.
+                m_State = recording && recording->HasUnsubmittedRecording() ? CommandListState::Closed
+                                                                             : CommandListState::Initial;
+                return;
+            }
+        }
 
         m_State = CommandListState::Open;
         m_GraphicsStateSet = false;
@@ -325,8 +358,7 @@ namespace Physara::RHI::Validation
 
     void CommandListWrapper::Close()
     {
-        // 这里只推进包装层调用协议并释放 immediate claim. 下层 void Close 的诊断仍由实际 backend 报告,
-        // Closed 不证明原生录制成功, 更不表示已经提交; Execute 还须通过下层整批预检并取得真实票据.
+        // Vulkan 的 Close 可能因未配对的计时查询而产生无效包. 只有有效的关闭包才可进入整批预检.
         if (m_GraphRecording != 0)
         {
             Error("InvalidState: graph execution owns the recording scope");
@@ -345,21 +377,29 @@ namespace Physara::RHI::Validation
             break;
         }
 
+        m_CommandList->Close();
+        auto next = CommandListState::Closed;
+        if (m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN)
+        {
+            auto *recording = dynamic_cast<ImmediateGraphicsRecording *>(m_CommandList.Get());
+            if (recording && recording->HasOpenRecording())
+            {
+                // 关闭被拒且原包仍然打开. 保留本层的即时资格和已经建立的执行状态, 由 owner 继续.
+                return;
+            }
+            if (!recording || !recording->HasUnsubmittedRecording())
+            {
+                next = CommandListState::Initial;
+            }
+        }
+        // 有效包和失效包都已结束录制才会走到这里. 每层只归还自己取得的资格.
         if (m_HasImmediateClaim)
         {
             --m_Device->m_NumOpenImmediateCommandLists;
             m_HasImmediateClaim = false;
         }
-
-        m_CommandList->Close();
-
-        m_State = CommandListState::Closed;
-        m_GraphicsStateSet = false;
-        m_ComputeStateSet = false;
-        m_MeshletStateSet = false;
-        m_RayTracingStateSet = false;
-        m_PushConstantsSet = false;
-        m_PipelinePushConstantSize = 0;
+        m_State = next;
+        ResetCommandState();
     }
 
     // typed clear 共用公开范围/用途检查, 各入口核对数值类别或实际 aspect, 原生子集限制仍由后端检查.
@@ -627,6 +667,7 @@ namespace Physara::RHI::Validation
         m_CommandList->WriteTexture(dest, arraySlice, mipLevel, data, rowPitch, depthPitch);
     }
 
+    // 检查成对范围, 尺寸与样本关系. 通过公共检查后仍须由后端确认支持 resolve.
     void CommandListWrapper::ResolveTexture(Texture *dest, const TextureSubresourceSet &dstSubresources, Texture *src,
                                             const TextureSubresourceSet &srcSubresources)
     {
@@ -721,6 +762,7 @@ namespace Physara::RHI::Validation
         m_CommandList->ResolveTexture(dest, dstSubresources, src, srcSubresources);
     }
 
+    // 单级空操作也须有合法的目标和范围. 过滤能力与整段状态交接由实际后端决定.
     bool CommandListWrapper::GenerateMipmaps(Texture *texture, TextureSubresourceSet range)
     {
         if (!RequireOpenState() || !RequireType(CommandQueue::Graphics, "GenerateMipmaps") ||
@@ -745,13 +787,22 @@ namespace Physara::RHI::Validation
         {
             return;
         }
+        // 包装提前拒绝时底层收不到写入命令. 对 volatile 必须另行通知, 否则下次执行仍能选中旧槽.
+        auto reject = [&] {
+            if (b && b->GetDesc().isVolatile && m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN)
+            {
+                RejectConstantWrite();
+            }
+        };
         if (!Input::CheckBufferRange(m_Device, b, destOffsetBytes, dataSize))
         {
+            reject();
             return;
         }
         if (dataSize != 0 && !data)
         {
             Error("InvalidArgument: nonempty buffer write requires data");
+            reject();
             return;
         }
         if (Profile::IsOpenGL(m_Device) && b->GetDesc().cpuAccess != CpuAccessMode::None)
@@ -763,13 +814,15 @@ namespace Physara::RHI::Validation
         if (destOffsetBytes > 0 && b->GetDesc().isVolatile)
         {
             Error("writeBuffer: cannot write into volatile buffers with an offset");
+            reject();
             return;
         }
 
         // OpenGL 的逻辑常量容量在创建时受设备 block 上限约束, 写入时由所属 recording 选择版本.
         if (dataSize > 0x10000 && b->GetDesc().isVolatile && !Profile::IsOpenGL(m_Device))
         {
-            Error("writeBuffer: cannot write more than 65535 bytes into volatile buffers");
+            Error("writeBuffer: cannot write more than 65536 bytes into volatile buffers");
+            reject();
             return;
         }
 
@@ -804,6 +857,7 @@ namespace Physara::RHI::Validation
         m_CommandList->ClearBufferUInt(b, clearValue);
     }
 
+    // 先分别界检, 再以两个起点之差判断自复制重叠, 不构造可能回绕的区间终点.
     void CommandListWrapper::CopyBuffer(Buffer *dest, uint64_t destOffsetBytes, Buffer *src, uint64_t srcOffsetBytes,
                                         uint64_t dataSizeBytes)
     {
@@ -843,9 +897,21 @@ namespace Physara::RHI::Validation
         m_CommandList->CopyBuffer(dest, destOffsetBytes, src, srcOffsetBytes, dataSizeBytes);
     }
 
+    /// @brief 两个首发后端均未启用的扩展命令先按 profile 拒绝, 不解引用其专用载荷.
+    static bool RejectExtension(Device *device, std::source_location location = std::source_location::current())
+    {
+        if (device->GetGraphicsAPI() == GraphicsAPI::VULKAN)
+        {
+            Report(device->GetMessageCallback(), MessageSeverity::Error,
+                   "Unsupported: operation is outside the Vulkan profile", location);
+            return true;
+        }
+        return Profile::RejectOpenGL(device, location);
+    }
+
     void CommandListWrapper::ClearSamplerFeedbackTexture(SamplerFeedbackTexture *texture)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -860,7 +926,7 @@ namespace Physara::RHI::Validation
     void CommandListWrapper::DecodeSamplerFeedbackTexture(Buffer *buffer, SamplerFeedbackTexture *texture,
                                                           Physara::RHI::Format format)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -874,7 +940,7 @@ namespace Physara::RHI::Validation
 
     void CommandListWrapper::SetSamplerFeedbackTextureState(SamplerFeedbackTexture *texture, ResourceStates stateBits)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -886,6 +952,7 @@ namespace Physara::RHI::Validation
         m_CommandList->SetSamplerFeedbackTextureState(texture, stateBits);
     }
 
+    // 按调用方布局次序验证集合身份和内容. 稀疏 set 的原生位置映射由管线提供.
     bool CommandListWrapper::ValidateBindingSetsAgainstLayouts(
         const StaticVector<BindingLayoutHandle, MaxBindingLayouts> &layouts,
         const StaticVector<BindingSet *, MaxBindingLayouts> &sets, std::source_location location) const
@@ -920,15 +987,25 @@ namespace Physara::RHI::Validation
         return true;
     }
 
+    // 包装按已选管线检查 push 长度. 原生阶段与写入命令仍由实际录制对象确定.
     void CommandListWrapper::SetPushConstants(const void *data, size_t byteSize)
     {
         if (!RequireOpenState())
         {
             return;
         }
+        // 保留原始参数诊断. Vulkan 的错误更新和原生录制失败一样, 必须关闭后重新录制.
+        auto reject = [&](const std::string &message, std::source_location location = std::source_location::current()) {
+            if (m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN)
+            {
+                m_PushConstantsSet = false;
+                RejectConstantWrite();
+            }
+            Error(message, location);
+        };
         if (!data || byteSize == 0 || byteSize % 4 != 0)
         {
-            Error("InvalidArgument: push constant data/size/alignment is invalid");
+            reject("InvalidArgument: push constant data/size/alignment is invalid");
             return;
         }
         // GL 的候选状态和当前 push 尺寸属于真实物理包, 由后端在消费载荷前核对.
@@ -940,7 +1017,7 @@ namespace Physara::RHI::Validation
 
         if (!m_GraphicsStateSet && !m_ComputeStateSet && !m_MeshletStateSet && !m_RayTracingStateSet)
         {
-            Error("setPushConstants is only valid when a graphics, compute, meshlet, or ray tracing state is set");
+            reject("setPushConstants is only valid when a graphics, compute, meshlet, or ray tracing state is set");
             return;
         }
 
@@ -948,7 +1025,7 @@ namespace Physara::RHI::Validation
         {
             std::stringstream ss;
             ss << "Push constant size (" << byteSize << ") cannot exceed " << MaxPushConstantSize << " bytes";
-            Error(ss.str());
+            reject(ss.str());
             return;
         }
 
@@ -967,7 +1044,7 @@ namespace Physara::RHI::Validation
                    << m_PipelinePushConstantSize << " bytes)";
             }
 
-            Error(ss.str());
+            reject(ss.str());
             return;
         }
 
@@ -976,7 +1053,7 @@ namespace Physara::RHI::Validation
         m_CommandList->SetPushConstants(data, byteSize);
     }
 
-    // 普通录制在预检拒绝时保留原状态. 图内拒绝须撤销 Draw 和 Dispatch 资格, 保留已设置的动态区域.
+    // Vulkan 在公共预检失败时撤销包装的执行资格. 图内拒绝还要通知底层, 保留动态区域和图授权.
     void CommandListWrapper::SetGraphicsState(const GraphicsState &state)
     {
         if (!RequireOpenState())
@@ -991,6 +1068,10 @@ namespace Physara::RHI::Validation
 
         if (!ValidateGraphicsStateInputs(state))
         {
+            if (m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN)
+            {
+                ResetCommandState();
+            }
             if (m_GraphRecording != 0)
             {
                 // 公开预检拒绝后也撤销旧候选, 动态区域和图授权仍归当前录制.
@@ -1017,6 +1098,7 @@ namespace Physara::RHI::Validation
         m_CurrentGraphicsState = state;
     }
 
+    // 检查本次候选可从公开对象确定的组合, 不取得绑定所有权或提交原生状态.
     bool CommandListWrapper::ValidateGraphicsStateInputs(const GraphicsState &state) const
     try
     {
@@ -1184,6 +1266,7 @@ namespace Physara::RHI::Validation
         return false;
     }
 
+    // 直接绘制先核对当前执行域及 push 前提. 实际顶点流和附件状态由后端按本次参数检查.
     void CommandListWrapper::Draw(const DrawArguments &args)
     {
         if (!RequireOpenState())
@@ -1287,6 +1370,7 @@ namespace Physara::RHI::Validation
     }
     static_assert(sizeof(DrawIndirectArguments) == 16 && sizeof(DrawIndexedIndirectArguments) == 20 &&
                   sizeof(DispatchIndirectArguments) == 12);
+    // 固定数量的间接命令按记录宽度检查参数缓冲. 记录内的顶点和实例数据由生产者保证.
     void CommandListWrapper::DrawIndirect(uint32_t offsetBytes, uint32_t drawCount)
     {
         if (Profile::RejectOpenGL(m_Device))
@@ -1381,10 +1465,11 @@ namespace Physara::RHI::Validation
         m_CommandList->DrawIndexedIndirect(offsetBytes, drawCount);
     }
 
+    // 保留公共计数缓冲协议. 前置检查不会赋予未启用该命令的后端新的绘制能力.
     void CommandListWrapper::DrawIndexedIndirectCount(uint32_t paramOffsetBytes, uint32_t countOffsetBytes,
                                                       uint32_t maxDrawCount)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -1440,7 +1525,7 @@ namespace Physara::RHI::Validation
         m_CommandList->DrawIndexedIndirectCount(paramOffsetBytes, countOffsetBytes, maxDrawCount);
     }
 
-    // GL 在包装层预检公开候选, 真实设备持有被接受的状态及 push 数据. 其他 API 沿用本层快照.
+    // GL 将已接受候选保存在物理包. Vulkan 在检查新候选前先撤销包装中的图形, 计算及 push 资格.
     void CommandListWrapper::SetComputeState(const ComputeState &state)
     {
         if (Profile::IsOpenGL(m_Device))
@@ -1479,6 +1564,11 @@ namespace Physara::RHI::Validation
                 RevokeGraphPipelineState();
             }
             return;
+        }
+        // 在包装层拒绝候选时也撤销旧的执行资格, 防止误用上一次绑定.
+        if (m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN && m_State == CommandListState::Open)
+        {
+            ResetCommandState();
         }
         if (state.pipeline && Profile::RejectComputePipeline(m_Device, state.pipeline->GetDesc()))
         {
@@ -1566,6 +1656,7 @@ namespace Physara::RHI::Validation
         m_CurrentComputeState = state;
     }
 
+    // 直接和间接调度都要求当前计算候选. 间接入口另按单条记录核对参数缓冲的字节区间.
     void CommandListWrapper::Dispatch(uint32_t groupsX, uint32_t groupsY /*= 1*/, uint32_t groupsZ /*= 1*/)
     {
         if (!RequireOpenState())
@@ -1641,10 +1732,10 @@ namespace Physara::RHI::Validation
         m_CommandList->DispatchIndirect(offsetBytes);
     }
 
-    // 通用 Meshlet 状态校验保留固定来源, GL 策略先拒绝, 不以公开类型存在推断支持.
+    // 通用 Meshlet 状态校验保留固定来源, 首发后端先按 profile 拒绝, 不以公开类型存在推断支持.
     void CommandListWrapper::SetMeshletState(const MeshletState &state)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -1695,7 +1786,7 @@ namespace Physara::RHI::Validation
 
     void CommandListWrapper::DispatchMesh(uint32_t groupsX, uint32_t groupsY /*= 1*/, uint32_t groupsZ /*= 1*/)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -1727,7 +1818,7 @@ namespace Physara::RHI::Validation
 
     void CommandListWrapper::DispatchMeshIndirect(uint32_t offsetBytes, uint32_t maxDrawCount)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -1766,7 +1857,7 @@ namespace Physara::RHI::Validation
     void CommandListWrapper::DispatchMeshIndirectCount(uint32_t paramOffsetBytes, uint32_t countOffsetBytes,
                                                        uint32_t maxDrawCount)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -1808,6 +1899,7 @@ namespace Physara::RHI::Validation
         m_CommandList->DispatchMeshIndirectCount(paramOffsetBytes, countOffsetBytes, maxDrawCount);
     }
 
+    // 计时入口检查当前录制和查询指针. 归属, 同包配对与本代解析状态由实际后端管理.
     void CommandListWrapper::BeginTimerQuery(TimerQuery *query)
     {
         if (!RequireOpenState())
@@ -1838,6 +1930,7 @@ namespace Physara::RHI::Validation
         m_CommandList->EndTimerQuery(query);
     }
 
+    // 标记名只在本次调用中借用. 设备对调试标记的支持独立于计时查询.
     void CommandListWrapper::BeginMarker(const char *name)
     {
         if (!RequireOpenState())
@@ -1863,6 +1956,7 @@ namespace Physara::RHI::Validation
         m_CommandList->EndMarker();
     }
 
+    // 状态控制沿公开列表委托. 图接管期间实际录制对象另行区分 Pass 调用和执行器授权.
     void CommandListWrapper::SetEnableAutomaticBarriers(bool enable)
     {
         if (!RequireOpenState())
@@ -1873,6 +1967,7 @@ namespace Physara::RHI::Validation
         m_CommandList->SetEnableAutomaticBarriers(enable);
     }
 
+    // 使用与候选绑定相同的集合描述检查. 这里仅请求资源状态, 不建立执行候选.
     void CommandListWrapper::SetResourceStatesForBindingSet(BindingSet *bindingSet)
     {
         if (Profile::RejectBindingSet(m_Device, bindingSet))
@@ -1942,6 +2037,7 @@ namespace Physara::RHI::Validation
         m_CommandList->SetEnableUavBarriersForBuffer(buffer, enableBarriers);
     }
 
+    // 前态声明, 普通用途与永久声明共用公共输入检查. 最终状态发布仍须等对应队列接受.
     void CommandListWrapper::BeginTrackingTextureState(Texture *texture, TextureSubresourceSet subresources,
                                                        ResourceStates stateBits)
     {
@@ -2048,7 +2144,7 @@ namespace Physara::RHI::Validation
 
     void CommandListWrapper::SetAccelStructState(RT::AccelStruct *as, ResourceStates stateBits)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -2112,6 +2208,7 @@ namespace Physara::RHI::Validation
         m_CommandList->SetPermanentBufferState(buffer, stateBits);
     }
 
+    // 只提交当前录制的待决依赖. 后续状态查询不推进提交或完成.
     void CommandListWrapper::CommitBarriers()
     {
         if (!RequireOpenState())
@@ -2189,9 +2286,10 @@ namespace Physara::RHI::Validation
         return m_CommandList->GetDesc();
     }
 
+    // 以下为上游 RT 状态和构建协议. 扩展类型的公开声明不代表当前后端具备原生支持.
     void CommandListWrapper::SetRayTracingState(const RT::State &state)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -2220,7 +2318,7 @@ namespace Physara::RHI::Validation
 
     void CommandListWrapper::DispatchRays(const RT::DispatchRaysArguments &args)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -2252,7 +2350,7 @@ namespace Physara::RHI::Validation
 
     void CommandListWrapper::CompactBottomLevelAccelStructs()
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -2272,7 +2370,7 @@ namespace Physara::RHI::Validation
 
     void CommandListWrapper::CopyRaytracingAccelerationStructure(RT::AccelStruct *destination, RT::AccelStruct *source)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -2307,7 +2405,7 @@ namespace Physara::RHI::Validation
 
     void CommandListWrapper::BuildOpacityMicromap(RT::OpacityMicromap *omm, const RT::OpacityMicromapDesc &desc)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -2328,8 +2426,8 @@ namespace Physara::RHI::Validation
     void CommandListWrapper::BuildBottomLevelAccelStruct(RT::AccelStruct *as, const RT::GeometryDesc *pGeometries,
                                                          size_t numGeometries, RT::AccelStructBuildFlags buildFlags)
     {
-        // 保留上游几何/更新一致性检查, GL 在读取几何载荷前拒绝; wrapper 构建标记不证明 GPU 完成.
-        if (Profile::RejectOpenGL(m_Device))
+        // 保留上游几何/更新一致性检查. 首发后端在读取几何载荷前拒绝, 构建标记不证明 GPU 完成.
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -2734,6 +2832,7 @@ namespace Physara::RHI::Validation
         m_CommandList->BuildBottomLevelAccelStruct(underlyingAS, pGeometries, numGeometries, buildFlags);
     }
 
+    // 按既有包装记录检查顶层容量和更新约束, 供 CPU 实例与缓冲实例两个入口共用.
     bool CommandListWrapper::ValidateBuildTopLevelAccelStruct(AccelStructWrapper *wrapper, size_t numInstances,
                                                               RT::AccelStructBuildFlags buildFlags) const
     {
@@ -2795,8 +2894,8 @@ namespace Physara::RHI::Validation
     void CommandListWrapper::BuildTopLevelAccelStruct(RT::AccelStruct *as, const RT::InstanceDesc *pInstances,
                                                       size_t numInstances, RT::AccelStructBuildFlags buildFlags)
     {
-        // 复制实例并解包 BLAS 引用后委托, 不修改调用方数组; GL 在读取实例载荷前按 profile 拒绝.
-        if (Profile::RejectOpenGL(m_Device))
+        // 支持的后端复制实例并解包 BLAS 引用后委托, 不修改调用方数组. 首发后端在读取载荷前拒绝.
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -2898,12 +2997,13 @@ namespace Physara::RHI::Validation
                                                 uint32_t(patchedInstances.size()), buildFlags);
     }
 
+    // 缓冲入口额外检查实例存储角色和字节容量, 不在 CPU 展开实例内容.
     void CommandListWrapper::BuildTopLevelAccelStructFromBuffer(RT::AccelStruct *as,
                                                                 Physara::RHI::Buffer *instanceBuffer,
                                                                 uint64_t instanceBufferOffset, size_t numInstances,
                                                                 RT::AccelStructBuildFlags buildFlags)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -2971,9 +3071,10 @@ namespace Physara::RHI::Validation
                                                           numInstances, buildFlags);
     }
 
+    // 按操作模式检查输入, 输出和暂存缓冲, 通过后才转交扩展命令.
     void CommandListWrapper::ExecuteMultiIndirectClusterOperation(const RT::Cluster::OperationDesc &desc)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -3048,10 +3149,11 @@ namespace Physara::RHI::Validation
         m_CommandList->ExecuteMultiIndirectClusterOperation(desc);
     }
 
+    // 先查合作向量能力, 再按矩阵逐项核对源, 目标和所需存储.
     void CommandListWrapper::ConvertCoopVecMatrices(CoopVec::ConvertMatrixLayoutDesc const *convertDescs,
                                                     size_t numDescs)
     {
-        if (Profile::RejectOpenGL(m_Device))
+        if (RejectExtension(m_Device))
         {
             return;
         }
@@ -3105,6 +3207,7 @@ namespace Physara::RHI::Validation
         m_CommandList->ConvertCoopVecMatrices(convertDescs, numDescs);
     }
 
+    // 候选布局已做唯一性检查. 未声明 push 时清零, 不沿用上一条管线的长度.
     void CommandListWrapper::EvaluatePushConstantSize(const Physara::RHI::BindingLayoutVector &bindingLayouts)
     {
         m_PipelinePushConstantSize = 0;
@@ -3132,6 +3235,7 @@ namespace Physara::RHI::Validation
         }
     }
 
+    // 已声明 push 的候选必须在本次状态设置后提供数据, 检查本身不重复写入.
     bool CommandListWrapper::ValidatePushConstants(const char *pipelineType, const char *stateFunctionName) const
     {
         if (m_PipelinePushConstantSize != 0 && !m_PushConstantsSet)

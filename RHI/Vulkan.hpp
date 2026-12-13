@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 单队列 Vulkan 设备准入和资源装配. 宿主从 Loader 逐台查询 Adapter, 按用途检查能力并创建设备.
+/// @brief 单队列 Vulkan 设备准入和执行环境装配. 宿主从 Loader 逐台查询 Adapter, 按用途检查能力并创建设备.
 /// 宿主保有原生环境的销毁权. 资源, 描述符和管线通过同一个 CreateResourceDevice 结果准备.
 
 #include <array>
@@ -92,6 +92,7 @@ namespace Physara::RHI::Vulkan
         VkPhysicalDeviceVulkan13Features features13{};
         VkPhysicalDeviceMemoryProperties memory{};
         VkDeviceSize maxAllocationSize{}; ///< 单份分配的字节上限, 不表示当前堆空闲量.
+        std::uint64_t maxTimelineDifference{}; ///< 单次信号与当前计数器允许的最大差值.
         VkDeviceSize maxBufferSize{}; ///< 包含版本和填充的 VkBuffer 上限.
         std::vector<VkExtensionProperties> extensions;
         std::vector<VkQueueFamilyProperties> families;
@@ -205,7 +206,10 @@ namespace Physara::RHI::Vulkan
     /// @pre 同一逻辑设备由宿主串行装配一个资源设备. 原生环境及不抛异常, 不重入的回调覆盖所有子对象.
     /// @return 成功后可用 Validation 包装此设备. 失败时宿主保留原生对象及清理责任.
     /// @note 创建, 取视图和映射由调用方串行化. 原生对象与视图均按所属资源的寿命借用.
-    /// 停止访问后可在其它线程释放最后引用. 宿主须等所有子对象与包装释放后再销毁原生设备.
+    /// 宿主在装配线程串行录制, 提交和推进回收, 并持有设备直至最后批次收拢.
+    /// RHI 返回值只标识本设备队列接受的批次. 采纳前检查同步诊断和持久 Fatal, 完成由时间线另证.
+    /// 队列与窗口呈现共用原生句柄, 两者的完成值不能相互代用.
+    /// 停止访问后可在其它线程释放资源引用. 宿主须等所有子对象与包装释放后再销毁原生设备.
     [[nodiscard]] Result<DeviceHandle> CreateResourceDevice(const Adapter &adapter, const CreatedDevice &created,
                                                             MessageCallback *messages);
 

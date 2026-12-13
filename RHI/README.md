@@ -173,28 +173,28 @@ ScopedMarker 和 descriptor 的头内转发仍需满足其调用对象/外部定
 
 | 来源 | 对应位置或移植边界 | SHA256 (LF) |
 |---|---|---|
-| `include/nvrhi/vulkan.h` | Vulkan.hpp 原生输入，队列接口留 T05 | `77a550f9f414474f991175510f0ae8019668473ecbf8233dd1be4ae9e57958ea` |
-| `src/common/versioning.h` | T05 版本编码 | `fe6fb46c5458893ef94a442a93fb8ac183c276ea6d4aabe7546a52679cef15f0` |
+| `include/nvrhi/vulkan.h` | Vulkan.hpp 创建记录与 Vulkan/Queue.cpp 队列借用 | `77a550f9f414474f991175510f0ae8019668473ecbf8233dd1be4ae9e57958ea` |
+| `src/common/versioning.h` | Vulkan/CommandBuffers.cpp 版本槽和物理录制身份 | `fe6fb46c5458893ef94a442a93fb8ac183c276ea6d4aabe7546a52679cef15f0` |
 | `src/vulkan/vulkan-allocator.cpp` | Vulkan/Memory.cpp 内存选择和绑定 | `403c4533ee2594035402e33392e9baa0af09f812b04ffcbf14b98d85d2a7c5a4` |
 | `src/vulkan/vulkan-backend.h` | Vulkan.hpp、Vulkan/Device.hpp 分发与资源设备，Vulkan 下 Shader、Bindings、Pipeline 私有头 | `6e91f94aa4156f1f7c8a230b32f4a8fb65318be07ebd03897398eac4aaaed1c0` |
-| `src/vulkan/vulkan-buffer.cpp` | Vulkan/Buffer.cpp 映射和版本存储，复制与版本使用留 T05 | `49b9a0614231961186ba53ba50372fd5ade92984c59a4b713cde09eec4e5d460` |
-| `src/vulkan/vulkan-commandlist.cpp` | T05 录制与接受 | `2538ac2159413c35bf9d1dc6a369d14cbef93db40ca8f26a0e770bb3da15d03a` |
-| `src/vulkan/vulkan-compute.cpp` | Vulkan/Compute.cpp 计算管线, 调度留 T05 | `4cb17c59546f86084a7ff2227e0bf644559eb1335c6abaf088024744eebcebf0` |
-| `src/vulkan/vulkan-constants.cpp` | Vulkan/Capabilities.cpp 格式子集，状态留 T05 | `674136e027e429ea37911eaf22ed757191843c754fc4670561a93c568585aa1a` |
+| `src/vulkan/vulkan-buffer.cpp` | Vulkan/Buffer.cpp 映射和版本存储，Vulkan/CommandBuffers.cpp 写入、复制与版本 | `49b9a0614231961186ba53ba50372fd5ade92984c59a4b713cde09eec4e5d460` |
+| `src/vulkan/vulkan-commandlist.cpp` | Vulkan/CommandList.cpp、CommandStates.cpp、CommandListExtra.cpp | `2538ac2159413c35bf9d1dc6a369d14cbef93db40ca8f26a0e770bb3da15d03a` |
+| `src/vulkan/vulkan-compute.cpp` | Vulkan/Compute.cpp 计算管线，Vulkan/CommandBindings.cpp 调度 | `4cb17c59546f86084a7ff2227e0bf644559eb1335c6abaf088024744eebcebf0` |
+| `src/vulkan/vulkan-constants.cpp` | Vulkan/Capabilities.cpp 格式子集，Vulkan/Synchronization.cpp 状态 | `674136e027e429ea37911eaf22ed757191843c754fc4670561a93c568585aa1a` |
 | `src/vulkan/vulkan-device.cpp` | Vulkan/Profile.cpp 实际启用条件，Vulkan/Device.cpp 与 Unsupported.cpp 资源入口和拒绝边界 | `34340f97c327234a1dc6f02c0c1a7febb17243393640b26e8ffb2129a01c0ef7` |
-| `src/vulkan/vulkan-graphics.cpp` | Vulkan/Framebuffer.cpp 附件，Vulkan/Graphics.cpp 图形管线, 绘制留 T05 | `f684ea661ec469b5a7d8d60696d1ab2260a33d40b2ddedb3b8d0c0f01b25eb3c` |
+| `src/vulkan/vulkan-graphics.cpp` | Vulkan/Framebuffer.cpp 附件，Vulkan/Graphics.cpp 图形管线，Vulkan/CommandGraphics.cpp 绘制 | `f684ea661ec469b5a7d8d60696d1ab2260a33d40b2ddedb3b8d0c0f01b25eb3c` |
 | `src/vulkan/vulkan-meshlets.cpp` | 排除 Mesh | `4e988221b08c8df90a30ae1d02552c015ba066453c5b067fd7a54a052b4b797d` |
-| `src/vulkan/vulkan-queries.cpp` | T05 完成观察 | `112881dbd2098502c07b4e069ae14da5f1638137a9899b90e9dfb27ba7f3765f` |
-| `src/vulkan/vulkan-queue.cpp` | T05 提交与退休 | `0cf4b49a0e97d5ae69d3fa43ef629200dfc18628db5b8d9aedd0a987d434cc1e` |
+| `src/vulkan/vulkan-queries.cpp` | Vulkan/Queries.cpp 时间戳与事件 | `112881dbd2098502c07b4e069ae14da5f1638137a9899b90e9dfb27ba7f3765f` |
+| `src/vulkan/vulkan-queue.cpp` | Vulkan/Queue.cpp 提交与退休 | `0cf4b49a0e97d5ae69d3fa43ef629200dfc18628db5b8d9aedd0a987d434cc1e` |
 | `src/vulkan/vulkan-raytracing.cpp` | 排除 RT | `13ca1634a46f13ba676f3a4a5cdf71dece9ad3493a5488aca674a488287fd675` |
 | `src/vulkan/vulkan-resource-bindings.cpp` | Vulkan/Capabilities.cpp 限额, Bindings.cpp 普通布局和集合, Pipeline.cpp 管线布局 | `2ddd6255cb0aa9dd7e8413a31283c77377f8c83719d77bba6e41c3fd3bd23fed` |
 | `src/vulkan/vulkan-shader.cpp` | Vulkan/Shader.cpp 模块与顶点输入 | `eeae5421645c1391f057c5b1e0c25211673e961b8056075e7c430756ca59583c` |
-| `src/vulkan/vulkan-staging-texture.cpp` | T05 读回 | `65b7377b07ec4b8f70d549b401435ff9b69b45193596e8fa2f1dd04f329d44a7` |
-| `src/vulkan/vulkan-state-tracking.cpp` | T05 原生同步 | `943cf750732b276566c34128e0f74ae9a4fe3e41dd7ab5aafdb5615af2459975` |
-| `src/vulkan/vulkan-texture.cpp` | Vulkan/Texture.cpp、Sampler.cpp 图像与采样，上传留 T05 | `d0b26600c760f3be330fcda091e17aa64f9ad3ab0c08d0f9071400523fb3035c` |
-| `src/vulkan/vulkan-upload.cpp` | T05 上传区段 | `e81ee50657b52bc75568b26aea9837bf0b22377597c744496b798b5222bf8b0e` |
+| `src/vulkan/vulkan-staging-texture.cpp` | Vulkan/CommandTextures.cpp 双向 staging | `65b7377b07ec4b8f70d549b401435ff9b69b45193596e8fa2f1dd04f329d44a7` |
+| `src/vulkan/vulkan-state-tracking.cpp` | Vulkan/Access.hpp、Synchronization.cpp 范围与同步 2 | `943cf750732b276566c34128e0f74ae9a4fe3e41dd7ab5aafdb5615af2459975` |
+| `src/vulkan/vulkan-texture.cpp` | Vulkan/Texture.cpp、Sampler.cpp 图像与采样，Vulkan/CommandTextures.cpp 上传 | `d0b26600c760f3be330fcda091e17aa64f9ad3ab0c08d0f9071400523fb3035c` |
+| `src/vulkan/vulkan-upload.cpp` | Vulkan/CommandBuffers.cpp 录制独占的上传块 | `e81ee50657b52bc75568b26aea9837bf0b22377597c744496b798b5222bf8b0e` |
 
-沿用 `Physara::RHI`、去接口前缀和方法首字母大写规则。Vulkan 后端域为 `Physara::RHI::Vulkan`，原生函数指针、枚举及结构字段保留 Vulkan 拼写。T01 复用格式对应关系和设备接入条件，查询与拒因实现为本项目代码。后续工作包列出的行为尚未交付。
+沿用 `Physara::RHI`、去接口前缀和方法首字母大写规则。Vulkan 后端域为 `Physara::RHI::Vulkan`，原生函数指针、枚举及结构字段保留 Vulkan 拼写。T01 复用格式对应关系和设备接入条件，查询与拒因实现为本项目代码。窗口呈现与产品整帧接入分开验收。
 
 | 来源与差异 | 责任和验证点 |
 |---|---|
@@ -223,14 +223,30 @@ ScopedMarker 和 descriptor 的头内转发仍需满足其调用对象/外部定
 | 入口 | 已接入的范围及与固定来源的差异 |
 |---|---|
 | [内存](Vulkan/Memory.cpp) | 每个自有 Buffer 或 Image 用一份分配，偏移零。核对内存类型掩码、实际大小与对齐、专用分配条件、单次及设备计数上限。分配仅在绑定成功后随资源交付。借入窗口图像不查询或释放其内存 |
-| [缓冲](Vulkan/Buffer.cpp) | 保留顶点、索引、常量、结构化、raw 存储及间接参数角色，结构化写需显式 UAV。宽度以逻辑字节计，绑定子范围按元素和设备偏移独立检查。volatile 使用主机可见存储，按动态 UBO 偏移与缓存原子对齐版本，保留原 byteSize、cpuAccess 和 maxVersions。范围哨兵展开后必须覆盖整版逻辑字节，普通常量可按公共和设备对齐要求使用子区间。版本选择、写入及退休留 T05 |
-| 主机访问 | 仅专用 Read 或 Write 缓冲，保持句柄至配对 Unmap，操作串行。映射覆盖全部自有分配，调用者仅访问逻辑区间。按实选类型，非 coherent 在写后解除前 flush、读指针交付前 invalidate，范围扩至所需原子或分配末尾。刷新失败封锁存储。当前仅无设备冲突的主机访问，T05 负责设备写入到 HOST_READ 的依赖、完成及真实交接 |
+| [缓冲](Vulkan/Buffer.cpp) | 保留顶点、索引、常量、结构化、raw 存储及间接参数角色，结构化写需显式 UAV。宽度以逻辑字节计，绑定子范围按元素和设备偏移独立检查。volatile 使用主机可见存储，按动态 UBO 偏移与缓存原子对齐版本，保留原 byteSize、cpuAccess 和 maxVersions。范围哨兵展开后必须覆盖整版逻辑字节，普通常量可按公共和设备对齐要求使用子区间。实际版本随录制占用至退休 |
+| 主机访问 | 仅专用 Read 或 Write 缓冲，保持句柄至配对 Unmap，操作串行。映射覆盖全部自有分配，调用者仅访问逻辑区间。按实选类型，非 coherent 在写后解除前 flush、读指针交付前 invalidate，范围扩至所需原子或分配末尾。刷新失败封锁存储。设备已占用的分配不允许冲突映射。读回由命令关闭建立 HOST_READ 依赖，并等对应提交完成 |
 | [纹理](Vulkan/Texture.cpp) | 最优平铺二维、数组、六面 cube 及受限 MS 存储按目标、样本和用途精确检查。可变解释限显式 typeless 的 RGBA8_UNORM 与 SRGBA8_UNORM。存储图像限单样本二维或数组的 R32_FLOAT、R32_UINT、RGBA8_UNORM、RGBA16_FLOAT，受原生能力限制。Common 保留已有内容时按 GENERAL 交接，新建存储和清除元数据不承诺内容有效 |
 | 视图 | 先检查显式范围，按格式、维度、层级、分量和用途复用。GetNativeView 未给用途时优先采样，随后为存储或附件，显式只读深度使用深度附件。仅采样继承默认分量映射，存储与附件使用恒等映射，拒绝显式非恒等覆盖。每纹理最多保留 256 个不同的公开借用视图，用尽后拒绝新解释。视图先于父图像释放 |
 | [采样器](Vulkan/Sampler.cpp) | 独立过滤与寻址，标准和比较 LESS。Border 限浮点透明黑、不透明黑或白。未启用各向异性、MirrorOnce 和 min/max 缩减，不近似替换 |
 | [帧缓冲](Vulkan/Framebuffer.cpp) | Validation 保留附件的公共范围、格式解释、角色和组合检查。Vulkan 按实际图像用途和选定子资源检查单层单 mip 附件，格式重解释时另核对目标格式的附件能力。组装不重查整张二维格式能力表。动态渲染持有实际纹理与独立短期视图。兼容信息按格式顺序与样本表达。没有传统 VkFramebuffer 或 VkRenderPass |
 
 [Validation 的纹理创建入口](Validation/ValidationDevice.cpp)检查公共描述。Vulkan 由创建入口在调用驱动分配前，按实际维度、格式、标志和全部用途执行 InspectImage，避免二维基线探查无关用途或掩盖原生失败。公开 QueryFormatSupport 逐项返回已核实的二维能力。正常缺项不发故障诊断，原生查询失败保留首次操作名与返回码。其它后端沿用原有校验。原生入口负责所属设备、组合能力、显式范围与设备限制。最后引用允许跨线程释放，使用方须先结束对对象的访问。CPU 引用不能证明 GPU 完成。资源创建不表示命令列表、StagingTexture 传输或设备可见性已交付。
+
+<a id="vulkan-commands"></a>
+### Vulkan 录制与队列
+
+宿主保持逻辑设备和回调有效。在同一个 owner 线程上装配、录制、提交、推进完成并关闭。同族单 Graphics 队列承担图形、计算和传输。RHI 和窗口宿主分别维护时间线，同一原生队列由宿主串行使用。通用录制不取得窗口图像或呈现信号。
+
+| 接口 | 实际行为及边界 |
+|---|---|
+| [逻辑列表](Vulkan/CommandList.cpp) | 默认即时列表独占打开资格，实际工作在 Execute 时送入 Vulkan。串行非即时列表可重开并放弃未提交的旧录制。每份物理录制独占池、主命令缓冲和入口衔接缓冲。每设备最多 128 份，禁止并行录制和外部 lifetime tracker。打开失败时退还本次申请的资格。错误线程的 Open 或 Close 不改变旧录制，嵌套 Validation 也须保留原来的阶段与占用。动态常量写入错误使本次录制失效，关闭后须重新打开并录制 |
+| [状态接管](Vulkan/CommandStates.cpp) | Automatic 从操作推导，Explicit 在命令前提交用途。同组相容读取按缓冲合并，一个缓冲的状态转换不会提前提交其它资源。同一缓冲的不重叠自复制可一次请求 CopySource 和 CopyDest 的联合状态，仍逐端核对字节范围和权限。分两次请求表示顺序转换。GraphManaged 由执行器接管，核对阶段、子资源、精确字节和存储方向。阶段授权替换时重新核对附件。仅采样 D32 按图声明的 final 交付状态。永久约束和原生访问按实际采样用途核对，附加的 DepthRead 标记不授予附件访问。结构化 SRV 的整表绑定与实际读取行分别核对。退出必须撤权并恢复可用录制。跟踪失败不得作为有效工作提交 |
+| [同步](Vulkan/Synchronization.cpp) | Common 跟踪状态与恢复要求。物理范围按字节或 mip/layer 保存访问，队列按提交顺序衔接首用。解析永久状态冲突和布局前态后才接受整批。BeginTracking 只声明前态，不产生内容。同一写入已满足的读域可以复用，关闭 UAV 自动排序仍保留传输依赖。所有复制独立结束动态渲染 |
+| [绘制](Vulkan/CommandGraphics.cpp)与[调度](Vulkan/CommandBindings.cpp) | 同设备单样本动态渲染、单视口和裁剪、直接和固定数目间接命令、同队列计算。命令按活动接口与集合映射取实参，保留只读深度采样，拒绝写反馈。每次执行重新取得动态版本。顶点取址按分量或打包格式对齐。直接索引绘制按有符号顶点基址和索引宽度检查可达元素。各属性按自己的偏移、步长和宽度换算可读编号。逐顶点属性须有共同顶点。两种间接绘制的逐实例属性须另有共同实例，两组编号彼此独立。直接绘制按首实例和数量检查整段。实际索引内容由生产者保证。间接参数的字节范围由后端核对，图内按声明的页内切片同步，参数生产方须保证 GPU 记录选中的几何位于这些切片内。未接入计数缓冲绘制、MSAA resolve、独立 Compute/Copy 队列或扩展阶段 |
+| [上传](Vulkan/CommandBuffers.cpp) | 源字节在调用内复制。四字节对齐且不超过 65536 字节的普通更新可内联，其它更新使用录制独占块，按请求的最小块长和实际字节取大，每设备上传块逻辑总额 256 MiB。volatile 只写零起点、非空且至多 65536 字节的合法前缀，活动块不能越过前缀。槽位记录物理录制身份，批次持有至完成或确定弃用。串行扫描空槽，未启用并行录制 |
+| [纹理传输](Vulkan/CommandTextures.cpp) | 按角色清除、按选定层级上传、不同子资源的同格式矩形复制。单样本 RGBA16_FLOAT 二维颜色附件支持按实际线性过滤和 blit 能力逐级生成 mip。多行上传必须显式给出字节行距。staging 行距同时按 64 字节和完整纹素对齐，映射完整单层单级。仅当最新请求是该切片实际最后写入且已完成，才按返回的字节 pitch 读取本次已写矩形，失败不改 pitch。图内复制还须图执行和归还均成功 |
+| [事件与计时](Vulkan/Queries.cpp) | 每设备最多 4096 个事件、256 对时间戳。事件捕获最近接受值，零快照无工作。计时须同一份录制配对，待该批完成且两端可用后按有效位数与周期提供秒数。Poll 非阻塞，显式等待单次上限一秒。计时能力不足时拒绝相应请求 |
+| [队列](Vulkan/Queue.cpp) | 提交前预留在途存储。授权、集合与资源引用、上传块、版本和查询随物理批次保留。关闭集合自动保活时调用方须持有该集合至完成。定期调用 RunGarbageCollection，正常退出等待最后已接受批次并释放所有引用。提交失败不确认编号。设备丢失锁存 Fatal，可能在途的记录隔离到失效收拢，不能等待失败编号或发布正常完成 |
 
 <a id="vulkan-pipelines"></a>
 ### D18-T04 绑定与管线
@@ -239,7 +255,7 @@ ScopedMarker 和 descriptor 的头内转发仍需满足其调用对象/外部定
 
 - [Shader](Vulkan/Shader.cpp) 自持 Vulkan 1.1 目标的 SPIR-V 1.3 字节并验证后创建模块。两个后端共用 [canonical 反射](Spirv/Reflection.cpp)，GL 类型与组合单元只在 GL 消费处解释。Vulkan 按入口声明核对顶点属性、跨阶段接口和片元输出位置上限。只有活动片元输出要求对应颜色附件。GL 的 IO 和两端的描述符仍按静态使用筛选。支持 main 的顶点、片元与固定工作组计算阶段。输入按声明展开位置，检查实际顶点格式能力，保留归一化与整数流。未开放库、特化和扩展阶段。
 - [绑定](Vulkan/Bindings.cpp) 使用普通集合、每集合独立池、按完整元素写入的固定数组。显式位置可稀疏，顺序位置按管线下标解释。volatile 保留单版范围，按 set、binding 排序，避免照搬上游收集顺序。push 只供直接 RHI，独立于池和产品包。Texture 与 Sampler 分开，精确视图由集合持有。仅供采样的 D32 使用常规采样布局，兼有深度附件用途时才指定深度只读布局。换资源创建新版本，关闭自动跟踪也不解除集合自身引用。
-- [管线](Vulkan/Pipeline.cpp) 分开核对实际接口、每阶段可见布局和全布局限额。普通与动态 UBO 在阶段内合计，全布局分别受限。图形以动态渲染和单样本目标准备。现有消费者默认 depthClipEnable=false，按 GL 的目标空间语义显式请求 Requirements.depthClamp。上游可选 EXT_depth_clip_enable 分支不用于本 profile。未申请或未启用时拒绝该状态，默认设备请求保持不变。在负高度视口下，左上目标空间的公共绕序与 Vulkan 正面枚举相反，仅由光栅状态映射转换。纯斜率偏移也启用原生深度偏移。计算分别核对工作组尺寸、调用数及全部共享变量的 std430 字节预算，另查存储权限、图像解释和实际启用项。命令值、版本选择、图像转换、提交保活与完成退休归 T05。
+- [管线](Vulkan/Pipeline.cpp) 分开核对实际接口、每阶段可见布局和全布局限额。普通与动态 UBO 在阶段内合计，全布局分别受限。图形以动态渲染和单样本目标准备。现有消费者默认 depthClipEnable=false，按 GL 的目标空间语义显式请求 Requirements.depthClamp。上游可选 EXT_depth_clip_enable 分支不用于本 profile。未申请或未启用时拒绝该状态，默认设备请求保持不变。在负高度视口下，左上目标空间的公共绕序与 Vulkan 正面枚举相反，仅由光栅状态映射转换。纯斜率偏移也启用原生深度偏移。计算分别核对工作组尺寸、调用数及全部共享变量的 std430 字节预算，另查存储权限、图像解释和实际启用项。动态命令值与完成责任见[录制与队列](#vulkan-commands)。
 - 同一个逻辑设备最多索引 256 个活跃管线的弱引用。以阶段字节及唯一入口、有效集合映射、输入、固定与动态状态声明和目标兼容字段比较，摘要相同仍核实完整语义。无活动持有即失效，下次准备清理索引，满额时新建独立管线。没有跨设备或磁盘复用。
 - [布局诊断](Vulkan/Capabilities.cpp)分别记录布局下标、有效集合、逻辑槽及原生 binding。重复声明保留冲突双方，push 不分配原生 binding。预检和工厂均保留首个可定位原因。
 

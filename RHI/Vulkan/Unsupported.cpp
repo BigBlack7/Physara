@@ -26,7 +26,8 @@
 /// @file
 /// @brief 拒绝未交付操作时不读专用载荷, 不覆写调用方输出, 不发出设备工作.
 /// 各组沿用公共 Device 签名. 按操作名同步报告, 句柄和查询值返回空结果, void 操作仅报告.
-/// 普通集合与单入口模块可独立准备. 可变描述符表, 特化, 扩展管线及命令提交仍走此处的拒绝路径.
+/// 命令列表自身的未支持操作集中在 CommandListExtra.cpp, 不通过这些设备工厂创建占位对象.
+/// 普通集合与单入口模块可独立准备. 可变描述符表, 特化, 扩展管线及外部寿命跟踪仍走此处的拒绝路径.
 
 namespace Physara::RHI::Vulkan
 {
@@ -54,23 +55,6 @@ namespace Physara::RHI::Vulkan
     {
         Unsupported("CreateHandleForNativeTexture");
         return {};
-    }
-
-    StagingTextureHandle ResourceDevice::CreateStagingTexture(const TextureDesc &, CpuAccessMode)
-    {
-        Unsupported("CreateStagingTexture");
-        return {};
-    }
-
-    void *ResourceDevice::MapStagingTexture(StagingTexture *, const TextureSlice &, CpuAccessMode, size_t *)
-    {
-        Unsupported("MapStagingTexture");
-        return nullptr;
-    }
-
-    void ResourceDevice::UnmapStagingTexture(StagingTexture *)
-    {
-        Unsupported("UnmapStagingTexture");
     }
 
     void ResourceDevice::GetTextureTiling(Texture *, uint32_t *, PackedMipDesc *, TileShape *, uint32_t *,
@@ -119,56 +103,6 @@ namespace Physara::RHI::Vulkan
     {
         Unsupported("CreateShaderLibrary");
         return {};
-    }
-
-    EventQueryHandle ResourceDevice::CreateEventQuery()
-    {
-        Unsupported("CreateEventQuery");
-        return {};
-    }
-
-    void ResourceDevice::SetEventQuery(EventQuery *, CommandQueue)
-    {
-        Unsupported("SetEventQuery");
-    }
-
-    bool ResourceDevice::PollEventQuery(EventQuery *)
-    {
-        Unsupported("PollEventQuery");
-        return {};
-    }
-
-    void ResourceDevice::WaitEventQuery(EventQuery *)
-    {
-        Unsupported("WaitEventQuery");
-    }
-
-    void ResourceDevice::ResetEventQuery(EventQuery *)
-    {
-        Unsupported("ResetEventQuery");
-    }
-
-    TimerQueryHandle ResourceDevice::CreateTimerQuery()
-    {
-        Unsupported("CreateTimerQuery");
-        return {};
-    }
-
-    bool ResourceDevice::PollTimerQuery(TimerQuery *)
-    {
-        Unsupported("PollTimerQuery");
-        return {};
-    }
-
-    float ResourceDevice::GetTimerQueryTime(TimerQuery *)
-    {
-        Unsupported("GetTimerQueryTime");
-        return {};
-    }
-
-    void ResourceDevice::ResetTimerQuery(TimerQuery *)
-    {
-        Unsupported("ResetTimerQuery");
     }
 
     MeshletPipelineHandle ResourceDevice::CreateMeshletPipeline(const MeshletPipelineDesc &, FramebufferInfo const &)
@@ -242,39 +176,10 @@ namespace Physara::RHI::Vulkan
         return {};
     }
 
-    // 宿主可为窗口提交清色命令, 资源设备自身没有公共命令列表或可供等待的提交编号.
-    CommandListHandle ResourceDevice::CreateCommandList(const CommandListParameters &)
-    {
-        Unsupported("CreateCommandList");
-        return {};
-    }
-
-    uint64_t ResourceDevice::ExecuteCommandLists(CommandList *const *, size_t, CommandQueue)
-    {
-        Unsupported("ExecuteCommandLists");
-        return {};
-    }
-
-    void ResourceDevice::QueueWaitForCommandList(CommandQueue, CommandQueue, uint64_t)
-    {
-        Unsupported("QueueWaitForCommandList");
-    }
-
-    bool ResourceDevice::WaitForIdle()
-    {
-        Unsupported("WaitForIdle");
-        return {};
-    }
-
     CommandListLifetimeTrackerHandle ResourceDevice::CreateCommandListLifetimeTracker(CommandQueue)
     {
         Unsupported("CreateCommandListLifetimeTracker");
         return {};
-    }
-
-    void ResourceDevice::RunGarbageCollection()
-    {
-        Unsupported("RunGarbageCollection");
     }
 
     CoopVec::DeviceFeatures ResourceDevice::QueryCoopVecFeatures()
@@ -299,12 +204,6 @@ namespace Physara::RHI::Vulkan
     {
         Unsupported("GetCoopVecMatrixSize");
         return {};
-    }
-
-    Object ResourceDevice::GetNativeQueue(ObjectType, CommandQueue)
-    {
-        Unsupported("GetNativeQueue");
-        return nullptr;
     }
 
     // 引用返回值没有空结果, 按公共拒绝约定先诊断再抛出逻辑错误.

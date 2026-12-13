@@ -198,12 +198,17 @@ namespace Physara::RHI::Vulkan
         VkPhysicalDeviceMaintenance4Properties buffer{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_PROPERTIES};
         VkPhysicalDeviceMaintenance3Properties allocation{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES, &buffer};
+        // 时间线特性决定能否请求, 差值上限另约束尚未完成的信号. 队列只保留查询出的数值.
+        VkPhysicalDeviceTimelineSemaphoreProperties timeline{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_PROPERTIES};
+        buffer.pNext = &timeline;
         adapter.driver.pNext = &allocation;
         VkPhysicalDeviceProperties2 details{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &adapter.identity};
         properties(adapter.physical, &details);
         adapter.driver.pNext = nullptr;
         adapter.maxAllocationSize = allocation.maxMemoryAllocationSize;
         adapter.maxBufferSize = buffer.maxBufferSize;
+        adapter.maxTimelineDifference = timeline.maxTimelineSemaphoreValueDifference;
         adapter.identity.pNext = nullptr;
         adapter.properties = details.properties;
         memory(adapter.physical, &adapter.memory);

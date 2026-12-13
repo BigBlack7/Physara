@@ -125,11 +125,12 @@ namespace Physara::RHI::Vulkan
     }
 
     /// @brief 采样可以与只读深度组合, 写状态独占. ClearValue 和保持初态都不触发设备转换.
-    static bool ValidImageState(const TextureDesc &d)
+    /// 创建检查传入初态, 录制阶段对每次声明和请求使用同一套角色检查.
+    bool ValidImageState(const TextureDesc &d, ResourceStates state)
     {
         using S = ResourceStates;
         const bool depth = d.format == Format::D32;
-        switch (d.initialState)
+        switch (state)
         {
         case S::Unknown: return !d.keepInitialState;
         case S::Common:
@@ -143,7 +144,7 @@ namespace Physara::RHI::Vulkan
         default:
             const auto reads = (d.isShaderResource ? S::ShaderResource : S::Unknown) |
                                (d.isRenderTarget && depth ? S::DepthRead : S::Unknown);
-            return (reads & d.initialState) == d.initialState;
+            return (reads & state) == state;
         }
     }
 
@@ -163,7 +164,7 @@ namespace Physara::RHI::Vulkan
     /// @brief 检查物理描述并生成与查询相同的最优平铺创建参数. Cube 使用二维图像的六层.
     static Issue DescribeImage(const Adapter &adapter, const TextureDesc &d, VkImageCreateInfo &info)
     {
-        if (d.depth != 1 || d.sampleQuality || !ValidMapping(d.defaultComponentMapping) || !ValidImageState(d))
+        if (d.depth != 1 || d.sampleQuality || !ValidMapping(d.defaultComponentMapping) || !ValidImageState(d, d.initialState))
         {
             return Failure{"InvalidArgument: CreateTexture shape, mapping or state"};
         }

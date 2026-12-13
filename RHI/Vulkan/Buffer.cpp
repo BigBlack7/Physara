@@ -97,10 +97,9 @@ namespace Physara::RHI::Vulkan
     }
 
     /// @brief 单一写状态不能与读状态叠加. 只允许已声明用途对应的读组合.
-    static bool ValidBufferState(const BufferDesc &d)
+    bool ValidBufferState(const BufferDesc &d, ResourceStates state)
     {
         using S = ResourceStates;
-        const auto state = d.initialState;
         if (state == S::Unknown)
         {
             return !d.keepInitialState;
@@ -125,7 +124,7 @@ namespace Physara::RHI::Vulkan
                                 VkDeviceSize &stride)
     {
         if (!d.byteSize || (d.structStride && d.byteSize % d.structStride) ||
-            (d.canHaveRawViews && d.byteSize % 4) || !ValidBufferState(d))
+            (d.canHaveRawViews && d.byteSize % 4) || !ValidBufferState(d, d.initialState))
         {
             return Failure{"InvalidArgument: CreateBuffer size, layout or initial state"};
         }
@@ -283,14 +282,15 @@ namespace Physara::RHI::Vulkan
             return nullptr;
         }
         auto *own = dynamic_cast<BufferImpl *>(buffer);
+        // 未提交的录制也可能已引用该存储. 只有最后一份设备借用归还后才可重新 Map.
         if (!own || own->storage.device.Get() != this || mode == CpuAccessMode::None ||
-            mode != own->desc.cpuAccess || own->access != HostAccess::Idle)
+            mode != own->desc.cpuAccess || own->access != HostAccess::Idle || own->reservations != 0)
         {
             Report("InvalidArgument: MapBuffer owner, direction or active access");
             return nullptr;
         }
 
-        // 当前只接收无在途使用的专用缓冲. 主机缓存操作不能代替设备写入后的依赖和完成观察.
+        // 录制取得的占用一直保持到弃用或真实完成. 主机缓存操作不能代替设备写入后的依赖和完成观察.
         const auto memory = own->storage.memory;
         void *data{};
         // 整份分配从零开始映射, 允许维护区间越过逻辑末尾进入末个原子内的填充.

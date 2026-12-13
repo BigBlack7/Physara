@@ -25,10 +25,11 @@
 #include <new>
 
 #include "Dispatch.hpp"
+#include "Queue.hpp"
 #include "Window.hpp"
 
 /// @file
-/// @brief 核对借来的设备记录, 解析资源和管线入口. 查询只公布已实现的用途.
+/// @brief 核对借来的设备记录, 解析资源, 管线和命令入口. 查询只公布已实现的用途.
 
 namespace Physara::RHI::Vulkan
 {
@@ -43,6 +44,7 @@ namespace Physara::RHI::Vulkan
             return Failure{"ResourceDevice.environment"};
         }
         if (!adapter.getDeviceProcAddr || !adapter.formatProperties || !adapter.imageProperties ||
+            !adapter.maxTimelineDifference || created.enabled.family >= adapter.families.size() ||
             !adapter.maxBufferSize || !adapter.maxAllocationSize || !adapter.memory.memoryTypeCount ||
             adapter.memory.memoryTypeCount > VK_MAX_MEMORY_TYPES)
         {
@@ -85,6 +87,57 @@ namespace Physara::RHI::Vulkan
         load(entries.createGraphicsPipelines, "vkCreateGraphicsPipelines");
         load(entries.createComputePipelines, "vkCreateComputePipelines");
         load(entries.destroyPipeline, "vkDestroyPipeline");
+        // 命令与时间线是同一组必需入口. 即使宿主已有窗口时间线, 这里仍要创建独立的完成域.
+        load(entries.createSemaphore, "vkCreateSemaphore");
+        load(entries.destroySemaphore, "vkDestroySemaphore");
+        load(entries.getSemaphoreCounterValue, "vkGetSemaphoreCounterValue");
+        load(entries.waitSemaphores, "vkWaitSemaphores");
+        load(entries.queueSubmit, "vkQueueSubmit");
+        load(entries.queueWaitIdle, "vkQueueWaitIdle");
+        load(entries.createCommandPool, "vkCreateCommandPool");
+        load(entries.destroyCommandPool, "vkDestroyCommandPool");
+        load(entries.allocateCommandBuffers, "vkAllocateCommandBuffers");
+        load(entries.beginCommandBuffer, "vkBeginCommandBuffer");
+        load(entries.endCommandBuffer, "vkEndCommandBuffer");
+        load(entries.resetCommandBuffer, "vkResetCommandBuffer");
+        load(entries.cmdPipelineBarrier2, "vkCmdPipelineBarrier2");
+        load(entries.cmdBeginRendering, "vkCmdBeginRendering");
+        load(entries.cmdEndRendering, "vkCmdEndRendering");
+        load(entries.cmdCopyBuffer, "vkCmdCopyBuffer");
+        load(entries.cmdCopyImage, "vkCmdCopyImage");
+        load(entries.cmdCopyBufferToImage, "vkCmdCopyBufferToImage");
+        load(entries.cmdCopyImageToBuffer, "vkCmdCopyImageToBuffer");
+        load(entries.cmdBlitImage, "vkCmdBlitImage");
+        load(entries.cmdClearColorImage, "vkCmdClearColorImage");
+        load(entries.cmdClearDepthStencilImage, "vkCmdClearDepthStencilImage");
+        load(entries.cmdFillBuffer, "vkCmdFillBuffer");
+        load(entries.cmdUpdateBuffer, "vkCmdUpdateBuffer");
+        load(entries.cmdBindPipeline, "vkCmdBindPipeline");
+        load(entries.cmdBindDescriptorSets, "vkCmdBindDescriptorSets");
+        load(entries.cmdBindVertexBuffers, "vkCmdBindVertexBuffers");
+        load(entries.cmdBindIndexBuffer, "vkCmdBindIndexBuffer");
+        load(entries.cmdSetViewport, "vkCmdSetViewport");
+        load(entries.cmdSetScissor, "vkCmdSetScissor");
+        load(entries.cmdSetBlendConstants, "vkCmdSetBlendConstants");
+        load(entries.cmdPushConstants, "vkCmdPushConstants");
+        load(entries.cmdDraw, "vkCmdDraw");
+        load(entries.cmdDrawIndexed, "vkCmdDrawIndexed");
+        load(entries.cmdDrawIndirect, "vkCmdDrawIndirect");
+        load(entries.cmdDrawIndexedIndirect, "vkCmdDrawIndexedIndirect");
+        load(entries.cmdDispatch, "vkCmdDispatch");
+        load(entries.cmdDispatchIndirect, "vkCmdDispatchIndirect");
+        // 计时组只在入口齐备且所选队列支持时间戳时可用, 不阻塞基础提交.
+        Issue optional;
+        const auto timer = ResolveWith(adapter.getDeviceProcAddr, created.device, optional);
+        timer(entries.createQueryPool, "vkCreateQueryPool");
+        timer(entries.destroyQueryPool, "vkDestroyQueryPool");
+        timer(entries.getQueryPoolResults, "vkGetQueryPoolResults");
+        timer(entries.cmdResetQueryPool, "vkCmdResetQueryPool");
+        timer(entries.cmdWriteTimestamp2, "vkCmdWriteTimestamp2");
+        if (optional)
+        {
+            entries.cmdWriteTimestamp2 = nullptr;
+        }
         if (missing)
         {
             return *missing;
@@ -92,7 +145,14 @@ namespace Physara::RHI::Vulkan
         try
         {
             // 只交付分发完整的设备. 快照复制失败时没有接管过宿主的原生句柄.
-            return DeviceHandle::Create(new ResourceDevice(adapter, created, *messages, entries));
+            auto owner = std::make_unique<ResourceDevice>(adapter, created, *messages, entries);
+            owner->queue = std::make_unique<Queue>(*owner, created.queue);
+            // 在装配线程固定队列所有者. Initialize 失败时局部设备回收已取得的 RHI 对象.
+            if (auto issue = owner->queue->Initialize())
+            {
+                return *issue;
+            }
+            return DeviceHandle::Create(owner.release());
         }
         catch (const std::bad_alloc &)
         {
@@ -105,6 +165,8 @@ namespace Physara::RHI::Vulkan
         : adapter(source), device(created.device), enabled(created.enabled), vk(entries), m_Messages(messages)
     {
     }
+
+    ResourceDevice::~ResourceDevice() = default;
 
     void ResourceDevice::Report(const char *operation, VkResult result) noexcept
     {
@@ -175,7 +237,8 @@ namespace Physara::RHI::Vulkan
 
     bool ResourceDevice::QueryFeatureSupport(Feature feature, void *, size_t)
     {
-        // 只有普通常量子区间已经接入原生描述符. 此处不授予命令执行能力.
+        // 只有普通常量子区间已经接入原生描述符. 没有独立的 Compute 或 Copy 队列.
+        // 本查询描述公开可选特性, Graphics 队列上的计算执行不依赖独立计算队列能力.
         return feature == Feature::ConstantBufferRanges && Ready();
     }
 

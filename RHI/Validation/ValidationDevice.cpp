@@ -27,6 +27,7 @@
 /// @brief Device 输入/profile 校验与一次委托, 保留固定来源算法, 项目适配不缓存原生 caps 或地址归属.
 /// Input/Profile 处理公共边界, 绑定摘要解释逻辑身份, 工厂完成预检后交给底层处理原生归属和设备限制.
 /// 资源描述检查也供命令入口复用. 校验仅借用调用方对象, 列表包装另行持有设备和底层列表.
+/// 提交只在整批公开检查通过后交给底层. 物理录制能否保留重试由后端确认.
 
 #include <algorithm>
 #include <array>
@@ -48,6 +49,7 @@ namespace Physara::RHI::Validation
 {
     namespace Input
     {
+        // 统一给输入拒绝附上调用点和资源名. 文本随同步回调借用, 不将借用地址保存到设备.
         bool Reject(Device *device, const char *reason, const std::string *name, std::source_location location)
         {
             char message[1024];
@@ -58,6 +60,7 @@ namespace Physara::RHI::Validation
             return false;
         }
 
+        // 公共层只识别已定义的状态位和允许的未知前态, 具体角色组合由实际资源后端判定.
         bool CheckState(Device *device, ResourceStates state, bool allowUnknown, std::source_location location)
         {
             if ((!allowUnknown && !state) || (uint32_t(state) & ~0x03ffffffu) != 0)
@@ -209,6 +212,7 @@ namespace Physara::RHI::Validation
             return true;
         }
 
+        // 按通用 Resolve 语义确认交集非空. 要求精确子资源的入口还需核对未裁剪的原始范围.
         bool CheckTextureRange(Device *device, Texture *texture, const TextureSubresourceSet &range, bool singleMip,
                                std::source_location location)
         {
@@ -321,6 +325,7 @@ namespace Physara::RHI::Validation
             return true;
         }
 
+        // 末尾允许零长度的定位请求. 先界检起点, 再用剩余容量判断长度.
         bool CheckBufferRange(Device *device, Buffer *buffer, uint64_t offset, uint64_t size,
                               std::source_location location)
         {
@@ -340,6 +345,7 @@ namespace Physara::RHI::Validation
             return true;
         }
 
+        // 展开默认格式后比较视图的块布局和分量, 设备再核对实际图像上的用途.
         bool CheckViewFormat(Device *device, const TextureDesc &desc, Format view, FormatSupport required,
                              std::source_location location)
         {
@@ -380,6 +386,7 @@ namespace Physara::RHI::Validation
             return true;
         }
 
+        // 逐项核对可见阶段, 槽位唯一性和 push 范围. 多布局合计留到管线入口.
         bool CheckBindingLayoutDesc(Device *device, const BindingLayoutDesc &desc, std::source_location location)
         {
             if (desc.visibility == ShaderType::None || (uint16_t(desc.visibility) & ~uint16_t(ShaderType::All)) != 0 ||
@@ -504,6 +511,7 @@ namespace Physara::RHI::Validation
                    state.rasterState.quadFillEnable;
         }
 
+        // 入口可能直接收到现有布局或集合. 沿依赖检查 GL 排除项, 不靠工厂曾经检查过的假设.
         bool RejectBindingLayout(Device *device, BindingLayout *layout, std::source_location location)
         {
             if (!IsOpenGL(device) || !layout)
@@ -615,6 +623,7 @@ namespace Physara::RHI::Validation
             return true;
         }
 
+        // 队列枚举有效不表示存在对应原生队列. 创建和提交入口另查设备支持及列表归属.
         bool CheckQueue(Device *device, CommandQueue queue, std::source_location location)
         {
             if (queue >= CommandQueue::Count)
@@ -791,6 +800,7 @@ namespace Physara::RHI::Validation
         return RHI::CheckGraphicsShaderBindings(*m_Device, vertex, fragment, layouts);
     }
 
+    // 通用堆只在描述合法后补齐本次调试名称. 设备仍可拒绝虚拟资源接口.
     HeapHandle DeviceWrapper::CreateHeap(const HeapDesc &d)
     {
         if (Profile::RejectOpenGL(m_Device))
@@ -1020,6 +1030,7 @@ namespace Physara::RHI::Validation
         return m_Device->CreateHandleForNativeTexture(objectType, texture, desc);
     }
 
+    // staging 按公开纹理形状和 CPU 方向准入. 实际行距和设备存储由后端创建时确定.
     StagingTextureHandle DeviceWrapper::CreateStagingTexture(const TextureDesc &d, CpuAccessMode cpuAccess)
     {
         if (Profile::IsOpenGL(m_Device) &&
@@ -1053,6 +1064,7 @@ namespace Physara::RHI::Validation
         return m_Device->CreateStagingTexture(patchedDesc, cpuAccess);
     }
 
+    // 输出指针和切片先通过公共校验. 不在包装层推算行距或缓存上一次映射结果.
     void *DeviceWrapper::MapStagingTexture(StagingTexture *tex, const TextureSlice &slice, CpuAccessMode cpuAccess,
                                            size_t *outRowPitch)
     {
@@ -1086,6 +1098,7 @@ namespace Physara::RHI::Validation
         m_Device->UnmapStagingTexture(tex);
     }
 
+    // 普通缓冲和 volatile 共用逻辑描述检查, 不把后端的多版本容量暴露成公开 byteSize.
     BufferHandle DeviceWrapper::CreateBuffer(const BufferDesc &d)
     {
         if (!Input::CheckBufferDesc(m_Device, d, true))
@@ -1238,6 +1251,7 @@ namespace Physara::RHI::Validation
         return m_Device->CreateHandleForNativeBuffer(objectType, buffer, desc);
     }
 
+    // 只接受单个明确阶段及可读输入. 字节码结构和已启用功能由目标后端核对.
     ShaderHandle DeviceWrapper::CreateShader(const ShaderDesc &d, const void *binary, const size_t binarySize)
     {
         if (Profile::IsOpenGL(m_Device) && Profile::HasExcludedShaderExtensions(d))
@@ -1328,6 +1342,7 @@ namespace Physara::RHI::Validation
         return m_Device->CreateShaderLibrary(binary, binarySize);
     }
 
+    // 在委托前排除无效枚举或非有限采样参数. 原生支持范围仍随设备决定.
     SamplerHandle DeviceWrapper::CreateSampler(const SamplerDesc &d)
     {
         if (d.addressU > SamplerAddressMode::MirrorOnce || d.addressV > SamplerAddressMode::MirrorOnce ||
@@ -1399,6 +1414,7 @@ namespace Physara::RHI::Validation
         return m_Device->CreateInputLayout(d, attributeCount, vertexShader);
     }
 
+    // 事件只转交有效的查询和队列参数. 包装不维护独立快照, Poll 与 Wait 观察同一后端.
     EventQueryHandle DeviceWrapper::CreateEventQuery()
     {
         return m_Device->CreateEventQuery();
@@ -1452,6 +1468,7 @@ namespace Physara::RHI::Validation
         m_Device->ResetEventQuery(query);
     }
 
+    // 计时查询的容量, 可用性和取值均由后端管理. 零秒与错误须结合查询状态和诊断区分.
     TimerQueryHandle DeviceWrapper::CreateTimerQuery()
     {
         return m_Device->CreateTimerQuery();
@@ -2286,6 +2303,7 @@ namespace Physara::RHI::Validation
 #endif
     }
 
+    // 阶段与布局均通过才能委托计算管线. 间接参数和活动集合留待命令录制时检查.
     ComputePipelineHandle DeviceWrapper::CreateComputePipeline(const ComputePipelineDesc &pipelineDesc)
     {
         if (Profile::RejectComputePipeline(m_Device, pipelineDesc))
@@ -3121,6 +3139,7 @@ namespace Physara::RHI::Validation
         return m_Device->CreateBindingSet(patchedDesc, layout);
     }
 
+    // 可变表要求 bindless 布局, 不能把普通集合当作可更新的描述符存储.
     DescriptorTableHandle DeviceWrapper::CreateDescriptorTable(BindingLayout *layout)
     {
         if (Profile::RejectOpenGL(m_Device))
@@ -3187,6 +3206,7 @@ namespace Physara::RHI::Validation
         return m_Device->WriteDescriptorTable(descriptorTable, patchedItem);
     }
 
+    // 以下扩展工厂保留公共描述校验. 只有底层实际返回的对象才能建立后续构建依赖.
     RT::OpacityMicromapHandle DeviceWrapper::CreateOpacityMicromap(const RT::OpacityMicromapDesc &desc)
     {
         if (Profile::RejectOpenGL(m_Device))
@@ -3557,7 +3577,7 @@ namespace Physara::RHI::Validation
     }
 
     // 三阶段: 无副作用的整批校验和解包, 消费包装 Closed 状态, 一次委托底层.
-    // 委托返回零或抛异常都不重放已发即时工作, 成功票据仅来自原生设备.
+    // 已发即时工作不重放. Vulkan 的零返回还须逐项查询关闭包是否仍由原列表持有.
     uint64_t DeviceWrapper::ExecuteCommandLists(CommandList *const *pCommandLists, size_t numCommandLists,
                                                 CommandQueue executionQueue)
     {
@@ -3618,13 +3638,26 @@ namespace Physara::RHI::Validation
             Report(m_MessageCallback, MessageSeverity::Error, "ExecuteCommandLists: CPU preflight allocation failed");
             return 0;
         }
+        // 到此只完成公开预检. 提前撤销包装的可提交状态, 以免重复消费同一物理工作.
         for (size_t index = 0; index < numCommandLists; ++index)
         {
             static_cast<CommandListWrapper *>(pCommandLists[index])->m_State = CommandListState::Initial;
         }
-        // 委托后不可假定 native 能回滚; 0/异常均不自动恢复 Closed 或重放.
-        return m_Device->ExecuteCommandLists(unwrappedCommandLists->data(), unwrappedCommandLists->size(),
-                                             executionQueue);
+        // 只有底层确认预检未消费物理批次时才保留重试资格. 不能仅凭返回零重放可能已发的工作.
+        const auto result = m_Device->ExecuteCommandLists(unwrappedCommandLists->data(), unwrappedCommandLists->size(),
+                                                         executionQueue);
+        if (!result && m_Device->GetGraphicsAPI() == GraphicsAPI::VULKAN)
+        {
+            for (size_t index = 0; index < numCommandLists; ++index)
+            {
+                auto *recording = dynamic_cast<ImmediateGraphicsRecording *>((*unwrappedCommandLists)[index]);
+                if (recording && recording->HasUnsubmittedRecording())
+                {
+                    static_cast<CommandListWrapper *>(pCommandLists[index])->m_State = CommandListState::Closed;
+                }
+            }
+        }
+        return result;
     }
 
     void DeviceWrapper::QueueWaitForCommandList(CommandQueue waitQueue, CommandQueue executionQueue, uint64_t instance)
@@ -3811,6 +3844,7 @@ namespace Physara::RHI::Validation
         return resource;
     }
 
+    // 诊断按空间, 寄存器类别, 槽和数组元素显示实际冲突位置.
     std::ostream &operator<<(std::ostream &os, const BindingLocationSet &set)
     {
         bool first = true;

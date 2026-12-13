@@ -37,10 +37,9 @@
 
 namespace Physara::RHI
 {
-    /// @brief 资源 wrapper 中的持久跟踪元数据, 借用不可变 desc, permanentState 仅在接受提交后发布.
+    /// @brief 缓冲持有的跟踪元数据. 描述由资源保活, 仅在提交被接受后发布永久状态.
     struct BufferStateExtension
     {
-        // descRef 借用资源 wrapper 内的不可变描述; permanentState 只由已接受提交发布.
         const BufferDesc &descRef;
         ResourceStates permanentState = ResourceStates::Unknown;
 
@@ -49,10 +48,9 @@ namespace Physara::RHI
         }
     };
 
-    /// @brief 纹理持久元数据, stateInitialized 只承诺 keepInitialState 提交协议, 不证明 texel 有效.
+    /// @brief 纹理持有的跟踪元数据. stateInitialized 用于选择首次跟踪的前态, 不证明各级内容有效.
     struct TextureStateExtension
     {
-        // stateInitialized 只表示 keepInitialState 的提交协议已建立, 不保证任意 mip/layer 含有效 texel.
         const TextureDesc &descRef;
         ResourceStates permanentState = ResourceStates::Unknown;
         bool stateInitialized = false;
@@ -75,7 +73,7 @@ namespace Physara::RHI
         bool permanentTransition = false;
     };
 
-    /// @brief Buffer 的 recording 本地用途与 UAV 顺序策略, permanentTransition 约束后续用途.
+    /// @brief 本次录制的整缓冲用途与 UAV 排序策略. 已声明永久转换时, 关闭不再要求恢复初态.
     struct BufferState
     {
         ResourceStates state = ResourceStates::Unknown;
@@ -103,9 +101,9 @@ namespace Physara::RHI
         ResourceStates stateAfter = ResourceStates::Unknown;
     };
 
-    /// @brief 单写者 recording 工作集, 声明前态, 生成依赖, 提交发布与放弃分别执行.
-    /// @note descRef/extension/callback 均借用, 地址与内容稳定至 Submitted/Reset/析构;
-    /// ClearBarriers 仅消费依赖, Submitted 仅发布接受提交的 metadata, 两者不证明 GPU 完成.
+    /// @brief 单份录制的状态跟踪器. 调用方串行登记前态, 请求用途, 消费依赖并决定提交或放弃.
+    /// @note 资源描述, 跟踪元数据和回调均借用, 由后端保活至 CommandListSubmitted, Reset 或析构.
+    /// 清空待决表保留已跟踪状态. 发布永久状态需要队列接受, GPU 完成另由后端确认.
     class CommandListResourceStateTracker
     {
       public:
@@ -126,17 +124,18 @@ namespace Physara::RHI
                                        ResourceStates stateBits);
         void BeginTrackingBufferState(BufferStateExtension *buffer, ResourceStates stateBits);
 
-        /// @brief 要求不可再改变的目标用途并暂存发布, Buffer 重载同义, 真正提交前不改 extension.
+        /// @brief 为整个资源声明永久用途. 本次录制立即按包含关系检查后续请求, 接受后才对其它录制发布.
         void SetPermanentTextureState(TextureStateExtension *texture, TextureSubresourceSet subresources,
                                       ResourceStates stateBits);
         void SetPermanentBufferState(BufferStateExtension *buffer, ResourceStates stateBits);
 
-        /// @brief 查询本 recording 的已知用途, 无记录时可为 Unknown; Buffer 查询遵循同一规则.
+        /// @brief 查询本次录制的已知用途. 无本地记录时缓冲返回 Unknown, 保持初态的纹理按初始化历史推导.
         ResourceStates GetTextureSubresourceState(TextureStateExtension *texture, ArraySlice arraySlice,
                                                   MipLevel mipLevel);
         ResourceStates GetBufferState(BufferStateExtension *buffer);
 
-        /// @brief 要求后继访问并生成必要依赖, Buffer 重载同义, sticky error 后不得据此发原生工作.
+        /// @brief 请求后续用途并登记所需依赖. 同一缓冲在待决表内的转换会按位合并, 调用方负责分隔顺序转换.
+        /// @note 同态请求可能无需产生转换记录. 不能仅凭待决表为空判断是否请求过某个读域.
         void RequireTextureState(TextureStateExtension *texture, TextureSubresourceSet subresources,
                                  ResourceStates state);
         void RequireBufferState(BufferStateExtension *buffer, ResourceStates state);
@@ -144,17 +143,18 @@ namespace Physara::RHI
         /// @brief 为 keepInitialState 资源恢复初态, Texture 版本按同一提交协议处理.
         void KeepBufferInitialStates();
         void KeepTextureInitialStates();
-        /// @brief 接受提交后整体预检并发布持久 metadata, 再释放本地记录; 失败或放弃用 Reset.
+        /// @brief 提交被接受后检查待决表已清空且永久状态无冲突, 再统一发布并释放本地记录.
         void CommandListSubmitted();
 
-        // 错误为本次 recording 的 sticky 状态; 必须先检查再发射. Reset 放弃本地工作, 不发布 metadata.
+        /// @brief 错误在本次录制中持续有效. 后端发出原生命令前必须检查.
         [[nodiscard]] bool HasErrors() const
         {
             return m_HasErrors;
         }
-        /// @brief 放弃本地状态, 借用和依赖并清 sticky error, 不发布资源持久 metadata.
+        /// @brief 放弃本地状态和依赖并清除错误标记, 不发布资源状态.
         void Reset();
 
+        /// @brief 借用纹理或缓冲的待决表. 后续请求可能追加或合并条目, 消费前不要跨修改保留元素引用.
         [[nodiscard]] const std::vector<TextureBarrier> &GetTextureBarriers() const
         {
             return m_TextureBarriers;
@@ -163,10 +163,17 @@ namespace Physara::RHI
         {
             return m_BufferBarriers;
         }
+        /// @brief 只消费缓冲的抽象依赖. 由实际字节访问建立同步的后端可以单独结束缓冲合并,
+        /// 不影响已跟踪的状态, 永久声明或尚待转换的图像布局.
+        void ClearBufferBarriers()
+        {
+            m_BufferBarriers.clear();
+        }
+        /// @brief 后端处理完两类依赖后清空待决表. 跟踪状态和未发布的永久声明仍由本次录制持有.
         void ClearBarriers()
         {
             m_TextureBarriers.clear();
-            m_BufferBarriers.clear();
+            ClearBufferBarriers();
         }
 
       private:

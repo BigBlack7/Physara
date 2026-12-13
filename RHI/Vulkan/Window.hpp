@@ -15,8 +15,12 @@ namespace Physara::RHI::Vulkan
         std::span<const VkImage> images, std::uint32_t index, VkExtent2D extent);
 
     /// @brief 封住创建和新借用, 保留释放路径. 仅宿主确实收到 DEVICE_LOST 时传入该结果.
-    /// @pre 两个停机入口均由宿主串行调用, owner 必须是 CreateResourceDevice 返回的直接设备.
+    /// @pre 停机和收拢均由宿主串行调用, owner 必须是 CreateResourceDevice 返回的直接设备.
     void StopResources(Device &owner, VkResult reason = VK_SUCCESS) noexcept;
     /// @brief 查询任一侧已确认的 DEVICE_LOST. 普通停机仍须按可用设备履行原有的提交与呈现责任.
     [[nodiscard]] bool ResourcesLost(const Device &owner) noexcept;
+
+    /// @brief 新工作停止后收拢通用命令批次. 失败时宿主保留队列和设备以便重试.
+    /// @pre owner 为宿主保留的直接设备. 失效时只解除安全销毁所需的占用, 不发布有效读回.
+    [[nodiscard]] bool DrainResources(Device &owner) noexcept;
 }
