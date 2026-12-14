@@ -67,7 +67,7 @@
 
 ## Risks / Trade-offs
 
-- [来源差异被遗漏] → T01 在移植记录明确列出[架构 7.8](../../../../Docs/Architecture.md#vulkan)的四项必要适配。T03/T05 落实非 coherent 映射对齐、flush/invalidate 和主机顺序。T05 确保 copy 独立退出 rendering，设备丢失锁存 Fatal 且失败编号不发布、不等待，保持单线程录制并记录 VCB 搜索游标的并发限制。
+- [来源差异被遗漏] → T01 在移植记录明确列出[架构 7.8](../../../../Docs/Architecture/RHI.md#vulkan)的四项必要适配。T03/T05 落实非 coherent 映射对齐、flush/invalidate 和主机顺序。T05 确保 copy 独立退出 rendering，设备丢失锁存 Fatal 且失败编号不发布、不等待，保持单线程录制并记录 VCB 搜索游标的并发限制。
 - [跨帧内容丢失] → [上游 Common 映射](../../../../ThirdParty/nvrhi/src/vulkan/vulkan-constants.cpp)为 `UNDEFINED`，[材质](../../../../Engine/Renderer/Materials/StaticGpu.hpp)和 [UI](../../../../Editor/ImGui/UiTextures.cpp)却会恢复 Common 并继续读取。[布局规则](https://docs.vulkan.org/refpages/latest/refpages/source/VkImageMemoryBarrier2.html)禁止普通布局转换以此为新布局。T03/T05 须区分首次未定义和保留内容的物理前态，并以跨帧局部更新读回验证。T01 只登记差异。
 - [实机覆盖不足] → 探索时 Intel 与 NVIDIA 原生驱动均枚举出基础功能，只有后者报告 swapchain maintenance1，两者均未枚举非 coherent 主机可见类型。保留原生与转译驱动身份，按本次实际枚举更新。T02 另证[呈现退休](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)，T05 未取到对应硬件证据时保留缺口。探查输出不作验收回执。
 - [构建输入漂移] → [Shader 指纹](../../../../Engine/Shader/CMakeLists.txt)包含根及 ThirdParty 的 CMake 文件。接入后按新指纹构建并核对配套包，保留 ABI 与旧缓存失效的区别，不放宽指纹或沿用旧程序证明回归。

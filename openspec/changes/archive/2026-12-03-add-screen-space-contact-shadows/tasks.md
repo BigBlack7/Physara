@@ -6,7 +6,7 @@
 
 ## 2. 完整表面与有界追踪
 
-- [x] 2.1 从实际获准的方向组和当前颜色候选解析带 generation 的灯，沿现有 Shader ABI 生成接触追踪入口。给同图声明单样本基础级读取、局部可见性输出及实际常量上传。检查没有合格颜色读者的候选和有效候选，核对绑定类型、方向、所选组、子资源范围与 AO 或预览共用的基础级。 [设计](design.md#1-从同次表面和主方向光冻结追踪输入) · [基础级与实际读者](../../../../build/d14-t03/local/paths-Release.log)
+- [x] 2.1 从实际获准的方向组和当前颜色候选解析带 generation 的灯，沿现有 Shader ABI 生成接触追踪入口。给同图声明单样本基础级读取、局部可见性输出及实际常量上传。检查没有合格颜色读者的候选和有效候选，核对绑定类型、方向、所选组、子资源范围与 AO 或预览共用的基础级。 [设计](design.md#trace-input) · [基础级与实际读者](../../../../build/d14-t03/local/paths-Release.log)
 - [x] 2.2 实现米制区间、步数、起点偏移、厚度和单位退路。用实际 OpenGL 读回的一个薄片和平面对照，辨别有效命中、自遮挡、超过厚度和越界。复用标样比较两种相机、不同有效分辨率及正交有覆盖的 raw zero 与同值空白。核对 Low 和 High 的实际档位参数及边界。 [追踪规格](specs/screen-space-contact-shadows/spec.md) · [原生投影对照](../../../../build/d14-t03/local/paths-Release.log)
 
 ## 3. 逐灯消费、准入及接受
@@ -18,8 +18,8 @@
 ## 4. 产品入口与 A 本地交接
 
 - [x] 4.1 在主 View 的 Renderer 阴影设置接入档位选择，读取当前原因和普通接受的效果及成本。通过正常界面从无主方向光有效组切换到可用组，核对请求、有效值与图票据。比较面板显示和隐藏时的正常图工作。 [编辑器](specs/editor-viewport-output/spec.md) · [控件定向回放](../../../../build/d14-t03/local/editor-fixed-trial.log)
-- [x] 4.2 在 Windows x64/MSVC 正式 Debug 与 Release 产品上执行构建和隐藏启动。用匹配的原生检查核对三路共同表面、接触和无接触的颜色与深度及退路，前序各组已经证明的风险直接引用匹配结果。固定版本、场景与相机、设备和驱动、路径和画质、分辨率、VSync、预热及样本数，对比 Off 与 High 的结构工作量。可用计时按同身份记录整图 CPU/GPU 区间及分布，登记实际计时范围和缺口。 [运行入口](../../../../Docs/Build.md#运行) · [验收](../../../../Docs/Architecture.md#tests) · [成本口径](../../../../Docs/Architecture.md#benchmark) · [本地验证记录](#a-local-verification)
-- [x] 4.3 确认 D14-T03 三项目标与上述风险各有证据，按已执行、匹配复用和未覆盖记录实际命令、限制与结果。临时复现输入只进 `build/d14-t03/`。在当前问题单登记工作区及直接合同、库和程序包、运行产物和证据的身份，并按实际风险给出 B 档位建议。A 本地检查通过后交维护者调度独立审查，第 5、6 节保持待办。 [工作包](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-t03) · [当前问题单](../../../../build/d14-t03/final-verify/review-signed.md) · [档位规则](../../../../Docs/Developments/AgentModels.md#review-tier) · [A 交审记录](#a-review-handoff)
+- [x] 4.2 在 Windows x64/MSVC 正式 Debug 与 Release 产品上执行构建和隐藏启动。用匹配的原生检查核对三路共同表面、接触和无接触的颜色与深度及退路，前序各组已经证明的风险直接引用匹配结果。固定版本、场景与相机、设备和驱动、路径和画质、分辨率、VSync、预热及样本数，对比 Off 与 High 的结构工作量。可用计时按同身份记录整图 CPU/GPU 区间及分布，登记实际计时范围和缺口。 [运行入口](../../../../Docs/Build.md#run-options) · [验收](../../../../Docs/Architecture/Lifetime.md#tests) · [成本口径](../../../../Docs/Architecture/Lifetime.md#benchmark) · [本地验证记录](#a-local-verification)
+- [x] 4.3 确认 D14-T03 三项目标与上述风险各有证据，按已执行、匹配复用和未覆盖记录实际命令、限制与结果。临时复现输入只进 `build/d14-t03/`。在当前问题单登记工作区及直接合同、库和程序包、运行产物和证据的身份，并按实际风险给出 B 档位建议。A 本地检查通过后交维护者调度独立审查，第 5、6 节保持待办。 [工作包](../../../../Docs/History/Initial.md#d14-t03) · [当前问题单](../../../../build/d14-t03/final-verify/review-signed.md) · [档位规则](../../../../Docs/Iteration/AgentModels.md#review-tier) · [A 交审记录](#a-review-handoff)
 
 ## 5. 独立审查、整改与复核
 
@@ -29,8 +29,8 @@
 
 ## 6. 签收后的最终验证与归档
 
-- [x] 6.1 A 先核对 B 的签收清单，按所有增量及设计决策做最终原生 verify。复用匹配输入的有效证据，签收版本上重跑实际受影响和缺证的入口，记录原生环境、覆盖与结果。 [验收](../../../../Docs/Architecture.md#tests) · [最终验证](#final-verification)
-- [x] 6.2 留存签收问题单、CR 修正与复核、实际和建议档位及注释结论。将七份增量同步到主规格，核对已有场景并严格校验。确认归档和历史链接后更新工作包和开发计划，再按模板重置当前问题单。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [空模板](../../../../Docs/CodeReview.md.tpl) · [归档记录](#archive-closeout)
+- [x] 6.1 A 先核对 B 的签收清单，按所有增量及设计决策做最终原生 verify。复用匹配输入的有效证据，签收版本上重跑实际受影响和缺证的入口，记录原生环境、覆盖与结果。 [验收](../../../../Docs/Architecture/Lifetime.md#tests) · [最终验证](#final-verification)
+- [x] 6.2 留存签收问题单、CR 修正与复核、实际和建议档位及注释结论。将七份增量同步到主规格，核对已有场景并严格校验。确认归档和历史链接后更新工作包和开发计划，再按模板重置当前问题单。 [开发计划](../../../../Docs/History/Initial.md#current-stage) · [空模板](../../../../Docs/CodeReview.md.tpl) · [归档记录](#archive-closeout)
 
 <a id="a-local-verification"></a>
 ## A 本地验证
@@ -65,7 +65,7 @@ Windows x64/MSVC 以 `cmake --build build --config Release --target Physara --pa
 
 首审后的基准和首次交审产物独立留存。使用 `PrepareReviewReplay.py` 从当前 Runtime 和 Workspace 生成观察夹具，并沿用 B 的斜面及角色断言。`RunRoleCheck.ps1` 执行 MSVC 语法检查，`CompileContactReplay.ps1 -Binary ProbeReview` 链接本轮 Release 正式库，`RunReviewAcceptance.ps1 -Mode review` 执行定向回放。原生环境为 Intel OpenGL 4.6、驱动 32.0.101.6129、单样本。 [首审后输入快照](../../../../build/d14-t03/a-correction-1/review-baseline.json) · [准备](../../../../build/d14-t03/a-correction-1/PrepareReviewReplay.py) · [运行](../../../../build/d14-t03/a-correction-1/RunReviewAcceptance.ps1)
 
-- CR-001 在 B 的近掠射正交斜面上，Low 和 High 各有 289/289 个样点为 R8 = 255，中心 HDR 红通道为 0.000899315，D32 为 0.80402，与 Off 对照相同。三路共同表面的薄片、MASK 孔、过厚、边界、正交远面和偏移矩形的透视对照通过。 [采样取舍](design.md#2-以固定米制区间推进并交付二值结果) · [斜面](../../../../build/d14-t03/a-correction-1/slope-Release.log) · [三路与透视](../../../../build/d14-t03/a-correction-1/paths-Release.log)
+- CR-001 在 B 的近掠射正交斜面上，Low 和 High 各有 289/289 个样点为 R8 = 255，中心 HDR 红通道为 0.000899315，D32 为 0.80402，与 Off 对照相同。三路共同表面的薄片、MASK 孔、过厚、边界、正交远面和偏移矩形的透视对照通过。 [采样取舍](design.md#contact-march) · [斜面](../../../../build/d14-t03/a-correction-1/slope-Release.log) · [三路与透视](../../../../build/d14-t03/a-correction-1/paths-Release.log)
 - CR-002 以当前诊断画面的 `NoConsumer` 和普通接受的历史 High 票据分别显示不可用原因和成本。两次诊断检查均读取到历史票据 6，恢复普通颜色后面板显示新票据 10 和 16 步。 [面板回放](../../../../build/d14-t03/a-correction-1/diagnostic-Release.log)
 - CR-003 未登记的 AO 和接触配方均显式返回 `Count`。当前头文件通过 MSVC 的四项断言，覆盖两项合法派生和两种未登记角色。 [角色断言](../../../../build/d14-t03/a-correction-1/RoleContract.cpp) · [编译记录](../../../../build/d14-t03/a-correction-1/role.log)
 - CR-004 单配方下法线预览需求由 7 增到 8。请求 Off 后一次等深重画交付相同的 313,845 个预览像素。另一次冷缓存回放对当前图施加 12,507,372 字节额度，在同次取得中撤去接触后补办重画，逐像素复现同一结果。 [准备和容量回放](../../../../build/d14-t03/a-correction-1/preview-Release.log)
@@ -90,7 +90,7 @@ A 自检通过，待 B 独立复核。交接清单绑定修正前后的输入、
 
 从 B 首轮复核后的工作树开始，先用 B 的 `Edge.exe` 在 Intel 上复现 CR-001、CR-005。`PrepareEdgeReplay.py` 沿用 B 的标样和首轮已核对的观察对象，加上同像素 HDR、D32 检查及约 −36.67°、28.07° 和 63.03° 的窄面对照。`CompileEdgeReplay.ps1` 将夹具链接到本轮 Release 库，`RunTraceReplay.ps1` 分别执行 `intel`、`nvidia` 和 `paths`。 [输入快照](../../../../build/d14-t03/a-correction-2/review-baseline.json) · [整改前复现](../../../../build/d14-t03/a-correction-2/edge-before.log) · [夹具准备](../../../../build/d14-t03/a-correction-2/PrepareEdgeReplay.py) · [回放入口](../../../../build/d14-t03/a-correction-2/RunTraceReplay.ps1)
 
-- CR-001 用有实际覆盖的局部样本拟合窄面。Intel 的 63.03° 标样读到了大于单次 D32 舍入的局部栅格插值误差，因此拟合增加按斜率换算的亚像素余量，并报告实际残差。最终两个 GPU 的宽窄斜面在两档各有 17/17 点保持单位可见性，受光 HDR 和 D32 与 Off 匹配。原宽斜面 289/289 点与三路薄片、MASK 孔、过厚、边界、正交远面和偏移透视均通过。 [拟合与取舍](design.md#2-以固定米制区间推进并交付二值结果) · [原始深度取样](../../../../build/d14-t03/a-correction-2/edge-raster-failure.csv) · [Intel](../../../../build/d14-t03/a-correction-2/intel-Release.log) · [NVIDIA](../../../../build/d14-t03/a-correction-2/nvidia-Release.log) · [三路](../../../../build/d14-t03/a-correction-2/paths-Release.log)
+- CR-001 用有实际覆盖的局部样本拟合窄面。Intel 的 63.03° 标样读到了大于单次 D32 舍入的局部栅格插值误差，因此拟合增加按斜率换算的亚像素余量，并报告实际残差。最终两个 GPU 的宽窄斜面在两档各有 17/17 点保持单位可见性，受光 HDR 和 D32 与 Off 匹配。原宽斜面 289/289 点与三路薄片、MASK 孔、过厚、边界、正交远面和偏移透视均通过。 [拟合与取舍](design.md#contact-march) · [原始深度取样](../../../../build/d14-t03/a-correction-2/edge-raster-failure.csv) · [Intel](../../../../build/d14-t03/a-correction-2/intel-Release.log) · [NVIDIA](../../../../build/d14-t03/a-correction-2/nvidia-Release.log) · [三路](../../../../build/d14-t03/a-correction-2/paths-Release.log)
 - CR-005 按实际投影换算相对深度差，用样本的 FP32 间距确定可分辨范围。在近面 1 m、远面 17 m 与 131073 m 的标样中，Low、High 的薄片对照中心均读回 R8 = 0，HDR 红通道从 Off 的 0.084777832 降至 0，D32 与 Off 对账。大范围标样的实际基础级差值仍有 4 个 FP32 间距，对应 0.03125 m。 [Intel](../../../../build/d14-t03/a-correction-2/intel-Release.log) · [NVIDIA](../../../../build/d14-t03/a-correction-2/nvidia-Release.log)
 
 以 `cmake --build build --config Release --target Physara --parallel 6` 和对应 Debug 命令重建正式产品，双方的 `Physara.exe --hidden --poll-limit=3` 均返回 0。原生定向对照在 Intel OpenGL 4.6（32.0.101.6129）和 NVIDIA RTX 4080 Laptop OpenGL 4.6（621.01）的单样本 Forward Direct、Hard 下完成。三路回归和透视在 Intel 上执行。诊断、角色查询及预览复用 B 的首轮复核记录，整图计时和 Shader 换代记录随各自运行版本留存。 [Release 构建](../../../../build/d14-t03/a-correction-2/build-Release.log) · [Debug 构建](../../../../build/d14-t03/a-correction-2/build-Debug.log) · [启动结果](../../../../build/d14-t03/a-correction-2/startup-results.json) · [首轮复核](#b-recheck-1)
@@ -110,7 +110,7 @@ A 已完成第二轮整改与自检，CR-001 和 CR-005 待 B 复核。交接清
 <a id="a-correction-3"></a>
 ## A 第三轮整改
 
-交接输入为 B 第二轮复核后的工作树。以该版本的正式包在 Intel 重放 B 的 `Backdrop.exe`，加远背景板后 Low、High 的 17 个前景样点都发生误遮挡，中心 HDR 红通道归零，D32 与 Off 一致。产品修订集中在接触 Shader。稀疏拟合以候选格为锚，按当步投影保留接触尺度内的实覆盖深度。跨层残差或方向证据不足时，跳过该候选并继续追踪。 [输入快照](../../../../build/d14-t03/a-correction-3/review-baseline.json) · [整改前复现](../../../../build/d14-t03/a-correction-3/backdrop-before.log) · [采样取舍](design.md#2-以固定米制区间推进并交付二值结果)
+交接输入为 B 第二轮复核后的工作树。以该版本的正式包在 Intel 重放 B 的 `Backdrop.exe`，加远背景板后 Low、High 的 17 个前景样点都发生误遮挡，中心 HDR 红通道归零，D32 与 Off 一致。产品修订集中在接触 Shader。稀疏拟合以候选格为锚，按当步投影保留接触尺度内的实覆盖深度。跨层残差或方向证据不足时，跳过该候选并继续追踪。 [输入快照](../../../../build/d14-t03/a-correction-3/review-baseline.json) · [整改前复现](../../../../build/d14-t03/a-correction-3/backdrop-before.log) · [采样取舍](design.md#contact-march)
 
 - `geometry` 在 Intel OpenGL 4.6（32.0.101.6129）和 NVIDIA RTX 4080 Laptop OpenGL 4.6（621.01）上通过。保留 B 的背景板开关，另将后景板移至 z = −4.20 m。三组对照在 Low、High 下均有 17/17 个同位置前景样点为 R8 = 255，HDR 和 D32 与各自 Off 对照一致。宽面及其它旋转窄面也通过。远面 17 m 和 131073 m 的独立薄片正例都读回 R8 = 0，中心 HDR 红通道从 Off 的 0.084777832 降至 0，中心 D32 与 Off 一致。大范围正交对照保留 4 个 FP32 间距、0.03125 m 的可分辨差。 [Intel](../../../../build/d14-t03/a-correction-3/intel-geometry-Release.log) · [NVIDIA](../../../../build/d14-t03/a-correction-3/nvidia-geometry-Release.log)
 - 两款设备的 `paths` 均通过，覆盖原宽斜面两档各 289 个样点，以及 Forward、Forward+、Deferred 的独立薄片、MASK 孔、过厚、边界和远面。偏移透视夹具沿用 B 已在两款设备验证有实际薄片覆盖的 MASK 阈值 0.1。 [B 的覆盖依据](#b-recheck-2) · [Intel](../../../../build/d14-t03/a-correction-3/intel-paths-Release.log) · [NVIDIA](../../../../build/d14-t03/a-correction-3/nvidia-paths-Release.log)
@@ -140,11 +140,11 @@ CR-001 第三轮整改与自检完成，待 B 独立复核。交接清单绑定�
 | 正确性 | `Mixed.exe` 复验远背景旁同一窄面，隐藏遮挡物时 Low、High 均为 R8 = 255，显示时均为 0，中心 D32 同为 0.8125。`Edge.exe paths` 复验原宽斜面两档各 289 个样点、三路薄片和 MASK 孔、独立灯光贡献及偏移透视。正交大裁剪范围的真实薄片、宽窄斜面及两档的近远背景对照采用 B 对签收产物的双设备回放。 [混合遮挡](../../../../build/d14-t03/final-verify/mixed-Release.log) · [三路 HDR、D32 和 R8](../../../../build/d14-t03/final-verify/paths-Release.log) · [B 第三轮签收](#b-recheck-3) |
 | 一致性 | 核对当前完整表面、米制比较及主方向光单次乘合，按 View 确认普通颜色、诊断和容量退路的归属。图准入、面板、预览、角色查询和热重载采用已有定向记录。以签收 Release 库重编 `DocumentProbe.exe`，v1 缺省 Off、主路冻结和副路隔离、保存快照、非法打开原子拒绝通过。 [共同表面](../../../../Engine/Renderer/Paths/ScreenInputs.cpp) · [逐灯可见性](../../../../Shaders/Lighting/Punctual.glsl) · [录制前准入](../../../../Runtime/Frame.cpp) · [普通颜色接受](../../../../Engine/Renderer/View.cpp) · [最终文档事务](../../../../build/d14-t03/final-verify/document-Release.log) |
 
-本轮原生图形读回为 Release、Intel RaptorLake-S Mobile Graphics 的 OpenGL 4.6.0 单样本，驱动为 32.0.101.6129。偏移透视夹具采用 0.1 的 MASK 阈值，保证两款设备具有实际薄片覆盖。B 的 Intel/NVIDIA 回放以及按 View 的 Off/High 整图计时随签收记录留存。整图 GPU 时间含 UI，单 Pass 与组合压力测量归 D14-T05。 [B 整图计时](../../../../build/d14-t03/b-recheck-3/cost.log) · [D14-T05](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-t05)
+本轮原生图形读回为 Release、Intel RaptorLake-S Mobile Graphics 的 OpenGL 4.6.0 单样本，驱动为 32.0.101.6129。偏移透视夹具采用 0.1 的 MASK 阈值，保证两款设备具有实际薄片覆盖。B 的 Intel/NVIDIA 回放以及按 View 的 Off/High 整图计时随签收记录留存。整图 GPU 时间含 UI，单 Pass 与组合压力测量归 D14-T05。 [B 整图计时](../../../../build/d14-t03/b-recheck-3/cost.log) · [D14-T05](../../../../Docs/History/Initial.md#d14-t05)
 
 <a id="archive-closeout"></a>
 ## 规格同步与归档
 
 - B 已签收 CR-001 至 CR-005，确认产品代码与注释可读性。A 建议 X 档（GPT-6.2 Astra，`xhigh`），实际审查档位、模型及推理级别由维护者调度，签收时未提供。注释验收记录覆盖完整表面、接触追踪、逐灯消费、Shader 角色、View 准入与回执、Editor 和场景事务。 [B 签收记录](#b-recheck-3) · [签收问题单原件](../../../../build/d14-t03/final-verify/review-signed-original.md) · [签收问题单阅读版](../../../../build/d14-t03/final-verify/review-signed.md) · [B 的注释覆盖](../../../../build/d14-t03/final-verify/review-signed.md#b-的注释覆盖)
 - 新建 `screen-space-contact-shadows`，同步 `editor-viewport-output`、`render-frame-statistics`、`scene-document-persistence`、`shadow-rendering`、`static-forward-rendering` 和 `view-preparation`。新增 8 项需求，更新 1 项需求，新增 13 个场景并保留原有场景。48 份主规格和本 change 均通过严格校验。 [接触阴影主规格](../../../specs/screen-space-contact-shadows/spec.md) · [合并核对](../../../../build/d14-t03/final-verify/spec-merge.json) · [主规格校验](../../../../build/d14-t03/final-verify/openspec-synced-specs-validation.json) · [Change 校验](../../../../build/d14-t03/final-verify/openspec-synced-change-validation.json)
-- OpenSpec 1.13.2 于 2026-12-03 完成归档。核对归档链接和签收原件后，已按模板重置当前问题单。14 项任务全部完成。D14-T03 已验收，当前工作包转至 D14-T04 · 实现前帧辐亮度 SSR 基线，待规划。 [归档结果](../../../../build/d14-t03/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D14-T04](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-t04)
+- OpenSpec 1.13.2 于 2026-12-03 完成归档。核对归档链接和签收原件后，已按模板重置当前问题单。14 项任务全部完成。D14-T03 已验收，当前工作包转至 D14-T04 · 实现前帧辐亮度 SSR 基线，待规划。 [归档结果](../../../../build/d14-t03/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D14-T04](../../../../Docs/History/Initial.md#d14-t04)

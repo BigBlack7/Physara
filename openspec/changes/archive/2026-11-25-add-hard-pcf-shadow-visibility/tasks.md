@@ -24,7 +24,7 @@
 ## 5. Agent-A 集成验证及交接
 
 - [x] 5.1 运行受影响的 Windows x64 目标及真实 OpenGL Forward，核对生成包和实际执行身份。以固定曝光及未饱和的预显示 HDR 样点比较阴影关闭、Hard、PCF。用无阴影同输入的逐灯直接贡献作为参照，验证 `间接光与自发光 + Σ(对应可见性 × 各灯直接贡献)`，并覆盖无阴影预算灯、遮挡外样点、Unlit 及原诊断。用同一场景在 Direct 和带环境/发光的 Physical 分支复核，必要时复用前述原生检查样点。 [HDR](specs/static-forward-rendering/spec.md) · [构建与运行](../../../../Docs/Build.md)
-- [x] 5.2 按 [测量合同](../../../../Docs/Architecture.md#benchmark) 在同一产品构建和 OpenGL 设备上采集 Off、Hard、PCF。固定场景内容、相机、分辨率、曝光、其他画质、窗口/VSync、预热和采样数，区分首次生产与静态复用。记录 CPU 各阶段含图声明/执行、GPU 已就绪区间的 median/p95、等待与 Draw/上传/绑定/层字节等计数及各自范围。用匹配提交的计时，记录无结果的样本与设备限制。该比较交付本工作包的增量成本，不设置 D09-T05 压力门槛。
+- [x] 5.2 按 [测量合同](../../../../Docs/Architecture/Lifetime.md#benchmark) 在同一产品构建和 OpenGL 设备上采集 Off、Hard、PCF。固定场景内容、相机、分辨率、曝光、其他画质、窗口/VSync、预热和采样数，区分首次生产与静态复用。记录 CPU 各阶段含图声明/执行、GPU 已就绪区间的 median/p95、等待与 Draw/上传/绑定/层字节等计数及各自范围。用匹配提交的计时，记录无结果的样本与设备限制。该比较交付本工作包的增量成本，不设置 D09-T05 压力门槛。
 - [x] 5.3 汇总实际命令、运行/复用结果、限制与匹配的源、场景、包和可执行文件身份。验证通过后用 [B 签收问题单](../../../../build/d09-t04/final/review-signed.md) 交接 A 开发与本地检查结果，留待独立审查。开发专用输入和输出保存在 `build/d09-t04/`，沿最小风险验证原则，仅在失败、输入变化或发现具体覆盖缺口时扩大。
 
 ## 6. 独立审查与收尾
@@ -159,4 +159,4 @@ A 对签收基准 `eeb5654480fbdd722163ea06d85c1dcfecec340b` 核对了 50 项产
 <a id="archive-closeout"></a>
 ## 归档验收
 
-D09-T04 已按 OpenSpec 1.13.2 归档，17 项任务全部完成。B 签收问题单按原字节留存，归档与链接核对完成后按项目模板复位。D09-T05 前置已满足，待立项。 [归档回执](../../../../build/d09-t04/final/archive.json) · [归档核对](../../../../build/d09-t04/final/archive-audit.json) · [D09-T05](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t05)
+D09-T04 已按 OpenSpec 1.13.2 归档，17 项任务全部完成。B 签收问题单按原字节留存，归档与链接核对完成后按项目模板复位。D09-T05 前置已满足，待立项。 [归档回执](../../../../build/d09-t04/final/archive.json) · [归档核对](../../../../build/d09-t04/final/archive-audit.json) · [D09-T05](../../../../Docs/History/Initial.md#d09-t05)

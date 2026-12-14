@@ -8,7 +8,7 @@
 
 ## Goals / Non-Goals
 
-新增预览只需要当前普通受光帧所具备的输入。表面分类和量化仍归既有 GBuffer 合同，预览的选择、显示与占位归编辑器会话，正常出图和接受记录归对应 View 与 Runtime。阶段比较基准为 Windows x64/OpenGL 的单样本 Physical Lighting、None AA。D11-T04 的 Direct Lighting、None/FXAA 和事务切换证据按变更影响复用。标准材质扩展、透明、屏幕效果、MSAA、TAA 及其它 backend 使用各自工作包的验收入口。 [路径统计和画质](specs/render-frame-statistics/spec.md) · [开发计划](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t05)
+新增预览只需要当前普通受光帧所具备的输入。表面分类和量化仍归既有 GBuffer 合同，预览的选择、显示与占位归编辑器会话，正常出图和接受记录归对应 View 与 Runtime。阶段比较基准为 Windows x64/OpenGL 的单样本 Physical Lighting、None AA。D11-T04 的 Direct Lighting、None/FXAA 和事务切换证据按变更影响复用。标准材质扩展、透明、屏幕效果、MSAA、TAA 及其它 backend 使用各自工作包的验收入口。 [路径统计和画质](specs/render-frame-statistics/spec.md) · [开发计划](../../../../Docs/History/Initial.md#d11-t05)
 
 ## Decisions
 
@@ -18,9 +18,9 @@
 在现有 Workspace 增加默认关闭的主 View 表面预览，单次提交至多有一个所选通道。选择和面板显隐是会话诊断状态。普通视口与预览各自登记实际会绘制的 Image 需求，沿用封存 DrawData 的 token 和像素裁剪判断。预览需要同一普通主视口确实消费当前图的场景颜色，因此主视口隐藏时显示原因。这样只需为当前已选子图加一个读取者，保持 T04 的计划选择、选中路径的资源集合和正常采样确认条件。额外生成前向 GBuffer 会引入第二份表面及其预算，当前用现成深度覆盖前向检查。 [现有 UI 活性合同](../../../specs/editor-frame-graph/spec.md#requirement-cull-unused-editor-producers-from-actual-ui-reads) · [预览规格](specs/editor-viewport-output/spec.md)
 
 1. Editor 以稳定 `(ViewId, SurfacePreviewColor)` 角色保存独立 token、所选通道和当轮需求。普通 `DisplayColor` 保持现有 token 和语义。Runtime 根据实际选中的 `ForwardOutput`、普通 UI 是否采样及当前 Graph/Scene/View/布局和诊断请求装配预览输入。状态需要明确区分当前帧的预览可用性与上次确认信息。
-2. Renderer 的全屏 Preview Pass 读取配对的 D32 或最终 G0–G3。前向只提供当前最终 D32，沿现有 ShadeOpaque 或已有 depth 生产，不为诊断额外安排预通道。Deferred 使用经过 SurfaceAux 后的 G1/G3 和配对的 G0/G2，按照图声明获取正确版本。读取使用源渲染栅格的坐标与半开有效矩形，明确纹理原点，初始化留边。D32 预览使用深度 aspect 且本 Pass 只采样深度，避免同时绑定为深度附件。 [样本边界](../../../../Docs/Architecture.md#geometry) · [图资源合同](../../../../Docs/Architecture.md#graph-resources)
-3. 使用有限的产品配方表达深度浮点读取与混合 GBuffer 读取。前者读取 D32 单样本，后者读取 sRGB/浮点 G0–G2 和整数 G3。通道选择属于有界参数。片元按像素取数，复用现有分类常量与 oct 解码。每个 Pass 只声明其配方需要的范围。输出为初始化的普通单样本颜色目标，与主场景显示独立，UI 沿现有线性合成和一次 sRGB 存取的合同消费它。 [着色包与生成接口](../../../../Docs/Architecture.md#shader-build) · [现有解码库](../../../../Shaders/Material/CoreGBuffer.glsl) · [UI 合成](../../../specs/editor-ui-rendering/spec.md#requirement-composite-straight-alpha-ui-in-the-linear-display-domain)
-4. Runtime 只在本图把预览色版本交给相应 FrameSlot UI 绑定。丢弃、代变更及安全 UI 回到诊断占位，预览本身不留存图句柄或纹理历史。图依赖形成表面生产到 Preview 到 UI 的顺序，旧提交的纹理和绑定随真实完成退休。普通颜色仍由其实际输出读者和回执确认。 [视口解析](../../../../Docs/Architecture.md#editor-output) · [UI 纹理注册](../../../../Editor/ImGui/UiTextures.hpp)
+2. Renderer 的全屏 Preview Pass 读取配对的 D32 或最终 G0–G3。前向只提供当前最终 D32，沿现有 ShadeOpaque 或已有 depth 生产，不为诊断额外安排预通道。Deferred 使用经过 SurfaceAux 后的 G1/G3 和配对的 G0/G2，按照图声明获取正确版本。读取使用源渲染栅格的坐标与半开有效矩形，明确纹理原点，初始化留边。D32 预览使用深度 aspect 且本 Pass 只采样深度，避免同时绑定为深度附件。 [样本边界](../../../../Docs/Architecture/Shading.md#geometry) · [图资源合同](../../../../Docs/Architecture/Frame.md#graph-resources)
+3. 使用有限的产品配方表达深度浮点读取与混合 GBuffer 读取。前者读取 D32 单样本，后者读取 sRGB/浮点 G0–G2 和整数 G3。通道选择属于有界参数。片元按像素取数，复用现有分类常量与 oct 解码。每个 Pass 只声明其配方需要的范围。输出为初始化的普通单样本颜色目标，与主场景显示独立，UI 沿现有线性合成和一次 sRGB 存取的合同消费它。 [着色包与生成接口](../../../../Docs/Architecture/Runtime.md#shader-build) · [现有解码库](../../../../Shaders/Material/CoreGBuffer.glsl) · [UI 合成](../../../specs/editor-ui-rendering/spec.md#requirement-composite-straight-alpha-ui-in-the-linear-display-domain)
+4. Runtime 只在本图把预览色版本交给相应 FrameSlot UI 绑定。丢弃、代变更及安全 UI 回到诊断占位，预览本身不留存图句柄或纹理历史。图依赖形成表面生产到 Preview 到 UI 的顺序，旧提交的纹理和绑定随真实完成退休。普通颜色仍由其实际输出读者和回执确认。 [视口解析](../../../../Docs/Architecture/Output.md#editor-output) · [UI 纹理注册](../../../../Editor/ImGui/UiTextures.hpp)
 
 | 通道 | 已定义的显示含义 |
 |---|---|
@@ -37,9 +37,9 @@
 <a id="quality-protocol"></a>
 ### 2. 以匹配的工作色和深度判定等价
 
-使用现有 Runtime、场景和 View 请求、RenderGraph 执行、OpenGL 提交与完成路径。不计时的图用显式消费者读取合成天空后的预曝光 RGBA16F、配对主 D32 和需要的最终 G3 或预览颜色。明确真实导出和 Copy 的资源版本、格式、深度 aspect 与合法状态。通过 Event/完成后用现有可用的读回能力取得原始值并处理实际行距和行序。D32 如采用已经验证的原生图出口，等到同票据完成并遵循当前宿主与状态交接。每路记录本轮的 Scene/View、内容及请求代、相机与矩阵、有效渲染和显示布局、有效效果、曝光、实际路径、生产 Pass/Shader 代、图代与接受票据。历史回退、单纯请求、未存活的 Pass 和诊断输出自身均排除在本轮验收样本外。 [读回合同](../../../../Docs/Architecture.md#readbacks) · [D11-T04 接受证据](../2026-11-27-enable-deferred-path-switching/tasks.md#final-verification)
+使用现有 Runtime、场景和 View 请求、RenderGraph 执行、OpenGL 提交与完成路径。不计时的图用显式消费者读取合成天空后的预曝光 RGBA16F、配对主 D32 和需要的最终 G3 或预览颜色。明确真实导出和 Copy 的资源版本、格式、深度 aspect 与合法状态。通过 Event/完成后用现有可用的读回能力取得原始值并处理实际行距和行序。D32 如采用已经验证的原生图出口，等到同票据完成并遵循当前宿主与状态交接。每路记录本轮的 Scene/View、内容及请求代、相机与矩阵、有效渲染和显示布局、有效效果、曝光、实际路径、生产 Pass/Shader 代、图代与接受票据。历史回退、单纯请求、未存活的 Pass 和诊断输出自身均排除在本轮验收样本外。 [读回合同](../../../../Docs/Architecture/Lifetime.md#readbacks) · [D11-T04 接受证据](../2026-11-27-enable-deferred-path-switching/tasks.md#final-verification)
 
-画质分组固定几何和有效材质，核对覆盖、D32、分路标样和全画布 RGB。用工作色的几何 alpha 与深度、有效矩形及独立见证交叉定位表面，Deferred 另核对最终 G3。天空仍使用已有的覆盖规则。冻结样例让参与跨路比较的遮挡具有明确最近者，并在独立位置保留正交 D32=0 的覆盖见证。共面辅助胜出沿 D11-T02 的既有约定检查。对于固定输入的覆盖、Unlit 和背景，要求相同的可见性、有限值和对应的工作色；D32 在本轮同输入之间按数值匹配，并以几何解析点核对取样位置。D10 的 Forward/Forward+ 回放以数值一致为判据，零的两种符号视为相同。 [D10 参考](../../../../Docs/Performance/ForwardPlusReference.md#shadow-reference) · [共面辅助合同](../../../specs/core-gbuffer/spec.md#requirement-compose-auxiliary-color-at-the-depth-of-the-final-surface)
+画质分组固定几何和有效材质，核对覆盖、D32、分路标样和全画布 RGB。用工作色的几何 alpha 与深度、有效矩形及独立见证交叉定位表面，Deferred 另核对最终 G3。天空仍使用已有的覆盖规则。冻结样例让参与跨路比较的遮挡具有明确最近者，并在独立位置保留正交 D32=0 的覆盖见证。共面辅助胜出沿 D11-T02 的既有约定检查。对于固定输入的覆盖、Unlit 和背景，要求相同的可见性、有限值和对应的工作色；D32 在本轮同输入之间按数值匹配，并以几何解析点核对取样位置。D10 的 Forward/Forward+ 回放以数值一致为判据，零的两种符号视为相同。 [D10 参考](../../../../Docs/Performance/PathComparisons.md#shadow-reference) · [共面辅助合同](../../../specs/core-gbuffer/spec.md#requirement-compose-auxiliary-color-at-the-depth-of-the-final-surface)
 
 对含 GBuffer 编码的核心，在正式比较前登记逐组的绝对底限、相对项、适用像素和误差来源。校准应从 D11-T01 的字段精度、D11-T03 的独立交点和受光误差、工作色的末次量化推导。对相同条件的 D11-T03 固定见证可复用 `2^-12 + 0.003 × |参考 HDR|`；其它材质、投影或阴影输入按其实际精度冻结判据。阴影的变化范围用固定的遮挡/亮区标样和地图/接收位置核对，轮廓差异独立定位并计数。报告全图及相应区域的各通道最大绝对差、RMSE、非有限数、超限像素、覆盖与深度差异。任何修改判据的需求都先定位首次差异并记录可独立复算的依据及会失败的对照。显示域截图可确认预览的 UI 消费，工作域差分直接使用原生线性读回。 [GBuffer 字段证据](../2026-11-26-implement-core-gbuffer-codec/tasks.md#final-verification) · [重建证据](../2026-11-27-add-deferred-lighting-subgraph/tasks.md#final-verification)
 
@@ -49,7 +49,7 @@
 | 阴影与环境 | 重建 D09/D10 的 640×480、PCF 512、3 组 11 层及 IBL/天空输入。用登记的遮挡区、无遮挡接收区、MASK 边缘、天空和配对 D32 核对共用画质。沿相同输入复用或运行 Off 与去环境对照以确认两类贡献。 |
 | 无范围灯与退路 | 让同一受光工作集同时命中有紧凑候选的格和实际 overflow 格，保留方向灯、无范围局部灯及有限点光/聚光。利用共享查询入口的匹配观测区分正常、溢出与无有效格，记录实际访问灯行。灯贡献负对照应能检出遗漏。Forward 提供完整可见灯表的正式 HDR 参考。无限远透视、零近平面正交及大坐标覆盖沿用匹配前置证据，仅对尚未被当前组合证明的边界补读回。 |
 
-输入重建及许可沿 D09/D10 的已登记来源，固定原生测试材料、脚本及命令归 `build/d11-t05/`。候选遍历、清除后复用及投影边界的观测可借用前置夹具与共享 Shader 查询，观测包、修正与正式包分别留存身份。 [已准许资产](../../../../Assets/README.md#forward-参考场景) · [阴影标样](../../../../Docs/Performance/ForwardShadowReference.md#quality) · [多灯灯序](../../../../Docs/Performance/ForwardPlusReference.md#many-lights-fixture)
+输入重建及许可沿 D09/D10 的已登记来源，固定原生测试材料、脚本及命令归 `build/d11-t05/`。候选遍历、清除后复用及投影边界的观测可借用前置夹具与共享 Shader 查询，观测包、修正与正式包分别留存身份。 [已准许资产](../../../../Assets/README.md#forward-参考场景) · [阴影标样](../../../../Docs/Performance/PathComparisons.md#shadow-quality) · [多灯灯序](../../../../Docs/Performance/PathComparisons.md#many-lights-fixture)
 
 <a id="workload-scope"></a>
 ### 3. 从接受计划生成有统一口径的附件和路由统计
@@ -66,12 +66,12 @@ Renderer 在 `ForwardOutput` 及现有接受统计所用的 View 槽上记录实
 1. 固定同一 Release 构建及有效配置、单 View、640×480、单样本 None、Physical Lighting、已确认 VSync Off。沿 D10 多灯序列比较 0、32、256 个有效局部灯，关闭阴影、IBL、天空，保留原冻结输入和曝光。再以同一 256 灯输入限制 Forward+ 和 Deferred 的有限索引额度，得到实际全表退路的对照，复用该输入的 Forward 基准。每组先核对正式 HDR/D32 和有效工作量，保留独立的分支观测结果。所有路径用相同宿主、UI 条件和计时边界。采样时关闭新增预览和质量读回。
 2. 使用现有 Runtime 启动设置、状态入口和向产品 View 派发的冻结输入，复用已有 `RenderFrame` 与 `FrameStatistics`。采集和复算驱动留在 `build/d11-t05/`，与普通构建的 Runtime 和正式 Shader 入口分离存档。记录实际 exe、库、Shader 和夹具身份。成本组使用交错路径轮次，每轮在路径接受并暖机 6 个有效帧后采 24 个正常有效帧，计划三轮。CPU 分别记录场景和 View 准备、UI、构图、编译、执行及其工作合计；FrameSlot 和 PresentWait 单列。GPU 使用现有整图非阻塞区间，标明包含相同配置的 UI；阴影、后处理等若有分项，注明真实边界。
 3. 在正常采集和后续轮询的同一次运行内登记可用区间的原始终态。复用 D10 的开发期观察手段，在 `latestGpu` 聚合之前留存同轮全部解析结果。按接受票据及 Scene/View/内容与请求代、实际路径、布局、有效 Shader 代、场景和灯组身份对账。在相同接受点记录该 View 实际消费的 Froxel 输入及其有效额度、格数、溢出数和完整灯行数，使每个样本能与相应分支见证匹配。统计 CPU/GPU 各自 median/p95、有效样本数及缺测类别。失败、缺测和票据身份不匹配有明确原因。只追加受影响且需要补足的测量组。
-4. 每组对账实际可见灯行、Froxel 总格、overflow 格、退路像素比例见证及一次退路完整遍历行数，附上实际 Draw、绑定、上传字节、图槽/分配、附件逻辑字节/读写指标以及 lit 扩展与 Unlit 的项数占比。报告本轮观察到的扩展规模与可证范围。所有速度结论以签收的质量和分轮数据为前提，无法分辨的差别照实记载。 [D10 测量协议](../2026-11-26-verify-forward-plus-hdr-and-lighting-cost/design.md#benchmark-protocol) · [设备与统计口径](../../../../Docs/Architecture.md#benchmark)
+4. 每组对账实际可见灯行、Froxel 总格、overflow 格、退路像素比例见证及一次退路完整遍历行数，附上实际 Draw、绑定、上传字节、图槽/分配、附件逻辑字节/读写指标以及 lit 扩展与 Unlit 的项数占比。报告本轮观察到的扩展规模与可证范围。所有速度结论以签收的质量和分轮数据为前提，无法分辨的差别照实记载。 [D10 测量协议](../2026-11-26-verify-forward-plus-hdr-and-lighting-cost/design.md#benchmark-protocol) · [设备与统计口径](../../../../Docs/Architecture/Lifetime.md#benchmark)
 
 <a id="delivery"></a>
 ## Migration Plan
 
-预览随产品 Shader 包构建交付，初始关闭，场景 v1 和普通默认路径沿用已采纳的配置。恢复普通出图由关闭诊断消费或回到兼容代完成。最终接受后将可重建场景参数、判据、实际三路径分布、样本身份和适用范围整理入 `Docs/Performance/ThreePathReference.md`，供后续扩展、屏幕与时域工作包沿用。签收明细和原始记录引用保留在本 change 的 tasks，开发计划在阶段出口完成后登记范围与状态。 [文档归属](../../../../Docs/Architecture.md#project-docs)
+预览随产品 Shader 包构建交付，初始关闭，场景 v1 和普通默认路径沿用已采纳的配置。恢复普通出图由关闭诊断消费或回到兼容代完成。最终接受后将可重建场景参数、判据、实际三路径分布、样本身份和适用范围整理入 [三路径专项对照](../../../../Docs/Performance/PathComparisons.md#three)，供后续扩展、屏幕与时域工作包沿用。签收明细和原始记录引用保留在本 change 的 tasks，开发计划在阶段出口完成后登记范围与状态。 [文档归属](../../../../Docs/Architecture/Lifetime.md#project-docs)
 
 ## Risks / Trade-offs
 

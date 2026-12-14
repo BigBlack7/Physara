@@ -4,7 +4,7 @@
 
 范围见 [proposal](proposal.md). [公共 BufferRange](../../../../RHI/RHI.hpp) 与 [Common Resolve](../../../../RHI/Common/Misc.cpp) 将零长度解释为剩余范围, Validation 核对解析结果后仍把原 range 委托给 backend. [Bindings.cpp](../../../../RHI/OpenGL/Bindings.cpp) 的 `ResolveBuffer` 已先证明 offset<capacity, 但 size 表达式仅将全一哨兵转为剩余长度, 导致零长度恒被拒绝. B 在共享问题单记录 CR-001, 并只补充了6行说明性注释; 接收版本文件 SHA256 为 `f81dc175504fa35cb27143570cfb4edadac1833b63a8010d4b346cc5e0240d9e`.
 
-本修正属于已归档 [D03-T02](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t02) 行为, 在当前 [T05](../2026-11-08-establish-opengl-native-draw-gate/tasks.md#review-evidence) 直接消费链中发现. 新 change 负责修复及 delta, T05 保留图像门槛范围. 两者共用现有审查轮次及问题单.
+本修正属于已归档 [D03-T02](../../../../Docs/History/Initial.md#d03-t02) 行为, 在当前 [T05](../2026-11-08-establish-opengl-native-draw-gate/tasks.md#review-evidence) 直接消费链中发现. 新 change 负责修复及 delta, T05 保留图像门槛范围. 两者共用现有审查轮次及问题单.
 
 ## Goals / Non-Goals
 

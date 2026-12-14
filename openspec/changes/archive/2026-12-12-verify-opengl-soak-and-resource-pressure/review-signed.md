@@ -10,12 +10,12 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | 2026-12-12，B 第二次独立复核完成。**CR-001 至 CR-003 全部关闭，代码与注释通过，交 A 最终验证。** |
-| 模式 / 关联范围 | [D17-T04](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t04) · [verify-opengl-soak-and-resource-pressure](proposal.md) |
+| 模式 / 关联范围 | [D17-T04](../../../../Docs/History/Initial.md#d17-t04) · [verify-opengl-soak-and-resource-pressure](proposal.md) |
 | Agent-A / Agent-B 会话 | A 为本次实施会话，B 为维护者调度的独立首审及复核会话。 |
 | 首审版本 | `v2.0@696d7da7a5a086dee93db8a73b3d2d5cf5f97247`，交接时暂存区为空。未暂存的 StaticGpu.cpp、两份开发计划及本单，未跟踪的 Change 五个文件，另有 AgentModels.md 既有修改。B 编辑前逐项匹配[交接清单](../../../../build/artifacts/d17-t04/handoff.json)的 10 个工作区文件、129 项登记材料及 Debug / Release 各 423 项输入与产物。 |
 | A 首轮整改交接版本 | 同一基准，暂存区为空。见[新交接清单](../../../../build/artifacts/d17-t04/a1-handoff.json)和[整改记录](tasks.md#a1-correction)。保留 B 注释，按修正更新说明。本轮复核 StaticGpu.cpp、StaticGpu.hpp、Forward.hpp 及新增涉及的 [StaticDraw.cpp](../../../../Engine/Renderer/Draw/StaticDraw.cpp)。Release 渲染库 `f27035011f1d`，正式 exe `0c0448bc6fde`。 |
-| A 建议的审查档位 | X（GPT-6.2 Astra，xhigh）。需结合跨文档对象行与覆盖的命中资格、旧槽真实退休、两路历史提交、失败前缀及原生退出顺序核对多组回执。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
-| B 实际审查配置 | 维护者确认 X 档，GPT-6.3 Astra，`xhigh`。按本轮指示更新[当前模型映射](../../../../Docs/Developments/AgentModels.md#model-mapping)，保留 A 交接时的原建议。 |
+| A 建议的审查档位 | X（GPT-6.2 Astra，xhigh）。需结合跨文档对象行与覆盖的命中资格、旧槽真实退休、两路历史提交、失败前缀及原生退出顺序核对多组回执。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
+| B 实际审查配置 | 维护者确认 X 档，GPT-6.3 Astra，`xhigh`。按本轮指示更新[当前模型映射](../../../../Docs/Iteration/AgentModels.md#model-mapping)，保留 A 交接时的原建议。 |
 | 首审覆盖 / 排除项 | 通读 StaticGpu.cpp、StaticGpu.hpp、Forward.hpp。沿 Scene 提取、Draw 键、图上传、帧槽、View 发布、原生完成与退出核对[四项需求](specs/project-baseline/spec.md)。临时回放只用于取证。未改产品行为或构建入口。 |
 | 首审检查入口、结果与限制 | [A 实施记录](tasks.md#a-intake) · [B 核验记录](#b-evidence) · [B 回放输入摘要](../../../../build/artifacts/d17-t04/b-first-checks.json)。B 复算 A 的长测并独立运行两组定向回放。原脚本检查点稳定，另两种正常编辑操作仍积累旧代。 |
 | A 复测入口及边界 | [六组定向检查与正式程序](tasks.md#a1-replay) · [新候选连续运行](tasks.md#a1-soak)。Intel GL 4.6，2 轮热身后 19 轮共 1,255.64 秒。目录复用与旧代退休均按实际持有核对。建议维持 X 档，重点复核实体与图像的独立归属、候选撤回及帧槽保活。 |

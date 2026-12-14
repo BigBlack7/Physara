@@ -13,7 +13,7 @@
 | 模式 / 关联范围 | D16-T02，单个 change。 [提案](proposal.md) · [设计](design.md) |
 | Agent-A / Agent-B 会话 | A 为本次实施会话，B 为维护者调度的本次独立审查会话。 |
 | 待审版本 | `v2.0`，基准 `895030f44652d2358ea4abb99487cca32f6fdc9e`，含 B 第一次复核的注释及 CR-005 第二轮整改。 [整改输入与产物清单](../../../../build/d16-t02/a-fix-2/review-inputs.json) · [本轮平台差异](../../../../build/d16-t02/a-fix-2/layout-correction.diff) · [未暂存差异](../../../../build/d16-t02/a-fix-2/unstaged.diff) · [暂存差异](../../../../build/d16-t02/a-fix-2/staged.diff) |
-| A 建议的审查档位 | **Y，GPT-6.2 Astra，high**。保存失败跨 Win32 位置校验和文件替换。Close Scene 的继续与撤销要同时核对 Scene、主 View 版本及挂起意图的归属。本机布局另走 ImGui 和原生替换边界，各风险有可重放的独立证据。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | **Y，GPT-6.2 Astra，high**。保存失败跨 Win32 位置校验和文件替换。Close Scene 的继续与撤销要同时核对 Scene、主 View 版本及挂起意图的归属。本机布局另走 ImGui 和原生替换边界，各风险有可重放的独立证据。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 维护者已指定本会话担任 B。实际档位、模型及推理级别待维护者确认。 |
 | 审查覆盖 / 排除项 | 审查 v1 兼容、固定资产与路径、Close Scene 的替换事务、迟到回执、停靠布局和失败保留。按实际变更和直接消费者核对，回放产物按清单查阅。 |
 | 检查入口、结果与限制 | 当前版本 Debug 和 Release 正式构建及隐藏退出通过。原生回放重跑 CR-005 的四组输入与缺失、残缺、有效布局对照。已通过的场景数值、导入和文件诊断沿 B 首次复核证据。 [A 二次整改](tasks.md#a-correction-2) · [复现入口](../../../../build/d16-t02/a-fix-2/RunLayouts.ps1) · [回执](../../../../build/d16-t02/a-fix-2/native-receipt.json) |

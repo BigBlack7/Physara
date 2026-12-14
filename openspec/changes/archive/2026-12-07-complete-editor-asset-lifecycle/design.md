@@ -20,7 +20,7 @@ D16-T01 以 [提案](proposal.md) 的工作包边界为准。当前 `AssetManage
 <a id="catalog-and-thumbnails"></a>
 ### 1. 目录读取与预览按需执行
 
-Asset 与 Core IO 共享资源根和实际路径校验。目录作业枚举 `Assets/Models`、`Assets/Textures` 与 `Assets/Environments` 中符合当前类型入口的普通文件。目录快照有条目、扫描工作量和完成容量上限，刷新只发出拥有型结果。在浏览器首次可用及用户显式刷新时采样目录，路径和类型过滤读取快照。完整刷新可以确认文件消失，部分或失败的枚举仅报告已获事实。目录项的加载继续通过对应的 Asset 请求验证实际打开的文件。逐条即时解析会把文件工作带入 UI 构建，而且会为不可见资产占用额度。 [编辑器面板合同](../../../../Docs/Architecture.md#editor-input) · [资源根读写](../../../../Engine/Core/ResourceIO.hpp)
+Asset 与 Core IO 共享资源根和实际路径校验。目录作业枚举 `Assets/Models`、`Assets/Textures` 与 `Assets/Environments` 中符合当前类型入口的普通文件。目录快照有条目、扫描工作量和完成容量上限，刷新只发出拥有型结果。在浏览器首次可用及用户显式刷新时采样目录，路径和类型过滤读取快照。完整刷新可以确认文件消失，部分或失败的枚举仅报告已获事实。目录项的加载继续通过对应的 Asset 请求验证实际打开的文件。逐条即时解析会把文件工作带入 UI 构建，而且会为不可见资产占用额度。 [编辑器面板合同](../../../../Docs/Architecture/Scene.md#editor-input) · [资源根读写](../../../../Engine/Core/ResourceIO.hpp)
 
 EditorSession 拥有浏览选择与短期意图。面板以项目相对路径、类型及适用的已解析源 scene 标识动作，通过工作区现有输入路由提交。SceneImport 保留浏览器意图最初选中的来源，在历史写入前读取本轮已发布目录，完整快照确认该来源缺失时撤销其提交资格。共享资产请求、已有实例及其他可用来源的意图仍有各自的寿命。若已有 Scene 引用，诊断从固定记录展示源和实际依赖，层级树继续指向存活实体。 [实例意图](../../../../Editor/Session/SceneImport.cpp) · [浏览会话](../../../../Editor/Session/AssetBrowser.cpp)
 
@@ -33,7 +33,7 @@ EditorSession 拥有浏览选择与短期意图。面板以项目相对路径、
 <a id="source-mapping"></a>
 ### 2. 先证明源关联，再形成换绑计划
 
-Asset 继续使用现有源失效、导入与发布序列。`sourceVersion` 仍覆盖所选 scene、主文件及实际参与导入的外部依赖。由 EditorSession 持有一次文档级模型候选，关联当前 Scene、规范模型路径、实际源 scene、当前请求/源代、新旧固定版本及适用组。普通导入与浏览器导入共用同组资格校验，默认导入选项和显式选择相同源 scene 时落入同一文档组。若导入会使该组混用不同源指纹，给出重导入恢复入口，等待用户完成组级处置。 [现有导入](../../../../Editor/Session/SceneImport.cpp) · [模型指纹](../../../../Engine/Asset/GltfImport.cpp) · [场景来源合同](../../../../Docs/Architecture.md#asset-persistence)
+Asset 继续使用现有源失效、导入与发布序列。`sourceVersion` 仍覆盖所选 scene、主文件及实际参与导入的外部依赖。由 EditorSession 持有一次文档级模型候选，关联当前 Scene、规范模型路径、实际源 scene、当前请求/源代、新旧固定版本及适用组。普通导入与浏览器导入共用同组资格校验，默认导入选项和显式选择相同源 scene 时落入同一文档组。若导入会使该组混用不同源指纹，给出重导入恢复入口，等待用户完成组级处置。 [现有导入](../../../../Editor/Session/SceneImport.cpp) · [模型指纹](../../../../Engine/Asset/GltfImport.cpp) · [场景来源合同](../../../../Docs/Architecture/Scene.md#asset-persistence)
 
 显式冷模型请求在 Core 读边界从已校验句柄取得文件的实际拼写，并记录各路径组件所在实际目录的大小写查找规则。主文件正文与依赖由后台读取，快照按同一规则核对登记证据。目录枚举从已有目录句柄取得同样的规则，可以继续定位仅改变大小写的路径，并为本次实际观察到的文件提供规则。固定记录各自持有原路径、源版本及依赖证据。 [资源路径](../../../../Engine/Core/ResourceIO.cpp) · [模型登记](../../../../Engine/Asset/AssetManager.cpp)
 
@@ -46,7 +46,7 @@ Scene 按精确路径和实际源 scene 识别同组，目录查找规则变化�
 <a id="adoption-and-recovery"></a>
 ### 3. 在 Scene 事务内发布组级操作
 
-沿 Scene 的候选事务构建受影响版本变更，供 Renderer 准备只读资源需求。提交时重解受影响节点缓存、Primitive 槽、材料与世界范围，固定新版后推进所涉及的文档、渲染内容和提取结构版本。直接替换实例根指针会让仍绑定旧记录的节点缓存和下游帧数据失配。提交保留兼容组现有 ID、运行期代、选择、作者层级和覆盖。更新在正式 SceneFrame 提取之前，一次性对消费者可见。 [Scene 事务](../../../../Engine/Scene/SceneTransactions.cpp) · [帧提取](../../../../Engine/Renderer/Prepare/SceneFrame.cpp) · [文档与内容版本](../../../../Docs/Architecture.md#edits)
+沿 Scene 的候选事务构建受影响版本变更，供 Renderer 准备只读资源需求。提交时重解受影响节点缓存、Primitive 槽、材料与世界范围，固定新版后推进所涉及的文档、渲染内容和提取结构版本。直接替换实例根指针会让仍绑定旧记录的节点缓存和下游帧数据失配。提交保留兼容组现有 ID、运行期代、选择、作者层级和覆盖。更新在正式 SceneFrame 提取之前，一次性对消费者可见。 [Scene 事务](../../../../Engine/Scene/SceneTransactions.cpp) · [帧提取](../../../../Engine/Renderer/Prepare/SceneFrame.cpp) · [文档与内容版本](../../../../Docs/Architecture/Scene.md#edits)
 
 成功的显式采用进入现有有界 `EditHistory`，历史记录固定实际接受的两端，通过同一 Scene 校验重放并推进版本。历史回放只处理已经接受过的绑定，冷资源由当前正常画面准备，活动源的可保存性仍由磁盘核对决定。失败或取消只撤销当前候选。既有编辑历史对持久 ID 的处理保持有效，旧依赖跟随历史条目、快照和实例的真实寿命。 [编辑历史](../../../../Editor/Commands/EditHistory.cpp) · [Scene 重放](../../../../Engine/Scene/Scene.cpp)
 
@@ -55,13 +55,13 @@ Scene 按精确路径和实际源 scene 识别同组，目录查找规则变化�
 <a id="candidate-residency"></a>
 ### 4. 候选驻留用真实的后继绘制依赖确认
 
-Renderer 按候选组的实际静态数据，复用现有的几何页、物理材质解析、纹理用途及子资源准备。旧活动数据和新候选并列计入预算，新版使用安全的物理范围。候选就绪针对匹配的固定资源与材质用途。Shader、相机、可见性和 View 的实际受光输出继续从正常准备及接受记录取得。把候选直接插入活动 SceneFrame 会提前改变 Draw 和历史资格，单靠新建 GPU 对象又无法证明已定义内容。 [GPU 驻留合同](../../../../Docs/Architecture.md#gpu-residency) · [静态驻留实现](../../../../Engine/Renderer/Materials/StaticGpu.cpp)
+Renderer 按候选组的实际静态数据，复用现有的几何页、物理材质解析、纹理用途及子资源准备。旧活动数据和新候选并列计入预算，新版使用安全的物理范围。候选就绪针对匹配的固定资源与材质用途。Shader、相机、可见性和 View 的实际受光输出继续从正常准备及接受记录取得。把候选直接插入活动 SceneFrame 会提前改变 Draw 和历史资格，单靠新建 GPU 对象又无法证明已定义内容。 [GPU 驻留合同](../../../../Docs/Architecture/Frame.md#gpu-residency) · [静态驻留实现](../../../../Engine/Renderer/Materials/StaticGpu.cpp)
 
 候选与正常绘制共用几何布局、覆盖绑定和辅助表面采样判定。匹配的角色包含颜色布局及适用退路、阴影 caster 的覆盖布局、独立覆盖材质和适用的独立表面。MASK 复用已准备的基色 alpha，含真实基色图的 OPAQUE 额外准备白图覆盖行。这些存储都参与图尾交付与接受检查。 [静态绘制](../../../../Engine/Renderer/Draw/StaticDraw.cpp)
 
 借用安全帧槽，将候选写入追加到现有 RenderGraph 上传。采样纹理及材质表沿已有后继用途交付，顶点、索引页目前无法用 ShaderRead 表达其真实角色，补充限定在已导入页及精确区间的顶点/索引图尾交接。图尾状态仍使用该物理页原约定，下一图以相同 owner 持有的接受事实导入有效范围。候选分支服务后继正常绘制，无需将新源纳入当帧实际颜色。上传前沿原有图活性、设备与物理包预算作准入；丢弃可选分支时保留正常绘制和基础 UI。 [现有图出口](../../../../Engine/Renderer/RenderGraph/PassResources.cpp) · [图尾活性](../../../../Engine/Renderer/RenderGraph/GraphCompiler.cpp) · [几何交接增量](specs/render-graph-contract/spec.md)
 
-在 `Runtime/Frame` 已有完整图接受边界，按同一候选身份检查实际需要的几何、材质和纹理写及匹配的物理持有。复用本来已接受的区间。裁剪、失败或只有前缀票据的工作继续按实际访问保活，只有完整接受结果可供采用。Renderer 持有已准备的必要资源直到撤销、失配或转交活动版本，准备或解除时以显式候选所有权变化驱动保留集合更新。继续沿 `ObserveModelTable` 消费成功提取的场景，分别处理未提取、已提取为空和已提取但无可绘几何。结束旧代的目录引用后，槽和 RHI 完成权威负责实际区段复用。 [提交边界](../../../../Runtime/Frame.cpp) · [上传确认](../../../../Engine/Renderer/Paths/Forward.cpp) · [在途保活](../../../../Docs/Architecture.md#retirement)
+在 `Runtime/Frame` 已有完整图接受边界，按同一候选身份检查实际需要的几何、材质和纹理写及匹配的物理持有。复用本来已接受的区间。裁剪、失败或只有前缀票据的工作继续按实际访问保活，只有完整接受结果可供采用。Renderer 持有已准备的必要资源直到撤销、失配或转交活动版本，准备或解除时以显式候选所有权变化驱动保留集合更新。继续沿 `ObserveModelTable` 消费成功提取的场景，分别处理未提取、已提取为空和已提取但无可绘几何。结束旧代的目录引用后，槽和 RHI 完成权威负责实际区段复用。 [提交边界](../../../../Runtime/Frame.cpp) · [上传确认](../../../../Engine/Renderer/Paths/Forward.cpp) · [在途保活](../../../../Docs/Architecture/Lifetime.md#retirement)
 
 EditorSession 为已交付 Renderer 的候选保留退出通知。Runtime 在每轮 CPU 编辑收尾消费该通知，再领取新候选。即使同轮按最新组重规划并取消，退出回执也仍交付给上轮实际持有者。 [资产会话](../../../../Editor/Session/AssetBrowser.cpp) · [运行时循环](../../../../Runtime/Main.cpp)
 

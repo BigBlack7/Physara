@@ -14,14 +14,14 @@
 
 ## 3. A · 路由、资源准入与正常交付
 
-- [x] 3.1 接通三路径的清漆颜色角色、有效材质身份及 SurfaceAux。用真实导入的清漆 MASK、底部核心遮挡、清漆叠加 IOR/specular 和一个等深胜出对照，固定相机、光照、环境、曝光、阴影与矩形。为 Direct 和 Physical 配对各路正常接受票据、D32、阴影和显示映射前 HDR，另读 Deferred 的 G1/G3。核对四附件、基底 G1、扩展 Draw 数、MASK 孔和精度界内的工作色。 [三路径规格](specs/static-forward-rendering/spec.md) · [现有比较判据](../../../../Docs/Performance/ThreePathReference.md#quality)
+- [x] 3.1 接通三路径的清漆颜色角色、有效材质身份及 SurfaceAux。用真实导入的清漆 MASK、底部核心遮挡、清漆叠加 IOR/specular 和一个等深胜出对照，固定相机、光照、环境、曝光、阴影与矩形。为 Direct 和 Physical 配对各路正常接受票据、D32、阴影和显示映射前 HDR，另读 Deferred 的 G1/G3。核对四附件、基底 G1、扩展 Draw 数、MASK 孔和精度界内的工作色。 [三路径规格](specs/static-forward-rendering/spec.md) · [现有比较判据](../../../../Docs/Performance/PathComparisons.md#quality)
 - [x] 3.2 使清漆纹理、附加几何和 Shader 需求按实际角色准备。用一个清漆绑定缺项覆盖冷包准入、独立表面的资源及正常颜色拒绝、未选角色的热候选拒绝和合法恢复。用同一 OPAQUE 标样核对独立表面在无清漆颜色时仍取得完整 G1/G3/D32，并在恢复后确认实际槽读。以合法共享接口候选的真实编码占用验证包缓存容纳活动代和候选，按当前配置记录额度与整代发布。 [准入规格](specs/shader-generation-reload/spec.md)
-- [x] 3.3 用完成帧核对合法实例清漆覆盖、清除及 Undo 后的材质身份、所选颜色及历史前驱。复用 1.2 的共享源与 3.1 的可见标样，核对 Inspector 中准备或拒绝状态和最后接受颜色。有效修改后相关历史失效，非法覆盖保留此前可读结果与合法历史。 [静态内容](../../../../Docs/Architecture.md#static-content) · [编辑规格](specs/editor-domain-edits/spec.md)
+- [x] 3.3 用完成帧核对合法实例清漆覆盖、清除及 Undo 后的材质身份、所选颜色及历史前驱。复用 1.2 的共享源与 3.1 的可见标样，核对 Inspector 中准备或拒绝状态和最后接受颜色。有效修改后相关历史失效，非法覆盖保留此前可读结果与合法历史。 [静态内容](../../../../Docs/Architecture/Scene.md#static-content) · [编辑规格](specs/editor-domain-edits/spec.md)
 
 ## 4. A · 集成验证与审查交接
 
-- [x] 4.1 用配套生成接口重建 Debug 和 Release 正式产品并隐藏启动。复用 D11 的混合表面方法和 D12-T01 的 IOR/specular 对照，在当前包重放受 ABI 或基底求值影响的代表场景。比较同输入的覆盖、深度、工作色与提交身份，必要时复用匹配的既有阴影证据。记录实际的设备/驱动、配置、分辨率、曝光和渲染路径，确认代表性回归通过。 [构建说明](../../../../Docs/Build.md) · [三路径复验](../../../../Docs/Performance/ThreePathReference.md#replay) · [T01 原生验证](../2026-11-28-add-ior-specular-material-profile/tasks.md#final-verification)
-- [x] 4.2 执行 `openspec validate add-clearcoat-material-profile --strict`，按七项规格核对已执行、复用和待复核范围。交接登记版本、修改和未跟踪输入、包、夹具与读回身份。按档位规则在当前问题单给出 B 建议，说明双切线、层权重、活动资源和辅助顺序风险，交由维护者调度。 [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier) · [当前问题单](../../../../build/d12-t02/final/review-signed.md)
+- [x] 4.1 用配套生成接口重建 Debug 和 Release 正式产品并隐藏启动。复用 D11 的混合表面方法和 D12-T01 的 IOR/specular 对照，在当前包重放受 ABI 或基底求值影响的代表场景。比较同输入的覆盖、深度、工作色与提交身份，必要时复用匹配的既有阴影证据。记录实际的设备/驱动、配置、分辨率、曝光和渲染路径，确认代表性回归通过。 [构建说明](../../../../Docs/Build.md) · [三路径复验](../../../../Docs/Performance/PathComparisons.md#replay) · [T01 原生验证](../2026-11-28-add-ior-specular-material-profile/tasks.md#final-verification)
+- [x] 4.2 执行 `openspec validate add-clearcoat-material-profile --strict`，按七项规格核对已执行、复用和待复核范围。交接登记版本、修改和未跟踪输入、包、夹具与读回身份。按档位规则在当前问题单给出 B 建议，说明双切线、层权重、活动资源和辅助顺序风险，交由维护者调度。 [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier) · [当前问题单](../../../../build/d12-t02/final/review-signed.md)
 
 ## 5. B 审查、A 整改与 B 复核
 
@@ -32,7 +32,7 @@
 ## 6. A · 最终验证、同步与归档
 
 - [x] 6.1 对 B 签收版本完成最终 OpenSpec verify 和针对性原生验证。复用完全匹配的证据，针对具体变化或缺口重建、重放，登记工作包实际支持范围、合法组合、三路径结果、档位记录和独立验收证据。 [最终验证](#final-verification)
-- [x] 6.2 在最终验证通过后同步对应主规格并归档。核对主规格严格校验、归档状态、计划引用和文档链接。把签收问题单留存后按模板重置当前问题单，开发计划登记 D12-T02 完成和后续依赖。 [工作包](../../../../Docs/Developments/D12-D13-Materials.md#d12-t02) · [归档记录](#archive-closeout)
+- [x] 6.2 在最终验证通过后同步对应主规格并归档。核对主规格严格校验、归档状态、计划引用和文档链接。把签收问题单留存后按模板重置当前问题单，开发计划登记 D12-T02 完成和后续依赖。 [工作包](../../../../Docs/History/Initial.md#d12-t02) · [归档记录](#archive-closeout)
 
 <a id="a-local-verification"></a>
 ## A 本地验证与交接
@@ -115,5 +115,5 @@ OpenSpec 1.13.2 严格校验通过，核对七项能力、九条需求、二十�
 ## 规格同步与归档
 
 - 七份增量已同步到对应主规格，新增六条需求并更新三条需求。同步后 45 份主规格和 D12-T02 change 均通过严格校验，归档后 45 份主规格复验通过。 [同步摘要](../../../../build/d12-t02/final/spec-sync.json) · [同步后主规格校验](../../../../build/d12-t02/final/openspec-sync-validation.json) · [同步后 change 校验](../../../../build/d12-t02/final/openspec-post-sync-change-validation.json) · [归档后主规格校验](../../../../build/d12-t02/final/openspec-main-validation.json)
-- 2026-11-28 归档 `add-clearcoat-material-profile`，OpenSpec 活动列表为空。开发计划已登记 D12-T02 完成，D12-T03 前置已满足。 [归档回执](../../../../build/d12-t02/final/openspec-archive.json) · [活动列表](../../../../build/d12-t02/final/openspec-post-archive-list.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [D12-T03](../../../../Docs/Developments/D12-D13-Materials.md#d12-t03)
+- 2026-11-28 归档 `add-clearcoat-material-profile`，OpenSpec 活动列表为空。开发计划已登记 D12-T02 完成，D12-T03 前置已满足。 [归档回执](../../../../build/d12-t02/final/openspec-archive.json) · [活动列表](../../../../build/d12-t02/final/openspec-post-archive-list.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [D12-T03](../../../../Docs/History/Initial.md#d12-t03)
 - 核对归档内容、已签收的源码和产品、主规格及本次文档链接后，按模板重置当前问题单。B 签收的问题单以原始字节留存，SHA-256 为 `21bf0745aa56c5665efc97924534a7a24bca3e4ff44bbd4cb27ec462f4a1e570`。 [签收问题单](../../../../build/d12-t02/final/review-signed.md) · [重置前核对](../../../../build/d12-t02/final/archive-before-reset.json)

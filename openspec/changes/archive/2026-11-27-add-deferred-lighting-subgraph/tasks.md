@@ -2,12 +2,12 @@
 
 ## 1. A · 共享光照与正式 Shader 角色
 
-- [x] 1.1 提取由 Forward、Forward+ 和 Deferred 共同调用的核心光照聚合，接收已预曝光自发光，保留现有累加和限幅顺序。编译受影响的产品变体，从同输入的普通 Forward、Forward+ 签收场景核对同一 HDR、深度和覆盖，确认入口自发光仍应用一次预曝光。固定各模式、相机和资源身份后用一组覆盖共享分支的回放即可。Release 重链原生回放后，四组 HDR 和 D32 与签收件逐字节相同。 [共享光照规格](specs/deferred-opaque-rendering/spec.md#requirement-evaluate-shared-lighting-from-the-frozen-view-inputs) · [冻结基线](../../../../Docs/Performance/ForwardPlusReference.md#阴影与环境画质) · [回放比对](../../../../build/d11-t03/a/shared-replay.json)
-- [x] 1.2 在已有生成 ABI 和产品目录加入 DeferredLighting 的有限角色，接好默认构建、运行期包定位和帧前原生准备。核对各变体的活动读项、阶段、类型、目标格式、四块 Froxel 和对应阴影/环境配方，尤其是 G3 无符号取数及 D32 的用途。用一份同 ABI 但遗漏必需 G3 活动读项的测试包核对冷准备及未被 View 选择时的热候选拒绝，检查原因指向正确角色，兼容代及独立 Forward View 按原预算继续，合法包可恢复。同步产品包的构建说明。 [角色规格](specs/deferred-opaque-rendering/spec.md#requirement-prepare-and-identify-the-real-deferred-color-producer) · [Shader 构建](../../../../Docs/Build.md#shader-构建) · [冷包与热候选回放](../../../../build/d11-t03/a/shader-Release-verified.log)
+- [x] 1.1 提取由 Forward、Forward+ 和 Deferred 共同调用的核心光照聚合，接收已预曝光自发光，保留现有累加和限幅顺序。编译受影响的产品变体，从同输入的普通 Forward、Forward+ 签收场景核对同一 HDR、深度和覆盖，确认入口自发光仍应用一次预曝光。固定各模式、相机和资源身份后用一组覆盖共享分支的回放即可。Release 重链原生回放后，四组 HDR 和 D32 与签收件逐字节相同。 [共享光照规格](specs/deferred-opaque-rendering/spec.md#requirement-evaluate-shared-lighting-from-the-frozen-view-inputs) · [冻结基线](../../../../Docs/Performance/PathComparisons.md#shadow-reference) · [回放比对](../../../../build/d11-t03/a/shared-replay.json)
+- [x] 1.2 在已有生成 ABI 和产品目录加入 DeferredLighting 的有限角色，接好默认构建、运行期包定位和帧前原生准备。核对各变体的活动读项、阶段、类型、目标格式、四块 Froxel 和对应阴影/环境配方，尤其是 G3 无符号取数及 D32 的用途。用一份同 ABI 但遗漏必需 G3 活动读项的测试包核对冷准备及未被 View 选择时的热候选拒绝，检查原因指向正确角色，兼容代及独立 Forward View 按原预算继续，合法包可恢复。同步产品包的构建说明。 [角色规格](specs/deferred-opaque-rendering/spec.md#requirement-prepare-and-identify-the-real-deferred-color-producer) · [Shader 构建](../../../../Docs/Build.md#shader-build) · [冷包与热候选回放](../../../../build/d11-t03/a/shader-Release-verified.log)
 
 ## 2. A · 冻结 View 的生产准备
 
-- [x] 2.1 将回调入口接成 Renderer 内部类型化生产需求，冻结对应的相机、渲染矩形与光照角色。让核心及辅助受光共同驱动现有灯表、阴影和环境准备，以实际消费者保留、结算或撤回 Froxel 写入。用同一共享批次的 Deferred 核心与独立 Forward 核对本 View 的身份和四块独占写入，撤去核心颜色后核对只剩独立表面及其所需资源。检查阴影诊断组合在准备写入前返回原拒绝原因。 [准备与交付](design.md#用-renderer-内部的显式请求对接现有准备链)
+- [x] 2.1 将回调入口接成 Renderer 内部类型化生产需求，冻结对应的相机、渲染矩形与光照角色。让核心及辅助受光共同驱动现有灯表、阴影和环境准备，以实际消费者保留、结算或撤回 Froxel 写入。用同一共享批次的 Deferred 核心与独立 Forward 核对本 View 的身份和四块独占写入，撤去核心颜色后核对只剩独立表面及其所需资源。检查阴影诊断组合在准备写入前返回原拒绝原因。 [准备与交付](design.md#lighting-request)
 - [x] 2.2 记录准备就绪且实际使用的 DeferredLighting 身份及本次相关生产阶段。跟随 2.1 的主路和附加路，核对 Pending/Failed 的上一有效输出、正常接受后的真实包身份，以及单独表面与普通颜色的需求。复用 1.2 的拒绝与恢复输入作为跨阶段检查。 [生产身份规格](specs/deferred-opaque-rendering/spec.md#requirement-prepare-and-identify-the-real-deferred-color-producer)
 
 ## 3. A · 生产图、像素与接续合成
@@ -21,7 +21,7 @@
 ## 4. A · 本地验收与独立评审交接
 
 - [x] 4.1 运行受影响的 Windows x64 产品构建和所需 OpenGL 回放。开发期脚本、样例、临时工程和原始读回放在 `build/d11-t03/`。记录实际运行和复用的命令、源码、包、库、场景、驱动及结果身份，标明未覆盖范围。受影响的实际结果、资产对应关系和严格规格校验齐备即结束本地检查。 [验证约定](../../../../.agents/skills/physara-verification/SKILL.md) · [构建与运行](../../../../Docs/Build.md) · [交接清单](../../../../build/d11-t03/a/handoff.json)
-- [x] 4.2 在当前问题单交接实际待审版本、直接消费者、可定位的原生证据和限制。按实际实现给出 B 的审查档位建议与理由，着重说明位置重建、几何阴影偏移及活性和包身份的复核风险。交由维护者调度 B，审查与复核任务保持待办。 [当前问题单](../../../../build/d11-t03/final/review-signed.md) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.2 在当前问题单交接实际待审版本、直接消费者、可定位的原生证据和限制。按实际实现给出 B 的审查档位建议与理由，着重说明位置重建、几何阴影偏移及活性和包身份的复核风险。交由维护者调度 B，审查与复核任务保持待办。 [当前问题单](../../../../build/d11-t03/final/review-signed.md) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. B 审查、A 整改与 B 复核
 
@@ -51,7 +51,7 @@ B 签收 `v2.0@9627d618bda990cc8a05fcaa80f433e0f5529c70` 加第四次交接清�
 ## 6. A · 最终验证、同步与归档
 
 - [x] 6.1 对 B 签收的实际工作树执行最终 verify，核对实现、场景、包及原生输出身份。确认规格覆盖、复用对应同一输入的原生证据，并按实际变化补受影响的检查。记录结果和限制。 [最终验证](#final-verification)
-- [x] 6.2 最终验证通过后同步新增 `deferred-opaque-rendering` 和修改的 `shadow-rendering` 规格，严格校验并归档。更新 D11-T03 的验收状态、归档引用及 D11-T04 前置，保留 B 建议档位、实际配置、CR 及验收证据。核对归档链接后按约定重置当前问题单。 [当前工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t03)
+- [x] 6.2 最终验证通过后同步新增 `deferred-opaque-rendering` 和修改的 `shadow-rendering` 规格，严格校验并归档。更新 D11-T03 的验收状态、归档引用及 D11-T04 前置，保留 B 建议档位、实际配置、CR 及验收证据。核对归档链接后按约定重置当前问题单。 [当前工作包](../../../../Docs/History/Initial.md#d11-t03)
 
 <a id="a-local-verification"></a>
 ## A 本地验证
@@ -69,7 +69,7 @@ Debug 和 Release 的产品构建及 `Physara.exe --hidden --poll-limit=3` 均�
 | 真实阴影查询 | 以签配的方向光投影、解析平面法线和实际阴影层 D32 独立重算。每种贴图输入核对 1088 个 Hard 或 PCF 样点。Hard 有 10 处由几何接收偏移改变的见证及 10 个薄边阴影样点，PCF 对应 11 和 12。替换法线贴图保持可见性。组合 IBL、DFG、Froxel 和阴影的产品角色也完成了原生提交。 [阴影回放](../../../../build/d11-t03/a/shadows-Release-verified.log) |
 | D32 访问和合成 | 实际屏幕 Pass 读取最终 G0–G3 版本和 D32，辅助颜色读取同一 D32 的只读附件并加载核心 HDR。混合图含 63 个 D32 为零的核心像素、160 个辅助像素和 2289 个天空像素。联合探针在同一 D32 既采样又做只读 Equal 测试，560 个通过像素读回 0.5，未通过处保持清色，原生绘制记录一条联合读取屏障。相同 G3 存储复用为纯 Unlit 和仅天空后，旧核心资格清零。 [合成与联合读取](../../../../build/d11-t03/a/mixed-Release-verified.log) |
 
-测试范围为内部单样本子图和现有 Direct、Physical Lighting 的生产链。D11-T04 继续完成 View/Editor 的三路径配置与切换，D11-T05 完成阶段等价与成本对照。 [后续工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t04)
+测试范围为内部单样本子图和现有 Direct、Physical Lighting 的生产链。D11-T04 继续完成 View/Editor 的三路径配置与切换，D11-T05 完成阶段等价与成本对照。 [后续工作包](../../../../Docs/History/Initial.md#d11-t04)
 
 A 建议 B 采用 Y 档，重点独立复核位置重建误差、几何阴影偏移、实际图版本以及不同 View 的资源与包身份。B 的实际调度待维护者确认。 [本轮交接](../../../../build/d11-t03/final/review-signed.md)
 
@@ -129,6 +129,6 @@ A 建议 B 采用 Y 档，重点独立复核位置重建误差、几何阴影偏
 
 新增 `deferred-opaque-rendering` 主规格的 4 条要求和 10 个场景。将屏幕表面的几何接收与零偏移退路并入 `shadow-rendering` 的 Hard/PCF 要求，保留已有场景并增加一项屏幕接收场景。两份主规格同步后，45 份主规格全部通过 OpenSpec 1.13.2 严格校验。 [Deferred 主规格](../../../specs/deferred-opaque-rendering/spec.md) · [阴影主规格](../../../specs/shadow-rendering/spec.md#requirement-resolve-hard-and-pcf-from-conventional-depth-comparisons) · [同步清单](../../../../build/d11-t03/final/spec-sync.json) · [严格校验](../../../../build/d11-t03/final/validate-main-specs.json)
 
-D11-T03 已验收归档，D11-T04 的前置已满足。B 签收问题单按原字节留存，原件内部相对链接以签收时的 `Docs` 目录为基准。 [D11-T04 工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t04) · [签收原件](../../../../build/d11-t03/final/review-signed.md)
+D11-T03 已验收归档，D11-T04 的前置已满足。B 签收问题单按原字节留存，原件内部相对链接以签收时的 `Docs` 目录为基准。 [D11-T04 工作包](../../../../Docs/History/Initial.md#d11-t04) · [签收原件](../../../../build/d11-t03/final/review-signed.md)
 
 已核对归档链接与签收版本，当前问题单已恢复项目模板。 [重置前核对](../../../../build/d11-t03/final/archive-pre-reset.json)

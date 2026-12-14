@@ -2,7 +2,7 @@
 
 ## Why
 
-[D17-T05 · 完成可重建运行包与用户入口](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t05) 是 OpenGL 基线的最后一个工作包。[T01 覆盖表](../2026-12-11-verify-opengl-baseline-conformance/coverage.md#coverage-build) 和 [T04 压力验收](../2026-12-12-verify-opengl-soak-and-resource-pressure/tasks.md#a-final-verify) 已有正式产品证据，当前工程仍缺少把程序、同配置 Shader、运行库和有授权的资源一起交给用户的安装入口，单独复制 exe 无法还原可编辑的工作区。
+[D17-T05 · 完成可重建运行包与用户入口](../../../../Docs/History/Initial.md#d17-t05) 是 OpenGL 基线的最后一个工作包。[T01 覆盖表](../2026-12-11-verify-opengl-baseline-conformance/coverage.md#coverage-build) 和 [T04 压力验收](../2026-12-12-verify-opengl-soak-and-resource-pressure/tasks.md#a-final-verify) 已有正式产品证据，当前工程仍缺少把程序、同配置 Shader、运行库和有授权的资源一起交给用户的安装入口，单独复制 exe 无法还原可编辑的工作区。
 
 ## What Changes
 
@@ -22,4 +22,4 @@
 
 ## Impact
 
-涉及根及模块 CMake、[Runtime 资源装配](../../../../Runtime/Resources.cpp)、Editor 和 Renderer 的既有包消费者、[构建与运行说明](../../../../Docs/Build.md)及 [D17 当前阶段](../../../../Docs/Developments/Developments.md#current-stage)。沿用 Shader 构建与热重载、场景文档、参考资产和 RHI 合同。覆盖 T05 全部目标，保留当前开发构建入口与命令行兼容性。范围止于可搬移目录及其验收，不引入安装器、自动更新、对外发布、第二个程序入口、额外渲染 profile 或 Vulkan。
+涉及根及模块 CMake、[Runtime 资源装配](../../../../Runtime/Resources.cpp)、Editor 和 Renderer 的既有包消费者、[构建与运行说明](../../../../Docs/Build.md)及 [D17 当前阶段](../../../../Docs/History/Initial.md#current-stage)。沿用 Shader 构建与热重载、场景文档、参考资产和 RHI 合同。覆盖 T05 全部目标，保留当前开发构建入口与命令行兼容性。范围止于可搬移目录及其验收，不引入安装器、自动更新、对外发布、第二个程序入口、额外渲染 profile 或 Vulkan。

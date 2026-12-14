@@ -4,7 +4,7 @@
 
 D12-T01 以 [proposal](proposal.md) 为范围。当前导入器支持核心 metallic-roughness 及四个已有扩展，材质覆盖和 v1 文档各沿一条生产链。Draw 准备已经具备 `OpaqueForwardExtension` 枚举、SurfaceAux 和辅助颜色合成，实际 lit 材质仍归入核心路由。现有 BRDF 的直接光接受显式 F90，但 DFG 只按核心 F90=1 解释。 [导入入口](../../../../Engine/Asset/GltfData.cpp) · [材质准备](../../../../Engine/Renderer/Draw/StaticDraw.cpp) · [核心 BRDF](../../../../Shaders/BRDF/CoreBrdf.glsl)
 
-[架构 4.4](../../../../Docs/Architecture.md#physical-inputs)、[5.7](../../../../Docs/Architecture.md#plan-readiness) 及 [8.5–8.7](../../../../Docs/Architecture.md#materials) 为标准字段、着色与准备的依据。D11 的混合表面样例观察到了核心与 Unlit，lit ForwardExtension 计数为零。本包采用同一票据与读回方法，增加来自实际导入的受光扩展表面。 [三路径基准](../../../../Docs/Performance/ThreePathReference.md#quality)
+[架构 4.4](../../../../Docs/Architecture/Scene.md#physical-inputs)、[5.7](../../../../Docs/Architecture/Frame.md#plan-readiness) 及 [8.5–8.7](../../../../Docs/Architecture/Shading.md#materials) 为标准字段、着色与准备的依据。D11 的混合表面样例观察到了核心与 Unlit，lit ForwardExtension 计数为零。本包采用同一票据与读回方法，增加来自实际导入的受光扩展表面。 [三路径基准](../../../../Docs/Performance/PathComparisons.md#quality)
 
 ## Goals / Non-Goals
 
@@ -16,8 +16,8 @@ D12-T01 以 [proposal](proposal.md) 为范围。当前导入器支持核心 meta
 
 ### Non-Goals
 
-- D12-T02 至 T06 分别负责 clearcoat、sheen、anisotropy、iridescence 和阶段组合验收。D13 负责 BLEND、透射和体积。后续拾取功能消费现有覆盖合同。 [材质工作包](../../../../Docs/Developments/D12-D13-Materials.md#d12-t02) · [拾取工作包](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t04)
-- 采用当前单样本三路径产品规格。四附件核心 GBuffer 继续作为可编码核心表面和辅助表面分类的生产接口。 [静态表面合同](../../../../Docs/Architecture.md#geometry)
+- D12-T02 至 T06 分别负责 clearcoat、sheen、anisotropy、iridescence 和阶段组合验收。D13 负责 BLEND、透射和体积。后续拾取功能消费现有覆盖合同。 [材质工作包](../../../../Docs/History/Initial.md#d12-t02) · [拾取工作包](../../../../Docs/History/Initial.md#d16-t04)
+- 采用当前单样本三路径产品规格。四附件核心 GBuffer 继续作为可编码核心表面和辅助表面分类的生产接口。 [静态表面合同](../../../../Docs/Architecture/Shading.md#geometry)
 
 ## Decisions
 
@@ -25,7 +25,7 @@ D12-T01 以 [proposal](proposal.md) 为范围。当前导入器支持核心 meta
 
 `GltfData` 为选定 scene 的材质读取扩展对象、原始标准因子及两个纹理槽，`GltfScene` 补充文件级支持声明。先校验同材质扩展排斥，再进入 Unlit 的专用读取。使用现有纹理表与图像依赖收集，图像版本仍按实际消费字节计算，冷加载和刷新复用同一流程。规格字段出现与否保留在 CPU 记录，材质颜色因子的存储上限来自有限数值表示，取样后的 F0 才按公式限制上界。 [资产记录](../../../../Engine/Asset/ModelAsset.hpp) · [字段规则](specs/static-gltf-import/spec.md)
 
-两个材质槽各有明确用途。强度槽用线性 A 数据，颜色槽用 sRGB RGB。导入、`DescribeImage`、Scene 覆盖与文档槽都采用同一用途解释。扩展贴图复用现有每槽 UV 仿射、有效 UV 检查、mip 和采样缓存，以图像版本、颜色域和采样条件确定 GPU 资源。强度的 A 与 MASK 覆盖分别取各自的纹理与因子。 [资产图像语义](../../../../Docs/Architecture.md#asset-images) · [实例材质解析](../../../../Engine/Scene/SceneMaterial.cpp)
+两个材质槽各有明确用途。强度槽用线性 A 数据，颜色槽用 sRGB RGB。导入、`DescribeImage`、Scene 覆盖与文档槽都采用同一用途解释。扩展贴图复用现有每槽 UV 仿射、有效 UV 检查、mip 和采样缓存，以图像版本、颜色域和采样条件确定 GPU 资源。强度的 A 与 MASK 覆盖分别取各自的纹理与因子。 [资产图像语义](../../../../Docs/Architecture/Scene.md#asset-images) · [实例材质解析](../../../../Engine/Scene/SceneMaterial.cpp)
 
 在 `ResolveMaterial` 后根据源声明和稀疏覆盖确定 profile。源有 IOR 或 specular 声明，或实例有相应字段、纹理覆盖的受支持 lit 表面，选用 IOR/specular profile。即使显式扩展为规范默认值，或用户把扩展因子改回默认，已启用的 profile 仍以本设计的扩展能量规则求值。核心与扩展的缺省镜面端点相同。D11 的核心直接 Lambert 与间接 RGB 预算继续用于普通核心材质。清除所有扩展覆盖后重新解析源声明，源无扩展时回到核心 profile。以该结构规则稳定调参期间的路由和程序键。
 
@@ -80,4 +80,4 @@ Intel OpenGL 实机上，共面批次的命令次序一致时，紧接只读等�
 
 ## Migration Plan
 
-生成并部署与当前 C++ 接口相匹配的一整套产品 Shader 包。应用启动按现有包版本和 ABI 契约处理旧包，开发热重载沿同运行 ABI 完整发布候选。已有 v1 场景以字段缺省继续读取，新 v1 场景保存当前实例覆盖，固定 glTF/GLB 仍提供原始模型数据。A 在独立 B 验收后才执行最终 verify、规格同步和归档。 [材质 ABI 合同](../../../../Docs/Architecture.md#plan-readiness) · [独立审查闭环](../../../../AGENTS.md#review-loop)
+生成并部署与当前 C++ 接口相匹配的一整套产品 Shader 包。应用启动按现有包版本和 ABI 契约处理旧包，开发热重载沿同运行 ABI 完整发布候选。已有 v1 场景以字段缺省继续读取，新 v1 场景保存当前实例覆盖，固定 glTF/GLB 仍提供原始模型数据。A 在独立 B 验收后才执行最终 verify、规格同步和归档。 [材质 ABI 合同](../../../../Docs/Architecture/Frame.md#plan-readiness) · [独立审查闭环](../../../../AGENTS.md#review-loop)

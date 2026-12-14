@@ -8,12 +8,12 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | D18-T01 · **B2 复核通过，签收 A2**。CR-001 至 CR-004 全部关闭。待维护者调度 A 最终验证、同步与归档。 |
-| 模式 / 关联范围 | 工作包首审后的整改复核。[D18-T01](../../../../Docs/Developments/D18-Vulkan.md#d18-t01) · [establish-vulkan-device-profile](proposal.md) · [规格](specs/vulkan-device-profile/spec.md) · [设计](design.md) |
+| 模式 / 关联范围 | 工作包首审后的整改复核。[D18-T01](../../../../Docs/History/Initial.md#d18-t01) · [establish-vulkan-device-profile](proposal.md) · [规格](specs/vulkan-device-profile/spec.md) · [设计](design.md) |
 | Agent-A / Agent-B 会话 | A 为本次实施及整改会话，当前候选 A2。B 为维护者独立调度的同一审查会话，2026-12-12 完成 B1 首审及 B2 复核。 |
 | 待审版本 | `v2.0@c483ecae51cf0035aa12658155b522dbfbe25aba`，无暂存。A2 已核对 `git diff HEAD` 与 `git status --short -uall`，范围与 B1 相同，身份见 [A2 清单](../../../../build/d18-t01/a2/handoff.json)。已跟踪改动为根、Platform、ThirdParty 的 CMake，RHI 与 ThirdParty 的 README，Docs/Build、开发总表、D18 分卷和本单。新增 `RHI/Vulkan.hpp`、`RHI/Vulkan/`、`Platform/VulkanLoader.*`、`ThirdParty/vulkan-headers/` 及当前 change 五份文件。 |
-| A 建议的审查档位 | [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，当前映射 GPT-6.3 Astra，`max`。设备能力、实际创建链与分发入口跨原生边界，失败回滚还需对照真实临时设备和受控输入。布局可见阶段、Shader 反射、格式组合与生成指纹需联合核对。 |
+| A 建议的审查档位 | [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，当前映射 GPT-6.3 Astra，`max`。设备能力、实际创建链与分发入口跨原生边界，失败回滚还需对照真实临时设备和受控输入。布局可见阶段、Shader 反射、格式组合与生成指纹需联合核对。 |
 | B 实际审查配置 | B1 首审与 B2 复核均由维护者调度。两轮的实际档位、模型与推理级别均待维护者确认。 |
-| 审查覆盖 / 排除项 | 依照[架构 7.1](../../../../Docs/Architecture.md#rhi)、[7.7](../../../../Docs/Architecture.md#capabilities)、[7.8](../../../../Docs/Architecture.md#vulkan)及设计 1–5，核对来源与许可、构建隔离、GLFW 借用、创建与回滚、真实渲染需求、格式及限额。未验收 T02 产品 WSI、T03–T05 资源与命令、T06–T08 产品选择、画质与交付。 |
+| 审查覆盖 / 排除项 | 依照[架构 7.1](../../../../Docs/Architecture/RHI.md#rhi)、[7.7](../../../../Docs/Architecture/RHI.md#capabilities)、[7.8](../../../../Docs/Architecture/RHI.md#vulkan)及设计 1–5，核对来源与许可、构建隔离、GLFW 借用、创建与回滚、真实渲染需求、格式及限额。未验收 T02 产品 WSI、T03–T05 资源与命令、T06–T08 产品选择、画质与交付。 |
 | 检查入口、结果与限制 | [A 实施记录与命令](tasks.md) · [A1 清单](../../../../build/d18-t01/handoff.json) · [B1 定向检查](../../../../build/d18-t01/b1/Probe.cpp) · [Debug](../../../../build/d18-t01/b1/B1-Debug.log) · [Release](../../../../build/d18-t01/b1/B1-Release.log)。[B1 原记录](#b1-evidence) · [A2 整改回执](#a2-evidence) · [B2 签收及复现入口](#b2-evidence)。 |
 
 ## 问题与整改

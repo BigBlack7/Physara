@@ -23,7 +23,7 @@
 
 ## 5. A 本地验证与交接
 
-- [x] 5.1 A 对照 [D06 阶段出口](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t07) 核对 V1–V4、正式 Debug/Release 目标、同包产品短运行和 OpenSpec 严格校验。记下命令、实际输入与产物身份、支持 profile、已复用证据和未覆盖项。检查各组有效条件已满足后，在 [当前问题单](../../../../Docs/CodeReview.md) 写明交接输入与证据，由维护者调度 B。
+- [x] 5.1 A 对照 [D06 阶段出口](../../../../Docs/History/Initial.md#d06-t07) 核对 V1–V4、正式 Debug/Release 目标、同包产品短运行和 OpenSpec 严格校验。记下命令、实际输入与产物身份、支持 profile、已复用证据和未覆盖项。检查各组有效条件已满足后，在 [当前问题单](../../../../Docs/CodeReview.md) 写明交接输入与证据，由维护者调度 B。
 
 ## 6. 独立审查、整改与复核
 
@@ -74,7 +74,7 @@
 B 第 1 轮完成源码审查及注释，正式发现 0 项。A 记录功能整改不适用，并接收四处注释增补。 [审查留存](#review-closeout)
 
 - `Runtime/Frame.cpp` 的场景全集判定与 Forward 的清屏行为一致，解释了有效相机下空可见集仍使用正常场景背景的原因。 [Forward 规格](../../../specs/static-forward-rendering/spec.md)
-- `SceneFrame.cpp` 的缓存边界说明与 Scene 的内容版号及 ViewWork 单独准备相机一致。 `View.hpp` 的历史记录说明与 `View::Publish` 和工作区显示使用的 `AcceptedScenePreview` 一致。 [帧提取与视图准备](../../../../Docs/Architecture.md#prepare) · [视口输出](../../../specs/editor-viewport-output/spec.md)
+- `SceneFrame.cpp` 的缓存边界说明与 Scene 的内容版号及 ViewWork 单独准备相机一致。 `View.hpp` 的历史记录说明与 `View::Publish` 和工作区显示使用的 `AcceptedScenePreview` 一致。 [帧提取与视图准备](../../../../Docs/Architecture/Frame.md#prepare) · [视口输出](../../../specs/editor-viewport-output/spec.md)
 - `StaticDraw.cpp` 对法线槽的朝向矩阵、绝对尺度及零轴解释与共享顶点 Shader 和 D06-T05 已采纳设计一致。 [法线采样设计](../2026-11-16-render-static-scenes-forward/design.md)
 
 对比 A 本地验收的 1212 项正式输入，只有上述 4 文件变化。当前差异为 7 行独立注释，去除新增行并统一行尾后与基准逐行相同。核对了宏、预处理指令及续行边界。四文件原始字节的集合 SHA-256 为 `ad0e353638901f30e03bda84c4bf2f2c021dfbc788b7c683e0cf7ab3b8e629c1`，按相对路径排序并以 `path<TAB>sha256<LF>` 计算。 [注释版输入清单](../../../../build/d06-t07/a-correction/annotated-source.json)
@@ -127,6 +127,6 @@ B 初审和复核在 [独立复核记录](#b-recheck) 留存，A 的接收结论
 
 ### 归档
 
-2026-11-17，OpenSpec 1.13.2 将 `verify-static-asset-to-window` 按 `spec-driven` 归档。归档后主规范严格校验 31/31，提案、设计和任务的相对链接已按新位置调整。D06-T07 三项计划目标及 D06 阶段出口均已验收，开发计划登记 D07-T01 前置已满足。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+2026-11-17，OpenSpec 1.13.2 将 `verify-static-asset-to-window` 按 `spec-driven` 归档。归档后主规范严格校验 31/31，提案、设计和任务的相对链接已按新位置调整。D06-T07 三项计划目标及 D06 阶段出口均已验收，开发计划登记 D07-T01 前置已满足。 [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 归档前的问题单快照与 B 签收版分别留存。确认归档及验收证据后，已按空模板逐字节恢复工作区问题单。本 change 完成 16/16。 [归档前问题单](../../../../build/d06-t07/final/review-closeout.md)

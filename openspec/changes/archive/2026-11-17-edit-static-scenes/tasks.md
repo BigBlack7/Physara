@@ -50,7 +50,7 @@
 | V3 · 导航、逻辑命中和捕获 | 用固定输入回放三种导航手势，核对右手轴向、轨道距离、Pan 朝向及 Undo/Redo。用一次带非 1:1 实际像素比例和固定相机留边的布局，手算一个图内 UV 和一个边界拒绝，核对暂停或未获正常图确认不允许新命中。覆盖一次同批失焦恢复或隐藏后的捕获归还，经新按下再开始。 | 坐标只映射一次，正常和失效输入走对应的同轮逻辑，只有 View 的相机/文档版本因导航变化；绑定实体相机使用其世界投影且额外 View 会话请求独立。 |
 | V4 · 产品与原生 OpenGL | 用正式 CMake 构建受影响的 `Physara` 及直接消费者，Debug/Release 验证正常入口。从其它工作目录启动真实编辑器，以同一小型可区分图案的 glTF/GLB 用实际 UI 完成导入、选择、TRS、删除/撤销、相机导航及隐藏并恢复视口，再通过文件动作保存并重开。比较有明确预期的图像区域或读回像素、活动 Scene/View 身份、采样及提交结果；利用既有记录核对旧图仍在途时正常退休。 | 原生接受的视口与窗口画面随独立坐标和相机预期变化，暂停或隐藏时无替代分配，恢复后同一逻辑视口从最新合法状态准备。记录运行配置、驱动、实际输入和观察结果，旧画面/占位不会被记作新结果。 |
 
-开发材料放在 `build/d06-t06/`，运行正式目标和其实际 Shader 包、资源根及会话路径。固定小场景可跨验证组复用；相同输入、构建和产物身份下只复用已覆盖证据，遇失败、输入变化或具体缺口再追加。正式 OpenSpec 结构检查只证明规划格式。D06-T07 的全阶段集成矩阵和 D07 的物理输出基准按各自工作包执行。 [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [D06-T07](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t07)
+开发材料放在 `build/d06-t06/`，运行正式目标和其实际 Shader 包、资源根及会话路径。固定小场景可跨验证组复用；相同输入、构建和产物身份下只复用已覆盖证据，遇失败、输入变化或具体缺口再追加。正式 OpenSpec 结构检查只证明规划格式。D06-T07 的全阶段集成矩阵和 D07 的物理输出基准按各自工作包执行。 [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [D06-T07](../../../../Docs/History/Initial.md#d06-t07)
 
 <a id="a-local-verification"></a>
 ## A 本地验证
@@ -110,7 +110,7 @@ OpenSpec 严格校验通过。非等比 DPI 及同批焦点边沿采用固定发
 
 入口为 `python -X utf8 build/d06-t06/final/VerifySigned.py Debug Release`。首轮 Debug 已完成构建和原生流程，汇总脚本随后因历史日志字段名中止。修正规则后，以 `--reuse-native build/d06-t06/final/workspace/debug-xyrvugcr` 核对并复用这次同身份的 Debug 结果，再完成 Debug CPU 回放及 Release 全部检查。最终汇总摘要为 `dffc6cb3837969b12ab5d7796537bcf95ddfbe952dbb695ae0826cee2d854224`。
 
-代表性输入覆盖本包风险。非等比 DPI 及同批焦点边沿使用固定发布回放，原生图像与宿主模式验证限于上述设备。窗口和视口独立度量、在途退休及既有文件合同由直接消费者与历史合同一同核对，D06-T07 承担阶段集成门槛的扩展覆盖。 [后续阶段门槛](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t07)
+代表性输入覆盖本包风险。非等比 DPI 及同批焦点边沿使用固定发布回放，原生图像与宿主模式验证限于上述设备。窗口和视口独立度量、在途退休及既有文件合同由直接消费者与历史合同一同核对，D06-T07 承担阶段集成门槛的扩展覆盖。 [后续阶段门槛](../../../../Docs/History/Initial.md#d06-t07)
 
 <a id="review-closeout"></a>
 ## 审查留存与规范同步
@@ -125,6 +125,6 @@ B 初审覆盖 26 个第一方 C++ 文件及 `Editor/CMakeLists.txt` 的职责�
 
 ### 归档
 
-2026-11-17，OpenSpec 1.13.2 将 `edit-static-scenes` 按 `spec-driven` 归入 `2026-11-17-edit-static-scenes`。五份增量和 `.openspec.yaml` 保留原始字节。提案、设计与任务的相对链接按归档目录调整。开发计划登记 D06-T06 已验收归档，D06-T07 前置齐备。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+2026-11-17，OpenSpec 1.13.2 将 `edit-static-scenes` 按 `spec-driven` 归入 `2026-11-17-edit-static-scenes`。五份增量和 `.openspec.yaml` 保留原始字节。提案、设计与任务的相对链接按归档目录调整。开发计划登记 D06-T06 已验收归档，D06-T07 前置齐备。 [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 已核对签收源码、既有归档及主规范。最终问题单留存于 build，工作区问题单按模板逐字节恢复。本 change 完成 20/20。 [归档前问题单快照](../../../../build/d06-t06/final/review-closeout.md)

@@ -21,11 +21,11 @@
 ## 4. A 实际构建和跨路径验收
 
 - [x] 4.1 从项目正式目标构建 Windows x64 Debug/Release、配对 Shader 包并运行现有隐藏启动入口。在实际 GL 上使用同 ABI 的一个缺失厚度槽包验证冷准备及未选热候选的可定位拒绝。恢复合法输入，沿真实 `SourceReload` 验证上一活动代在场时整个新候选可用，记录条目、实际字节、共驻峰值、逐帧原生工作及新正常票据。现有定额确实超限时保留日志，按测得值及必要余量修正并复验。 [构建说明](../../../../Docs/Build.md) · [Shader 准入](specs/shader-generation-reload/spec.md)
-- [x] 4.2 用同一冻结单样本场景比较 Forward、Forward+ 和 Deferred 的 Direct 及带环境 Physical，复用 2.2–3.3 的标样与合法产品输入。选用相交核心、活动薄膜、薄膜加清漆同场标样、MASK 孔洞和等深竞争，固定曝光、方向/局部灯及实际阴影。用各自匹配的票据核对工作域 HDR、D32、影图和 Deferred G1/G3，并保留能辨认厚度、视角和金属/介质差异的参考图与数值。已有材质回归只重放因 ABI 或共享光照变化而失去等同证据的用途。 [三路径基准](../../../../Docs/Performance/ThreePathReference.md#quality) · [渲染规格](specs/static-forward-rendering/spec.md)
+- [x] 4.2 用同一冻结单样本场景比较 Forward、Forward+ 和 Deferred 的 Direct 及带环境 Physical，复用 2.2–3.3 的标样与合法产品输入。选用相交核心、活动薄膜、薄膜加清漆同场标样、MASK 孔洞和等深竞争，固定曝光、方向/局部灯及实际阴影。用各自匹配的票据核对工作域 HDR、D32、影图和 Deferred G1/G3，并保留能辨认厚度、视角和金属/介质差异的参考图与数值。已有材质回归只重放因 ABI 或共享光照变化而失去等同证据的用途。 [三路径基准](../../../../Docs/Performance/PathComparisons.md#quality) · [渲染规格](specs/static-forward-rendering/spec.md)
 
 ## 5. 独立审查、整改与签收
 
-- [x] 5.1 Agent A 在本地验收达标后登记基准、工作区和相关未跟踪输入、命令与结果、实际设备、正式包、夹具、接受票据及范围。按实际改动推荐 B 的 X/Y/Z 档位，写明光谱与 DFG 能量、已选/未选绑定和双代发布的难核对点。以问题单、签名摘要和可复现结果匹配为交接完成条件，维护者调度独立会话。 [问题单](../../../../build/d12-t05/final/review-signed.md) · [分级依据](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 5.1 Agent A 在本地验收达标后登记基准、工作区和相关未跟踪输入、命令与结果、实际设备、正式包、夹具、接受票据及范围。按实际改动推荐 B 的 X/Y/Z 档位，写明光谱与 DFG 能量、已选/未选绑定和双代发布的难核对点。以问题单、签名摘要和可复现结果匹配为交接完成条件，维护者调度独立会话。 [问题单](../../../../build/d12-t05/final/review-signed.md) · [分级依据](../../../../Docs/Iteration/AgentModels.md#review-tier)
 - [x] 5.2 Agent B 独立核对当前源、完整第一方文件和直接消费者，按风险复查所登记的原生或数值证据。记录实际档位、模型和推理级别，补齐与实际实现一致的职责、接口及流程注释。以问题单记录发现、范围、结论和注释覆盖为完成条件。 [独立审查闭环](../../../../AGENTS.md#review-loop)
   - 2026-11-28 B 完成首审与注释，登记 CR-001 至 CR-005。掠射光照、错误颜色包及 OPAQUE 图依赖已有独立探针结果。Inspector 的同值覆盖缺口由控件到编辑命令的源码路径确认。当前交 A 整改，B 签收留在 5.4。 [本轮问题单](../../../../build/d12-t05/final/review-signed.md)
 - [x] 5.3 Agent A 按稳定 CR 编号整改、自检并更新交接输入与证据。影响 GLSL、生成结果或照明时用匹配输入核对相关回归。无整改项时登记不适用及相应的 B 结论。 [整改规范](../../../../.agents/skills/physara-review/SKILL.md)
@@ -37,11 +37,11 @@
 
 ## 6. 签收后最终验证与归档
 
-- [x] 6.1 Agent A 在 B 签收后执行最终 verify。比对签收源、改动和产物身份，按正式运行环境重放必要的原生三路径及最相关的就绪检查，复用身份相同的证据。记录实际运行、复用和未覆盖的合同、设备范围及限制，严格校验 change，确认各需求的可复查结果均已交付。 [项目验收](../../../../Docs/Architecture.md#tests)
+- [x] 6.1 Agent A 在 B 签收后执行最终 verify。比对签收源、改动和产物身份，按正式运行环境重放必要的原生三路径及最相关的就绪检查，复用身份相同的证据。记录实际运行、复用和未覆盖的合同、设备范围及限制，严格校验 change，确认各需求的可复查结果均已交付。 [项目验收](../../../../Docs/Architecture/Lifetime.md#tests)
 - [x] 6.2 Agent A 同步七份规格增量到各主规格，核对更新项原场景保留并以 OpenSpec strict 验证主规格和变更。 [提案能力清单](proposal.md#capabilities)
-- [x] 6.3 Agent A 留存签收版问题单、A/B 配置与实际证据，归档并更新 D12-T05 状态、当前阶段和归档引用。验明归档与引用一致后按模板重置当前问题单。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [空模板](../../../../Docs/CodeReview.md.tpl)
+- [x] 6.3 Agent A 留存签收版问题单、A/B 配置与实际证据，归档并更新 D12-T05 状态、当前阶段和归档引用。验明归档与引用一致后按模板重置当前问题单。 [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [空模板](../../../../Docs/CodeReview.md.tpl)
 
-测试夹具、故障注入、脚本、临时工程、原图及读回归入 `build/d12-t05/`。优先用可重建的自制薄膜标样和已有获准参考，记录输入身份、来源与许可。每路以匹配的正常接受票据对应 RGBA16F、Reverse-Z D32、覆盖和 Deferred 分类，跨路径逐位比对覆盖及深度。HDR 按已登记的量化规则比较，新薄膜直接光和 IBL 的独立数值样点须先固定输入、误差依据及配方。核心像素重建沿用三路径参考的既有容差。达到上述证据条件后停止，仅在输入、失败或具体覆盖缺口变化时增加回放。 [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [三路径样例与判据](../../../../Docs/Performance/ThreePathReference.md#quality)
+测试夹具、故障注入、脚本、临时工程、原图及读回归入 `build/d12-t05/`。优先用可重建的自制薄膜标样和已有获准参考，记录输入身份、来源与许可。每路以匹配的正常接受票据对应 RGBA16F、Reverse-Z D32、覆盖和 Deferred 分类，跨路径逐位比对覆盖及深度。HDR 按已登记的量化规则比较，新薄膜直接光和 IBL 的独立数值样点须先固定输入、误差依据及配方。核心像素重建沿用三路径参考的既有容差。达到上述证据条件后停止，仅在输入、失败或具体覆盖缺口变化时增加回放。 [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [三路径样例与判据](../../../../Docs/Performance/PathComparisons.md#quality)
 
 <a id="a-local-verification"></a>
 ## A 本地验证
@@ -104,5 +104,5 @@
 - 七份主规格已合并薄膜增量，新增 8 条需求、更新 1 条需求。更新项保留原有 5 个场景及原文，补充薄膜 CPU 支持报告。再次合并的预检结果与已同步的文件相同。全部 45 份主规格及本 change 通过严格校验。 [同步摘要](../../../../build/d12-t05/final/spec-sync.json) · [主规格严格校验](../../../../build/d12-t05/final/openspec-sync-validation.json) · [变更严格校验](../../../../build/d12-t05/final/openspec-post-sync-change-validation.json)
 - A 为本工作包开发、整改与最终验证会话，B 由维护者独立调度。A 建议 B 使用 X 档 GPT-6.2 Astra `xhigh`，联合检查光谱与 DFG 能量、清漆叠层、冷包与未选角色准入及双代发布。B 的实际档位、模型和推理级别未登记。签收原文及 A/B 证据已留存。 [签收问题单](../../../../build/d12-t05/final/review-signed.md) · [B 签收清单](../../../../build/d12-t05/final/signed-inputs.json)
 
-- 2026-11-29 以 `spec-driven` 归档 `add-iridescence-material-profile`，18 项工作全部完成。归档后的 45 份主规格通过严格校验，活动列表为空。开发计划已登记 D12-T05 完成，当前工作包推进到 D12-T06。 [归档回执](../../../../build/d12-t05/final/openspec-archive.json) · [归档后校验](../../../../build/d12-t05/final/openspec-main-validation.json) · [活动列表](../../../../build/d12-t05/final/openspec-post-archive-list.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+- 2026-11-29 以 `spec-driven` 归档 `add-iridescence-material-profile`，18 项工作全部完成。归档后的 45 份主规格通过严格校验，活动列表为空。开发计划已登记 D12-T05 完成，当前工作包推进到 D12-T06。 [归档回执](../../../../build/d12-t05/final/openspec-archive.json) · [归档后校验](../../../../build/d12-t05/final/openspec-main-validation.json) · [活动列表](../../../../build/d12-t05/final/openspec-post-archive-list.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage)
 - 已将 B 签收问题单按原始字节留存。确认归档路径、合入规格、签收实现及文档链接后，问题单按模板重置。 [签收原文](../../../../build/d12-t05/final/review-signed.md) · [重置前核对](../../../../build/d12-t05/final/archive-before-reset.json)

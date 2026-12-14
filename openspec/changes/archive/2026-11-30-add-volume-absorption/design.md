@@ -13,7 +13,7 @@
 
 **Non-Goals**
 
-- 体积质量范围为从外部观察静态闭合介质的单界面、给定厚度近似。内部观察、多层介质跟踪、背面求交、体散射、焦散和有色投影属于此质量范围之外。D13-T05 和 D13-T06 的交付边界见提案。 [透明合同](../../../../Docs/Architecture.md#transparency)
+- 体积质量范围为从外部观察静态闭合介质的单界面、给定厚度近似。内部观察、多层介质跟踪、背面求交、体散射、焦散和有色投影属于此质量范围之外。D13-T05 和 D13-T06 的交付边界见提案。 [透明合同](../../../../Docs/Architecture/Shading.md#transparency)
 
 ## Decisions
 
@@ -23,11 +23,11 @@
 
 先处理原有有限配方的 transmission；volume 以同一材质保留的标准 transmission 作为本产品依赖。源排斥对声明生效，覆盖默认和零值。required 依赖无法实现时拒绝相应候选，optional 只在有可用回退时省略 volume 及其专用依赖，保留材质定位原因。透射声明保留但其响应为零时，合法 volume 字段和槽可以保留且报告无活动效果。零厚度、零透射或可确定的纯金属在准备时不产生体积需求，存在活动纹理仍以潜在响应准备。D13-T03 的 lit OPAQUE/MASK、核心或 IOR/specular 有限组合适用本包，同场材质各自走所属着色路径。
 
-`SceneMaterial` 使用现有类型化编辑、稀疏合成和事务校验。Scene v1 使用 `thicknessFactor`、`attenuationColor`、`attenuationDistance` 和纹理槽 `volumeThickness`。外层 optional 表达继承，距离值内部表示正数或无限。Scene 与 GPU 编码消费类型化的距离。Scene 文档里缺席是继承，`null` 是显式无限。glTF 源的缺省字段提供无限，显式 `null` 在该数字字段非法。Inspector 对厚度、衰减色通道和距离确认完整草稿及有效范围，再提交编辑。衰减色和 Scene v1 使用同一双精度范围，在窄化为 float 字段前校验。距离框用占位提示显示当前无限状态，恢复继承与设置无限各有单独操作。 [Scene 文档合同](../../../../Docs/Architecture.md#asset-persistence) · [实例规格](specs/editor-domain-edits/spec.md)
+`SceneMaterial` 使用现有类型化编辑、稀疏合成和事务校验。Scene v1 使用 `thicknessFactor`、`attenuationColor`、`attenuationDistance` 和纹理槽 `volumeThickness`。外层 optional 表达继承，距离值内部表示正数或无限。Scene 与 GPU 编码消费类型化的距离。Scene 文档里缺席是继承，`null` 是显式无限。glTF 源的缺省字段提供无限，显式 `null` 在该数字字段非法。Inspector 对厚度、衰减色通道和距离确认完整草稿及有效范围，再提交编辑。衰减色和 Scene v1 使用同一双精度范围，在窄化为 float 字段前校验。距离框用占位提示显示当前无限状态，恢复继承与设置无限各有单独操作。 [Scene 文档合同](../../../../Docs/Architecture/Scene.md#asset-persistence) · [实例规格](specs/editor-domain-edits/spec.md)
 
-### 2. 从有效世界变换估计一次体积出口
+### 2. 从有效世界变换估计一次体积出口<a id="volume-exit"></a>
 
-在 Draw 准备阶段从冻结 `worldFromLocal` 的 double 线性列求 `s = (|col0|, |col1|, |col2|)`。使用归一化列的无量纲内积判断相互正交。阈值取 binary32 epsilon 的 8 倍，以容许可交付矩阵的正交舍入。层级中父级非等比缩放和子级旋转可能产生真实剪切，即使各自是合法 TRS。现有对象帧失效沿原拒绝路径；具有合法普通表面但剪切或光程尺度超出可交付范围的实例记录局部原因并采用薄壁。镜像仍按原 winding/handedness 处理，列长为正。该判断随有效世界变换或固定源解释改变，结果属于实例 Draw，渲染共用源的另一实例不受影响。 [实例变换](../../../../Docs/Architecture.md#geometry) · [世界光程合同](../../../../Docs/Architecture.md#transparency)
+在 Draw 准备阶段从冻结 `worldFromLocal` 的 double 线性列求 `s = (|col0|, |col1|, |col2|)`。使用归一化列的无量纲内积判断相互正交。阈值取 binary32 epsilon 的 8 倍，以容许可交付矩阵的正交舍入。层级中父级非等比缩放和子级旋转可能产生真实剪切，即使各自是合法 TRS。现有对象帧失效沿原拒绝路径；具有合法普通表面但剪切或光程尺度超出可交付范围的实例记录局部原因并采用薄壁。镜像仍按原 winding/handedness 处理，列长为正。该判断随有效世界变换或固定源解释改变，结果属于实例 Draw，渲染共用源的另一实例不受影响。 [实例变换](../../../../Docs/Architecture/Shading.md#geometry) · [世界光程合同](../../../../Docs/Architecture/Shading.md#transparency)
 
 在通过覆盖的片元使用既有 UV 梯度取厚度，`h = thicknessFactor * linearG`。取朝向观察侧的框架生成 `r = refract(-V, N, 1 / ior)`，透视和正交共享表面的 V 定义。着色法线失去几何侧有效性时沿定向几何法线求有限折射方向。IOR=1 方向直通；IOR=0 沿兼容 Fresnel，仍有透射余量时采用直通方向。以 `offsetWorld = h * (s ⊙ r)`、`d = length(offsetWorld)` 估计出口位移和光程。等比 `s` 时光程为 `h*s.x`，非等比按 Khronos 示例的列长分量近似，旋转后的非等比对象仍是近似。世界衰减距离独立保留。顶点或对象数据传实际实例尺度，材质行继续保留原始 mesh 长度。体积边界从外部绘制几何正面，活动边界按现有镜像规则剔面并忽略 doubleSided。正因子而 G=0 的片元沿零位移、零吸收求值，边界剔面仍由 Draw 决定。 [项目所选尺度近似](../../../../Docs/Reference/Filament/CompositionAndDisplay.md#f12) · [固定逐灯示例](https://github.com/KhronosGroup/glTF-Sample-Renderer/blob/5650e2c8958801445ac0b38937a83984e3a6b278/source/Renderer/shaders/pbr.frag#L315-L326) · [标准体积边界](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_volume/README.md#extending-materials)
 
@@ -39,9 +39,9 @@ GPU 行对有限距离保存世界米数的 `log2(D)`，对各正颜色通道保
 
 正常 Physical Lighting 的 View 对可见体积入口按各轴最大厚度位移扩展并合并包围盒。Draw 与范围准备共用实例列长、剪切和轴向厚度准入。有限灯影响球接触主视锥或出口包围盒时进入同一原序灯表。局部影图按自身有效远端检查两类接收域。聚光将出口盒裁至影响球的外包盒并归一到灯心相对坐标，复用常规接收视锥的外锥支持查询。确认两类接收域均与有限外锥分离后，规划在选择层边长和分配预算前记录无接收覆盖。阴影计划按灯身份选择 caster，片元按实际范围和锥角计算光照。 [逐灯规格](specs/punctual-lighting/spec.md) · [阴影准入](specs/shadow-planning/spec.md)
 
-`EvaluateDirect` 从入口计算现有反射与漫反射。体积背侧 BTDF 在估计出口求点光和聚光的朝灯方向、实际米制距离、范围及锥角。方向灯保持其方向。出口位移沿相对位置的第三段传递，主差值先抵消该位移，再合回低位余量，保留大光程旁的短灯距。入口与出口分别计算各自入射权重并查询对应几何侧的常规阴影。GGX 波瓣共用同一 IOR 粗糙度调制和背侧余弦合同。逐灯透射在工作域缩放前合并透过率、灯强、逆平方距离及预曝光的指数，保留最终可表示的 HDR 贡献。 [项目光照合同](../../../../Docs/Architecture.md#lighting) · [逐灯出口参考](https://github.com/KhronosGroup/glTF-Sample-Renderer/blob/5650e2c8958801445ac0b38937a83984e3a6b278/source/Renderer/shaders/pbr.frag#L315-L326)
+`EvaluateDirect` 从入口计算现有反射与漫反射。体积背侧 BTDF 在估计出口求点光和聚光的朝灯方向、实际米制距离、范围及锥角。方向灯保持其方向。出口位移沿相对位置的第三段传递，主差值先抵消该位移，再合回低位余量，保留大光程旁的短灯距。入口与出口分别计算各自入射权重并查询对应几何侧的常规阴影。GGX 波瓣共用同一 IOR 粗糙度调制和背侧余弦合同。逐灯透射在工作域缩放前合并透过率、灯强、逆平方距离及预曝光的指数，保留最终可表示的 HDR 贡献。 [项目光照合同](../../../../Docs/Architecture/Shading.md#lighting) · [逐灯出口参考](https://github.com/KhronosGroup/glTF-Sample-Renderer/blob/5650e2c8958801445ac0b38937a83984e3a6b278/source/Renderer/shaders/pbr.frag#L315-L326)
 
-间接项以本轮 `clipFromOrigin` 投影眼点相对的 `P + offsetWorld`，按主 View NDC、左上矩形和正 w 计算背景样本。零光程直接回到薄壁像素中心与过滤。正光程的出口范围检查使用矩阵深度行与齐次行的乘加误差尺度，保留可用的远平面与天空。有效中心按当前绝对像素从同一冻结的透明前 D32 读取单个样本。其 Reverse-Z 深度在舍入容差外明显近于出口时走环境，中心越界或不可投影也走环境。粗糙 mip 和边缘 footprint 沿 D13-T03 的实际矩形、LOD 和权重，环境退路使用界面折射方向与匹配预滤波资源。屏幕项使用已经预曝光的背景，环境项合并源辐亮度与环境倍率的指数。二者各自应用有效基底透射预算和同一 `T` 后相加。漫反射的 `1-t`、反射、AO 和发射沿各自域。 [坐标合同](../../../../Docs/Architecture.md#conventions) · [透明背景](specs/static-forward-rendering/spec.md)
+间接项以本轮 `clipFromOrigin` 投影眼点相对的 `P + offsetWorld`，按主 View NDC、左上矩形和正 w 计算背景样本。零光程直接回到薄壁像素中心与过滤。正光程的出口范围检查使用矩阵深度行与齐次行的乘加误差尺度，保留可用的远平面与天空。有效中心按当前绝对像素从同一冻结的透明前 D32 读取单个样本。其 Reverse-Z 深度在舍入容差外明显近于出口时走环境，中心越界或不可投影也走环境。粗糙 mip 和边缘 footprint 沿 D13-T03 的实际矩形、LOD 和权重，环境退路使用界面折射方向与匹配预滤波资源。屏幕项使用已经预曝光的背景，环境项合并源辐亮度与环境倍率的指数。二者各自应用有效基底透射预算和同一 `T` 后相加。漫反射的 `1-t`、反射、AO 和发射沿各自域。 [坐标合同](../../../../Docs/Architecture/Runtime.md#conventions) · [透明背景](specs/static-forward-rendering/spec.md)
 
 ### 4. 保留共享后段的资源与接受边界
 

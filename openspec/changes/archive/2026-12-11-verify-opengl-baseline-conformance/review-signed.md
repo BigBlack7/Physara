@@ -3,7 +3,7 @@
 > 当前审查的问题单，按 [独立审查闭环](../../../../.agents/skills/physara-review/SKILL.md) 和 [注释标准](../../../../.agents/skills/physara-cpp/SKILL.md#annotation) 使用。验收与证据留存完成后按规范重置本文件；空模板不代表验收通过。
 > 审查无需关注 build 目录内容，只审核 Spec 实际开发内容。
 
-## 本轮交接
+## 本轮交接<a id="review-handoff"></a>
 
 | 项目 | 内容 |
 |---|---|
@@ -14,12 +14,12 @@
 | B 第一轮复核版本 | 同一基准上的 B 注释版加 A 第一轮整改，行为变更为 `BindingPlan.cpp`、`ShaderCaps.cpp`。接手时无暂存差异，未跟踪 change 新增 `coverage.md`。A 清单 SHA-256 为 `a207585795ba42d7db241199e33cc1e0520665e8fd776d1b5fb9086c3b20d257`。 [整改前输入](../../../../build/d17-t01/a-correction/b-source-intake.json) · [整改候选与回执](../../../../build/d17-t01/a-correction/correction-intake.json) · [B 复核清单](../../../../build/d17-t01/b-recheck-1/intake.json) |
 | A 第二轮交接版本 | 同一基准及 B 复核后的源码摘要，验收探针链接已匹配的 Release 库及 Runtime 对象，第二轮变更为验收证据和记录。 [B 交接输入](../../../../build/d17-t01/a-correction-2/b-intake.json) · [第二轮回执](../../../../build/d17-t01/a-correction-2/correction-intake.json) |
 | B 第二轮签收版本 | `v2.0@061cb7bdb2cbc80d80210fc62353ed237ec5075c` 加 [B 签收清单](../../../../build/d17-t01/b-recheck-2/intake.json)的 7 份工作树源码。A 第二轮清单 SHA-256 为 `9b36984847ba8f4982443aa0fb34981f1d48b5f334a3bf53b6318a1fd544db9b`。暂存区为空，另核对本单、两份开发计划与 change 下全部 6 个未跟踪文件。 |
-| A 建议的审查档位 | X，GPT-6.2 Astra `xhigh`。审查需要联合核对 native binding 与用途限额、图中逻辑版本和实际读回、已发前缀与 GPU 退休，以及真实 DPI 变化前后的同一 Device、context 和提交回执。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
-| B 实际审查配置 | 维护者已指定 B 角色。实际档位、模型与推理级别待维护者确认，按[调度约定](../../../../Docs/Developments/AgentModels.md#review-tier)保留待确认字段。 |
-| 审查覆盖 / 排除项 | 对齐覆盖索引全部 111 行，核对合同、消费者和证据指向。重点追查实际绑定、格式、图权限与可见性、正常场景输出、呈现及退出。109 行适用，2 行 Vulkan 归 D19。按组记录实际复跑和匹配复用。 [覆盖索引](../../../../Docs/Developments/Coverage.md) · [版本化覆盖表](coverage.md) |
+| A 建议的审查档位 | X，GPT-6.2 Astra `xhigh`。审查需要联合核对 native binding 与用途限额、图中逻辑版本和实际读回、已发前缀与 GPU 退休，以及真实 DPI 变化前后的同一 Device、context 和提交回执。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
+| B 实际审查配置 | 维护者已指定 B 角色。实际档位、模型与推理级别待维护者确认，按[调度约定](../../../../Docs/Iteration/AgentModels.md#review-tier)保留待确认字段。 |
+| 审查覆盖 / 排除项 | 对齐覆盖索引全部 111 行，核对合同、消费者和证据指向。重点追查实际绑定、格式、图权限与可见性、正常场景输出、呈现及退出。109 行适用，2 行 Vulkan 归 D19。按组记录实际复跑和匹配复用。 [覆盖索引](../../../../Docs/History/Initial.md#coverage) · [版本化覆盖表](coverage.md) |
 | 检查入口、结果与限制 | 两轮复核均为 Windows x64 `10.0.26300.10251`、Intel RaptorLake-S Mobile、OpenGL 4.6 Core、驱动 `32.0.101.6129`。第二轮独立运行 4 次原生检查和一组 CPU 编图对照。 [签收结论与限制](#b-recheck-2) · [第一轮复核](#b-recheck-1) · [首审证据](#b-first-evidence) |
 
-## 问题与整改
+## 问题与整改<a id="review-findings"></a>
 
 CR-001 是首审复现的生产实现缺陷。CR-002 至 CR-006 涉及验收依据。以下首审源码行号按 B 补注释后的工作树记录，符号名可用于定位。
 
@@ -36,7 +36,7 @@ CR-001 是首审复现的生产实现缺陷。CR-002 至 CR-006 涉及验收依�
 
 ### CR-002 [P1] 当前多消费域回放没有验证同一份 Shader 写入的可见性
 
-- 位置：[任务 3.2、3.3 及图执行记录](tasks.md#图执行和资源池)、[覆盖索引 7.5](../../../../Docs/Developments/Coverage.md#51-架构单元到工作包)。对照 [ShaderAccess.cpp](../../../../RHI/OpenGL/ShaderAccess.cpp) 的 `PrepareNativeAccesses`、`RecordClearedSubresource` 和 [CommandListCompute.cpp](../../../../RHI/OpenGL/CommandListCompute.cpp) 的 `ComputeUses`。
+- 位置：[任务 3.2、3.3 及图执行记录](tasks.md#graph-execution)、[覆盖索引 7.5](../../../../Docs/History/Initial.md#coverage-7-5)。对照 [ShaderAccess.cpp](../../../../RHI/OpenGL/ShaderAccess.cpp) 的 `PrepareNativeAccesses`、`RecordClearedSubresource` 和 [CommandListCompute.cpp](../../../../RHI/OpenGL/CommandListCompute.cpp) 的 `ComputeUses`。
 - 依据：[同一次 Shader 写入的多个消费域](../../../specs/opengl-immediate-compute/spec.md#scenario-consume-one-shader-write-in-multiple-domains)、[图执行合同](../../../specs/render-graph-execution/spec.md)、[本轮原生回放设计](design.md#coverage-replays)。
 - 问题：[GraphContracts.cpp](../../../../build/d17-t01/GraphContracts.cpp) 以 `CopyDestination + Clear` 写入 17，完整清除把 `shaderWrite` 置零。传输和只读 [imageLoad](../../../../build/d17-t01/GraphRead.comp) 都能读到旧版，只能证明这一版的顺序及内容。Compute 写出的 SSBO 随后仅被复制。[另一个计算回放](../../../../build/d17-t01/ComputeProbe.cpp) 也只把每次写入的结果交给复制。即使首次消费错误地清掉所有域的待同步状态，这几组数值仍能通过。矩阵已登记 D08 原始回放不可用。
 - 整改与验证要求：在现有见证中用真实 Shader 写出已知图像，让同一版本先经采样再经传输读取，核对两路独立结果及各自首次重叠访问前的屏障位。两次消费之间不重新写入、不靠全设备等待建立顺序。给出同版 Buffer 的适用多域证据或明确保留未验范围。原图的版本、裁剪和池复用结论继续保留。
@@ -47,25 +47,25 @@ CR-001 是首审复现的生产实现缺陷。CR-002 至 CR-006 涉及验收依�
 
 ### CR-003 [P2] 绑定高水位无法回查单个产品角色的最低条件
 
-- 位置：[设备资源与实际绑定下限](tasks.md#设备资源与实际绑定下限)、[能力表](../../../../build/d17-t01/os-26300/native-capabilities.json) 的 `linkedFootprintByWitness`、[记录入口](../../../../build/d17-t01/BindingFootprint.hpp) 第 72–92 行。
+- 位置：[设备资源与实际绑定下限](tasks.md#resource-limits)、[能力表](../../../../build/d17-t01/os-26300/native-capabilities.json) 的 `linkedFootprintByWitness`、[记录入口](../../../../build/d17-t01/BindingFootprint.hpp) 第 72–92 行。
 - 依据：[逐管线的要求与准入结果](specs/project-baseline/spec.md#scenario-report-the-limits-that-bound-a-required-pipeline)、[设备与绑定条件](design.md#native-capabilities)。
 - 问题：材质回放把 34 个链接程序压成每类一行，效果回放对 42 个程序做相同处理。阶段、合计、槽和字节各自取最大值。比如材质 UBO 为 VS 1、FS 4、合计 4，这三项不能还原成一条程序记录。`MODEL_GPU` 的程序摘要也没有对应的独立绑定行。预检用活动 IR，驱动链接后还可能移除资源，仅查链接后峰值无法解释具体角色的准入。
 - 整改与验证要求：保留峰值摘要，按角色或可回查的相同配方分组，关联程序身份、实际计划各阶段及合计需求、绑定槽、相关块大小、实测限制和准入结果。区分预检与链接后观察。任选一个扩展颜色角色和一条 Compute 管线从回执反查，并用 CR-001 的超限对照证明原因可定位。
 - [x] A 已整改并自检
-- **A 修正与证据**　材质 34 次链接归为 22 个配方，效果 42 次归为 34 个配方，分别保留程序峰值、原生预检计划与实际链接接口。36 条 `MODEL_GPU` 由包 SHA-256 对到程序阶段及已接受记录。Forward 清漆/sheen 计划合计 6/16，Compute Storage 为 2/16，并可查两者各阶段贡献、实际槽位需求、块字节和原生实限。 [逐配方矩阵](../../../../build/d17-t01/a-correction/binding-plans.json) · [逐程序反查](tasks.md#逐程序与格式的代表反查)
+- **A 修正与证据**　材质 34 次链接归为 22 个配方，效果 42 次归为 34 个配方，分别保留程序峰值、原生预检计划与实际链接接口。36 条 `MODEL_GPU` 由包 SHA-256 对到程序阶段及已接受记录。Forward 清漆/sheen 计划合计 6/16，Compute Storage 为 2/16，并可查两者各阶段贡献、实际槽位需求、块字节和原生实限。 [逐配方矩阵](../../../../build/d17-t01/a-correction/binding-plans.json) · [逐程序反查](tasks.md#program-checks)
 - [x] B 已复核通过
 - **B 第一次复核通过**　从 Release 包的 `contentHash` 与两个模块的实际字节独立计算身份，36 条材质回执均能回查 15 个实际包及对应预检、链接记录。核对 5 组共 447 条计划观察与原始日志。[材质复跑](../../../../build/d17-t01/b-r1-material-534c6f732f.log) 的 Forward 清漆/sheen 票据 886 对应 `StaticForwardSheenClearcoatIbl.pshader`，SSBO 阶段贡献 3+2、槽 4，含片元颜色后为 6/16，UBO 最大块为计划 228 B、链接后 240 B。[Compute 复跑](../../../../build/d17-t01/b-r1-compute-1d12a79c22.log) 的 CS 摘要匹配 `Storage.spv`，合计 2/16，8 个结果值正确。
 
 ### CR-004 [P2] 格式矩阵遗漏正式场景图使用的附件和环境目标
 
 - 位置：[EditorGraphProfile](../../../../Runtime/Frame.cpp) 第 138–147、190–207 行、[屏幕输入](../../../../Engine/Renderer/Paths/ScreenInputs.cpp) 第 293、476 行、[景深准入](../../../../Engine/Renderer/Paths/Forward.cpp) 第 1692–1693 行、[环境纹理](../../../../Engine/Renderer/Lighting/EnvironmentGpu.cpp) 第 137 行。
-- 依据：[按实际格式、目标、用途和样本区分能力](specs/project-baseline/spec.md#requirement-declare-opengl-support-at-the-scope-of-actual-operations)、[任务 3.1](tasks.md#3-a-完成-opengl-原生能力和图执行验收)。
+- 依据：[按实际格式、目标、用途和样本区分能力](specs/project-baseline/spec.md#requirement-declare-opengl-support-at-the-scope-of-actual-operations)、[任务 3.1](tasks.md#native-conformance)。
 - 问题：[格式清单](../../../../build/d17-t01/NativeOps.cpp) 只列 10 种格式，[汇总入口](../../../../build/d17-t01/SummarizeCaps.py) 以 10 × 6 为完整性条件。SAO 的二维 `R16_FLOAT`、接触阴影和选择轮廓的二维 `R8_UNORM`、景深的二维 `RG32_FLOAT` 和 `RGBA32_FLOAT`、IBL 的 `RGBA32_FLOAT` cube 都没有能力行。已有画面可证明消费发生，无法据此查到各目标的最低用途和设备查询值。
 - 整改与验证要求：从正式消费者反查上述实际组合，登记所需读写用途、样本、适用尺寸或层数、设备值和对应已接受回放。二维与 cube 分开，复用已有匹配的效果和环境结果。完整性按所需组合检查，避免靠固定行数判定。
 - [x] A 已整改并自检
 - **A 修正与证据**　逐项核对 R16_FLOAT、R8_UNORM、RG32_FLOAT、RGBA32_FLOAT 的二维用途、单样本 FBO 和查询值，以及 RGBA32_FLOAT cube 的采样和每种层/mip 配方。正常 SAO、接触、DoF、IBL 及选择覆盖均取得接受结果。选择轮廓与无选择对照有 562 个手柄外橙色变化样点。 [格式矩阵](../../../../build/d17-t01/a-correction/product-format-coverage.json) · [效果回放](../../../../build/d17-t01/a-correction/native-effects-binding-plan-c9725fd7.log) · [选择回放](../../../../build/d17-t01/a-correction/selection-mask-c64e3aa5.log)
 - [x] B 已复核通过
-- **B 第一次复核未通过**　[实机复跑](../../../../build/d17-t01/b-r1-formats-2524c9f216.log) 已补齐四种二维格式和三种 cube 配方，[选择回放](../../../../build/d17-t01/b-r1-selection-ff23e7c061.log) 也重现 562 个变化样点。剩余问题在[最低条件](tasks.md#逐程序与格式的代表反查)。[FormatWitness.cpp](../../../../build/d17-t01/a-correction/FormatWitness.cpp) 的二维 `required=0xa8` 只覆盖 Texture、RenderTarget 和 ShaderLoad。[GraphTextureSupport::SupportsShaderRead](../../../../Engine/Renderer/RenderGraph/GraphCompiler.hpp) 第 52–60 行和 [Bindings.cpp](../../../../RHI/OpenGL/Bindings.cpp) 第 243–245 行对这些非整数视图还要求 ShaderSample。用[同一 R16_FLOAT 写后采样图](../../../../build/d17-t01/b-recheck-1/FormatMinimum.cpp) 仅切换能力位，`0xa8` 在 AO filter 被拒，`0x1a8` 与实测 `0x1e8` 均通过。[编图对照](../../../../build/d17-t01/b-recheck-1/format-minimum.log)
+- **B 第一次复核未通过**　[实机复跑](../../../../build/d17-t01/b-r1-formats-2524c9f216.log) 已补齐四种二维格式和三种 cube 配方，[选择回放](../../../../build/d17-t01/b-r1-selection-ff23e7c061.log) 也重现 562 个变化样点。剩余问题在[最低条件](tasks.md#program-checks)。[FormatWitness.cpp](../../../../build/d17-t01/a-correction/FormatWitness.cpp) 的二维 `required=0xa8` 只覆盖 Texture、RenderTarget 和 ShaderLoad。[GraphTextureSupport::SupportsShaderRead](../../../../Engine/Renderer/RenderGraph/GraphCompiler.hpp) 第 52–60 行和 [Bindings.cpp](../../../../RHI/OpenGL/Bindings.cpp) 第 243–245 行对这些非整数视图还要求 ShaderSample。用[同一 R16_FLOAT 写后采样图](../../../../build/d17-t01/b-recheck-1/FormatMinimum.cpp) 仅切换能力位，`0xa8` 在 AO filter 被拒，`0x1a8` 与实测 `0x1e8` 均通过。[编图对照](../../../../build/d17-t01/b-recheck-1/format-minimum.log)
 - **A 下一轮**　区分分配与最终采样所需条件。二维写后采样记录应包含 ShaderSample，cube 也要说明 [CreateTexture](../../../../RHI/OpenGL/Texture.cpp) 第 177 行对默认 SRV 要求 ShaderLoad。可直接复用实测位和上面的 CPU 对照，核对矩阵、判据及说明。当前 GL 对这四种二维格式一并报告两位，本机画面未见失败。
 - **A 第二轮整改与自检**　二维附件的分配、默认 SRV 与产品采样最低掩码为 `0x28 / 0xa8 / 0x1a8`，cube 对应 `0x8 / 0x88 / 0x188`。当前设备实际均为 `0x1e8`，四种二维附件和三种 cube 配方已重验。复跑 B 的 AO 编图对照，缺 ShaderSample 时在 AO filter 拒绝，补齐后通过。 [原生查询](../../../../build/d17-t01/a-correction-2/format-minimum-13c567db.log) · [CPU 对照](../../../../build/d17-t01/a-correction-2/format-minimum-cpu.log) · [当前格式矩阵](../../../../build/d17-t01/a-correction-2/product-format-coverage.json)
 
@@ -73,7 +73,7 @@ CR-001 是首审复现的生产实现缺陷。CR-002 至 CR-006 涉及验收依�
 
 ### CR-005 [P2] 图权限拒绝样例被同名成功回执覆盖
 
-- 位置：[图执行记录](tasks.md#图执行和资源池)、[映射入口](../../../../build/d17-t01/Coverage.py) 第 91、202–207 行及矩阵中源行 38、39、40、45、118。
+- 位置：[图执行记录](tasks.md#graph-execution)、[映射入口](../../../../build/d17-t01/Coverage.py) 第 91、202–207 行及矩阵中源行 38、39、40、45、118。
 - 依据：[历史证据与当前候选对账](specs/project-baseline/spec.md#scenario-reconcile-earlier-evidence-with-the-current-candidate)、[GraphManaged 权限](../../../specs/render-graph-execution/spec.md)。
 - 问题：正负两次运行共用 `native-graph` 标签，刷新时都被替换为 `current-native-graph-df1f8336ca.json`。原[拒绝回执](../../../../build/d17-t01/native-graph-97725ad64c.json) 的程序摘要以 `5d3b0d76` 开头，现有程序为 `ebb7ce99`。按原命令使用现有输入会成功，无法重现所引用的失败。
 - 整改与验证要求：独立保留两种输入、命令和预期结果，按场景身份更新映射。B 已用相同的 `ebb7ce99` 程序重放[只写正例](../../../../build/d17-t01/current-native-graph-689d1228cd.log)，再仅移除目标 SSBO 及成员的 `NonReadable`，使反射要求读写。图仍只授权写入，[负例](../../../../build/d17-t01/b-graph-denied-0bd73000e8.json) 在 `Dispatch` 报 `D17 graph storage` 权限错误并退出 1。可复用[受控输入](../../../../build/d17-t01/b-first-review/GraphReadWrite.spv)和[诊断](../../../../build/d17-t01/b-graph-denied-0bd73000e8.log)，复验无非法 Dispatch、无失败图输出。旧日志保留其原始条件。
@@ -88,7 +88,7 @@ CR-001 是首审复现的生产实现缺陷。CR-002 至 CR-006 涉及验收依�
 
 ### CR-006 [P2] 版本化验收记录缺少可独立查阅的覆盖表，部分条目指向了其它合同
 
-- 位置：[任务 1.2、6.1 和覆盖映射](tasks.md#覆盖映射)、[覆盖索引](../../../../Docs/Developments/Coverage.md) 第 35、66、104、115 行及[本机矩阵](../../../../build/d17-t01/coverage.json)。
+- 位置：[任务 1.2、6.1 和覆盖映射](tasks.md#coverage-map)、[覆盖索引](../../../../Docs/History/Initial.md#coverage) 第 35、66、104、115 行及[本机矩阵](../../../../build/d17-t01/coverage.json)。
 - 依据：[设计第 1 节](design.md#evidence-identity)要求结论和覆盖表进入 tasks，原始材料留在 build。[候选可追溯要求](specs/project-baseline/spec.md#requirement-publish-traceable-opengl-baseline-conformance)要求区分实跑、复用和未验范围。
 - 问题：tasks 只保留行数、分组叙述和本机链接，清理 build 后无法从版本化记录找回逐组映射。现表中 5.6 和 Renderer/Draw 的实例及 indirect 被分给九组合，缺少实例或间接参数消费判据。11.3 指向命令组，未关联实际含拾取、截图与过期结果的编辑回放。公共 RHI 行写为当前实跑，tasks 末段则说明复用两配置构建证据。
 - 整改与验证要求：在 tasks 留下按共同判据合并的表或随 change 保存的等价清单，能从每个适用索引追到合同、消费者、候选环境、判据、状态和结果。对上述错配优先补正确引用，缺证的条目标为待验，勿把原始图像和临时工程纳入源码。核对全部 111 行后，在不依赖本机 build 的条件下反查一次 Draw、异步读回和公共 RHI。
@@ -101,7 +101,7 @@ CR-001 是首审复现的生产实现缺陷。CR-002 至 CR-006 涉及验收依�
 
 - **B 第二次复核通过**　核对 [StaticDraw.cpp](../../../../Engine/Renderer/Draw/StaticDraw.cpp) 的排序、完整批次键和间接参数生产，追到 [Forward.cpp](../../../../Engine/Renderer/Paths/Forward.cpp) 实际提交。[独立回放](../../../../build/d17-t01/b-recheck-2/renderer-batching.log)的票据 4 将近、远两个 repeat 实例合入一条命令，clamp 在字节 20 另成一批。票据 22、25 各用一笔 MDI 保留两条透明命令，交换深度后材质行从 2→4 变为 4→2。独立读取重叠点 (472,422)，RGB 从 (161,0,114) 变为 (105,0,164)。三张图均与 A 逐字节一致。核对 [111 项覆盖表](coverage.md)，D08 旧结果仅作历史参考。
 
-## B 的注释覆盖
+## B 的注释覆盖<a id="review-annotations"></a>
 
 B 首审通读并补注释的 7 个实现文件列在前三行，后续各行记录相关消费者。第一轮复核重读 A 改动的 `ShaderCaps.cpp` 和 `BindingPlan.cpp` 全文，并沿预检和实际建管线两条调用路径核对说明。第二轮 7 份源码与第一轮复核后的摘要一致。
 
@@ -126,7 +126,7 @@ B 首审通读并补注释的 7 个实现文件列在前三行，后续各行记
 - **失败与退出**　[图恢复](../../../../build/d17-t01/current-graph-recovery-4d36d529c2.log) 观察到安全 UI、双重拒绝、失败前缀票据 25 和恢复票据 28。[收拢](../../../../build/d17-t01/current-drain-ab61e9becf.log) 中首次等待失败后保留未完成状态，未提前删纹理。[WGL 不可用](../../../../build/d17-t01/current-exit-unavailable-74f867b200.log) 后 `unavailableGL=0`。
 - **复用和未跑范围**　混合 DPI 依据 A 的[跨屏记录](../../../../build/d17-t01/mixed-dpi-d6df990eba.log)及[探针](../../../../build/d17-t01/MixedDpiProbe.cpp)核对 4 次切换和 6 次交换。正式启动、公共头构建、热重载、效果数值、编辑保存重开和重导入等沿 A 原环境查证，B 未重跑这些项目。未覆盖自然 GPU reset、其它 GPU/驱动及后续 D17 性能、长时压力和运行包。
 
-## 本轮验收与留存
+## 本轮验收与留存<a id="review-acceptance"></a>
 
 - **A 第一轮整改交接**　6/6 项完成 A 自检。Windows x64 `10.0.26300.10251` 上的 Intel OpenGL 4.6 Core，两个正式配置成功启停，15 份定向回执完成身份核对。建议 B 沿用 X 档，重点核对图形合计限额、各访问域首次同步、图权限的正负输入以及匹配复用的依据。 [整改记录](tasks.md#a-correction-1) · [源码、构建和回执清单](../../../../build/d17-t01/a-correction/correction-intake.json)
 

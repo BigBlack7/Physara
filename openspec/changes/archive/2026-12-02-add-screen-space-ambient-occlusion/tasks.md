@@ -7,7 +7,7 @@
 
 ## 2. SAO 求值与过滤
 
-- [x] 2.1 在共享屏幕 Pass 接入两种完整表面读法和每 View 一个有效层级前缀，生成 AO 求值及过滤所需的正式程序和 R16F 目标。以现有产品包、生成接口、反射和图用途核对两种布局的纹理类型、常量、附件、实际存活 mip 与 View 上传。用定向图声明及原生消费确认 RAW/WAR 无冲突，Deferred 实际读在最后 SurfaceAux 之后，前向普通需求使用配对主 D32。与 2.2、2.3 共用原生读回，关闭和共享条目在 3.2 核对。 [表面对接与图计划](design.md#1-由实际准备的-view-和不透明颜色读者决定-ao) · [构建与包入口](../../../../Docs/Build.md#构建)
+- [x] 2.1 在共享屏幕 Pass 接入两种完整表面读法和每 View 一个有效层级前缀，生成 AO 求值及过滤所需的正式程序和 R16F 目标。以现有产品包、生成接口、反射和图用途核对两种布局的纹理类型、常量、附件、实际存活 mip 与 View 上传。用定向图声明及原生消费确认 RAW/WAR 无冲突，Deferred 实际读在最后 SurfaceAux 之后，前向普通需求使用配对主 D32。与 2.2、2.3 共用原生读回，关闭和共享条目在 3.2 核对。 [表面对接与图计划](design.md#ao-demand) · [构建与包入口](../../../../Docs/Build.md#developer-build)
 - [x] 2.2 实现固定档位的米制 spiral 与范围检查。以同一组可控凹角及平面标样核对三档真实工作范围与样本上限，确认接触处可见性低于无遮挡平面。用距相机 2 m、4 m 的对照在远离画面边界的选定方向独立估算取样 footprint，透视约为 2∶1，等尺寸正交为 1∶1。覆盖非零源矩形、一次 render scale 变化及一组实际采样偏移。用同一标样内有已知间距与法线的样点区分超半径或 bias 拒绝后的中性，并比较一个未饱和遮挡点的强度响应。读取实际 AO 样点与图状态，确认粗层空白及基础像素的分工。 [米制采样规格](specs/screen-space-ambient-occlusion/spec.md#requirement-project-a-bounded-metric-sao-kernel-for-the-current-camera)
 - [x] 2.3 实现深度和法线感知的过滤及低分辨率上采样。给同一标样加入薄前景、不同深度的背景、一个连续深度但法线相离的边界和有覆盖的有限远面。以奇数偏移矩形读原始和最终 AO，检查中心无遮挡样点与无相容权重的样点为 1、各断层对面的排除和尾边落点。让曾产生非单位可见性的前景在后续帧消失，查真实复用后新空白是否为 1。以一个单像素轴检查末格合法，优先复用 D14-T01 登记的窄幅或已知采样栅格。 [过滤规格](specs/screen-space-ambient-occlusion/spec.md#requirement-filter-visible-sao-without-mixing-unrelated-surfaces) · [前置标样](../2026-12-02-prepare-screen-space-inputs/tasks.md#final-verification)
 
@@ -20,8 +20,8 @@
 
 ## 4. A 本地集成验证与交接
 
-- [x] 4.1 用正式 Windows x64/MSVC Debug 与 Release 构建并隐藏启动，使用真实 OpenGL 4.6 单样本消费 2.2 至 3.4 的输出。固定源和 Shader 包、相机/曝光、像素范围、环境和实际质量，在三路径对照同一组局部接触、薄物体、遮罩孔、Unlit/扩展遮挡、背景与透明前/合成后的 D32。登记同表面且避开不同等深胜出者的 AO/HDR 样点和误差口径。背景、无遮挡标样和无相容权重的可见性要求恰为 1，HDR 用工作格式量化和已有路径误差说明容差。打开和关闭分支的资源数量、实际档位及有效范围记录到此 change。相同输入的已核对读回直接复用，独立效果及组合性能测量留给 D14-T05。 [实施门槛](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-t02) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md)
-- [x] 4.2 A 将开发检查、夹具、脚本和回放限定在 `build/d14-t02/`。记录实际命令、结果、未覆盖条件、基准 commit、工作区差异和新增文件，以及相关产品和回放输入身份。按实际风险在 [当前问题单](../../../../build/d14-t02/final-verify/review-signed.md) 填写建议 B 档位、模型映射及重点核验的采样边界、三路共享光照和容量退路，交维护者调度。实现与本地检查满足后才确认交接。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.1 用正式 Windows x64/MSVC Debug 与 Release 构建并隐藏启动，使用真实 OpenGL 4.6 单样本消费 2.2 至 3.4 的输出。固定源和 Shader 包、相机/曝光、像素范围、环境和实际质量，在三路径对照同一组局部接触、薄物体、遮罩孔、Unlit/扩展遮挡、背景与透明前/合成后的 D32。登记同表面且避开不同等深胜出者的 AO/HDR 样点和误差口径。背景、无遮挡标样和无相容权重的可见性要求恰为 1，HDR 用工作格式量化和已有路径误差说明容差。打开和关闭分支的资源数量、实际档位及有效范围记录到此 change。相同输入的已核对读回直接复用，独立效果及组合性能测量留给 D14-T05。 [实施门槛](../../../../Docs/History/Initial.md#d14-t02) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md)
+- [x] 4.2 A 将开发检查、夹具、脚本和回放限定在 `build/d14-t02/`。记录实际命令、结果、未覆盖条件、基准 commit、工作区差异和新增文件，以及相关产品和回放输入身份。按实际风险在 [当前问题单](../../../../build/d14-t02/final-verify/review-signed.md) 填写建议 B 档位、模型映射及重点核验的采样边界、三路共享光照和容量退路，交维护者调度。实现与本地检查满足后才确认交接。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. 独立审查、整改与复核
 
@@ -31,8 +31,8 @@
 
 ## 6. B 签收后的最终验证及归档
 
-- [x] 6.1 A 核对 B 签收的工作区、必要合同、构建产物及回放输入身份，对照全部需求和设计决策完成最终原生 verify。相同输入的已签收证据可复用，输入变化或证据缺口按受影响的实际消费补验。确认 D14-T02 三项目标均有匹配证据并记录限制。 [原生验收范围](../../../../Docs/Architecture.md#tests)
-- [x] 6.2 保留签收问题单、CR 背景、A 建议与 B 实际档位、注释及最终结果。同步五份 delta 至主规格，保留既有场景并严格校验。归档及核对历史链接后，更新工作包和当前阶段引用，最后按空模板重置当前问题单。归档或签收未完成时保留现有审查记录。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [空模板](../../../../Docs/CodeReview.md.tpl)
+- [x] 6.1 A 核对 B 签收的工作区、必要合同、构建产物及回放输入身份，对照全部需求和设计决策完成最终原生 verify。相同输入的已签收证据可复用，输入变化或证据缺口按受影响的实际消费补验。确认 D14-T02 三项目标均有匹配证据并记录限制。 [原生验收范围](../../../../Docs/Architecture/Lifetime.md#tests)
+- [x] 6.2 保留签收问题单、CR 背景、A 建议与 B 实际档位、注释及最终结果。同步五份 delta 至主规格，保留既有场景并严格校验。归档及核对历史链接后，更新工作包和当前阶段引用，最后按空模板重置当前问题单。归档或签收未完成时保留现有审查记录。 [开发计划](../../../../Docs/History/Initial.md#current-stage) · [空模板](../../../../Docs/CodeReview.md.tpl)
 
 ## A 本地验证记录
 
@@ -84,7 +84,7 @@ CR-005 的面板分别显示首次诊断的未确认信息、切回诊断时沿�
 
 ## A 第二轮整改记录
 
-CR-007 将 `CompileRenderGraph` 和 `GraphResourcePool::Admit` 的 `OutOfStorage` 接到现有录制前容量退路，按可选预览、主路、独立离屏能力重算候选。两个入口保留 `Frame.Compile` 或 `Frame.GraphPool` 与原始分配错误。单路因 CPU 图存储不足撤去 AO 后，回执使用 `GraphStorage`，帧诊断保留原始阶段及原因。无效图继续走安全 UI，致命错误结束取得。 [Runtime 修正](../../../../Runtime/Frame.cpp) · [设计决策 5](design.md#5-按候选组准入沿原有接受边界发布结果)
+CR-007 将 `CompileRenderGraph` 和 `GraphResourcePool::Admit` 的 `OutOfStorage` 接到现有录制前容量退路，按可选预览、主路、独立离屏能力重算候选。两个入口保留 `Frame.Compile` 或 `Frame.GraphPool` 与原始分配错误。单路因 CPU 图存储不足撤去 AO 后，回执使用 `GraphStorage`，帧诊断保留原始阶段及原因。无效图继续走安全 UI，致命错误结束取得。 [Runtime 修正](../../../../Runtime/Frame.cpp) · [设计决策 5](design.md#ao-acceptance)
 
 复用 B 在 Pass 表及槽预留表分配点的注入。编译表每次上限 23 项，40 项双路失败候选无提交，同一取得 870 的单主路以 23 项提交 Medium AO。离屏可读旧回执为 869，解除上限后双路提交 871。图池表每次上限 11 槽，18 槽双路失败，同一取得 880 的单主路以 11 槽提交 Medium AO。离屏可读旧回执为 879，恢复后双路提交 881。两次失败的阶段及原因都可在帧诊断和离屏准备详情查到。 [原生表分配回放](../../../../build/d14-t02/a-fix-2/tables.log)
 
@@ -94,7 +94,7 @@ CR-007 将 `CompileRenderGraph` 和 `GraphResourcePool::Admit` 的 `OutOfStorage
 
 B 首轮复核字段及新增的两处注释已保留。当前只确认 A 的 CR-007 整改与自检，待 B 复核并签收后执行第 6 节。 [当前问题单](../../../../build/d14-t02/final-verify/review-signed.md) · [第二轮交接清单](../../../../build/d14-t02/a-fix-2/handoff.json)
 
-## B 第二轮整改复核与签收
+## B 第二轮整改复核与签收<a id="review-signoff"></a>
 
 2026-12-02，B 签收 `v2.0@4d086bf2c37c66dccc171af79a1beb54bb351a76` 上清单所列工作区版本，CR-001 至 CR-007 全部关闭。B 已核对 A 第二轮的工作区、合同、产品及回放输入，补充并核实 Runtime 准入入口的一行流程注释。本轮 B 为维护者指定的独立 Codex 会话，A 建议 X 档，实际档位、模型及推理级别未获确认。 [签收清单](../../../../build/d14-t02/b-recheck-2/signed-inputs.json) · [本轮问题单及注释结论](../../../../build/d14-t02/final-verify/review-signed.md#b-第二轮整改复核与签收)
 
@@ -111,11 +111,11 @@ B 在 Release、Intel OpenGL 4.6 单样本复验了编译表、池预留表的�
 | 正确性 | 最终 Release 复验透视 2 m 与 4 m 足迹 115 与 58 像素，正交均为 50。奇数范围、法线断层、新空白及 `1×5` 的有覆盖零深度按 SAO 规格交付。三路的核心和扩展受光样点分别读得 0.877441、0.896484 的屏幕可见性，HDR 符合较小值的间接光对照，直接阴影、自发光、透明自身及关闭与零强度基线均通过原有判据。 [投影与过滤](../../../../build/d14-t02/final-verify/projection-Release.log) · [三路 HDR、D32 与遮挡](../../../../build/d14-t02/final-verify/paths-Release.log) |
 | 一致性 | 对照六项设计决策核对按 View 冻结请求、普通表面与层级、滤后可见性绑定、预算及接受边界，以及编辑器和 v1 事务。编译表上限 17 项时，双路、主路带 AO、主路中性均未提交，离屏以 10 项在取得 870 交付，主路继续保有 869，双路在 871 恢复。v1 缺省、保存快照、请求版本及非法打开回滚用最终库复验。 [配对表面与绑定](../../../../Engine/Renderer/Paths/Forward.cpp) · [录制前准入](../../../../Runtime/Frame.cpp) · [离屏退路](../../../../build/d14-t02/final-verify/peer-Release.log) · [文档事务](../../../../build/d14-t02/final-verify/document-Release.log) |
 
-档位及界面复验、Shader 热重载、图池预览和错误分类沿用已核对身份的原生记录。正式 Windows x64/MSVC 两种配置均构建并隐藏启动，新增场景回放使用 Release 与 Intel RaptorLake-S Mobile Graphics 的 OpenGL 4.6.0 单样本，驱动为 32.0.101.6129。CPU 容量与致命消息由夹具注入，组合性能按 D14-T05 验收。 [已复用证据](../../../../build/d14-t02/final-verify/native-evidence.json) · [B 的独立回放](#b-第二轮整改复核与签收) · [D14-T05](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-t05)
+档位及界面复验、Shader 热重载、图池预览和错误分类沿用已核对身份的原生记录。正式 Windows x64/MSVC 两种配置均构建并隐藏启动，新增场景回放使用 Release 与 Intel RaptorLake-S Mobile Graphics 的 OpenGL 4.6.0 单样本，驱动为 32.0.101.6129。CPU 容量与致命消息由夹具注入，组合性能按 D14-T05 验收。 [已复用证据](../../../../build/d14-t02/final-verify/native-evidence.json) · [B 的独立回放](#review-signoff) · [D14-T05](../../../../Docs/History/Initial.md#d14-t05)
 
 <a id="archive-closeout"></a>
 ## 规格同步与归档
 
-- B 已签收 CR-001 至 CR-007，确认代码与注释。A 建议 X 档（GPT-6.2 Astra，`xhigh`），实际档位、模型与推理级别待维护者确认。注释验收覆盖屏幕输入、SAO 求值与过滤、普通表面和诊断重画、Shader 产品与三路光照消费、View 接受边界以及 Editor 回执和 v1 文档事务。保留签收时的问题单原件及重定位链接后的阅读版。 [B 签收](#b-第二轮整改复核与签收) · [签收问题单原件](../../../../build/d14-t02/final-verify/review-signed-original.md) · [签收问题单阅读版](../../../../build/d14-t02/final-verify/review-signed.md) · [注释覆盖](../../../../build/d14-t02/final-verify/review-signed.md#b-的注释覆盖)
+- B 已签收 CR-001 至 CR-007，确认代码与注释。A 建议 X 档（GPT-6.2 Astra，`xhigh`），实际档位、模型与推理级别待维护者确认。注释验收覆盖屏幕输入、SAO 求值与过滤、普通表面和诊断重画、Shader 产品与三路光照消费、View 接受边界以及 Editor 回执和 v1 文档事务。保留签收时的问题单原件及重定位链接后的阅读版。 [B 签收](#review-signoff) · [签收问题单原件](../../../../build/d14-t02/final-verify/review-signed-original.md) · [签收问题单阅读版](../../../../build/d14-t02/final-verify/review-signed.md) · [注释覆盖](../../../../build/d14-t02/final-verify/review-signed.md#b-的注释覆盖)
 - 新建 `screen-space-ambient-occlusion`，同步 `editor-viewport-output`、`environment-lighting`、`scene-document-persistence` 和 `view-preparation`。共新增 7 项需求，更新 2 项需求，新增 12 个场景。既有场景全部保留，47 份主规格和本 change 均通过严格校验。 [SAO 主规格](../../../specs/screen-space-ambient-occlusion/spec.md) · [合并核对](../../../../build/d14-t02/final-verify/spec-merge.json) · [主规格校验](../../../../build/d14-t02/final-verify/openspec-synced-specs-validation.json) · [Change 校验](../../../../build/d14-t02/final-verify/openspec-synced-change-validation.json)
-- OpenSpec 1.13.2 于 2026-12-02 完成归档。确认归档历史链接及签收原件后，按模板重置当前问题单。16 项任务全部完成。D14-T02 已验收，当前工作包转至 D14-T03 · 实现屏幕接触阴影，待规划。 [归档结果](../../../../build/d14-t02/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D14-T03](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-t03)
+- OpenSpec 1.13.2 于 2026-12-02 完成归档。确认归档历史链接及签收原件后，按模板重置当前问题单。16 项任务全部完成。D14-T02 已验收，当前工作包转至 D14-T03 · 实现屏幕接触阴影，待规划。 [归档结果](../../../../build/d14-t02/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D14-T03](../../../../Docs/History/Initial.md#d14-t03)

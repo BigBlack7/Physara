@@ -2,7 +2,7 @@
 
 ## Context
 
-[D18-T03](../../../../Docs/Developments/D18-Vulkan.md#d18-t03) 的交付边界见[提案](proposal.md)和[新增合同](specs/vulkan-device-resources/spec.md)。当前 `399964d` 的 [Vulkan.hpp](../../../../RHI/Vulkan.hpp) 公开候选、实际设备创建结果和能力检查。[Platform](../../../../Platform/VulkanHostInternal.hpp) 持有逻辑设备和窗口链，链上只有借来的图像，最小清色直接使用原生命令。[通用 Device](../../../../RHI/RHI.hpp) 已有创建、内存需求、视图与映射入口，尚无 Vulkan 实现。
+[D18-T03](../../../../Docs/History/Initial.md#d18-t03) 的交付边界见[提案](proposal.md)和[新增合同](specs/vulkan-device-resources/spec.md)。当前 `399964d` 的 [Vulkan.hpp](../../../../RHI/Vulkan.hpp) 公开候选、实际设备创建结果和能力检查。[Platform](../../../../Platform/VulkanHostInternal.hpp) 持有逻辑设备和窗口链，链上只有借来的图像，最小清色直接使用原生命令。[通用 Device](../../../../RHI/RHI.hpp) 已有创建、内存需求、视图与映射入口，尚无 Vulkan 实现。
 
 两个现有行为决定了移植边界。[通用 Resolve](../../../../RHI/Common/Misc.cpp) 会取交集，[Validation](../../../../RHI/Validation/ValidationDevice.cpp) 对普通子资源允许这种语义，原生视图还需核对原始请求。[跟踪器](../../../../RHI/Common/StateTracking.cpp) 对首次保持初态的纹理从 Common 起步，[材质](../../../../Engine/Renderer/Materials/StaticGpu.hpp)和 [UI](../../../../Editor/ImGui/UiTextures.cpp) 又会跨帧保留 Common 内容。照搬上游的布局翻译会丢失未覆盖区域。
 
@@ -10,7 +10,7 @@
 
 **Goals**
 
-- 按[架构 7.2](../../../../Docs/Architecture.md#rhi-objects)让同一资源调用方可直接或经 Validation 使用实际 Vulkan 存储。保持[架构 1.3](../../../../Docs/Architecture.md#shader-build)的类型、逻辑集合、独立纹理和采样器语义。
+- 按[架构 7.2](../../../../Docs/Architecture/RHI.md#rhi-objects)让同一资源调用方可直接或经 Validation 使用实际 Vulkan 存储。保持[架构 1.3](../../../../Docs/Architecture/Runtime.md#shader-build)的类型、逻辑集合、独立纹理和采样器语义。
 - 让 T04 可取得确切视图、缓冲范围和附件兼容信息，让 T05 可区分可写版本、映射方向、首次使用及保留内容，让 Platform 能解释每项借用何时结束。
 
 **Non-Goals**
@@ -27,7 +27,7 @@
 
 ### 2. 以固定来源分解所有权
 
-按[架构 7.1](../../../../Docs/Architecture.md#rhi)及[参考第 3、5 章](../../../../Docs/Reference/NVRHI/ResourcesAndPipelines.md#n3)，基线为 NVRHI `6b96fb03e07539f08327aea76c56d55f1de9d906`。在[既有映射表](../../../../RHI/README.md#vulkan-profile)核实实际采用路径的 SHA-256、目标、命名及差异。保留 MIT 通知，继续使用固定 Vulkan C 头和设备分发，参考快照不进正式工程。
+按[架构 7.1](../../../../Docs/Architecture/RHI.md#rhi)及[参考第 3、5 章](../../../../Docs/Reference/NVRHI/ResourcesAndPipelines.md#n3)，基线为 NVRHI `6b96fb03e07539f08327aea76c56d55f1de9d906`。在[既有映射表](../../../../RHI/README.md#vulkan-profile)核实实际采用路径的 SHA-256、目标、命名及差异。保留 MIT 通知，继续使用固定 Vulkan C 头和设备分发，参考快照不进正式工程。
 
 | 固定快照中 src/vulkan 下的输入 | Physara 责任与差异 |
 |---|---|
@@ -69,7 +69,7 @@ Sampler 保留独立过滤、mip、Wrap/Mirror/Clamp 及可表示的固定边界
 
 ### 5. 用实际分配坐标维护主机访问
 
-[架构 7.8](../../../../Docs/Architecture.md#vulkan)要求修正上游普通 Map/Unmap。沿用公共整缓冲入口，调用方持有资源到 Unmap。以整份分配作为底层映射范围，交付指针只覆盖逻辑字节。没有外部子区间参数时维护整个逻辑区间，内部版本或子区间只维护涉及的原子。
+[架构 7.8](../../../../Docs/Architecture/RHI.md#vulkan)要求修正上游普通 Map/Unmap。沿用公共整缓冲入口，调用方持有资源到 Unmap。以整份分配作为底层映射范围，交付指针只覆盖逻辑字节。没有外部子区间参数时维护整个逻辑区间，内部版本或子区间只维护涉及的原子。
 
 - 先核对归属、方向、映射互斥及先前访问。T03 仅有无设备使用的自有主机存储，不造完成值。标记当前主机占用，映射失败则回滚。T05 接入时，未接受、未完成或未建立必要依赖的冲突访问不得越过此边界。
 - 对非空区间先按减法核对逻辑、绑定及分配界限。按[映射范围规则](https://docs.vulkan.org/refpages/latest/refpages/source/VkMappedMemoryRange.html)，分配内起点向下取整，半开终点按余数补齐，补量超过分配剩余时以真实分配末尾为界。结果须包含在当前映射内，并且不会触及另一个独立活跃版本。

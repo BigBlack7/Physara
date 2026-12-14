@@ -2,7 +2,7 @@
 
 ## Context
 
-当前开发线的 D13-T01 已在 `StaticDraw` 和 `Forward::DeclareView` 交付共用 Alpha Blend，D13-T02 的 `RefractionBackgroundOutput` 给出透明前 RGBA16F、源渲染矩形和 mip 数。现有调用方以显式需求做图内取样，产品 Draw 尚未提出该需求。Asset 从 `GltfData` 解析标准材质和槽，`GltfImport` 汇总固定源支持，`SceneMaterial` 合成实例有效值。现有 `StaticForward` 生成接口、MaterialColorProfile、全灯颜色入口、完整代 Shader 准备及 View 接受记录覆盖本包所需的边界。 [提案](proposal.md) · [T02 设计](../2026-11-29-add-refraction-background-mips/design.md) · [渲染路径](../../../../Docs/Architecture.md#paths) · [材质路由](../../../../Docs/Architecture.md#draws)
+当前开发线的 D13-T01 已在 `StaticDraw` 和 `Forward::DeclareView` 交付共用 Alpha Blend，D13-T02 的 `RefractionBackgroundOutput` 给出透明前 RGBA16F、源渲染矩形和 mip 数。现有调用方以显式需求做图内取样，产品 Draw 尚未提出该需求。Asset 从 `GltfData` 解析标准材质和槽，`GltfImport` 汇总固定源支持，`SceneMaterial` 合成实例有效值。现有 `StaticForward` 生成接口、MaterialColorProfile、全灯颜色入口、完整代 Shader 准备及 View 接受记录覆盖本包所需的边界。 [提案](proposal.md) · [T02 设计](../2026-11-29-add-refraction-background-mips/design.md) · [渲染路径](../../../../Docs/Architecture/Frame.md#paths) · [材质路由](../../../../Docs/Architecture/Frame.md#draws)
 
 ## Goals / Non-Goals
 
@@ -13,7 +13,7 @@
 
 **Non-Goals**
 
-- D13-T04 负责厚度、吸收和体积出口。D13-T05 负责波段色散。D13-T06 负责统一 CompositeOutput 和阶段出口。拾取、SSR 历史、TAA 历史及 reactive/invalidity 资源随各自消费者接入。 [工作包顺序](../../../../Docs/Developments/D12-D13-Materials.md#d13-t03)
+- D13-T04 负责厚度、吸收和体积出口。D13-T05 负责波段色散。D13-T06 负责统一 CompositeOutput 和阶段出口。拾取、SSR 历史、TAA 历史及 reactive/invalidity 资源随各自消费者接入。 [工作包顺序](../../../../Docs/History/Initial.md#d13-t03)
 
 ## Decisions
 
@@ -29,7 +29,7 @@
 
 覆盖、纹理梯度和表面框架沿 `StaticCoverage`、`StaticInputs`、`CoreSurface`。片元透射率 `t = factor * linearR` 只分配介质基底。现有介质和金属镜面仍按各自的 IOR/specular、金属度、DFG 与多散射合同求值。对于直接光，现有漫反射用 `(1-t)` 加权，BTDF 只消费 `t * (1-metallic) * baseColor` 及匹配介质 Fresnel 的剩余预算。对于间接光，把薄壁基底分成剩余漫反射与相同的透射份额，沿该基底已有 DFG 能量余量取值。使用 D12 的标量或分色预算约定，并将金属权重、视向预算、材质 tint 各放在其原有一处。AO 继续用于现有环境漫反射与反射，自发光与可见背景分别沿自身数据域走一次。零 texel 的受覆盖片元具备普通基底受光端点。
 
-在 `EvaluateDirect` 现有灯行、距离、角衰减和指数缩放之内，让正面 BRDF 与背面 BTDF 分别取得入射方向、余弦和实际阴影。视侧由几何法线定向，着色法线用于波瓣，掠射处须同时满足几何和波瓣可见性才贡献信号。用背面入射方向在定向着色法线处镜像得到薄壁 GGX 半向量，按项目的 D/Smith V 测度求 BTDF，使用有效 IOR 调节粗糙度。有限粗糙度下限、向量退化检查和 `abs(NoL)` 单次入射余弦使边界稳定。薄壁出入口同点，局部灯用原高低位相对位置和真实距离。常规影图查询以指向灯的实际方向确定几何法线偏置侧，反射和透射在各自加权前查询，阴影作用只落在对应直接项。Refractive Draw 自身作为受光表面，常规影图 caster 仍取已存在的非折射 OPAQUE/MASK 路由。 [逐灯参考](https://github.com/KhronosGroup/glTF-Sample-Renderer/blob/5650e2c8958801445ac0b38937a83984e3a6b278/source/Renderer/shaders/punctual.glsl#L82) · [项目光照](../../../../Docs/Architecture.md#lighting)
+在 `EvaluateDirect` 现有灯行、距离、角衰减和指数缩放之内，让正面 BRDF 与背面 BTDF 分别取得入射方向、余弦和实际阴影。视侧由几何法线定向，着色法线用于波瓣，掠射处须同时满足几何和波瓣可见性才贡献信号。用背面入射方向在定向着色法线处镜像得到薄壁 GGX 半向量，按项目的 D/Smith V 测度求 BTDF，使用有效 IOR 调节粗糙度。有限粗糙度下限、向量退化检查和 `abs(NoL)` 单次入射余弦使边界稳定。薄壁出入口同点，局部灯用原高低位相对位置和真实距离。常规影图查询以指向灯的实际方向确定几何法线偏置侧，反射和透射在各自加权前查询，阴影作用只落在对应直接项。Refractive Draw 自身作为受光表面，常规影图 caster 仍取已存在的非折射 OPAQUE/MASK 路由。 [逐灯参考](https://github.com/KhronosGroup/glTF-Sample-Renderer/blob/5650e2c8958801445ac0b38937a83984e3a6b278/source/Renderer/shaders/punctual.glsl#L82) · [项目光照](../../../../Docs/Architecture/Shading.md#lighting)
 
 IOR 缺省沿用 1.5，合法普通值沿用 D12 的 Fresnel。IOR=0 使用单独兼容分支，介质 Fresnel 先取 1 再结合标准 specular 参数，剩余透射预算为正时沿同一薄壁方向和最大 IOR 粗糙度调制求值。这样能同时保留兼容模式和显式改变镜面权重的结果。 [固定 IOR 规范](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_ior/README.md)
 
@@ -43,7 +43,7 @@ IOR 缺省沿用 1.5，合法普通值沿用 D12 的 Fresnel。IOR=0 使用单�
 
 在 `PlanDraws` 有效材质路由处建立独立的 Refractive Draw，准备、间接打包和绑定沿现有静态批次。颜色采用共享全灯角色，与 T01 一致使用同一冻结列表的完整顺序，也避免为折射引入另一套 Froxel 推导。普通单样本 Physical Lighting 允许该角色，按阴影及 DFG-only/IBL 的实际资源形状选择有限变体。CPU 在完整候选、实际设备 bindings/slots、背景及深度资源形状核对通过后交付。传输和采样计划在已开始原生命令之前就具备真实的准入信息。预览和诊断有各自的现有需求，记录透射角色在不适用的颜色模式下受限。
 
-`DeclareView` 在 `lastOpaquePass` 后继续沿 D13-T02 给出透明前背景。对存活折射颜色增加独立瞬态 D32，用现有 GraphManaged `CopyTexture` 从透明前 D32 的相同画布做同格式全尺寸复制，读写声明使用实际 depth aspect。Refractive 阶段加载工作色与该 D32。用 Reverse-Z `GreaterOrEqual` 测试和写深度，禁用混合，以确定的 Draw 次序决定同深覆盖。OPAQUE 覆盖和 MASK 通过的片元写同一角色的 HDR RGB、几何覆盖 1 和后段 D32。背景只绑定完整声明的独立 mip 链，D32 仅作附件。该次复制让仍在图内读取旧表面的 SurfaceAux/CoreGBuffer 与新深度确实同时可用，预算按图中实际活跃的纹理计量。 [版本与保留](../../../specs/render-graph-compilation/spec.md) · [图资源池](../../../../Docs/Architecture.md#graph-resources)
+`DeclareView` 在 `lastOpaquePass` 后继续沿 D13-T02 给出透明前背景。对存活折射颜色增加独立瞬态 D32，用现有 GraphManaged `CopyTexture` 从透明前 D32 的相同画布做同格式全尺寸复制，读写声明使用实际 depth aspect。Refractive 阶段加载工作色与该 D32。用 Reverse-Z `GreaterOrEqual` 测试和写深度，禁用混合，以确定的 Draw 次序决定同深覆盖。OPAQUE 覆盖和 MASK 通过的片元写同一角色的 HDR RGB、几何覆盖 1 和后段 D32。背景只绑定完整声明的独立 mip 链，D32 仅作附件。该次复制让仍在图内读取旧表面的 SurfaceAux/CoreGBuffer 与新深度确实同时可用，预算按图中实际活跃的纹理计量。 [版本与保留](../../../specs/render-graph-compilation/spec.md) · [图资源池](../../../../Docs/Architecture/Frame.md#graph-resources)
 
 后接普通 Alpha Blend，读折射后的 D32，保留目的覆盖与深度。无折射时直接用既有 D32。工作颜色的最终生产者依次为存活的 Blend、Refractive 或透明前 Pass，显示和 HDR 读回按该身份消费。保留显式 `RefractionBackgroundOutput` 供原有独立采样用途。已有折射批次时，单路附件预算计入整画布的新增 D32 和可见矩形实际 RGBA16F mip 链。表面预览在本路已选方案的实际附件上再计一张 SRGBA8，超限仅由预览显示原因。透明后深度用于本包具备几何覆盖的颜色后段遮挡，统一跨后处理的深度角色由 D13-T06 接入。
 

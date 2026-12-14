@@ -2,7 +2,7 @@
 
 ## Why
 
-[D18-T06 · 接通整帧图、UI 与窗口呈现](../../../../Docs/Developments/D18-Vulkan.md#d18-t06) 的前置 [T02 宿主](../../../specs/vulkan-window-presentation/spec.md)、[T03 资源与视图](../../../specs/vulkan-device-resources/spec.md)及 [T05 命令与退休](../../../specs/vulkan-command-execution/spec.md)已验收，但窗口目前只能独立清色，产品帧仍依赖 OpenGL 的末端复制。需要让同一个 Physara 编辑器把真实场景与 UI 绘制到本次取得的 Vulkan 图像，并在取消、重建和失效时正确收回每一份工作。
+[D18-T06 · 接通整帧图、UI 与窗口呈现](../../../../Docs/History/Initial.md#d18-t06) 的前置 [T02 宿主](../../../specs/vulkan-window-presentation/spec.md)、[T03 资源与视图](../../../specs/vulkan-device-resources/spec.md)及 [T05 命令与退休](../../../specs/vulkan-command-execution/spec.md)已验收，但窗口目前只能独立清色，产品帧仍依赖 OpenGL 的末端复制。需要让同一个 Physara 编辑器把真实场景与 UI 绘制到本次取得的 Vulkan 图像，并在取消、重建和失效时正确收回每一份工作。
 
 ## What Changes
 
@@ -28,5 +28,5 @@
 ## Impact
 
 - [Runtime](../../../../Runtime/Main.cpp) 与[产品帧](../../../../Runtime/Frame.cpp)继续编排产品。[Platform](../../../../Platform/DeviceHost.hpp) 负责窗口与呈现，[Vulkan RHI](../../../../RHI/Vulkan/Queue.cpp) 负责同队列命令与完成。[渲染图](../../../../Engine/Renderer/RenderGraph/GraphCompiler.hpp)与 [UI](../../../../Editor/ImGui/UiRenderer.cpp)只消费通用合同。保留现有 RHI 公共接口、离线构建和 GL 启动条件，更新[构建与运行说明](../../../../Docs/Build.md)。
-- 按[架构 7.8](../../../../Docs/Architecture.md#vulkan)、[整帧流程](../../../../Docs/Architecture.md#frame-flow)、[UI](../../../../Docs/Architecture.md#imgui-renderer)与[呈现](../../../../Docs/Architecture.md#present)验收。需在真实窗口运行完整编辑器，证明非空场景、UI 像素、提交及退出，保留 OpenGL 回归。无窗口能力的设备据实记录。
-- [T07](../../../../Docs/Developments/D18-Vulkan.md#d18-t07) 负责三路径、效果与功能的跨后端等价性，[T08](../../../../Docs/Developments/D18-Vulkan.md#d18-t08) 负责成本、安装和正式支持矩阵。本次沿用单队列设备基线，按产品实际用途启用已有能力，不增加第二套渲染器或测量程序。
+- 按[架构 7.8](../../../../Docs/Architecture/RHI.md#vulkan)、[整帧流程](../../../../Docs/Architecture/Runtime.md#frame-flow)、[UI](../../../../Docs/Architecture/Output.md#imgui-renderer)与[呈现](../../../../Docs/Architecture/Output.md#present)验收。需在真实窗口运行完整编辑器，证明非空场景、UI 像素、提交及退出，保留 OpenGL 回归。无窗口能力的设备据实记录。
+- [T07](../../../../Docs/History/Initial.md#d18-t07) 负责三路径、效果与功能的跨后端等价性，[T08](../../../../Docs/History/Initial.md#d18-t08) 负责成本、安装和正式支持矩阵。本次沿用单队列设备基线，按产品实际用途启用已有能力，不增加第二套渲染器或测量程序。

@@ -6,14 +6,14 @@
 
 ## Goals / Non-Goals
 
-本包把同一份 View 工作集从灯记录送到可读回的预曝光工作色。Forward 按完整集合调用统一的灯与表面响应，后续路径可替换候选选择和表面取得。D07-T04 负责环境、DFG 与 IBL，D07-T05 负责显示，D07-T06 负责灯光编辑，D09–D11 负责阴影及其他路径。 [范围](proposal.md) · [光照聚合](../../../../Docs/Architecture.md#lighting)
+本包把同一份 View 工作集从灯记录送到可读回的预曝光工作色。Forward 按完整集合调用统一的灯与表面响应，后续路径可替换候选选择和表面取得。D07-T04 负责环境、DFG 与 IBL，D07-T05 负责显示，D07-T06 负责灯光编辑，D09–D11 负责阴影及其他路径。 [范围](proposal.md) · [光照聚合](../../../../Docs/Architecture/Shading.md#lighting)
 
 ## Decisions
 
 ### 1. 在冻结的 View 工作集上编码一次
 
-- `Renderer/Lighting` 消费 `PreparedView.lights` 及其借用的 `SceneFrame`。沿用现有稳定视锥及影响球结果，灯心在外但影响范围相交的有限灯继续保留，无截断的局部灯始终作为候选。方向灯独立成段，后接完整局部灯段，各段保留输入索引顺序。场景增删、显隐、世界位置和发射轴变化沿既有 Scene 内容代传播。 [灯列表合同](../../../../Docs/Architecture.md#light-preparation) · [场景变更](../../../../Engine/Scene/SceneTransactions.cpp)
-- 从 Scene 世界刚体朝向读取方向灯及聚光的发射轴，对应灯节点局部 `-Z`。局部灯位置、距离和 range 的量纲为米。场景缩放可改变节点世界位置，强度、range 与锥角仍保留源单位和值。编码保留线性 RGB 和 lux 或 candela，曝光交给当帧着色。 [物理输入](../../../../Docs/Architecture.md#physical-inputs) · [KHR_lights_punctual](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_lights_punctual)
+- `Renderer/Lighting` 消费 `PreparedView.lights` 及其借用的 `SceneFrame`。沿用现有稳定视锥及影响球结果，灯心在外但影响范围相交的有限灯继续保留，无截断的局部灯始终作为候选。方向灯独立成段，后接完整局部灯段，各段保留输入索引顺序。场景增删、显隐、世界位置和发射轴变化沿既有 Scene 内容代传播。 [灯列表合同](../../../../Docs/Architecture/Frame.md#light-preparation) · [场景变更](../../../../Engine/Scene/SceneTransactions.cpp)
+- 从 Scene 世界刚体朝向读取方向灯及聚光的发射轴，对应灯节点局部 `-Z`。局部灯位置、距离和 range 的量纲为米。场景缩放可改变节点世界位置，强度、range 与锥角仍保留源单位和值。编码保留线性 RGB 和 lux 或 candela，曝光交给当帧着色。 [物理输入](../../../../Docs/Architecture/Scene.md#physical-inputs) · [KHR_lights_punctual](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_lights_punctual)
 - 在进入 GPU 接口时检查实际使用的 FP32 字段。写入的正强度和显式 range 须为有限正规数，避免设备清零改变光度或截断语义。强度允许零，range 的零编码专用于缺省。聚光在 double 中用 `q = (2 sin(θ/2))²` 编码内外锥端点。设外锥弦长为 `cOut`、FP32 epsilon 为 `ε`，用 `d = 8ε` 估计方向编码与求值的弦长误差。窄化后的端点间距须至少为 `128 × ((2cOut + d)d + ε cOut²)`，为归一化过渡保留约 7 位分辨率。超出编码能力时拒绝灯表并指出灯实体或字段，Scene 保留已接受的创作数据。 [逐灯接口](specs/punctual-lighting/spec.md) · [灯行编码](../../../../Engine/Renderer/Lighting/PunctualLights.cpp)
 
 ### 2. 使用现有生成接口和图内上传
@@ -26,7 +26,7 @@
 
 ### 3. 共用表面求值与直接光公式
 
-约定 `D` 为灯面向场景的单位发射方向，`L` 为片元朝灯的单位方向，`r` 为距离。`V` 在透视时由世界位置朝眼点求得，正交时取相机固定反视线方向。`wRange` 在显式 range 内为 `max(1 − (r/R)^4, 0)`，到边界归零，缺省 range 时为 1。聚光计算 `q = dot(D + L, D + L)`，与 `2 × (1 − dot(D, −L))` 等价。先取两方向的差可保留近轴信号。把 `(qOut − q)/(qOut − qIn)` 限幅到 0–1 后平方，得到相同的余弦过渡。 [项目距离窗](../../../../Docs/Architecture.md#physical-inputs) · [Filament 直接光](../../../../Docs/Reference/Filament/Lighting.md#f11) · [Khronos 角衰减参考](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_lights_punctual#inner-and-outer-cone-angles)
+约定 `D` 为灯面向场景的单位发射方向，`L` 为片元朝灯的单位方向，`r` 为距离。`V` 在透视时由世界位置朝眼点求得，正交时取相机固定反视线方向。`wRange` 在显式 range 内为 `max(1 − (r/R)^4, 0)`，到边界归零，缺省 range 时为 1。聚光计算 `q = dot(D + L, D + L)`，与 `2 × (1 − dot(D, −L))` 等价。先取两方向的差可保留近轴信号。把 `(qOut − q)/(qOut − qIn)` 限幅到 0–1 后平方，得到相同的余弦过渡。 [项目距离窗](../../../../Docs/Architecture/Scene.md#physical-inputs) · [Filament 直接光](../../../../Docs/Reference/Filament/Lighting.md#f11) · [Khronos 角衰减参考](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_lights_punctual#inner-and-outer-cone-angles)
 
 | 灯类型 | L 与入射量 |
 |---|---|
@@ -34,7 +34,7 @@
 | Point | `L = (lightPosition − worldPosition) / r`，入射量为 `I × wRange / r²` |
 | Spot | 同局部灯方向，入射量为 `I × wRange × wSpot / r²` |
 
-- `EvaluateDirect` 回用共享 `EvaluateCoreBrdf` 的漫反射、GGX、完整 Smith 与 Schlick，乘一次正半球入射余弦、线性灯色、该灯入射量和 View 预曝光。局部光与片元重合时方向无定义，跳过该灯，正的可用距离保持反平方。有限遮罩或角衰减为零时直接交付零。`EvaluateLighting` 累加所有匹配的方向及局部贡献。当前直接光使用核心单次散射，真实 DFG 补偿在 D07-T04 消费。D09 的阴影可见度接到逐灯响应，当前有效可见度为 1。 [核心 BRDF](../../../../Shaders/BRDF/CoreBrdf.glsl) · [不透明入口](../../../../Docs/Architecture.md#opaque-shading)
+- `EvaluateDirect` 回用共享 `EvaluateCoreBrdf` 的漫反射、GGX、完整 Smith 与 Schlick，乘一次正半球入射余弦、线性灯色、该灯入射量和 View 预曝光。局部光与片元重合时方向无定义，跳过该灯，正的可用距离保持反平方。有限遮罩或角衰减为零时直接交付零。`EvaluateLighting` 累加所有匹配的方向及局部贡献。当前直接光使用核心单次散射，真实 DFG 补偿在 D07-T04 消费。D09 的阴影可见度接到逐灯响应，当前有效可见度为 1。 [核心 BRDF](../../../../Shaders/BRDF/CoreBrdf.glsl) · [不透明入口](../../../../Docs/Architecture/Shading.md#opaque-shading)
 - 受光片元只取样一次有效基色，纹理梯度及几何粗糙度导数在覆盖分歧前可用。与 Depth 共享 MASK 判定，保留切线、镜像及双面合同。覆盖后构建一次 `PixelParams` 供所有灯复用。AO 属于后续间接光输入，直接光与自发光不受其衰减。灯贡献和线性自发光各乘一次同轮 `preExposure`，零灯受光表面的工作色为自身预曝光发射，非发光表面为零。保留 RGBA16F 可表示的超白值，有限性及格式上限在工作色写出边界处理。 [静态表面合同](../../../specs/static-surface-evaluation/spec.md) · [正式 Forward 行为](specs/static-forward-rendering/spec.md)
 
 ### 4. 从现有 View Settings 到正常接受帧

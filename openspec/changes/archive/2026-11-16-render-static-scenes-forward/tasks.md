@@ -69,7 +69,7 @@
 
 修正了两处由原生测试暴露的边界。新建材质纹理按首次真实 `Common` 状态导入并沿同一边界交还，已上传事实仍单独确认。GL typed clear 显式绑定同一辅助 FBO 以覆盖深度绘制后的整个颜色附件，合并路径和前置深度路径的留边均回归通过。 [图声明](../../../../Engine/Renderer/Paths/Forward.cpp) · [原生清除](../../../../RHI/OpenGL/CommandListTransfer.cpp)
 
-本地重放入口为 `python build/d06-t05/a-local/VerifyLocal.py Debug` 或 `Release`。最后一轮在核对完整正式源码清单匹配后复用相同构建产物，重新编译并运行两个配置的探针与产品短运行。构建、生成包、实际 probe/exe、fixture、命令和日志摘要保存在同目录 `debug/evidence.json`、`release/evidence.json`。`handoff.json` 记录 1578 个正式构建输入的清单入口，以及 30 个修改、22 个新增的待审正式文件和 `tracked-a.diff`。其 SHA-256 为 `7399f4dfcf16740d5decbcfec91692a47b1440af9ad895b5429324fbfa3d9311`。 [正式包入口](../../../../Docs/Build.md#shader-构建) · [当前问题单](../../../../Docs/CodeReview.md)
+本地重放入口为 `python build/d06-t05/a-local/VerifyLocal.py Debug` 或 `Release`。最后一轮在核对完整正式源码清单匹配后复用相同构建产物，重新编译并运行两个配置的探针与产品短运行。构建、生成包、实际 probe/exe、fixture、命令和日志摘要保存在同目录 `debug/evidence.json`、`release/evidence.json`。`handoff.json` 记录 1578 个正式构建输入的清单入口，以及 30 个修改、22 个新增的待审正式文件和 `tracked-a.diff`。其 SHA-256 为 `7399f4dfcf16740d5decbcfec91692a47b1440af9ad895b5429324fbfa3d9311`。 [正式包入口](../../../../Docs/Build.md#shader-build) · [当前问题单](../../../../Docs/CodeReview.md)
 
 证据范围限于上述 OpenGL 环境。执行失败前缀由 build 内探针追加单个失败 Pass 验证，安全 UI 通过独立的正式 UI 合成与宿主呈现入口验证。版本换代覆盖旧提交尚未消费完成证明的区间，未强制构造三槽持续饱和。模式切换通过 View 的会话请求入口验证。上述结果为 A 本地证据，B 验收后另记录最终核对。
 
@@ -151,6 +151,6 @@ B 已在问题单及本任务表完成签收与 6.1、6.3 登记。A 的最终 v
 
 ### 归档
 
-2026-11-16，OpenSpec 1.13.2 将 `render-static-scenes-forward` 按 `spec-driven` 移入 `2026-11-16-render-static-scenes-forward`。六份规范增量和 `.openspec.yaml` 保持原始字节，提案、设计和任务中的相对链接随目录调整。开发计划登记 D06-T05 已验收归档，当前工作包推进到 D06-T06。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+2026-11-16，OpenSpec 1.13.2 将 `render-static-scenes-forward` 按 `spec-driven` 移入 `2026-11-16-render-static-scenes-forward`。六份规范增量和 `.openspec.yaml` 保持原始字节，提案、设计和任务中的相对链接随目录调整。开发计划登记 D06-T05 已验收归档，当前工作包推进到 D06-T06。 [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 归档后 OpenSpec 活动 change 为 0，31 份主规范均通过严格校验。已核对开发计划和归档的相对链接、签收源码及既有归档。问题单按模板逐字节恢复，归档任务完成 19/19。

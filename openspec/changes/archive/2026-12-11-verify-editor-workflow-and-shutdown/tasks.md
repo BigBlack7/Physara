@@ -5,7 +5,7 @@
 - [x] 1.1 冻结 `build/d16-t07/` 的 ForwardReference 副本、项目根、隔离的本机数据、事件序列和预先选定的判据。登记来源许可、资产、产品、匹配的链接库和 Shader 包身份，以及设备、驱动、尺寸和有效 View 配置。以实际产品能打开副本、接受正常受光色及回放能区分旧帧为起测条件。先核对 D05、D06、D15 与 D16 已有入口及证据，缺少匹配回放时补当前独立风险所需的最小用例。 [冻结与回放](design.md#editor-replay)
 - [x] 1.2 执行正常工作区的打开、导航、材质及灯编辑、Gizmo 平移、撤销与重做、三路径切换和 Bloom、拾取、ViewOutput 截图、另存和关闭场景后重开。按输入及接受票据核对分步像素、所选实体、截图解码结果、磁盘字段及重开后重新生效的请求。判据须能排除占位、旧帧、同源覆盖串用和误把成功保存当成成功重开。记录已覆盖的帧及可重放序列。 [组合规格](specs/scene-document-persistence/spec.md) · [回放顺序](design.md#editor-replay)
 - [x] 1.3 在副本上走一次兼容重导入及采用，以真实候选、在途时继续输入、采用前后的模型版本及画面核对发布。布置一笔未消费拾取与一笔尚未取得文件提交资格的旧主 View 截图，随代表性重开观察迟到结果无选择或文件发布资格，原 GPU 资源按真实退休。以能区分有效与失效的回执为止，图像源格式及其余字段沿用已覆盖的 T01、T04、T05 证据。 [资产与迟到结果](design.md#editor-replay)
-- [x] 1.4 用当前会话的已接受画面和票据定位 Frame Statistics、Log、Render Graph 或 Resources 的状态及预算。将已签收的 T06 隐藏/显示成本证据与受影响输入核对。可复用时登记原设备、工作量和局限，相关行为变化或证据不匹配时只补这一组同画质配对，比较实际 CPU、GPU 和刷新/缺样计数。 [T06 签收测量](../2026-12-10-complete-editor-diagnostics-and-debug-panels/tasks.md#签收版本配对测量)
+- [x] 1.4 用当前会话的已接受画面和票据定位 Frame Statistics、Log、Render Graph 或 Resources 的状态及预算。将已签收的 T06 隐藏/显示成本证据与受影响输入核对。可复用时登记原设备、工作量和局限，相关行为变化或证据不匹配时只补这一组同画质配对，比较实际 CPU、GPU 和刷新/缺样计数。 [T06 签收测量](../2026-12-10-complete-editor-diagnostics-and-debug-panels/tasks.md#signed-comparison)
 
 ## 2. 处理原生关闭与未保存确认
 
@@ -24,7 +24,7 @@
 ## 4. A 集成与交审
 
 - [x] 4.1 构建并启动受影响的正式 Debug、Release 产品，使用与本轮输入匹配的 Shader 包。汇总实际编辑回放和原生退出验收的命令、环境、已复用和未覆盖项，严格验证 OpenSpec 及链接。若本地执行发现合同缺口，在对应 owner 完成修正并复验独立回归，登记实际代码范围与证据。 [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [构建说明](../../../../Docs/Build.md)
-- [x] 4.2 A 在当前问题单登记基准 commit、实际暂存/未暂存及新增文件、产品和回放输入身份、实际结果和限制。按跨模块高风险点提出 B 的 X/Y/Z 建议与具体理由，重点说明文档修订、票据与实际完成和关闭顺序。交付 B 独立核对的入口，审查与复核状态由后续责任会话记录。 [当前问题单](review-signed.md) · [分级与调度](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.2 A 在当前问题单登记基准 commit、实际暂存/未暂存及新增文件、产品和回放输入身份、实际结果和限制。按跨模块高风险点提出 B 的 X/Y/Z 建议与具体理由，重点说明文档修订、票据与实际完成和关闭顺序。交付 B 独立核对的入口，审查与复核状态由后续责任会话记录。 [当前问题单](review-signed.md) · [分级与调度](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. 独立审查、整改与复核
 
@@ -34,8 +34,8 @@
 
 ## 6. A 最终验证、同步及 D16 阶段收尾
 
-- [x] 6.1 B 签收后，A 核对源码差异、生成与链接输入、场景和回放证据均与签收版本一致，完成实际 OpenSpec verify。复验受影响的原生编辑、关闭和恢复边界，登记匹配复用或实跑证据。按 D16 出口核对保存重开、异步失效、面板隐藏成本和统计预算，记录限制及最终结论。 [D16 出口](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t07)
-- [x] 6.2 按核实的规格增量同步三份主规格，严格验证后归档。保留 B 建议档位、实际配置、签收问题单及验证证据，核对归档链接后从模板重置活动问题单。更新 D16-T07 和阶段出口状态，给出 D17 入口的 A 开发档位建议。 [阶段接续](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#dev-d17) · [开发档位](../../../../Docs/Developments/AgentModels.md#development-tier)
+- [x] 6.1 B 签收后，A 核对源码差异、生成与链接输入、场景和回放证据均与签收版本一致，完成实际 OpenSpec verify。复验受影响的原生编辑、关闭和恢复边界，登记匹配复用或实跑证据。按 D16 出口核对保存重开、异步失效、面板隐藏成本和统计预算，记录限制及最终结论。 [D16 出口](../../../../Docs/History/Initial.md#d16-t07)
+- [x] 6.2 按核实的规格增量同步三份主规格，严格验证后归档。保留 B 建议档位、实际配置、签收问题单及验证证据，核对归档链接后从模板重置活动问题单。更新 D16-T07 和阶段出口状态，给出 D17 入口的 A 开发档位建议。 [阶段接续](../../../../Docs/History/Initial.md#dev-d17) · [开发档位](../../../../Docs/Iteration/AgentModels.md#development-tier)
 
 <a id="a-local-verification"></a>
 ## A 本地验证
@@ -61,7 +61,7 @@ A 已运行 `openspec validate verify-editor-workflow-and-shutdown --type change
 <a id="a-correction-1"></a>
 ## A 首轮整改与复验
 
-在 `v2.0@9771a9d474bc` 的未暂存工作树保留 B 注释并完成 CR-001 至 CR-005 的 A 整改。当前复核对象包括 Editor、Runtime、Platform 和 OpenGL。在生成的 Visual Studio 目标中重建 PhysaraRHIOpenGL、PhysaraPlatform、PhysaraEditor 与 Physara，Debug、Release 均成功。两配置正式程序使用匹配的 381 个 Shader 包，以 `--hidden --poll-limit=12 --screen-timing` 退出 0。 [问题及逐项证据](review-signed.md#问题与整改) · [整改版本](../../../../build/d16-t07/a-correction-1/handoff.json) · [正式启动结果](../../../../build/d16-t07/a-correction-1/results-Products.txt)
+在 `v2.0@9771a9d474bc` 的未暂存工作树保留 B 注释并完成 CR-001 至 CR-005 的 A 整改。当前复核对象包括 Editor、Runtime、Platform 和 OpenGL。在生成的 Visual Studio 目标中重建 PhysaraRHIOpenGL、PhysaraPlatform、PhysaraEditor 与 Physara，Debug、Release 均成功。两配置正式程序使用匹配的 381 个 Shader 包，以 `--hidden --poll-limit=12 --screen-timing` 退出 0。 [问题及逐项证据](review-signed.md#review-findings) · [整改版本](../../../../build/d16-t07/a-correction-1/handoff.json) · [正式启动结果](../../../../build/d16-t07/a-correction-1/results-Products.txt)
 
 | CR | 本轮复验 |
 | --- | --- |
@@ -85,14 +85,14 @@ B 第一次复核通过 CR-001 至 CR-005。本轮修正 CR-006。退出等待�
 <a id="b-review"></a>
 ## B 独立复核与签收
 
-2026-12-11，B 签收 `v2.0@9771a9d474bc` 上[第二轮整改清单](../../../../build/d16-t07/a-correction-2/handoff.json)登记的实现。首轮复核关闭 CR-001 至 CR-005，第二轮关闭 CR-006。16 个第一方文件的实现与注释均通过。A 建议 X，实际档位、模型和推理级别待维护者确认。 [问题单及逐项证据](review-signed.md#本轮验收与留存)
+2026-12-11，B 签收 `v2.0@9771a9d474bc` 上[第二轮整改清单](../../../../build/d16-t07/a-correction-2/handoff.json)登记的实现。首轮复核关闭 CR-001 至 CR-005，第二轮关闭 CR-006。16 个第一方文件的实现与注释均通过。A 建议 X，实际档位、模型和推理级别待维护者确认。 [问题单及逐项证据](review-signed.md#review-acceptance)
 
 B 使用匹配的 Release 库重编上轮检查程序。正常关闭、运行中轮询失败和退出等待首次失败三组均只删除源纹理一次。两组故障均在成功收拢后删除，退出等待故障保留原始原因。票据没有虚假完成、清理再次失败及 WGL 不可用的检查复用 A 第二轮证据。环境和故障控制范围同上，未测自然 GPU reset。 [B 独立回放](../../../../build/d16-t07/b-recheck-2/DrainProbe.log) · [A 第二轮复验](#a-correction-2)
 
 <a id="a-final-verify"></a>
 ## A 最终验证
 
-2026-12-11，基准为 `v2.0@9771a9d474bc3e57f2e90fb860af14777a6ca58d`，暂存区为空。核对 B 签收的 27 个候选文件，第二轮整改清单之后的变化仅为 B 的问题单与 tasks 签收记录。两配置的正式程序及各 381 个 Shader 包、24 个库、8 个 Runtime 对象和 4 项参考资产均与签收输入匹配。B 已关闭 CR-001 至 CR-006，签收代码正确性及注释可读性。A 建议 B 采用 X（GPT-6.2 Astra，`xhigh`），B 的实际档位、模型及推理级别仍待维护者确认。 [签收输入核验](../../../../build/d16-t07/final-verify/signed-intake.json) · [B 签收留存](review-signed.md#本轮验收与留存)
+2026-12-11，基准为 `v2.0@9771a9d474bc3e57f2e90fb860af14777a6ca58d`，暂存区为空。核对 B 签收的 27 个候选文件，第二轮整改清单之后的变化仅为 B 的问题单与 tasks 签收记录。两配置的正式程序及各 381 个 Shader 包、24 个库、8 个 Runtime 对象和 4 项参考资产均与签收输入匹配。B 已关闭 CR-001 至 CR-006，签收代码正确性及注释可读性。A 建议 B 采用 X（GPT-6.2 Astra，`xhigh`），B 的实际档位、模型及推理级别仍待维护者确认。 [签收输入核验](../../../../build/d16-t07/final-verify/signed-intake.json) · [B 签收留存](review-signed.md#review-acceptance)
 
 独立目录中复跑签收哈希对应的 Debug、Release 正式启动和 Release 退出回放。编辑、重导入及诊断回放使用签收的库与 Runtime 对象重新链接。17 项最终回放通过。编辑回放首轮在 20 秒内未取得受光接受结果，状态为 `ShaderPending`。相同可执行文件与输入在独立本机数据目录重跑后取得当前画面并完成后续操作。 [复跑清单](../../../../build/d16-t07/final-verify/results.txt) · [首次等待超时](../../../../build/d16-t07/final-verify/workflow-first-timeout.log) · [最终证据哈希](../../../../build/d16-t07/final-verify/a-final-evidence.json)
 
@@ -113,7 +113,7 @@ B 使用匹配的 Release 库重编上轮检查程序。正常关闭、运行中
 | 整图 GPU 时间 | 1.705 / 1.718 | 1.925 / 1.946 |
 | 窗口交换 | 0.048 / 0.067 | 0.048 / 0.057 |
 
-D16 出口的编辑保存重开、异步资格失效、面板隐藏成本与统计预算均有对应证据。最终复跑范围为 Windows x64、Intel RaptorLake-S Mobile、OpenGL 4.6 驱动 32.0.101.6129。等待、时间戳及清理故障为定点控制，WGL 无法重新绑定为实际原生结果。其它设备、自然 GPU reset、长时压力与可重建运行包属于后续对应验收范围。 [D16 出口](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t07)
+D16 出口的编辑保存重开、异步资格失效、面板隐藏成本与统计预算均有对应证据。最终复跑范围为 Windows x64、Intel RaptorLake-S Mobile、OpenGL 4.6 驱动 32.0.101.6129。等待、时间戳及清理故障为定点控制，WGL 无法重新绑定为实际原生结果。其它设备、自然 GPU reset、长时压力与可重建运行包属于后续对应验收范围。 [D16 出口](../../../../Docs/History/Initial.md#d16-t07)
 
 <a id="archive-closeout"></a>
 ## 规格同步与归档
@@ -122,4 +122,4 @@ D16 出口的编辑保存重开、异步资格失效、面板隐藏成本与统�
 
 B 签收问题单原件 SHA-256 为 `9d914b22d7e7fe2553512e7d28347bf5be13a6a283184b17180d4052230b7d9b`。归档阅读副本仅调整相对链接。OpenSpec 移动归档时为 18/19，剩余任务为本次归档及归档后的核对。移动前后 7 份文件摘要一致。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t07/final-verify/review-signed-original.md) · [归档回执](../../../../build/d16-t07/final-verify/openspec-archive.json) · [移动核对](../../../../build/d16-t07/final-verify/archive-move-check.json)
 
-归档及开发计划链接核对通过后，活动问题单按空模板逐字节复原。归档任务为 19/19，OpenSpec 活动列表为空，归档后严格校验 52/52 通过。D16 出口已通过，D17-T01 待提案，下一阶段 A 建议档位为 M。 [归档链接核对](../../../../build/d16-t07/final-verify/archive-links-before-reset.json) · [问题单复原](../../../../build/d16-t07/final-verify/ledger-reset.json) · [归档后校验](../../../../build/d16-t07/final-verify/post-archive-validate.json) · [D17 入口](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-development-tier)
+归档及开发计划链接核对通过后，活动问题单按空模板逐字节复原。归档任务为 19/19，OpenSpec 活动列表为空，归档后严格校验 52/52 通过。D16 出口已通过，D17-T01 待提案，下一阶段 A 建议档位为 M。 [归档链接核对](../../../../build/d16-t07/final-verify/archive-links-before-reset.json) · [问题单复原](../../../../build/d16-t07/final-verify/ledger-reset.json) · [归档后校验](../../../../build/d16-t07/final-verify/post-archive-validate.json) · [D17 入口](../../../../Docs/History/Initial.md#d17-development-tier)

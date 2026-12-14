@@ -7,7 +7,7 @@
 ## Goals / Non-Goals
 
 - 在现有 `Volume` 颜色角色内共享一套波段光学。实例复用和 View 质量可以独立变更，颜色交付仍按实际图、内容、Shader 和接受票据关联。
-- 质量范围是单 IOR 与有限 RGB 三波段的单界面近似。三路共同使用基底中心 IOR 的反射与配套能量预算。离线光谱积分、多层介质相交、焦散和光谱阴影属于更高质量的传输问题。D13-T06 负责统一透明链的阶段验收。 [材质架构](../../../../Docs/Architecture.md#materials) · [D13-T06](../../../../Docs/Developments/D12-D13-Materials.md#d13-t06)
+- 质量范围是单 IOR 与有限 RGB 三波段的单界面近似。三路共同使用基底中心 IOR 的反射与配套能量预算。离线光谱积分、多层介质相交、焦散和光谱阴影属于更高质量的传输问题。D13-T06 负责统一透明链的阶段验收。 [材质架构](../../../../Docs/Architecture/Shading.md#materials) · [D13-T06](../../../../Docs/History/Initial.md#d13-t06)
 
 ## Decisions
 
@@ -27,14 +27,14 @@ glTF 的 C11 元数据保留非零尾数在解析时下溢到 `double` 零的标
 
 Draw 完成配方、有效几何及体积变换准入后才能确认色散计划。合格 Draw 具有可能非零的介质透射和厚度、正色散及可区分的有效波段。正常 View 的接受记录根据实际参绘 Draw 发布 `RGB`、`Single IOR` 或无适用色散 Draw。每 Draw 回执关联实体代、源模型版本与 Primitive。片元仍按厚度 G、透射 R 和有效金属度判定是否展开波段，所以 Draw 回执表明这次提交使用的配方。既有剪切与路径范围限制沿薄壁退路说明。若匹配 Shader、布局、背景或图尚未就绪，继续报告该次准备状态和上次真实回执。 [现有 View 准备](../../../../Engine/Renderer/Prepare/ViewPreparation.cpp) · [View 接受规格](specs/view-preparation/spec.md)
 
-材质变化沿 Scene 静态内容身份，View 质量的实际变化进入同 View 的颜色生产兼容性比较。将当前请求版本用于候选匹配，并用接受的实际档位判断历史兼容性。提交失败和占位图保持原历史身份。跨 View 复用只限身份匹配的静态输入。 [既有 View 发布](../../../../Engine/Renderer/View.cpp) · [时域合同](../../../../Docs/Architecture.md#temporal-contract)
+材质变化沿 Scene 静态内容身份，View 质量的实际变化进入同 View 的颜色生产兼容性比较。将当前请求版本用于候选匹配，并用接受的实际档位判断历史兼容性。提交失败和占位图保持原历史身份。跨 View 复用只限身份匹配的静态输入。 [既有 View 发布](../../../../Engine/Renderer/View.cpp) · [时域合同](../../../../Docs/Architecture/Output.md#temporal-contract)
 
 准备入口随文档代冻结质量，布局或相机未准备好时也保留本轮请求。两个面板经 View 匹配当前接受画面，使用视口交付状态、实体相机代及实体身份，显式相机跳转沿 View 跳转代识别。缺布局、缺帧槽或颜色待确认时以原票据展示历史，正常提交确认新画面。替代路径成功提交时，其颜色和档位成为当前结果，路径请求的准备原因仍由路径状态交付。
 
 <a id="abi-and-bands"></a>
 ### 3. 复用体积接口及产品角色
 
-由有效材质的中心 IOR `n` 和源参数 `s` 在 CPU 编码时以 FP64 计算 `h = (n - 1) * 0.025 * s`。波段取 `(max(1, n - h), n, n + h)`。常规范围用该结果，蓝端超过 FP32 最大有限值时仅将派生 IOR 饱和到该上界，保留原始场景值。该计算在缩窄前避免 FP32 中间积溢出。中心 IOR=0 或 1、s=0 以及窄化后三频相同的情况沿中心 IOR 路径。IOR=0 使用既有兼容分支。 [Khronos RGB 示例](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_dispersion#implementation) · [Physara 近似](../../../../Docs/Architecture.md#materials)
+由有效材质的中心 IOR `n` 和源参数 `s` 在 CPU 编码时以 FP64 计算 `h = (n - 1) * 0.025 * s`。波段取 `(max(1, n - h), n, n + h)`。常规范围用该结果，蓝端超过 FP32 最大有限值时仅将派生 IOR 饱和到该上界，保留原始场景值。该计算在缩窄前避免 FP32 中间积溢出。中心 IOR=0 或 1、s=0 以及窄化后三频相同的情况沿中心 IOR 路径。IOR=0 使用既有兼容分支。 [Khronos RGB 示例](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_dispersion#implementation) · [Physara 近似](../../../../Docs/Architecture/Shading.md#materials)
 
 在 `StaticForward.json` 的 `ForwardMaterial` 中以两个派生 IOR 填充厚度之后、`volumeAbsorption` 前的 8 B 对齐间隔，`ForwardView` 在 `refractionMaxMip` 后使用现有尾部对齐区的一字。目标是维持 752 B 材质步幅及各既有字段偏移，以生成结果与反射为准。对齐空间里的语义变化依然更新 ABI 身份，材质行比较及 View 常量上传比较均使用新增字段，以免槽复用带回先前值。 [接口源](../../../../Engine/Shader/Interface/StaticForward.json) · [静态编码和常量](../../../../Engine/Renderer/Draw/StaticDraw.cpp)
 
@@ -60,7 +60,7 @@ Draw 完成配方、有效几何及体积变换准入后才能确认色散计划
 
 标准参考场景由项目自行构造闭合 glTF 体积、非对称 HDR 图案、有限局部灯与可关闭环境。以 Khronos RGB 示例作为模型参考，生成确定的通道预期。`ior=1.5`、`dispersion=20` 时 R/G/B 的 IOR 为 `1.25/1.5/1.75`。例中入射为 `(0.6,0,-0.8)`，法线 `(0,0,1)`，mesh 厚度 1，世界列长 `(2,1,0.5)`，独立计算的出口偏移 x 约为 `0.960000/0.800000/0.685714` m，路径长约为 `1.055462/0.921954/0.831154` m。有限距离 `D=1 m`、三通道衰减色均为 0.25 时，相对无限距离的线性透射比约为 `0.231499/0.278566/0.315933`。同视角的单 IOR 对照各通道使用中心光程。再以 `dispersion=80` 检查红端限制与蓝端分离。参考图的定性观察可对照 Khronos 的同类材质测试。 [DispersionTest](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/DispersionTest)
 
-对强边缘固定取样点，用独立投影、遮挡和辐亮度预期比较显示前 HDR。RGB 各通道按参考容差验收，单 IOR 贴合中心射线，并在这组刻意区分中心与外侧波段的样点报告相对 RGB 参考的误差。三路比较固定请求、相机与同一帧输入，按合适的 HDR 容差比较，几何覆盖和深度身份另行核对。 [三路质量基线](../../../../Docs/Performance/ThreePathReference.md#quality)
+对强边缘固定取样点，用独立投影、遮挡和辐亮度预期比较显示前 HDR。RGB 各通道按参考容差验收，单 IOR 贴合中心射线，并在这组刻意区分中心与外侧波段的样点报告相对 RGB 参考的误差。三路比较固定请求、相机与同一帧输入，按合适的 HDR 容差比较，几何覆盖和深度身份另行核对。 [三路质量基线](../../../../Docs/Performance/PathComparisons.md#quality)
 
 | 活动片元的逻辑工作 | Single IOR | RGB |
 | --- | ---: | ---: |

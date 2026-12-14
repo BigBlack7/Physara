@@ -2,31 +2,31 @@
 
 ## 1. 共享透明合成与图访问
 
-- [x] 1.1 在三路不透明之后接通共享 `CompositeOutput`，将实际末版 HDR 与代表性 Reverse-Z D32 配对。沿用薄壁、体积及色散的后段 D32 和 BLEND 只读遮挡。构建直接受影响目标后，用既有原生夹具核对折射覆盖、孔内和未覆盖点的前后 D32。移除该夹具的折射消费者后，验证合成直接复用不透明 D32，仅表面请求的合成对为空。深度角色、无折射复用及真实消费者通过后停止。 [合成规格](specs/static-forward-rendering/spec.md) · [深度设计](design.md#在共享后段形成合成对)
-- [x] 1.2 沿现有 Pass 声明固定背景 copy/mip、后段深度初始化、Refractive 与排序 BLEND 的依赖。以一个偏移矩形上实际消费 mip 的混合帧核对编译计划的版本、用途和范围。原生读取背景 mip 0、一个过滤级和最终 HDR，并确认背景采样与颜色附件、透明前深度采样与后段 D32 各用不同存储。确认图由活跃消费者驱动，保留显式背景请求及统计的不透明阶段边界。版本、存储和样点证据齐全后停止。 [图访问设计](design.md#按访问角色维持图依赖) · [图合同](../../../../Docs/Architecture.md#graph)
+- [x] 1.1 在三路不透明之后接通共享 `CompositeOutput`，将实际末版 HDR 与代表性 Reverse-Z D32 配对。沿用薄壁、体积及色散的后段 D32 和 BLEND 只读遮挡。构建直接受影响目标后，用既有原生夹具核对折射覆盖、孔内和未覆盖点的前后 D32。移除该夹具的折射消费者后，验证合成直接复用不透明 D32，仅表面请求的合成对为空。深度角色、无折射复用及真实消费者通过后停止。 [合成规格](specs/static-forward-rendering/spec.md) · [深度设计](design.md#composite-pair)
+- [x] 1.2 沿现有 Pass 声明固定背景 copy/mip、后段深度初始化、Refractive 与排序 BLEND 的依赖。以一个偏移矩形上实际消费 mip 的混合帧核对编译计划的版本、用途和范围。原生读取背景 mip 0、一个过滤级和最终 HDR，并确认背景采样与颜色附件、透明前深度采样与后段 D32 各用不同存储。确认图由活跃消费者驱动，保留显式背景请求及统计的不透明阶段边界。版本、存储和样点证据齐全后停止。 [图访问设计](design.md#graph-access) · [图合同](../../../../Docs/Architecture/Frame.md#graph)
 
 ## 2. 显示消费、接受与资源换代
 
 - [x] 2.1 让显示读取合成 HDR，按实际读回用途配对代表性深度，表面预览继续用匹配的透明前表面。复用上述夹具的偏移布局，分别查看显示输入、合成 HDR/D32 和原 Surface Preview。以不同渲染、显示尺寸及一次 FXAA 对照验证取样映射和配对。核对现有诊断语义和不透明附件统计，更新构建说明中的读回入口。实际生产身份与像素对齐后停止。 [显示规格](specs/display-post-processing/spec.md) · [构建说明](../../../../Docs/Build.md)
-- [x] 2.2 只在本 View 的匹配正常图确认合成生产身份，复用现有 View 与 Runtime 的候选、出口和退路。让主 View 与离屏 View 使用可辨别的不同布局或折射需求，沿一个实际图准入失败或裁剪路径验证旧可读票据、另一 View 正常交付及恢复。同一次回放核对失去消费者的深度副本、背景、上传和正常图可读出口，以及对在途或显式保留旧资源的读取。记录实际提交与完成。一条定向回放覆盖失败及恢复后停止。 [View 规格](specs/view-preparation/spec.md) · [接受设计](design.md#复用现有显示和接受入口)
-- [x] 2.3 复用已有 SourceReload 入口，针对实际合成使用的一个着色角色验证资源换代。以接受的旧代基线、一次不可用候选和合法恢复检查冻结绑定、实际代、显示与合成配对和在途结果。若旧计划仍正常绘制，按新票据及原实际代核对。若本轮只有旧色退路，按原票据核对。将恢复后的匹配结果用于三路比较。核对接受的连续位姿或曝光变化，以及静态内容或适用生产变化的兼容性结算。相同角色的完整冷包或 ABI 拒绝沿用匹配证据。 [T05 重载入口](../2026-11-30-add-dispersion-profile/tasks.md#final-verification) · [时域合同](../../../../Docs/Architecture.md#temporal-contract)
+- [x] 2.2 只在本 View 的匹配正常图确认合成生产身份，复用现有 View 与 Runtime 的候选、出口和退路。让主 View 与离屏 View 使用可辨别的不同布局或折射需求，沿一个实际图准入失败或裁剪路径验证旧可读票据、另一 View 正常交付及恢复。同一次回放核对失去消费者的深度副本、背景、上传和正常图可读出口，以及对在途或显式保留旧资源的读取。记录实际提交与完成。一条定向回放覆盖失败及恢复后停止。 [View 规格](specs/view-preparation/spec.md) · [接受设计](design.md#display-acceptance)
+- [x] 2.3 复用已有 SourceReload 入口，针对实际合成使用的一个着色角色验证资源换代。以接受的旧代基线、一次不可用候选和合法恢复检查冻结绑定、实际代、显示与合成配对和在途结果。若旧计划仍正常绘制，按新票据及原实际代核对。若本轮只有旧色退路，按原票据核对。将恢复后的匹配结果用于三路比较。核对接受的连续位姿或曝光变化，以及静态内容或适用生产变化的兼容性结算。相同角色的完整冷包或 ABI 拒绝沿用匹配证据。 [T05 重载入口](../2026-11-30-add-dispersion-profile/tasks.md#final-verification) · [时域合同](../../../../Docs/Architecture/Output.md#temporal-contract)
 
 ## 3. A 本地三路与 D13 阶段出口
 
-- [x] 3.1 用正式 Windows x64/MSVC Debug、Release 构建并完成隐藏启动。用真实 OpenGL 单样本、相同场景及实际路径回执对比 Forward、Forward+、Deferred，记录设备、输入和 Shader 包身份。用一套获准或自制的混合场景覆盖核心及辅助着色、天空、薄壁和体积、活动色散、MASK 孔、折射前后 BLEND 与留边。采集透明前背景、最终 RGBA16F、透明前与代表性 D32、覆盖和分层角色。稳定 HDR 样点使用每通道 `2^-12 + 0.01 × |参考值|`，并按固定试验相机的解析深度用 `2e-6` 绝对误差核对 D32。有效覆盖和胜出身份逐标样符合预期。临界栅格边缘单独记录坐标及分类原因。 [三路画质口径](../../../../Docs/Performance/ThreePathReference.md#quality) · [测试合同](../../../../Docs/Architecture.md#tests)
-- [x] 3.2 在同一夹具用少量配对帧覆盖相机移动造成的交叠换序、背景改变、固定几何下 +1 EV 及合法资源换代。用独立 `over`、可辨 mip 颜色、一次曝光倍率与实际代标记验证预期，并对三路的相同输入比较合成色、覆盖、D32 和回执。复用 1、2 节对按需资源和拒绝路径的证据，保留一次仅 BLEND 或无折射对照。核对现有创作入口可修改测试所用的有效场景参数。独立标样能够识别同错、合同均有证据且未覆盖项已说明时停止。 [场景回归设计](design.md#用一组混合场景区分合成错误) · [验收规格](specs/static-forward-rendering/spec.md)
+- [x] 3.1 用正式 Windows x64/MSVC Debug、Release 构建并完成隐藏启动。用真实 OpenGL 单样本、相同场景及实际路径回执对比 Forward、Forward+、Deferred，记录设备、输入和 Shader 包身份。用一套获准或自制的混合场景覆盖核心及辅助着色、天空、薄壁和体积、活动色散、MASK 孔、折射前后 BLEND 与留边。采集透明前背景、最终 RGBA16F、透明前与代表性 D32、覆盖和分层角色。稳定 HDR 样点使用每通道 `2^-12 + 0.01 × |参考值|`，并按固定试验相机的解析深度用 `2e-6` 绝对误差核对 D32。有效覆盖和胜出身份逐标样符合预期。临界栅格边缘单独记录坐标及分类原因。 [三路画质口径](../../../../Docs/Performance/PathComparisons.md#quality) · [测试合同](../../../../Docs/Architecture/Lifetime.md#tests)
+- [x] 3.2 在同一夹具用少量配对帧覆盖相机移动造成的交叠换序、背景改变、固定几何下 +1 EV 及合法资源换代。用独立 `over`、可辨 mip 颜色、一次曝光倍率与实际代标记验证预期，并对三路的相同输入比较合成色、覆盖、D32 和回执。复用 1、2 节对按需资源和拒绝路径的证据，保留一次仅 BLEND 或无折射对照。核对现有创作入口可修改测试所用的有效场景参数。独立标样能够识别同错、合同均有证据且未覆盖项已说明时停止。 [场景回归设计](design.md#mixed-scene) · [验收规格](specs/static-forward-rendering/spec.md)
 
 ## 4. 独立审查、整改与签收
 
-- [x] 4.1 A 在前三节通过后，把开发夹具、脚本、命令和证据登记在 `build/d13-t06/` 与本 change 任务记录中。交接清单标识当前工作区输入、产品和回放身份，区分实际运行、匹配复用及未覆盖范围。按实际风险在当前问题单登记 B 的 X/Y/Z 建议与理由，交维护者安排独立审查。 [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [问题单](../../../../build/d13-t06/final-verify/review-signed.md) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.1 A 在前三节通过后，把开发夹具、脚本、命令和证据登记在 `build/d13-t06/` 与本 change 任务记录中。交接清单标识当前工作区输入、产品和回放身份，区分实际运行、匹配复用及未覆盖范围。按实际风险在当前问题单登记 B 的 X/Y/Z 建议与理由，交维护者安排独立审查。 [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [问题单](../../../../build/d13-t06/final-verify/review-signed.md) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 - [x] 4.2 B 已核对交接版本、合成来源、图访问、正常回执及四份第一方源码的注释。首审记录 CR-001 至 CR-004，待 A 整改。真实上传压力下主路可独立接受；原合图退路使两路保留旧票据。另有 HDR 比较及两个像素标样的验收缺口。实际调度字段待维护者确认。 [本轮问题单](../../../../build/d13-t06/final-verify/review-signed.md) · [双 View 原生复现](../../../../build/d13-t06/b-review-1/native-upload.log) · [NaN 反例](../../../../build/d13-t06/b-review-1/nan.log)
 - [x] 4.3 A 已整改 CR-001 至 CR-004 并完成对应自检，当前源码、产物和回放证据已登记交接，等待 B 复核。 [整改记录](#a-correction-1)
 - [x] 4.4 B 独立复核整改、必要的原生读回和注释，按原问题 ID 记录复核及接受依据。B 签收全部适用要求及对应工作区与产物后确认本项。
 
 ## 5. 签收后最终验证与阶段关闭
 
-- [x] 5.1 A 核对 B 签收输入与当前工作区、产品及回放身份，完成最终 OpenSpec verify 与必要原生复验。对变化输入或仍缺证据的合同运行受影响检查，确认交付范围、回执、三路比较与限制都对应最终版本。 [最终验证](#final-verification) · [开发流程](../../../../Docs/Developments/Developments.md#current-stage)
-- [x] 5.2 将 A 的审查档位建议、B 实际配置及签收和最终验收证据留在 change，完成主规格同步、严格校验、归档和当前问题单复位。依据实际阶段出口更新 D13 完成状态、证据链接及当前阶段入口，按规范记录下一 D 阶段 A 的开发档位建议。核对归档清单、链接及开发计划状态后关闭。 [工作包与阶段出口](../../../../Docs/Developments/D12-D13-Materials.md#d13-t06) · [阶段开发档位](../../../../Docs/Developments/AgentModels.md#development-tier) · [归档记录](#archive-closeout)
+- [x] 5.1 A 核对 B 签收输入与当前工作区、产品及回放身份，完成最终 OpenSpec verify 与必要原生复验。对变化输入或仍缺证据的合同运行受影响检查，确认交付范围、回执、三路比较与限制都对应最终版本。 [最终验证](#final-verification) · [开发流程](../../../../Docs/History/Initial.md#current-stage)
+- [x] 5.2 将 A 的审查档位建议、B 实际配置及签收和最终验收证据留在 change，完成主规格同步、严格校验、归档和当前问题单复位。依据实际阶段出口更新 D13 完成状态、证据链接及当前阶段入口，按规范记录下一 D 阶段 A 的开发档位建议。核对归档清单、链接及开发计划状态后关闭。 [工作包与阶段出口](../../../../Docs/History/Initial.md#d13-t06) · [阶段开发档位](../../../../Docs/Iteration/AgentModels.md#development-tier) · [归档记录](#archive-closeout)
 
 <a id="a-local-verification"></a>
 ## A 本地验证与交接
@@ -46,7 +46,7 @@
 
 两配置的 250 个正式 Shader 包与 T05 签收身份一致。原光学及冷包 ABI 验收按对应输入引用。本次完整天空和源码热更使用 Release，Debug 覆盖无天空的混合、显示、需求与双 View 原生回归。 [T05 验收](../2026-11-30-add-dispersion-profile/tasks.md#final-verification) · [本轮严格校验](../../../../build/d13-t06/openspec-validation.json) · [交审源码、产物和证据 SHA-256](../../../../build/d13-t06/handoff.json)
 
-A 建议 B 使用 **Y 档，GPT-6.2 Astra，high**。重点核对不同深度角色的直接消费者、图池重试后的 View 归属，以及重载前后实际显示出口与可读票据。B 配置和独立验收由维护者调度后登记。 [问题单](../../../../build/d13-t06/final-verify/review-signed.md) · [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier)
+A 建议 B 使用 **Y 档，GPT-6.2 Astra，high**。重点核对不同深度角色的直接消费者、图池重试后的 View 归属，以及重载前后实际显示出口与可读票据。B 配置和独立验收由维护者调度后登记。 [问题单](../../../../build/d13-t06/final-verify/review-signed.md) · [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 <a id="a-correction-1"></a>
 ## A 首轮整改与自检
@@ -96,4 +96,4 @@ B 实跑 Intel OpenGL 4.6 单样本 Release 定向回放并核对图出口、重
 
 - B 已签收 CR-001 至 CR-004，A 的审查建议为 Y 档（GPT-6.2 Astra，`high`）。B 由维护者指派独立执行，实际档位、模型变体及推理级别未登记。签收问题单原件和链接已重接的阅读版均已留存。 [独立签收](#b-recheck-1) · [签收问题单原件](../../../../build/d13-t06/final-verify/signed-source/Docs/CodeReview.md) · [签收问题单阅读版](../../../../build/d13-t06/final-verify/review-signed.md)
 - 三份主规格同步了两项新增需求和一项修改需求，新增六个场景并保留原超白比较场景。45 份主规格严格校验通过。OpenSpec 1.13.2 已将 change 归档至本目录。 [合并核对](../../../../build/d13-t06/final-verify/spec-merge.json) · [主规格严格校验](../../../../build/d13-t06/final-verify/openspec-synced-specs-validation.json) · [归档结果](../../../../build/d13-t06/final-verify/openspec-archive.json)
-- D13 阶段出口已通过。下一工作包 D14-T01 的前置已满足，D14 入口登记 A 开发档位建议 M。 [D13 阶段出口](../../../../Docs/Developments/D12-D13-Materials.md#d13-exit) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D14 开发档位](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-development-tier)
+- D13 阶段出口已通过。下一工作包 D14-T01 的前置已满足，D14 入口登记 A 开发档位建议 M。 [D13 阶段出口](../../../../Docs/History/Initial.md#d13-exit) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D14 开发档位](../../../../Docs/History/Initial.md#d14-development-tier)

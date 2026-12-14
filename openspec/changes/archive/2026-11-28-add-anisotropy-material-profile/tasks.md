@@ -21,22 +21,22 @@
 ## 4. 原生交付与范围回归
 
 - [x] 4.1 用正式 Windows x64 目标构建 Debug 和 Release，生成全套配对 ABI 和产品包，并分别运行现有隐藏启动入口。在实际 GL 冷准备以及现有活动代上，检验所声明各向异性角色的阶段输入和原生绑定。用同类缺项验证一个冷包及一个未选热角色，按真实设备配方确认拒绝、原因、旧代可用和合法恢复。运行真实 `SourceReload` 证明完整候选在定额内发布，登记实际条目、包字节、共驻峰值与帧前进度。如确实超限，以测得需求调整固定额度并复验。 [构建入口](../../../../Docs/Build.md) · [Shader 规格](specs/shader-generation-reload/spec.md)
-- [x] 4.2 在同一冻结单样本场景对比 Forward、Forward+ 和 Deferred 的 Direct 及带方向环境 Physical。合用各向异性 MASK、孔内核心、等深对照与代表性的已有扩展，登记正常接受票据、读回 HDR/D32、影图和 Deferred G1/G3，比较可见胜出和已声明工作色容差。保存方向参考图和可对应原始样点。沿 2.1 的目标观察零强度路由变更、历史失效，以及 Inspector 的准备、诊断和最后实际受光身份。 [渲染规格](specs/static-forward-rendering/spec.md) · [三路径参考](../../../../Docs/Performance/ThreePathReference.md#quality)
+- [x] 4.2 在同一冻结单样本场景对比 Forward、Forward+ 和 Deferred 的 Direct 及带方向环境 Physical。合用各向异性 MASK、孔内核心、等深对照与代表性的已有扩展，登记正常接受票据、读回 HDR/D32、影图和 Deferred G1/G3，比较可见胜出和已声明工作色容差。保存方向参考图和可对应原始样点。沿 2.1 的目标观察零强度路由变更、历史失效，以及 Inspector 的准备、诊断和最后实际受光身份。 [渲染规格](specs/static-forward-rendering/spec.md) · [三路径参考](../../../../Docs/Performance/PathComparisons.md#quality)
 - [x] 4.3 复用 4.1 的缺色资源与恢复回放，配对独立 SurfaceAux/深度的读回、图读取及实际上传需求。验证只用等向基础材质时选择原角色和原几何、纹理配方，另外量化共同材质行的尺寸差额。比较匹配输入的现有角色及定向样点，复用覆盖相同风险的 T01 到 T03 检查。 [就绪设计](design.md#editing-and-routing) · [既有签收证据](../2026-11-28-add-sheen-material-profile/tasks.md#final-verification)
 
 ## 5. A/B 交接与整改
 
-- [x] 5.1 Agent A 完成上节可观测检查，登记源码、包、实际命令、环境、输入身份、正常回执、原始结果、复用证据和未覆盖范围。依据待审改动在当前问题单推荐 B 档位并写明切线/镜像、方向性 IBL 和原生准入风险。核对工作区和交接输入摘要，留待维护者调度独立审查。 [当前问题单](../../../../Docs/CodeReview.md) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 5.1 Agent A 完成上节可观测检查，登记源码、包、实际命令、环境、输入身份、正常回执、原始结果、复用证据和未覆盖范围。依据待审改动在当前问题单推荐 B 档位并写明切线/镜像、方向性 IBL 和原生准入风险。核对工作区和交接输入摘要，留待维护者调度独立审查。 [当前问题单](../../../../Docs/CodeReview.md) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 - [x] 5.2 Agent B 独立核对本轮源、正式消费者与登记证据，按风险重放必要的方向、路由或原生准入用例。登记实际档位、模型、推理级别、范围和问题，补齐本轮所涉完整第一方文件的注释。审查及注释结果记录到当前问题单和本 Change。 [独立审查闭环](../../../../AGENTS.md#review-loop)
 - [x] 5.3 Agent A 按问题项整改并自检，针对改变的合同和实际输入更新同一问题单与证据。在有新增发现时继续同一闭环，登记逐项修复或无待修项的交接结论。 [整改流程](../../../../.agents/skills/physara-review/SKILL.md) · [首轮整改](#a-correction-verification)
 - [x] 5.4 Agent B 独立复核修正及注释，确认待验收问题、实际签收版本和对应证据。以审查结论和签收输入身份可复验为完成条件。 [独立审查闭环](../../../../AGENTS.md#review-loop)
 
 ## 6. 签收后验证与归档
 
-- [x] 6.1 Agent A 在 B 签收后执行最终 verify，按正式运行的真实设备核对实现、规格及任务。按签收输入重用可证明同一合同的结果，重放必要的原生交付。记录实际运行和复用的检查、范围、结果、设备、源、产品包及可复查日志，再严格验证 Change。 [项目验证合同](../../../../Docs/Architecture.md#tests) · [最终验证](#final-verification)
-- [x] 6.2 同步七份增量到对应主规格，严格校验主规格和已完成任务，更新工作包状态、当前阶段引用及归档链接。验证归档内容完整并保留实际调度、审查签收及验收证据后，按模板重置当前问题单。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [当前问题单](../../../../Docs/CodeReview.md)
+- [x] 6.1 Agent A 在 B 签收后执行最终 verify，按正式运行的真实设备核对实现、规格及任务。按签收输入重用可证明同一合同的结果，重放必要的原生交付。记录实际运行和复用的检查、范围、结果、设备、源、产品包及可复查日志，再严格验证 Change。 [项目验证合同](../../../../Docs/Architecture/Lifetime.md#tests) · [最终验证](#final-verification)
+- [x] 6.2 同步七份增量到对应主规格，严格校验主规格和已完成任务，更新工作包状态、当前阶段引用及归档链接。验证归档内容完整并保留实际调度、审查签收及验收证据后，按模板重置当前问题单。 [开发计划](../../../../Docs/History/Initial.md#current-stage) · [当前问题单](../../../../Docs/CodeReview.md)
 
-本地标样、脚本、原生回放、参考图和临时工程统一置于 `build/d12-t04/`。参考图使用同一相机、曝光、环境、分辨率与正常接受帧，配对保存数值读回和来源；深度及覆盖对照按配对 D32/G3 校验。连续 HDR 样点采用既有三路径工作色容差 `2⁻¹¹ + 0.025 × |参考值|`，对独立计算的方向和能量另外登记样点、输入精度及判据。先用最小受影响目标和已有回放，有独立缺口再补代表用例。达到工作包验收并能匹配当前输入后停止。 [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [参考判据](../../../../Docs/Performance/ThreePathReference.md#quality)
+本地标样、脚本、原生回放、参考图和临时工程统一置于 `build/d12-t04/`。参考图使用同一相机、曝光、环境、分辨率与正常接受帧，配对保存数值读回和来源；深度及覆盖对照按配对 D32/G3 校验。连续 HDR 样点采用既有三路径工作色容差 `2⁻¹¹ + 0.025 × |参考值|`，对独立计算的方向和能量另外登记样点、输入精度及判据。先用最小受影响目标和已有回放，有独立缺口再补代表用例。达到工作包验收并能匹配当前输入后停止。 [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [参考判据](../../../../Docs/Performance/PathComparisons.md#quality)
 
 <a id="a-local-verification"></a>
 ## A 本地验证
@@ -51,7 +51,7 @@
 - 真实默认 20 MiB 对照在 157 项及 20,883,032 B 已用时拒绝新候选并保留活动代。单代实际 12,056,144 B，24 MiB 额度覆盖单代字节的两倍及必要余量。最终真实 SourceReload 发布两次完整候选，第二次记录共驻 177 项、24,056,772/25,165,824 B，其间设备检查和 Pipeline 创建沿原帧前配额逐帧推进。 [20 MiB 对照](../../../../build/d12-t04/ani-reload-default20.log) · [24 MiB 正常发布](../../../../build/d12-t04/ani-reload-Release-A.log)
 - 当前 Release 库运行的八项原生模式全部返回 0。另核对 17 项已签收 T03 标样输入，同一逐灯绒光回放的 16 份 HDR/D32 文件与签收版本逐字节一致。现场范围限于记录的 OpenGL 设备与驱动。 [退出记录](../../../../build/d12-t04/native-exits-A.json) · [T03 对照](../../../../build/d12-t04/t03-regression.json) · [A 交接清单](../../../../build/d12-t04/handoff.json)
 
-A 建议 B 采用 Y 档（GPT-6.2 Astra，`high`）。方向图与源切线、镜像/非均匀实例和 normal map 的空间语义需要跨 Asset、Scene 和 Shader 核对，绑定与整代发布可按已登记的独立检查逐项复验。 [当前交接](../../../../Docs/CodeReview.md) · [档位规则](../../../../Docs/Developments/AgentModels.md#review-tier)
+A 建议 B 采用 Y 档（GPT-6.2 Astra，`high`）。方向图与源切线、镜像/非均匀实例和 normal map 的空间语义需要跨 Asset、Scene 和 Shader 核对，绑定与整代发布可按已登记的独立检查逐项复验。 [当前交接](../../../../Docs/CodeReview.md) · [档位规则](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 <a id="a-correction-verification"></a>
 ## A 首轮整改
@@ -104,5 +104,5 @@ B 在 A 登记的 Intel OpenGL 4.6 设备与驱动上运行四个 Release 模式
 ## 规格同步与归档
 
 - 七份主规格已合并各向异性增量，新增八条需求、更新两条需求，保留已有场景。同步后的 45 份主规格与本变更均通过严格校验。 [同步摘要](../../../../build/d12-t04/final/spec-sync.json) · [主规格校验](../../../../build/d12-t04/final/openspec-sync-validation.json) · [变更校验](../../../../build/d12-t04/final/openspec-post-sync-change-validation.json)
-- 2026-11-28 归档 `add-anisotropy-material-profile`，18 项任务全部勾选。归档后 45 份主规格严格校验通过，活动列表为空。开发计划登记 D12-T04 完成，下一工作包为 D12-T05。 [归档回执](../../../../build/d12-t04/final/openspec-archive.json) · [归档后主规格校验](../../../../build/d12-t04/final/openspec-main-validation.json) · [活动列表](../../../../build/d12-t04/final/openspec-post-archive-list.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+- 2026-11-28 归档 `add-anisotropy-material-profile`，18 项任务全部勾选。归档后 45 份主规格严格校验通过，活动列表为空。开发计划登记 D12-T04 完成，下一工作包为 D12-T05。 [归档回执](../../../../build/d12-t04/final/openspec-archive.json) · [归档后主规格校验](../../../../build/d12-t04/final/openspec-main-validation.json) · [活动列表](../../../../build/d12-t04/final/openspec-post-archive-list.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage)
 - 签收问题单保留原始字节，SHA-256 为 `e5397c1e6352959ec4c8d838b0f4e59bc90a46b0b6b1229aa898a6d0c4837802`。归档路径、任务状态、链接、签收实现及留存记录经核对后，当前问题单按模板重置。 [签收问题单](../../../../build/d12-t04/final/review-signed.md) · [归档核对](../../../../build/d12-t04/final/archive-before-reset.json)

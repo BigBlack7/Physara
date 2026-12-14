@@ -20,7 +20,7 @@
 ## 4. A 集成检查与交审
 
 - [x] 4.1 构建受影响的产品和产品 Shader，运行受影响的既有启动检查及 Windows OpenGL Release 主视口联测。复用前述像素夹具，在同一有缩放和 jitter 的普通视口串联点击、票据、实际实体、背景及失效，并用采样输入匹配的普通帧核对拾取专用工作不会改变物理显示或提前确认 View 历史。涉及公开 ABI 时核对 Debug/Release 产物和直接消费者。开发探针和夹具存放在 `build/d16-t04/`，在本清单记录实际命令、配置、源码和包身份、结果及未覆盖范围。独立风险已有匹配证据即结束检查。 [验证约定](../../../../.agents/skills/physara-verification/SKILL.md) · [构建说明](../../../../Docs/Build.md)
-- [x] 4.2 A 在本地检查通过后登记同一版本的源码、Shader 包、程序、夹具和实际提交证据，并在活页按分级记录建议的 B 档位。具体理由应覆盖静态遮挡重放、同一票据与在途退休，以及较新选择拦截旧结果的联合风险。交接时 B 审查及签收项保持待办。 [问题单](review-signed.md) · [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.2 A 在本地检查通过后登记同一版本的源码、Shader 包、程序、夹具和实际提交证据，并在活页按分级记录建议的 B 档位。具体理由应覆盖静态遮挡重放、同一票据与在途退休，以及较新选择拦截旧结果的联合风险。交接时 B 审查及签收项保持待办。 [问题单](review-signed.md) · [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. 独立审查、整改与复核
 
@@ -99,6 +99,6 @@ Debug 与 Release 均以 `--hidden --poll-limit=32 --width=1000 --height=640` �
 
 2026-12-09，`editor-session-input`、`editor-domain-edits`、`editor-viewport-output` 和 `editor-frame-graph` 的增量已并入主规格，新增 6 条需求、修改 1 条需求，逐条核对 20 个场景。OpenSpec 1.13.2 严格校验本 Change 与 50 份主规格均通过。 [同步核对](../../../../build/d16-t04/final-verify/spec-sync-verify.json) · [主规格校验](../../../../build/d16-t04/final-verify/openspec-validate-specs.json) · [Change 校验](../../../../build/d16-t04/final-verify/openspec-validate-change.json)
 
-B 签收问题单原件 SHA-256 为 `62e50a0fcc8f53b3b96cdf4bdf8b3202d02f8220d76abaa40b27dcd848fb6367`，阅读副本按归档位置调整了相对链接。开发计划已登记 D16-T04 完成，下一工作包为待提案的 D16-T05。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t04/final-verify/review-signed-original.md) · [归档回执](../../../../build/d16-t04/final-verify/openspec-archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+B 签收问题单原件 SHA-256 为 `62e50a0fcc8f53b3b96cdf4bdf8b3202d02f8220d76abaa40b27dcd848fb6367`，阅读副本按归档位置调整了相对链接。开发计划已登记 D16-T04 完成，下一工作包为待提案的 D16-T05。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t04/final-verify/review-signed-original.md) · [归档回执](../../../../build/d16-t04/final-verify/openspec-archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 归档记录及相对链接核对后，`Docs/CodeReview.md` 按模板逐字节重置。归档任务完成 15/15，OpenSpec 活动 Change 列表为空。 [链接核对](../../../../build/d16-t04/final-verify/archive-links-before-reset.log) · [活动列表回执](../../../../build/d16-t04/final-verify/post-archive-list.json)

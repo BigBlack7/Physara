@@ -21,19 +21,19 @@
 ## 4. A 留存基准并交审
 
 - [x] 4.1 用配方在干净的 staging 路径重建并短跑一组派生负载，核对内容、正式接受结果和有效工作。把可复测步骤、实跑及复用范围、分布、局限和内容标识留入本 change。确有跨 change 或持续比较需求时，将已测摘要归入 `Docs/Performance/OpenGLQualityCostBaseline.md` 并核对链接。原始临时产物放 `build/artifacts/d17-t03/`。 [证据去向](design.md#baseline-record)
-- [x] 4.2 汇总基准与精度子 Change 的本地验收，核对实现范围、规格与证据。两者共用当前问题单、候选、夹具、复测入口和 B 档位建议，A 完成本地交接后由维护者统一提交 B。 [当前问题单](review-signed.md) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.2 汇总基准与精度子 Change 的本地验收，核对实现范围、规格与证据。两者共用当前问题单、候选、夹具、复测入口和 B 档位建议，A 完成本地交接后由维护者统一提交 B。 [当前问题单](review-signed.md) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. B 独立审查、A 整改、B 复核
 
-- [x] 5.1 B 独立核对生产身份和代表夹具、对照资格、数值及成本来源。复算一组原始统计并选择能区分最关键风险的原生回放，优先检查画质与成本错配或工作缩水。补齐本轮涉及的第一方文件职责、接口与流程注释，登记审查范围、实际配置与稳定 CR 编号。 [A/B 审查约定](../../../../AGENTS.md#review-loop) [B 首审记录](review-signed.md#b-首审记录)
+- [x] 5.1 B 独立核对生产身份和代表夹具、对照资格、数值及成本来源。复算一组原始统计并选择能区分最关键风险的原生回放，优先检查画质与成本错配或工作缩水。补齐本轮涉及的第一方文件职责、接口与流程注释，登记审查范围、实际配置与稳定 CR 编号。 [A/B 审查约定](../../../../AGENTS.md#review-loop) [B 首审记录](review-signed.md#initial-review)
 - [x] 5.2 A 按 CR 号逐项整改、自检并对账更新的版本与证据。对受影响的组最小重放，在问题单登记结果，仅处理 A 所属状态。 [整改与复核](review-signed.md#a-correction-1)
 - [x] 5.3 B 以实际整改版本和匹配证据逐项复核，确认结论与说明可追溯。由 B 记录签收或保留未闭合问题及复验范围。 [A/B 审查约定](../../../../AGENTS.md#review-loop) [B 第 1 轮复核签收](review-signed.md#b-recheck-1)
 
 ## 6. A 最终验证、同步与归档
 
-- [x] 6.1 B 签收后核对签收版本、真实产品、Shader、夹具和原始数据。对已变化的输入或具体缺口补做当前原生验证，复用签收中身份匹配的其余结果。核查七类负载、规格场景和红线条件，保留 B 原始签收、配置、证据与限制。 [最终验证](#a-final-verify) · [合同验收](../../../../Docs/Architecture.md#tests)
-- [x] 6.2 将本 change 的增量同步到 `project-baseline`，核对原有要求及场景仍可查，执行严格 OpenSpec 校验。 [主规格同步](#spec-sync) · [文档归属](../../../../Docs/Architecture.md#project-docs)
-- [x] 6.3 核对精度子 Change 的归档与共同签收记录，再归档基准并核对工件、任务和链接。登记 D17-T03 的验收状态及下个工作包，最后以空模板恢复当前问题单。 [归档收尾](#archive-closeout) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 6.1 B 签收后核对签收版本、真实产品、Shader、夹具和原始数据。对已变化的输入或具体缺口补做当前原生验证，复用签收中身份匹配的其余结果。核查七类负载、规格场景和红线条件，保留 B 原始签收、配置、证据与限制。 [最终验证](#a-final-verify) · [合同验收](../../../../Docs/Architecture/Lifetime.md#tests)
+- [x] 6.2 将本 change 的增量同步到 `project-baseline`，核对原有要求及场景仍可查，执行严格 OpenSpec 校验。 [主规格同步](#spec-sync) · [文档归属](../../../../Docs/Architecture/Lifetime.md#project-docs)
+- [x] 6.3 核对精度子 Change 的归档与共同签收记录，再归档基准并核对工件、任务和链接。登记 D17-T03 的验收状态及下个工作包，最后以空模板恢复当前问题单。 [归档收尾](#archive-closeout) · [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="a-candidate"></a>
 ## A 候选及设备核对
@@ -94,6 +94,6 @@
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-2026-12-12，先归档 Deferred HDR 精度子 Change，再归档 D17-T03 基准。移动前后的 6 份子 Change 工件和 5 份基准工件各自逐字节对账。保留共同签收原件及调整链接后的阅读副本。D17-T03 已验收，开发计划进入 D17-T04 · 完成连续运行与资源压力验收。 [正式归档回执](../../../../build/artifacts/d17-t03/final-verify/openspec-archive-baseline.json) · [归档工件对账](../../../../build/artifacts/d17-t03/final-verify/archive-move-baseline.json) · [签收阅读副本](review-signed.md) · [签收原件](../../../../build/artifacts/d17-t03/final-verify/signed/review-signed-original.md) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+2026-12-12，先归档 Deferred HDR 精度子 Change，再归档 D17-T03 基准。移动前后的 6 份子 Change 工件和 5 份基准工件各自逐字节对账。保留共同签收原件及调整链接后的阅读副本。D17-T03 已验收，开发计划进入 D17-T04 · 完成连续运行与资源压力验收。 [正式归档回执](../../../../build/artifacts/d17-t03/final-verify/openspec-archive-baseline.json) · [归档工件对账](../../../../build/artifacts/d17-t03/final-verify/archive-move-baseline.json) · [签收阅读副本](review-signed.md) · [签收原件](../../../../build/artifacts/d17-t03/final-verify/signed/review-signed-original.md) · [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 核对归档与开发计划链接后，活动问题单已按模板逐字节恢复。基准 Change 完成 17/17 项，精度子 Change 完成 13/13 项。活动列表为空，52 份主规格通过归档后严格校验。 [模板对账](../../../../build/artifacts/d17-t03/final-verify/ledger-reset.json) · [归档后严格校验](../../../../build/artifacts/d17-t03/final-verify/post-archive-validate.log)

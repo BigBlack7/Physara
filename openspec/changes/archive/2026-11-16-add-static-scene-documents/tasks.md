@@ -143,6 +143,6 @@ B 已完成并勾选 6.1 和 6.3；7.1–7.3 保持待 A 执行。后续代码�
 
 ### 归档及计划收尾
 
-OpenSpec 1.13.2 将 `add-static-scene-documents` 按 `spec-driven` 归档为 `2026-11-16-add-static-scene-documents`。归档保留 `.openspec.yaml`、5 份 delta spec 和各阶段审查及验证记录，相对引用随目录调整。开发计划登记 D06-T03 五项完成，当前工作包推进至 D06-T04。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+OpenSpec 1.13.2 将 `add-static-scene-documents` 按 `spec-driven` 归档为 `2026-11-16-add-static-scene-documents`。归档保留 `.openspec.yaml`、5 份 delta spec 和各阶段审查及验证记录，相对引用随目录调整。开发计划登记 D06-T03 五项完成，当前工作包推进至 D06-T04。 [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 归档及引用检查成功后，将当前问题单恢复为模板并逐字节核对。最终检查覆盖 17 份文档和 209 个本地链接，复核 1178 个签收构建输入及 162 项既有架构和归档文件。OpenSpec 无活动 change，26 项主规范严格校验通过，归档任务完成 19/19。

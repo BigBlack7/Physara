@@ -11,15 +11,15 @@
 **Goals**
 
 - 由 Scene 和主 View 分别提供类型化创作值，由一个会话事务协调恢复、保存确认和旧文档退役。兼容已发布 v1，且旧版文档可从同一工作区入口打开后继续保存。
-- 明确受控项目资产、各文档版本和本机布局各自的生命周期。沿原生 Windows 产品入口验证真实文件和工作区行为。 [场景架构](../../../../Docs/Architecture.md#asset-persistence) · [领域编辑](../../../../Docs/Architecture.md#edits)
+- 明确受控项目资产、各文档版本和本机布局各自的生命周期。沿原生 Windows 产品入口验证真实文件和工作区行为。 [场景架构](../../../../Docs/Architecture/Scene.md#asset-persistence) · [领域编辑](../../../../Docs/Architecture/Scene.md#edits)
 
 **Non-Goals**
 
-- 视口 Gizmo、选择叠加、异步读回和阶段出口按后续 D16 工作包交付。窗口关闭和运行计数上限由 Runtime 的终止合同处理。跨会话由用户通过 File 打开要继续编辑的场景。 [D16 后续范围](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t03) · [受控退出](../../../../Docs/Architecture.md#shutdown)
+- 视口 Gizmo、选择叠加、异步读回和阶段出口按后续 D16 工作包交付。窗口关闭和运行计数上限由 Runtime 的终止合同处理。跨会话由用户通过 File 打开要继续编辑的场景。 [D16 后续范围](../../../../Docs/History/Initial.md#d16-t03) · [受控退出](../../../../Docs/Architecture/Lifetime.md#shutdown)
 
 ## Decisions
 
-### 1. 沿现有领域记录补齐 v1 往返
+### 1. 沿现有领域记录补齐 v1 往返<a id="document-roundtrip"></a>
 
 保留 `Scene::EntityRecord`、稀疏覆盖、`SceneEnvironment`、`HeightFogMedium` 和 `ViewDocumentRequests` 作为创作权威。Editor 文件边界分别核对读取、写入、缺省及领域校验。按这组直接消费者核对实际组合，修正有证据的遗漏或不对称。引入新文档版本需要迁移规则，通用反射还会把 Runtime 字段纳入序列化边界。这里的已有类型和键名足以表达本工作包内容。 [实体与场景记录](../../../../Engine/Scene/Scene.hpp) · [实例覆盖](../../../../Engine/Scene/SceneMaterial.hpp) · [主 View 请求](../../../../Engine/Renderer/View.hpp)
 
@@ -35,11 +35,11 @@
 
 ### 2. 核对保存快照的版本证据与路径证据
 
-Save/Save As 在现有 owner 边界捕获自持实体、主 View 请求、环境及雾，记录文档身份、两个 revision 和目标。文件 worker 保留按固定模型核对实际依赖字节的路径，沿 D16-T01 的同组判定、Windows 别名和旧 v1 摘要合同。外置实例纹理与环境存的是路径。对快照内这两类引用复用 Core 的词法校验及实际普通文件定位，按引用和允许目录合并重复查询，缺失或越界时在编码提交前返回对应资源诊断。 [资产输入](../../../../Editor/Session/SceneDocumentAssets.cpp) · [受控文件接口](../../../../Engine/Core/ResourceIO.hpp) · [T01 前置](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t01)
+Save/Save As 在现有 owner 边界捕获自持实体、主 View 请求、环境及雾，记录文档身份、两个 revision 和目标。文件 worker 保留按固定模型核对实际依赖字节的路径，沿 D16-T01 的同组判定、Windows 别名和旧 v1 摘要合同。外置实例纹理与环境存的是路径。对快照内这两类引用复用 Core 的词法校验及实际普通文件定位，按引用和允许目录合并重复查询，缺失或越界时在编码提交前返回对应资源诊断。 [资产输入](../../../../Editor/Session/SceneDocumentAssets.cpp) · [受控文件接口](../../../../Engine/Core/ResourceIO.hpp) · [T01 前置](../../../../Docs/History/Initial.md#d16-t01)
 
 模型摘要用于证明其 node 和 Primitive 定位仍成立。给外置图和环境也写摘要会把现有路径语义改成版本绑定，给每次保存重新解码又会重复资产作业。选择检查保存时的可定位性，Open 再由已有 Asset 和候选验证取得届时可用的 CPU 内容。两次操作之间磁盘变化按 Open 的真实结果处理。保存继续由 `ResourceCommit` 裁决取消和同目录安全替换的提交顺序。 [资产核对](../../../../Engine/Asset/SourceVerification.hpp) · [安全替换](../../../../Engine/Core/ResourceIO.cpp)
 
-### 3. 复用单文档准入、继续和退役路径
+### 3. 复用单文档准入、继续和退役路径<a id="document-retirement"></a>
 
 File 菜单为 Close Scene 产生与 New/Open 同源的替换意图。无修改时可以直接关闭。有修改时复用 Save and Continue、Discard、Cancel，未命名场景在保存阶段接受 Save As 路径。放弃绑定确认时的文档身份和两个 revision。保存后继续绑定原动作，成功登记捕获的保存版本和路径后，仅在该版本仍匹配当前文档时应用原请求。保存中的其它编辑可照常提交。
 
@@ -47,11 +47,11 @@ Close Scene 与 New 共享空 Scene 及缺省文档请求的构建和安装，�
 
 关闭场景与退出程序分开处理。Runtime 终止轮次停止接收文档工作，先取消或收拢文件 worker，再释放 Asset、View 及其发布目标。已进入文件提交的操作按真实结果结束。终止后的作业完成只供收拢。 [Runtime 入口](../../../../Runtime/Main.cpp) · [运行期合同](../../../specs/runtime-lifecycle/spec.md)
 
-### 4. 在 ImGui 接入边界恢复本机停靠布局
+### 4. 在 ImGui 接入边界恢复本机停靠布局<a id="workspace-layout"></a>
 
-规划默认路径为 `%LOCALAPPDATA%/Physara/imgui.ini`，由 Windows 当前用户的绝对本机设置位置解析。ImGui 接入持有该本机设置路径和 context。首次 `NewFrame` 前，把有界读取取得的布局交给 ImGui；正常退出时在 context 销毁前由 ImGui 导出实际布局。使用稳定的面板 ID 和首次使用的缺省停靠规则。对未建立布局的会话保留已有设置，写入失败作为可恢复的本机布局问题处理。产品测试使用隔离的本机设置目录。 [主窗口停靠](../../../../Docs/Architecture.md#editor-input) · [布局增量](specs/editor-session-input/spec.md)
+规划默认路径为 `%LOCALAPPDATA%/Physara/imgui.ini`，由 Windows 当前用户的绝对本机设置位置解析。ImGui 接入持有该本机设置路径和 context。首次 `NewFrame` 前，把有界读取取得的布局交给 ImGui；正常退出时在 context 销毁前由 ImGui 导出实际布局。使用稳定的面板 ID 和首次使用的缺省停靠规则。对未建立布局的会话保留已有设置，写入失败作为可恢复的本机布局问题处理。产品测试使用隔离的本机设置目录。 [主窗口停靠](../../../../Docs/Architecture/Scene.md#editor-input) · [布局增量](specs/editor-session-input/spec.md)
 
-沿 ImGui 内置设置格式，只在平台/UI 边界读写必要的本机文件。读入限制与导出上限一致，读取失败或无可用记录时使用缺省停靠。保存先完成独占的同目录暂存写入并检查关闭，再替换上一份本机布局；有多个会话时以最后一次成功关闭为准。场景的 Core IO 仍以 `Assets` 为入口。若把布局置于场景目录，切换文档会改变共享文件且把机器路径带入创作流程；采用每用户文件能让同一安装在不同工作目录中恢复布局。各面板显隐、选择、模态草稿和 Undo 在新会话按原 owner 建立缺省状态，当前会话换场景只更新与旧文档关联的身份。 [面板和稳定 ID](../../../../Editor/Panels/Workspace.cpp) · [文档边界](../../../../Docs/Architecture.md#asset-persistence)
+沿 ImGui 内置设置格式，只在平台/UI 边界读写必要的本机文件。读入限制与导出上限一致，读取失败或无可用记录时使用缺省停靠。保存先完成独占的同目录暂存写入并检查关闭，再替换上一份本机布局；有多个会话时以最后一次成功关闭为准。场景的 Core IO 仍以 `Assets` 为入口。若把布局置于场景目录，切换文档会改变共享文件且把机器路径带入创作流程；采用每用户文件能让同一安装在不同工作目录中恢复布局。各面板显隐、选择、模态草稿和 Undo 在新会话按原 owner 建立缺省状态，当前会话换场景只更新与旧文档关联的身份。 [面板和稳定 ID](../../../../Editor/Panels/Workspace.cpp) · [文档边界](../../../../Docs/Architecture/Scene.md#asset-persistence)
 
 ## Risks / Trade-offs
 

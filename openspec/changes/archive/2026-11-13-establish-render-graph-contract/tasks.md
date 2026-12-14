@@ -126,7 +126,7 @@ B 对基准 `c209586d7af4c908c972d51a52fd51887d454754` 上的实际工作树复�
 | [当前 Pass 访问权限](specs/render-graph-contract/spec.md#requirement-restrict-resource-access-to-the-current-pass-declaration) | 1 | `ResolveDeclared` 要求当前 Pass 的一条同版本、同用途声明完整包含请求。CPU 检查允许采样和缓冲子区间，错误用途、扩大范围与其它版本在调用解析器前失败。 [解析授权](../../../../Engine/Renderer/RenderGraph/PassResources.cpp#L478) · [CPU 权限](../../../../build/d05-t01/consumer/GraphChecks.cpp#L401) |
 | [编辑器帧的 CPU 声明](specs/render-graph-contract/spec.md#requirement-describe-editor-frame-dependencies-without-device-work) | 1 | 现有 Graph 声明入口记录诊断纹理、字体及 UI 缓冲上传的生产版本，`PresentColor` 清除后合成显式 Load，并导出合成后的版本、范围和呈现用途。CPU 消费者使用本地替身，整个声明过程未接入设备、命令列表或窗口。 [CPU 帧声明](../../../../build/d05-t01/consumer/GraphChecks.cpp#L461) |
 
-六条需求、十个场景均与实现和证据对应。类型化版本、单链内容记录、专用 arena 和 Pass 授权符合设计及架构 §6.2，目标依赖与模块组织符合构建规范。OpenSpec 同步前严格校验 19/19 通过，最终 verify 通过。图依赖编译、实际物化与同步、GPU 像素及窗口呈现留待 D05-T02 至 T05 验收。 [设计决定](design.md#decisions) · [架构 §6.2](../../../../Docs/Architecture.md#graph) · [同步前严格校验](../../../../build/d05-t01/final-verification/openspec-strict-before-sync.json)
+六条需求、十个场景均与实现和证据对应。类型化版本、单链内容记录、专用 arena 和 Pass 授权符合设计及架构 §6.2，目标依赖与模块组织符合构建规范。OpenSpec 同步前严格校验 19/19 通过，最终 verify 通过。图依赖编译、实际物化与同步、GPU 像素及窗口呈现留待 D05-T02 至 T05 验收。 [设计决定](design.md#decisions) · [架构 §6.2](../../../../Docs/Architecture/Frame.md#graph) · [同步前严格校验](../../../../build/d05-t01/final-verification/openspec-strict-before-sync.json)
 
 <a id="spec-sync"></a>
 ### 主规范同步
@@ -138,4 +138,4 @@ B 对基准 `c209586d7af4c908c972d51a52fd51887d454754` 上的实际工作树复�
 
 `openspec archive establish-render-graph-contract --yes --skip-specs --json` 退出 0，归档目录为 `2026-11-13-establish-render-graph-contract`。主规范已在移动前同步并复核。移动时为 15/16，剩余的 6.3 对应归档和文档收尾。五个文件移动前后 SHA-256 均匹配，随后更新归档相对链接，历史审查指向本轮留存。活动 change 清单为空，归档后 OpenSpec 严格校验 19/19 通过。 [CLI 记录](../../../../build/d05-t01/final-verification/archive-cli.json) · [移动前清单](../../../../build/d05-t01/final-verification/archive-inputs.json) · [归档后严格校验](../../../../build/d05-t01/final-verification/openspec-strict-after-archive.json)
 
-归档后复核五个归档产物、19 份主规范及 B 签收的 23 项输入。开发计划记录 D05-T01 已验收归档，D05-T02 待立项。核对相对路径和锚点后将问题单按空模板重置，SHA-256 与模板相同。任务完成 16/16。 [链接与身份核对](../../../../build/d05-t01/final-verification/archive-link-and-identity-check.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [问题单模板](../../../../Docs/CodeReview.md.tpl) · [重置记录](../../../../build/d05-t01/final-verification/ledger-reset.json)
+归档后复核五个归档产物、19 份主规范及 B 签收的 23 项输入。开发计划记录 D05-T01 已验收归档，D05-T02 待立项。核对相对路径和锚点后将问题单按空模板重置，SHA-256 与模板相同。任务完成 16/16。 [链接与身份核对](../../../../build/d05-t01/final-verification/archive-link-and-identity-check.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [问题单模板](../../../../Docs/CodeReview.md.tpl) · [重置记录](../../../../build/d05-t01/final-verification/ledger-reset.json)

@@ -7,22 +7,22 @@
 
 ## 2. A 修正精度责任点
 
-- [x] 2.1 在已定位的生产阶段按当前附件与实际资源布局实现最小修正。用原失败像素对照检查该阶段改变能消除归因到的误差，核对相同灯表、预曝光、材质响应、深度及覆盖。 [核心精度规格](specs/core-gbuffer/spec.md) · [基础附件合同](../../../../Docs/Architecture.md#geometry)
+- [x] 2.1 在已定位的生产阶段按当前附件与实际资源布局实现最小修正。用原失败像素对照检查该阶段改变能消除归因到的误差，核对相同灯表、预曝光、材质响应、深度及覆盖。 [核心精度规格](specs/core-gbuffer/spec.md) · [基础附件合同](../../../../Docs/Architecture/Shading.md#geometry)
 - [x] 2.2 重建正式受影响的 Shader 包，核对实际程序、反射接口、附件字节和图读取角色。沿相同 ABI 的既有消费者复验由本轮变更触发的生产与读取，编译与既有消费合同对账通过后结束。 [Shader 准入](../../../specs/shader-build/spec.md) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md)
 
 ## 3. A 原生验收与成本观察
 
 - [x] 3.1 用同一修复后 Release 在目标 OpenGL 设备获得 83 灯三条路径的正常接受输出。保留全表退路见证与配对 HDR/D32、覆盖和显示。原五点及原连续区完整通过登记判据后才勾选。 [原生验收](design.md#native-gates)
-- [x] 3.2 用 32 灯有限列表负载验证正常候选与图像。针对实际修改过的共享面数据或求值路径，复验对应的核心表面、扩展/透明、表面诊断或屏幕消费者。匹配的既有证据可复用，未覆盖风险加最小用例。 [消费者边界](design.md#native-gates) · [共享路径合同](../../../../Docs/Architecture.md#paths)
-- [x] 3.3 以正式 Runtime 收集修复后的成本分布、实际工作和资源口径。原 83 灯 Deferred 的读数保留原比较资格，选择两边画质均通过的控制回答成本问题。记录取样及确认的局限，避免扩大硬件结论。 [测量合同](../../../../Docs/Architecture.md#benchmark)
+- [x] 3.2 用 32 灯有限列表负载验证正常候选与图像。针对实际修改过的共享面数据或求值路径，复验对应的核心表面、扩展/透明、表面诊断或屏幕消费者。匹配的既有证据可复用，未覆盖风险加最小用例。 [消费者边界](design.md#native-gates) · [共享路径合同](../../../../Docs/Architecture/Frame.md#paths)
+- [x] 3.3 以正式 Runtime 收集修复后的成本分布、实际工作和资源口径。原 83 灯 Deferred 的读数保留原比较资格，选择两边画质均通过的控制回答成本问题。记录取样及确认的局限，避免扩大硬件结论。 [测量合同](../../../../Docs/Architecture/Lifetime.md#benchmark)
 
 ## 4. A 本地交审
 
-- [x] 4.1 与基准 Change 在当前问题单登记同一待审候选、修改范围、独立原生重放、误差与成本证据。按两个 Change 中最难复核的合同给出 B 档位建议。A 核对本地任务、证据与规格后由维护者统一提交。 [当前问题单](../2026-12-12-establish-opengl-quality-cost-baseline/review-signed.md) · [档位规则](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.1 与基准 Change 在当前问题单登记同一待审候选、修改范围、独立原生重放、误差与成本证据。按两个 Change 中最难复核的合同给出 B 档位建议。A 核对本地任务、证据与规格后由维护者统一提交。 [当前问题单](../2026-12-12-establish-opengl-quality-cost-baseline/review-signed.md) · [档位规则](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. B 独立审查、A 整改、B 复核
 
-- [x] 5.1 B 独立核对误差归因与原生修复前后证据，检查受影响的实际消费者和 Shader 角色，补齐本轮涉及的第一方文件注释。记录缺陷的稳定 CR、审查范围与实际档位。 [审查合同](../../../../AGENTS.md#review-loop) [B 首审记录](../2026-12-12-establish-opengl-quality-cost-baseline/review-signed.md#b-首审记录)
+- [x] 5.1 B 独立核对误差归因与原生修复前后证据，检查受影响的实际消费者和 Shader 角色，补齐本轮涉及的第一方文件注释。记录缺陷的稳定 CR、审查范围与实际档位。 [审查合同](../../../../AGENTS.md#review-loop) [B 首审记录](../2026-12-12-establish-opengl-quality-cost-baseline/review-signed.md#initial-review)
 - [x] 5.2 A 按稳定 CR 修正并自检，核对实际修改与受影响负载的回放，登记对应手段和结果。 [整改记录](../2026-12-12-establish-opengl-quality-cost-baseline/review-signed.md#a-correction-1)
 - [x] 5.3 B 独立复验修正与相邻影响，核对注释、实际产物和最终版本，登记签收或待修边界。 [审查合同](../../../../AGENTS.md#review-loop) [B 第 1 轮复核签收](../2026-12-12-establish-opengl-quality-cost-baseline/review-signed.md#b-recheck-1)
 

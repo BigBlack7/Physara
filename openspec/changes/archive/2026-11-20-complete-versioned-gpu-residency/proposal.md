@@ -2,7 +2,7 @@
 
 ## Why
 
-[D08-T01](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t01) 让冻结场景跨帧复用提取与静态编码。下一步需要在材质编辑和资产换代期间，让新旧 GPU 版本在有限容量内安全共存，并让后续 Draw 数据沿同一上传与退休链交付。[D08-T02 工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t02)
+[D08-T01](../../../../Docs/History/Initial.md#d08-t01) 让冻结场景跨帧复用提取与静态编码。下一步需要在材质编辑和资产换代期间，让新旧 GPU 版本在有限容量内安全共存，并让后续 Draw 数据沿同一上传与退休链交付。[D08-T02 工作包](../../../../Docs/History/Initial.md#d08-t02)
 
 ## What Changes
 
@@ -30,4 +30,4 @@
 ## Impact
 
 - 产品路径从 `AssetManager` 发布的固定 CPU 版本，经现有 Forward 准备、RenderGraph、Validation、OpenGL 到 View 输出及 Editor 诊断。沿用公开 RHI 描述与提交接口，图范围声明负责表达页内资源的内容和依赖。
-- 后续工作包分别交付排序/实例/间接批次、计算、通用传输与查询、图资源池及热重载。D08-T02 交付这些路径使用的驻留与上传合同。 [D08 阶段计划](../../../../Docs/Developments/D08-D11-RenderPaths.md#dev-d08)
+- 后续工作包分别交付排序/实例/间接批次、计算、通用传输与查询、图资源池及热重载。D08-T02 交付这些路径使用的驻留与上传合同。 [D08 阶段计划](../../../../Docs/History/Initial.md#dev-d08)

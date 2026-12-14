@@ -28,17 +28,17 @@
 
 ## 5. 独立审查、整改与复核
 
-- [x] 5.1 A 在完成实现及本地检查后，按[分级依据](../../../../Docs/Developments/AgentModels.md#review-tier)在[当前问题单](review-signed.md)登记推荐 B 档位、映射模型和具体风险，交接基准、暂存及未暂存改动、新增文件、安装与回放身份、命令及限制。更新工作包为待审，核对待 B 项未勾选后交由维护者调度。
+- [x] 5.1 A 在完成实现及本地检查后，按[分级依据](../../../../Docs/Iteration/AgentModels.md#review-tier)在[当前问题单](review-signed.md)登记推荐 B 档位、映射模型和具体风险，交接基准、暂存及未暂存改动、新增文件、安装与回放身份、命令及限制。更新工作包为待审，核对待 B 项未勾选后交由维护者调度。
 - [x] 5.2 B 在独立会话核对合同、完整变更文件、直接消费者及安装证据，补齐涉及的第一方文件注释。在问题单记录维护者确认的实际档位、模型与推理级别、覆盖及稳定 CR 编号或无发现结论，仅确认自己的审查项。
 - [x] 5.3 A 按 CR 逐项整改，定向重建和复查受影响的安装与原生行为，登记含 B 注释的新候选及证据。只确认自己的整改项，无需整改时注明依据。
 - [x] 5.4 B 独立复核全部正式问题、最终候选、注释及对应证据，分别给出正确性与可读性结论并签收明确版本。未通过的保留原编号，回到 A 整改。各会话只确认自己负责的项。
 
 ## 6. A 最终验证、同步及 D17 收尾
 
-- [x] 6.1 B 签收后核对签收输入与安装候选，执行最终 OpenSpec verify 和必要的原生复验。逐项核对两份增量、D17-T01 至 T05 的完成条件、[覆盖索引](../../../../Docs/Developments/Coverage.md)与 M4 出口。把签收版本、建议和实际配置、CR 结论、注释范围、证据及限制保存在本任务记录。D17 必需证据不全时保留待验项，暂缓同步与归档。签收后若代码或构建输入改变，交回 B 复核受影响部分。
+- [x] 6.1 B 签收后核对签收输入与安装候选，执行最终 OpenSpec verify 和必要的原生复验。逐项核对两份增量、D17-T01 至 T05 的完成条件、[覆盖索引](../../../../Docs/History/Initial.md#coverage)与 M4 出口。把签收版本、建议和实际配置、CR 结论、注释范围、证据及限制保存在本任务记录。D17 必需证据不全时保留待验项，暂缓同步与归档。签收后若代码或构建输入改变，交回 B 复核受影响部分。
 - [x] 6.2 最终验证通过后仅同步本次 `project-baseline` 和 `runtime-lifecycle` 增量。核对原有目的、要求和场景完整，新要求只出现一次，执行严格校验并记录结果。
 - [x] 6.3 保存签收问题单原件及可追溯副本，确认待归档范围后归档本 change。核对归档内容、相对链接、活动列表与全量严格校验，成功后按[模板](../../../../Docs/CodeReview.md.tpl)重置当前问题单。失败保留现场。
-- [x] 6.4 证据齐全且已归档后更新 [D17-T05 和阶段出口](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t05)及[当前阶段](../../../../Docs/Developments/Developments.md#current-stage)，核对全部基线工作包、实际支持和遗留限制。按[阶段分级](../../../../Docs/Developments/AgentModels.md#development-tier)在后续阶段入口记录 A 的 M/N 建议、关键依据及对应模型，保留 [D18 可选](../../../../Docs/Developments/D18-D19-Extensions.md#dev-d18)和 [D19 可直接接续](../../../../Docs/Developments/D18-D19-Extensions.md#dev-d19)的关系。核对链接与状态后结束。
+- [x] 6.4 证据齐全且已归档后更新 [D17-T05 和阶段出口](../../../../Docs/History/Initial.md#d17-t05)及[当前阶段](../../../../Docs/History/Initial.md#current-stage)，核对全部基线工作包、实际支持和遗留限制。按[阶段分级](../../../../Docs/Iteration/AgentModels.md#development-tier)在后续阶段入口记录 A 的 M/N 建议、关键依据及对应模型，保留 [D18 可选](../../../../Docs/History/Initial.md#legacy-dev-d18)和 [D19 可直接接续](../../../../Docs/History/Initial.md#legacy-dev-d19)的关系。核对链接与状态后结束。
 
 <a id="a-local-evidence"></a>
 ## A 实施与本地检查记录
@@ -125,7 +125,7 @@
 
 ### D17 与 M4 出口核对
 
-[覆盖索引](../../../../Docs/Developments/Coverage.md)包含 60 行架构、16 行 glTF 及 profile、35 行工程归属。对照 [T01 覆盖表](../2026-12-11-verify-opengl-baseline-conformance/coverage.md)，109 行适用，两行 Vulkan 留给 D19。按[阶段清单](../../../../build/artifacts/d17-t05/final-verify/baseline.json)核对 D00 至 D17 的 100 个工作包，归档前只有 T05 的三项交付勾选待完成。
+[覆盖索引](../../../../Docs/History/Initial.md#coverage)包含 60 行架构、16 行 glTF 及 profile、35 行工程归属。对照 [T01 覆盖表](../2026-12-11-verify-opengl-baseline-conformance/coverage.md)，109 行适用，两行 Vulkan 留给 D19。按[阶段清单](../../../../build/artifacts/d17-t05/final-verify/baseline.json)核对 D00 至 D17 的 100 个工作包，归档前只有 T05 的三项交付勾选待完成。
 
 - [D16 出口](../2026-12-11-verify-editor-workflow-and-shutdown/tasks.md#a-final-verify)已验收编辑、撤销、保存重开、重导入、异步拾取与截图、诊断及关闭。[T01](../2026-12-11-verify-opengl-baseline-conformance/tasks.md#a-final-verify)已核对设备限制、原生行为、混合 DPI 与静态 glTF/GLB。沿用其 12 份样件的 36 组实际材质角色证据，范围见上文 4.2，目标外 required 仍拒绝。
 - [T02](../2026-12-11-complete-runtime-performance-sampling/tasks.md#a-final-verify)已按真实呈现票据区分预热、采样、等待和关闭结算。[T03](../2026-12-12-establish-opengl-quality-cost-baseline/tasks.md#a-final-verify)及[精度子项](../2026-12-12-correct-deferred-hdr-precision/tasks.md#a-final-verify)已完成七类负载、质量与成本复算，保留[复测配方](../../../../Docs/Performance/OpenGLQualityCostBaseline.md)。本次无新增性能结论。
@@ -149,6 +149,6 @@
 
 2026-12-12，[阶段清单复查](../../../../build/artifacts/d17-t05/final-verify/milestone.json)确认 D00–D17 共 100/100 个基线工作包已完成，M4 在[最终验证](#a-final-verify)所列设备、profile 与限制内通过。用户按[安装说明](../../../../Docs/Build.md#runtime-install)和[随包指南](../../../../Runtime/Runtime.md)可从可写副本启动、打开、编辑、另存并重新打开参考场景。签收的[Release 本地运行包](../../../../build/artifacts/d17-t05/a1/Physara-2.0.0-Windows-x64-Release.zip)未对外发布。
 
-已更新[当前阶段](../../../../Docs/Developments/Developments.md#current-stage)与[D17 出口](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-exit)。[D18](../../../../Docs/Developments/D18-D19-Extensions.md#d18-development-tier) 五项按需选定，[D19](../../../../Docs/Developments/D18-D19-Extensions.md#d19-development-tier) 八项可从 M4 直接接续。按各阶段完整范围均建议 A 使用 M 档（GPT-6.3 Astra，`high`）。未启动后续工作包。
+已更新[当前阶段](../../../../Docs/History/Initial.md#current-stage)与[D17 出口](../../../../Docs/History/Initial.md#d17-exit)。[D18](../../../../Docs/History/Initial.md#legacy-d18-development-tier) 五项按需选定，[D19](../../../../Docs/History/Initial.md#legacy-d19-development-tier) 八项可从 M4 直接接续。按各阶段完整范围均建议 A 使用 M 档（GPT-6.3 Astra，`high`）。未启动后续工作包。
 
 收尾复核共 22/22 项完成。对归档、开发计划、覆盖索引、交付说明、当前问题单及两份主规格的 17 份文档，核对 995 个本地链接和其中 706 个锚点，未发现失效引用。签收后产品输入未变。

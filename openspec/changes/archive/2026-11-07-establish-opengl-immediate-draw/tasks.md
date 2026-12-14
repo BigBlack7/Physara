@@ -1,6 +1,6 @@
 # Tasks
 
-本 change 仅覆盖 [D03-T03](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t03). A 实施与本地检查记录见第 10 节; 未经独立 B 验收, 不执行最终 verify、同步或归档. 每组同步交付基本注释、必要文档和检查; 验证分组共用 build 内 fixture, 不是逐场景新增脚本. A 只勾选自身工作, B 的结论由独立会话填写.
+本 change 仅覆盖 [D03-T03](../../../../Docs/History/Initial.md#d03-t03). A 实施与本地检查记录见第 10 节; 未经独立 B 验收, 不执行最终 verify、同步或归档. 每组同步交付基本注释、必要文档和检查; 验证分组共用 build 内 fixture, 不是逐场景新增脚本. A 只勾选自身工作, B 的结论由独立会话填写.
 
 ## 1. 坐标定位与现有即时基础
 
@@ -238,7 +238,7 @@ B 重新核对并补齐 6 个修正文件的职责/接口/实现原因注释: `O
 | Retain newly executed graphics dependencies through the existing retirement protocol | 3 | [CommandListOwnership.cpp](../../../../RHI/OpenGL/CommandListOwnership.cpp)、Upload/Submission/Device 的既有包与删除协议; V6 的 caller release、issued-prefix abandon、真实完成删除与外部 owner 关闭拒绝. trackLiveness=false 由 caller 保活, 未把 T04 矩阵计为本包完成 |
 | Deliver a rebuildable limited graphics capability with matching evidence | 2 | [CMakeLists.txt](../../../../RHI/OpenGL/CMakeLists.txt)、[Build](../../../../Docs/Build.md)、[RHI 使用说明](../../../../RHI/README.md); 新 binary tree 正式两配置构建/运行不依赖 fixture, 最终代码/fixture/exe 身份核对及 B 独立验收, 所有开发材料只在 build |
 | Reject unavailable operations without fictitious GPU work | 5 | [CommandListUnsupported.cpp](../../../../RHI/OpenGL/CommandListUnsupported.cpp)、[Unsupported.cpp](../../../../RHI/OpenGL/Unsupported.cpp) 与 Validation 的 Profile 拒绝; V5 的未交付入口拒绝及 V1–V4 真实直接图形. 既有 crash helper/未改排除族复用原合同, 未把 link 当作 Draw 支持 |
-| Report allocation separately from completed rendering | 3 | [开发计划](../../../../Docs/Developments/Developments.md#current-stage)、本 tasks 和两份 delta 明确分层证据; 当前 D01 阶段出口已通过, 不再使用历史前置例外. T03 结果不闭合 T04/T05、呈现或 D03 阶段出口 |
+| Report allocation separately from completed rendering | 3 | [开发计划](../../../../Docs/History/Initial.md#current-stage)、本 tasks 和两份 delta 明确分层证据; 当前 D01 阶段出口已通过, 不再使用历史前置例外. T03 结果不闭合 T04/T05、呈现或 D03 阶段出口 |
 
 输入匹配与证据复用:
 

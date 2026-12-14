@@ -73,7 +73,7 @@
 
 6.3 证据 (2026-10-29): 两配置 T03/T04 worker 最后释放零 GL/无新分配、FBO/view/storage FIFO、共享资源多 packet、实际名称复用、64MiB/64 packet/4096 写入/资源预算恢复及 external/internal holds 通过. Host ResourceInUse 保持 Active、Pending 保留并重试、无 fence/WAIT_FAILED 冷退出和显式不可用零 GL 各通过. 归档审查回归显示 loss 后 GL=0, 两实际提交共享总等待 Debug 约 5.00004s/Release 约 5.00001s, unmap 诊断=1; 这些是协议/受控条件证据, 不作性能结论. 原始输出位于忽略的 `build/artifacts/establish-opengl-resource-conformance/`.
 
-## 7. 构建与集成回归
+## 7. 构建与集成回归<a id="build-regression"></a>
 
 - [x] 7.1 从当前输入分别验证 generic 独立消费者、正式 native 消费者和无检查宏的生产构建, 核对头/布局/依赖及链接符号. 验证: Windows x64/MSVC Debug/Release 通过必要 configure/build/消费者检查, 无新增第一方警告、native 反向依赖、检查符号泄漏或额外产品入口, 检查命令和当前源标识可复现.
 

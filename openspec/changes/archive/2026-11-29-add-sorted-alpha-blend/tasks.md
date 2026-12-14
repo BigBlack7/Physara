@@ -2,30 +2,30 @@
 
 ## 1. 有效材质、透明工作集与有序命令
 
-- [x] 1.1 在 [D13-T01 开发计划](../../../../Docs/Developments/D12-D13-Materials.md#d13-t01) 登记实施启动和 change 引用。从冻结的有效材质分出 BLEND，覆盖缓存命中和冷准备。用一组同源实例的 OPAQUE、MASK、核心 BLEND 及活动扩展 BLEND 对照，核对各自实际颜色去向、特定目标的受限原因，以及透明项在表面和 caster 工作集中的剔除。 [路由规格](specs/static-forward-rendering/spec.md) · [表面规格](specs/core-gbuffer/spec.md)
-- [x] 1.2 沿现有几何、实例和参数所有权打包透明 Draw。用包含相邻兼容项、不兼容中间项和同深项的序列，在固定相机及发生远近交叉的相机下核对 CPU 排序键、实际命令和实例范围。检查顺序及完整绑定兼容时即完成，保留此序列给原生叠层复用。 [排序设计](design.md#2-先确定透明顺序再复用现有批次提交)
+- [x] 1.1 在 [D13-T01 开发计划](../../../../Docs/History/Initial.md#d13-t01) 登记实施启动和 change 引用。从冻结的有效材质分出 BLEND，覆盖缓存命中和冷准备。用一组同源实例的 OPAQUE、MASK、核心 BLEND 及活动扩展 BLEND 对照，核对各自实际颜色去向、特定目标的受限原因，以及透明项在表面和 caster 工作集中的剔除。 [路由规格](specs/static-forward-rendering/spec.md) · [表面规格](specs/core-gbuffer/spec.md)
+- [x] 1.2 沿现有几何、实例和参数所有权打包透明 Draw。用包含相邻兼容项、不兼容中间项和同深项的序列，在固定相机及发生远近交叉的相机下核对 CPU 排序键、实际命令和实例范围。检查顺序及完整绑定兼容时即完成，保留此序列给原生叠层复用。 [排序设计](design.md#blend-order)
 
 ## 2. 覆盖求值、Shader 和透明光栅状态
 
-- [x] 2.1 接通显式 alpha 模式的生成材质 ABI、颜色片元的预乘输出和独立透明 Pipeline 键。构建受影响的正式包并核对 CPU/GLSL 编码、反射、冷包与热候选使用的实际角色、状态和目标格式。用一次具体的相关角色不匹配检查候选拒绝及旧完整代的保留。 [覆盖率规格](specs/static-surface-evaluation/spec.md) · [光栅设计](design.md#3-复用颜色程序增加透明光栅阶段)
+- [x] 2.1 接通显式 alpha 模式的生成材质 ABI、颜色片元的预乘输出和独立透明 Pipeline 键。构建受影响的正式包并核对 CPU/GLSL 编码、反射、冷包与热候选使用的实际角色、状态和目标格式。用一次具体的相关角色不匹配检查候选拒绝及旧完整代的保留。 [覆盖率规格](specs/static-surface-evaluation/spec.md) · [光栅设计](design.md#blend-raster)
 - [x] 2.2 在同一原生图标样中使用可独立复算的纹理、顶点和因子 alpha，比较零覆盖及非零低于 cutoff 时的 BLEND，和 MASK 阈值边界。加入带非对称法线贴图的镜像实例，比较单面剔除与双面响应。读回 HDR 和深度，证明覆盖率只乘一次、背面翻转一次，且环境中的 OPAQUE 或 MASK 命中仍可辨认。 [覆盖率规格](specs/static-surface-evaluation/spec.md)
 
 ## 3. 共享组图、受光和提交
 
-- [x] 3.1 在共享天空后声明 BLEND，授权加载后的工作色及最终只读 D32，接到现有显示和预显示 HDR 消费者。用 1.2 的透明叠层和带 MASK 孔、天空、远面及留边的背景对照，以各层的已知覆盖率计算 `Cout = a × Csrc + (1 − a) × Cdst`，核对实际 HDR、目的覆盖 alpha、D32 与 Deferred 表面分类。确认被不透明深度挡住的像素、图版本及声明范围，保留原不透明计数边界。 [组图合同](design.md#4-在天空之后声明一个共享颜色节点)
+- [x] 3.1 在共享天空后声明 BLEND，授权加载后的工作色及最终只读 D32，接到现有显示和预显示 HDR 消费者。用 1.2 的透明叠层和带 MASK 孔、天空、远面及留边的背景对照，以各层的已知覆盖率计算 `Cout = a × Csrc + (1 − a) × Cdst`，核对实际 HDR、目的覆盖 alpha、D32 与 Deferred 表面分类。确认被不透明深度挡住的像素、图版本及声明范围，保留原不透明计数边界。 [组图合同](design.md#blend-pass)
 - [x] 3.2 将受光 BLEND 接到同一 View 的完整灯表、影图、环境和发射。在一个代表性受光标样中分离局部灯、MASK 阴影接收、IBL 和非单位曝光自发光，用关闭对应输入或已有独立受光参考核对各项差值。与 Unlit 行和去掉 BLEND 的影图对照，确认适用色域和 caster 范围。 [受光规格](specs/static-forward-rendering/spec.md)
 - [x] 3.3 让透明准备随实际 View 计划就绪、撤回和保活。用只有透明受光的正常 View 和取消透明需求的对照，核对真实 Pass、全灯读取、无存活 Froxel 消费者时的写入和独占额度归还。选一种被本次缓冲或角色改动实际触及的准备拒绝，在另一 View 照常输出的条件下验证旧票据、对端新提交和恢复后的正常接受。 [View 规格](specs/view-preparation/spec.md) · [既有双 View 准入证据](../2026-11-27-enable-deferred-path-switching/tasks.md#final-verification)
 
 ## 4. 编辑与用户可见状态
 
 - [x] 4.1 用现有实例事务开放兼容材质的 BLEND、覆盖 alpha 和继承编辑，呈现 Primitive 排序限制。通过正常编辑器入口验证同源实例只修改一项，执行 Undo、Redo 和场景 v1 保存重开。核对 Inspector 的目标、准备或诊断原因、实际接受的混合角色和票据，覆盖相邻的受限组合及未参绘实例。 [编辑规格](specs/editor-domain-edits/spec.md)
-- [x] 4.2 根据实际交付在现有 [构建和使用说明](../../../../Docs/Build.md#cpu-资产导入) 更新透明支持范围、覆盖语义及排序限制。核对说明与已接受画面、Inspector 能力和组合边界一致。
+- [x] 4.2 根据实际交付在现有 [构建和使用说明](../../../../Docs/Architecture/Scene.md#asset-types) 更新透明支持范围、覆盖语义及排序限制。核对说明与已接受画面、Inspector 能力和组合边界一致。
 
 ## 5. A 本地集成检查与交接
 
-- [x] 5.1 对同一冻结场景和匹配视角、矩形、曝光及画质，取得 Forward、Forward+、Deferred 的正常接受结果。复用 2.2、3.1 和 3.2 的标样，核对三路实际执行身份、颜色差分及配对表面，自发光和透明叠层按解析或匹配参考复算。核心不透明像素按现有格式容差解释，覆盖与深度合同单独对账。 [三路径参考](../../../../Docs/Performance/ThreePathReference.md#画质与表面)
+- [x] 5.1 对同一冻结场景和匹配视角、矩形、曝光及画质，取得 Forward、Forward+、Deferred 的正常接受结果。复用 2.2、3.1 和 3.2 的标样，核对三路实际执行身份、颜色差分及配对表面，自发光和透明叠层按解析或匹配参考复算。核心不透明像素按现有格式容差解释，覆盖与深度合同单独对账。 [三路径参考](../../../../Docs/Performance/PathComparisons.md#quality)
 - [x] 5.2 构建受影响的 Windows x64 Debug、Release 产品与同配置 Shader 包，核对正式程序的有界隐藏启动和退出。`openspec validate add-sorted-alpha-blend --strict` 通过后，记录实际执行、复用、未覆盖范围及设备/驱动。开发夹具放在 `build/d13-t01/`。复用匹配输入的既有结果，已识别风险有证据且工作包条件满足即停止扩测。 [构建入口](../../../../Docs/Build.md) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md)
-- [x] 5.3 A 按实际落地范围登记待审源码、产物、标样和证据身份，在 [当前问题单](../../../../build/d13-t01/final/review-signed.md) 给出 X/Y/Z 建议及具体理由，重点说明透明排序、覆盖、Shader 准入或共享资源中的实际审查风险。交维护者调度，保留 B 的任务待完成。 [B 档位依据](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 5.3 A 按实际落地范围登记待审源码、产物、标样和证据身份，在 [当前问题单](../../../../build/d13-t01/final/review-signed.md) 给出 X/Y/Z 建议及具体理由，重点说明透明排序、覆盖、Shader 准入或共享资源中的实际审查风险。交维护者调度，保留 B 的任务待完成。 [B 档位依据](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 6. 独立审查、整改与签收
 
@@ -192,7 +192,7 @@ B 核对 A 的 35 个工作区输入、Debug/Release 各 143 个产物及 71 个
 | [静态 Forward](specs/static-forward-rendering/spec.md) · 3 条需求，10 个场景 | 冻结有效材质后按 Primitive 视深及稳定身份排序，沿相邻兼容批次保留逐项命令。原生重放中三路 HDR `(0.125, 0.25, 0.5)`、目的 alpha、D32 与六条命令一致，相机反向后按新顺序提交。Direct、IBL 和阴影贡献随实际接受结果确认。常规页、临界页、共享上传及容量恢复由本轮对照覆盖。 [Draw 实现](../../../../Engine/Renderer/Draw/StaticDraw.cpp) · [三路径顺序](../../../../build/d13-t01/final/contract-order-Release.log) · [受光结果](../../../../build/d13-t01/final/contract-lighting-Release.log) · [几何页对照](../../../../build/d13-t01/final/GrowthControls-Release.log) |
 | [静态表面求值](specs/static-surface-evaluation/spec.md) · 2 条需求，3 个场景 | 遮罩覆盖共享 cutoff。BLEND 按纹理、顶点与因子得到线性覆盖，双面使用同一表面坐标框架并在颜色输出前预乘。低覆盖、镜像实例、MASK 孔和遮挡用现有排序、受光与天空标样交叉验证。 [覆盖函数](../../../../Shaders/Material/StaticCoverage.glsl) · [颜色入口](../../../../Shaders/Passes/Forward/Color.glsl) · [顺序和叠色](../../../../build/d13-t01/final/contract-order-Release.log) · [覆盖与 D32](../../../../build/d13-t01/final/contract-sky-Release.log) |
 | [核心 GBuffer](specs/core-gbuffer/spec.md) · 1 条需求，3 个场景 | 核心与辅助表面保留实际不透明遮挡，BLEND 在天空后加载 HDR 并读取配对 D32。三路径回放核对远平面、背景、MASK 孔和后段叠色，复用 B 对独立阴影诊断及正常颜色票据的复核。 [组图入口](../../../../Engine/Renderer/Paths/Forward.cpp) · [覆盖与 D32](../../../../build/d13-t01/final/contract-sky-Release.log) · [B 签收](#b-recheck-5) |
-| [编辑域](specs/editor-domain-edits/spec.md) · 2 条需求，10 个场景 | Inspector 依据兼容材质开放覆盖编辑，随匹配票据显示实际参与、跳过或缺席。重新验证 glTF 源实例覆盖、撤销重做、恢复继承及 v1 场景存取。固定源、环境请求、失败候选和诊断显示沿用既有签收对照。 [Inspector](../../../../Editor/Panels/PhysicalInspector.cpp) · [接受记录](../../../../Engine/Renderer/View.cpp) · [场景重开](../../../../build/d13-t01/final/contract-editor-Release.log) · [前置对照](../../../../Docs/Developments/D12-D13-Materials.md#d12-t06) |
+| [编辑域](specs/editor-domain-edits/spec.md) · 2 条需求，10 个场景 | Inspector 依据兼容材质开放覆盖编辑，随匹配票据显示实际参与、跳过或缺席。重新验证 glTF 源实例覆盖、撤销重做、恢复继承及 v1 场景存取。固定源、环境请求、失败候选和诊断显示沿用既有签收对照。 [Inspector](../../../../Editor/Panels/PhysicalInspector.cpp) · [接受记录](../../../../Engine/Renderer/View.cpp) · [场景重开](../../../../build/d13-t01/final/contract-editor-Release.log) · [前置对照](../../../../Docs/History/Initial.md#d12-t06) |
 | [View 准备](specs/view-preparation/spec.md) · 1 条需求，7 个场景 | 同代完成不透明颜色和透明后段。回放锁定仅 BLEND 成为受光需求、取消后归还私有输入、双 View 等待与恢复、已准入预留，以及先收尾被拒后按同帧预算再准备。 [Runtime 交付](../../../../Runtime/Frame.cpp) · [取消及恢复](../../../../build/d13-t01/final/contract-peer-Release.log) · [收尾对照](../../../../build/d13-t01/final/Boundary-Release.log) · [成功切路](../../../../build/d13-t01/final/Transitions-Release.log) |
 
 五项能力的 9 条需求及 33 个场景均有代码和本轮实测或可追溯的签收证据。设计中的排序、共享色附件、覆盖求值和独立接受票据已核对。OpenSpec 1.13.2 严格校验通过。新增回放限于 Windows x64、Intel OpenGL 4.6.0 驱动 32.0.101.6129 的单样本配置，容量压力由夹具模拟。未变角色的冷热准入及热重载沿用已签收的历史记录。 [设计](design.md) · [变更严格校验](../../../../build/d13-t01/final/openspec-change-validation.json) · [B 复核](#b-recheck-5)
@@ -202,5 +202,5 @@ B 核对 A 的 35 个工作区输入、Debug/Release 各 143 个产物及 71 个
 
 - `core-gbuffer`、`editor-domain-edits`、`static-forward-rendering`、`static-surface-evaluation` 和 `view-preparation` 已同步到主规格，新增 3 条需求、更新 6 条需求。签收增量所列 33 个场景均逐条比对，既有适用场景保留。45 份主规格通过严格校验。 [合并清单](../../../../build/d13-t01/final/spec-merge-apply.json) · [合并后逐条核对](../../../../build/d13-t01/final/spec-merge-check.json) · [主规格校验](../../../../build/d13-t01/final/openspec-spec-validation.json)
 - 2026-11-29 以 `spec-driven` 归档 `add-sorted-alpha-blend`。B 签收问题单和当时工作区按原字节留存，另有按归档位置重接链接的阅读版。A 建议 X 档（GPT-6.2 Astra `xhigh`），B 由维护者指定的独立 Codex 会话完成，实际档位、模型子型号和推理级别待确认。 [归档回执](../../../../build/d13-t01/final/openspec-archive.json) · [B 签收问题单](../../../../build/d13-t01/final/review-signed.md) · [签收原文](../../../../build/d13-t01/final/signed-source/Docs/CodeReview.md)
-- 开发计划已登记 D13-T01 完成，当前工作包推进到 D13-T02「建立天空与折射背景 mip」，前置已满足。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D13-T02](../../../../Docs/Developments/D12-D13-Materials.md#d13-t02)
+- 开发计划已登记 D13-T01 完成，当前工作包推进到 D13-T02「建立天空与折射背景 mip」，前置已满足。 [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D13-T02](../../../../Docs/History/Initial.md#d13-t02)
 - 归档后 45 份主规格再次通过严格校验，活动变更列表为空。核对归档及签收链接后，当前问题单按模板重置，17 项任务均已完成。 [归档后校验](../../../../build/d13-t01/final/openspec-post-archive-validation.json) · [活动列表](../../../../build/d13-t01/final/openspec-post-archive-list.json) · [问题单重置](../../../../build/d13-t01/final/review-reset.json)

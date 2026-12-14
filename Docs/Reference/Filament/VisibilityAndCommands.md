@@ -1,6 +1,6 @@
 # Filament · 可见性、GPU 数据与绘制命令
 
-[Filament 技术目录](../Filament_Rendering_Pipeline_Analysis.md) · [源码索引](SourceIndex.md#fa)
+[Filament 目录](../Filament.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#fa)
 
 <a id="f4"></a>
 ## 4. 可见性与灯光：把场景缩减为本帧的工作集
@@ -357,3 +357,7 @@ else:
 ```
 
 Draw 系统与 FrameGraph 相互配合：图利用分类结果划分 Pass，Executor 又利用图的真实纹理和附件执行命令。[F08](SourceIndex.md#f08) [F60](SourceIndex.md#f60)
+
+---
+
+[Filament 目录](../Filament.md) · 上篇 [资源与帧准备](FrameSetup.md) · 下篇 [FrameGraph、后端与表面阶段](FrameGraphAndPasses.md)

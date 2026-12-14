@@ -107,4 +107,4 @@
 <a id="archive-closeout"></a>
 ## 归档
 
-D09-T01 已按 OpenSpec 1.13.2 归档。开发计划保留验收链接，D09-T02 的前置已满足。签收原件留存后，当前问题单已按模板复位。 [归档回执](../../../../build/d09-t01/final/archive.json) · [工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t01) · [后续工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t02)
+D09-T01 已按 OpenSpec 1.13.2 归档。开发计划保留验收链接，D09-T02 的前置已满足。签收原件留存后，当前问题单已按模板复位。 [归档回执](../../../../build/d09-t01/final/archive.json) · [工作包](../../../../Docs/History/Initial.md#d09-t01) · [后续工作包](../../../../Docs/History/Initial.md#d09-t02)

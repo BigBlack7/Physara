@@ -1,30 +1,22 @@
 schema: spec-driven
 context: |
-  Physara is a C++20 physically based renderer with an editor for static scenes.
-  Start current work at Docs/Iteration.md using Ixx-Dxx-Txx. Docs/Developments/Developments.md preserves the completed initial plan through D18 (Vulkan) with its original Dxx-Txx identifiers.
-  Reference explains verified upstream behavior. Architecture defines the project contracts. AGENTS.md selects project skills.
-  The maintainer schedules separate sessions. C records maintainer-confirmed requirements and D/T scope in the iteration plan. A handles OpenSpec, implementation, corrections and final closeout. B independently reviews, annotates and rechecks. A plan entry alone does not start implementation.
-  There is no animation playback, skeletal animation, skinning, morphing or dynamic deformation. Static render-content edits invalidate temporal histories; camera movement uses static depth reprojection.
-  The current build uses Windows x64/MSVC and plain root/module CMakeLists.txt files.
-  ThirdParty uses minimal fixed source snapshots, required transitive headers and licenses, organized explicitly by Physara CMake. Disabling upstream targets is not source trimming: omit unused implementations, tools, tests, examples and repository build/maintenance files. Record provenance, trimming and reproducible generated source snapshots in ThirdParty/README.md.
-  Configuration does not download dependencies. ThirdParty/nvrhi is reference-only and never enters CMake.
-  Keep the complete NVRHI public contract while implementing only verified backend capabilities. OpenGL 4.6 is the default backend. Explicit Vulkan 1.3 uses the same renderer and editor. See Docs/Build.md for verified hardware and window requirements.
-  Model assets are read-only glTF/GLB in Assets/Models. Each editable scene is one JSON file in Assets/Scenes.
-  Scene JSON stores Assets references, static entities and transforms, object/light parameters, instance material/texture overrides, and mainView camera plus requested render settings; it does not duplicate model bytes or rewrite sources.
-  Scene owns typed entity/override state; View owns requested/effective settings. EditorSession serially handles JSON file operations and their combined restoration; JSON types stay at the file boundary.
-  Open freezes document edits until a validated candidate is published or cancelled. Save captures a snapshot and allows further editing; only the matching saved version and successful Save As update the save state/path.
-  Do not claim unimplemented runtime or GPU validation. Introduce queues, arenas and file watchers only with their real consumers.
-  Use the official OpenSpec 1.13.2 CLI and its bundled spec-driven schema independently of the C++ build.
-  Keep initialization lightweight. Do not add CI, tool-install targets, formatting gates or a test framework.
-  Development-only tests, scripts, fixtures and temporary projects live only in categorized build/ directories, outside version control and formal source/default targets. Deleting build/ must not break a fresh ordinary build; do not restore deleted tests automatically.
-  Validate real trust boundaries and changed risks with the smallest sufficient checks. Do not add repeated internal defenses, hypothetical recovery paths, exhaustive boundary matrices or redundant reruns; account for development time and token cost and stop when evidence is sufficient.
-  Follow AGENTS.md for the mandatory independent Review/Annotation and correction/recheck loop before final verify and sync/archive. Docs/CodeReview.md is the reusable current review ledger, not an OpenSpec artifact or a substitute for verification evidence.
+  Physara is a C++20 physically based renderer and editor for static scenes on Windows x64/MSVC.
+  OpenGL is the default. Explicit Vulkan shares the editor, three render paths and frame graph.
+  Models are read-only glTF/GLB. Each scene is a JSON document with references and overrides.
+  Start at Docs/Iteration.md. Follow AGENTS.md and load only the relevant project skills.
+  Docs/Architecture.md indexes the design. Check accepted specs and direct consumers for the affected behavior.
+  The maintainer schedules independent C, A and B sessions. A plan alone does not start development.
+  Use the repository's OpenSpec 1.13.2 spec-driven workflow separately from the product build.
+  Keep local tests, fixtures and scripts under build/ by work package. No test infrastructure in product targets.
 rules:
   proposal:
-    - Reference the full task ID (Dxx-Txx for initial development or Ixx-Dxx-Txx for iterations), agreed scope, dependencies and acceptance boundary. See Docs/Iteration/Workflow.md.
+    - Reference the complete Ixx-Dxx-Txx ID, agreed outcome, dependencies and acceptance boundary in the confirmed plan. See Docs/Iteration/Workflow.md.
+  specs:
+    - Describe observable behavior, preserve existing guarantees outside the agreed change, and distinguish supported configurations from explicit rejection or fallback.
+  design:
+    - Explain choices, affected owners and consumers, risks, and any scoped exception. For performance comparisons identify the workload, quality constraints and measurement scope.
   tasks:
-    - For each changed contract identify the concrete risk, the smallest sufficient check and when to stop. Reuse existing evidence for identical inputs; add a case only for a distinct uncovered failure. Check a task only after its acceptance criteria are met.
-    - Plan Agent-A implementation/local checks, independent Agent-B review/annotation, correction and B recheck, then final native verify before sync/archive; hand off after implementation checks while review tasks remain pending.
-    - In A's handoff step, record the recommended B review tier and the concrete review risk in Docs/CodeReview.md after implementation and local checks. Use Docs/Developments/AgentModels.md for the rubric and current model mapping.
-    - Keep operations that require an already archived change in the post-archive checklist in Docs/Iteration/Workflow.md. Keep product acceptance, review, final verification and spec sync in the change tasks. Record the actual closeout after the move.
-    - Only the responsible session may mark its review/correction/recheck tasks complete, using the AGENTS.md loop. Preserve the tier recommendation, actual B configuration, and review and acceptance evidence in the change tasks before resetting Docs/CodeReview.md.
+    - Link each changed behavior to its risk and smallest sufficient check. Identify reused evidence and gaps. Mark tasks complete only after acceptance.
+    - Separate A implementation and local checks, B independent review and annotation, A correction, B recheck, then A final verification and spec sync. Only the responsible session checks each item.
+    - Hand off via Docs/CodeReview.md with the recommendation from Docs/Iteration/AgentModels.md. Keep the signed version, actual scheduling, CR conclusions, coverage and evidence in tasks.
+    - Follow Docs/Iteration/Workflow.md for post-archive steps. Record their outcome after the move, before resetting the ledger.

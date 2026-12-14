@@ -2,7 +2,7 @@
 
 ## 1. A · 固定 D18-T07 的候选与判据
 
-- [x] 1.1 按[前置与计划](../../../../Docs/Developments/D18-Vulkan.md#d18-t07)确认 T06 归档和当前任务身份。按[构建说明](../../../../Docs/Build.md#developer-build)取得可追溯的 Release 产品和 Debug 诊断构建。核对提交、暂存与未跟踪有效输入、配置、实际链接库、程序及同配置 Shader 清单和包摘要，排除混用旧产物。
+- [x] 1.1 按[前置与计划](../../../../Docs/History/Initial.md#d18-t07)确认 T06 归档和当前任务身份。按[构建说明](../../../../Docs/Build.md#developer-build)取得可追溯的 Release 产品和 Debug 诊断构建。核对提交、暂存与未跟踪有效输入、配置、实际链接库、程序及同配置 Shader 清单和包摘要，排除混用旧产物。
 - [x] 1.2 在本文件登记[配对输入](design.md#pairing)、来源和许可、生成参数与内容摘要、相机及事件序列、预期工作和[分阶段判据](design.md#quality)。先冻结区域、边缘规则、独立参考和误差界。已有配方可还原时复用，临时工程、样件、脚本和回执仅放 `build/d18-t07/`，核对正式构建无此依赖。
 - [x] 1.3 用一组正常帧校准两端的观察方式。确认临时读回对应同源生产者、实际范围、接受票据和完成后的行距。与无额外导出的实际产品核对活性和有效配置。用错相位或旧输出及一个局部超差样点验证能拒绝误配并定位最先失败的阶段。合格结果计入第 3 组。
 
@@ -40,7 +40,7 @@
 
 - [x] 6.1 在第 2–5 组发现差异时即保存首次失败输入和阶段，在责任模块按原合同修复，复验最小反例及受影响的最终消费者。统一核实候选没有遗留静默减项、超差、非法操作或提前回收。无须修改产品时记录对应依据。输入不变且风险已有证据即止。
 - [x] 6.2 对照[规格增量](specs/project-baseline/spec.md)逐场景留存命令、输入身份、配方、判据、结果与限制。区分当前实跑、匹配复用、受控、失败、未覆盖和不适用。核对默认 OpenGL 未退化、Debug 诊断和 Release 实际结果。检查链接、差异和 `openspec validate verify-opengl-vulkan-rendering-parity --strict`。必需项缺证不勾选。
-- [x] 6.3 本地检查通过后，A 更新[执行入口](../../../../Docs/Developments/Developments.md#current-stage)与 T07，在[实时问题单](review-signed.md)交接候选、范围、可复核输入及回执。按[评审分级](../../../../Docs/Developments/AgentModels.md#review-tier)及[当前映射](../../../../Docs/Developments/AgentModels.md#model-mapping)记录建议 B 档位、模型与实际风险，核对独立审查项仍未勾选，交维护者调度。
+- [x] 6.3 本地检查通过后，A 更新[执行入口](../../../../Docs/History/Initial.md#current-stage)与 T07，在[实时问题单](review-signed.md)交接候选、范围、可复核输入及回执。按[评审分级](../../../../Docs/Iteration/AgentModels.md#review-tier)及[当前映射](../../../../Docs/Iteration/AgentModels.md#model-mapping)记录建议 B 档位、模型与实际风险，核对独立审查项仍未勾选，交维护者调度。
 
 ## 7. 独立审查与整改
 
@@ -150,7 +150,7 @@
 
 | 项目 | 必要条件、对照与实际覆盖 |
 |---|---|
-| 配置 | 按[准入表](design.md#devices)和[架构](../../../../Docs/Architecture.md#vulkan)。图形基线单 Graphics 族，产品另需同窗口呈现、设备功能和安全退休条件。实际 NVIDIA 621.01，API 4211045，族 0，FIFO，单样本窗口。实机覆盖四附件 GBuffer、D32、阴影数组、HDR 混合、IBL、R32_UINT、复制及读回。 |
+| 配置 | 按[准入表](design.md#devices)和[架构](../../../../Docs/Architecture/RHI.md#vulkan)。图形基线单 Graphics 族，产品另需同窗口呈现、设备功能和安全退休条件。实际 NVIDIA 621.01，API 4211045，族 0，FIFO，单样本窗口。实机覆盖四附件 GBuffer、D32、阴影数组、HDR 混合、IBL、R32_UINT、复制及读回。 |
 | 最紧角色 | [当前限制检查](../../../../build/d18-t07/Limits.cpp)用生成布局及实际活动峰值验证 4 个 set 位置、片元 sampler 19、片元合计 8、4 个颜色附件及对应范围。RTX 实得 32 个 set 位置，片元 sampler 1048576，颜色附件 8，UBO 65536 B，偏移 UBO/SSBO 64/16 B。模板、布局和实际激活分别判断。19/18、8/7、格式、组合用途、层数与样本要求的缺项对照见 [Limits 日志](../../../../build/d18-t07/limits.log)。GL 单独核对 Intel 4.6 的实际工作，纹理上限 16384、UBO/SSBO 绑定 84/16、合计纹理单元 192，偏移 16/4 B。 |
 | 优先级 | [选择逻辑](../../../../Platform/VulkanDeviceHost.cpp)保留原始编号，独显和其余候选各自保持枚举顺序。原序 Intel 在前，[真实设备序列](../../../../build/d18-t07/policy-0/short-vulkan/err)首次尝试即选 2 号原生 RTX 4080 Laptop。两端 Release 正式 Deferred 票据均 14，Debug 分别 73 和 77。原版 [ForwardReference](../../../../build/d18-t07/product-Release/ForwardReference-vulkan/out) 票据 235，11 次 Draw、42 次绑定、158 道屏障，正常呈现与退出，仅验证功能。 |
 | 拒绝及备选 | [Order.py](../../../../build/d18-t07/Order.py)与 OrderRun.py 用相同 NVIDIA 句柄受控模拟三个能完成窗口工作的候选，类型依次核显、独显、独显。依次验证首选 1、两独显受控失败后选 0、全失败按 1→2→0 尝试并保留 candidate=1 首因。仅枚举[实际 Intel](../../../../build/d18-t07/policy-4/short-vulkan/err)时缺 maintenance1 退出 1，不回退 GL；两台原生设备时选独显。首轮临时脚本误取同名 D3D12 转译适配器，API 拒绝符合预期，改正夹具后重跑。成功的核显回退只证明选择流程，未证明 Intel Vulkan 实机呈现。 |
@@ -206,7 +206,7 @@
 <a id="a2-handoff"></a>
 ### A2 · B1 整改和本地复验
 
-**范围**　2026-12-14，基于 `v2.0@afbb0961a4a2a98be49d89e60396c7bc9d0a3d0a` 未提交工作树。保留 [B1 注释及原问题单](../../../../build/d18-t07/A2/before/Docs/CodeReview.md)。本轮产品差异限于 [G0](../../../../Shaders/Passes/GBuffer/Core.frag)、[窗口候选事实](../../../../Platform/VulkanDeviceHost.hpp)和[成功诊断](../../../../Platform/VulkanDeviceHost.cpp)。其余整改补强临时标样、观察和复算。没有改变角色、设备门槛或颜色容差。架构依据仍是[后端边界](../../../../Docs/Architecture.md#vulkan)和[设计](design.md)。
+**范围**　2026-12-14，基于 `v2.0@afbb0961a4a2a98be49d89e60396c7bc9d0a3d0a` 未提交工作树。保留 [B1 注释及原问题单](../../../../build/d18-t07/A2/before/Docs/CodeReview.md)。本轮产品差异限于 [G0](../../../../Shaders/Passes/GBuffer/Core.frag)、[窗口候选事实](../../../../Platform/VulkanDeviceHost.hpp)和[成功诊断](../../../../Platform/VulkanDeviceHost.cpp)。其余整改补强临时标样、观察和复算。没有改变角色、设备门槛或颜色容差。架构依据仍是[后端边界](../../../../Docs/Architecture/RHI.md#vulkan)和[设计](design.md)。
 
 **候选**　在 `build/d18-t07/A2/native` 使用 VS 2022 x64 独立配置并重建 Release 和 Debug 的 Physara，临时程序另在 A2/obs 链接。[Product.json](../../../../build/d18-t07/A2/Product.json) 的 SHA-256 为 `51811bccb623c788a96b267173e2a40d06a1d147fd05789eb9a38e2d22e7eeaf`。两配置分别核对 10 个 Runtime 对象、26 个正式库、运行头及 381 份包。正式程序摘要前缀为 `e95e33e08e43`、`fcd076f191ef`。按 [Prior.py](../../../../build/d18-t07/A2/Prior.py) 核对 [旧输入和新旧模块](../../../../build/d18-t07/A2/prior.log)，A1 6263 项和 B1 113 项相符。重建后编译器指纹和包身份须取新值。两配置仅 StaticCoreGBuffer 的 SPIR-V 字节变化，全部 ABI、活动资源及阶段接口保持一致。
 
@@ -244,7 +244,7 @@
 
 按需在 A2 目录执行 `python -B Swatch.py`、`python -B CheckFrames.py`、`python -B History.py live`、`python -B Admission.py`、`python -B Metrics.py`。保存的结果另含 Materials、Decode、Light、A1Pair 与 A1Quality。原九组脚本接受的时域来源已改为 PUBLISHED。无需重新生成标样或覆盖清单。
 
-**交接**　[原问题单](review-signed.md)按稳定编号填写 A 自检。建议 B2 仍用 [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，当前为 GPT-6.3 Astra / max。重点复核半码、同票据透明前颜色与深度、跨帧回执以及程序与资源身份。实际配置由维护者确定，B 复核和签收尚未完成。
+**交接**　[原问题单](review-signed.md)按稳定编号填写 A 自检。建议 B2 仍用 [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，当前为 GPT-6.3 Astra / max。重点复核半码、同票据透明前颜色与深度、跨帧回执以及程序与资源身份。实际配置由维护者确定，B 复核和签收尚未完成。
 
 **静态检查**　2026-12-14，单 change 严格校验通过，全量严格校验 58/58，任务 25/29。核对当前问题单、任务、开发总表、D18 计划中的 433 个本地引用及锚点。Git 差异检查通过，仅提示部分工作区文件换行符转换。
 
@@ -323,10 +323,10 @@ build/d18-t07/A2/native/bin/Release/Physara.exe --hidden --width=656 --height=44
 <a id="archive-close"></a>
 ## 归档收尾
 
-2026-12-14，D18-T07 已验收归档。B2 签收 A2 的实现与注释，七项问题全部关闭。A 已完成[签收留存](#signed-inputs)、[正式帧验证](#final-native)和[规格同步](#spec-sync)。下一项为 [D18-T08](../../../../Docs/Developments/D18-Vulkan.md#d18-t08)，待维护者调度。D18 的整体交付与初始开发封存仍待完成。
+2026-12-14，D18-T07 已验收归档。B2 签收 A2 的实现与注释，七项问题全部关闭。A 已完成[签收留存](#signed-inputs)、[正式帧验证](#final-native)和[规格同步](#spec-sync)。下一项为 [D18-T08](../../../../Docs/History/Initial.md#d18-t08)，待维护者调度。D18 的整体交付与初始开发封存仍待完成。
 
 - **归档前**　[四类工件](../../../../build/d18-t07/final-verify/archive-status.json)完成，[任务](../../../../build/d18-t07/final-verify/archive-apply.json)为 29/29。新增要求 6/6，场景 16/16，未遗留未验证的必需项。[单项](../../../../build/d18-t07/final-verify/change-verify.json)和[全量严格校验](../../../../build/d18-t07/final-verify/before-validate.json)通过，后者 58/58。主规格已匹配全部增量。
 - **归档移动**　执行 `openspec archive verify-opengl-vulkan-rendering-parity --skip-specs --yes --json`。[CLI 回执](../../../../build/d18-t07/final-verify/archive.json)确认未重复更新规格。[移动前](../../../../build/d18-t07/final-verify/before-move.json)与[移动后](../../../../build/d18-t07/final-verify/after-move.json)的元数据、提案、设计、任务、两份增量与阅读副本七项摘要逐一相同。随后调整相对链接，追加本段。
 - **签收复查**　[阅读副本](review-signed.md#b2) SHA-256 `6ab92ad4ed45fc52909bc3c27cbb8e1676be71d8fe873c0be09b25b6e65afa32`，可由签收原件仅重定位链接得到。[移动后复核](../../../../build/d18-t07/final-verify/post-match.json)确认 A2 的 4619 项、B2 的 57 项及 A 的最终实跑身份一致。已更新的计划和移动的工件用留存的签收态原件核对，产品与构建输入仍查工作树和原生文件。
-- **归档后**　[活动列表](../../../../build/d18-t07/final-verify/after-list.json)为空，[全量严格校验](../../../../build/d18-t07/final-verify/after-validate.json)通过 57/57。主规格与同步后快照一致。[初始开发总表](../../../../Docs/Developments/Developments.md#current-stage)与 [D18 分卷](../../../../Docs/Developments/D18-Vulkan.md#d18-t07)已更新，T07 三项通过，T08 原文与未勾选状态保留。
+- **归档后**　[活动列表](../../../../build/d18-t07/final-verify/after-list.json)为空，[全量严格校验](../../../../build/d18-t07/final-verify/after-validate.json)通过 57/57。主规格与同步后快照一致。[初始开发总表](../../../../Docs/History/Initial.md#current-stage)与 [D18 分卷](../../../../Docs/History/Initial.md#d18-t07)已更新，T07 三项通过，T08 原文与未勾选状态保留。
 - **问题单恢复**　留存与归档核查完成后，实时问题单已按[空模板](../../../../Docs/CodeReview.md.tpl)恢复，逐字节一致，SHA-256 `50827035bf49b2a7aa7e993062906d3073985200e0f790d84b26f2462288f6e9`。归档、计划、说明、主规格和模板中的 660 处本地链接及锚点均有效。Git 差异和新增工件空白检查通过。

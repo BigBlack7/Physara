@@ -4,13 +4,13 @@
 
 复现候选为 `v2.0@9cf9d4b1e3b87896def522c43dbb0a6e78d6cffe`，Windows x64 / Intel RaptorLake-S Mobile / OpenGL 4.6 Core 驱动 `32.0.101.6129`。原 83 灯场景使用一个方向灯、82 个局部灯、原版参考相机与物理曝光。客户区 `1280×720`、View 画布 `1264×643`、有效矩形 `(203,0,857,643)`，单样本 Physical Lighting、None AA，环境关闭。两次匹配读回已证明差异可以复现。5 个超差点聚集在光滑铜球的窄高光区域，当前证据可确认相同 D32、覆盖与灯表身份。具体误差来源需定向取证。 [提案](proposal.md) · [原始差值及复测配方](../../../../Docs/Performance/OpenGLQualityCostBaseline.md#deferred-gate) · [原生记录](../2026-12-12-establish-opengl-quality-cost-baseline/tasks.md#a-quality-gate)
 
-Deferred 的 `Core.frag` 写入 G0 的基色/AO 与 G1 的八面体法线、过滤后粗糙度和金属度。`CoreGBuffer.glsl` 将存储值还原成共享受光参数。`Lighting.glsl` 从原 D32 和实际矩形恢复相机相对位置，再用该位置查询 Froxel 和共享受光。法线解码还用于屏幕 AO、SSR 和表面预览。GBuffer 四附件共 18 B/像素，D32 另计。 [表面生产](../../../../Shaders/Passes/GBuffer/Core.frag) · [编码消费](../../../../Shaders/Material/CoreGBuffer.glsl) · [实际 Deferred 着色](../../../../Shaders/Passes/Deferred/Lighting.glsl) · [架构 8.2](../../../../Docs/Architecture.md#geometry)
+Deferred 的 `Core.frag` 写入 G0 的基色/AO 与 G1 的八面体法线、过滤后粗糙度和金属度。`CoreGBuffer.glsl` 将存储值还原成共享受光参数。`Lighting.glsl` 从原 D32 和实际矩形恢复相机相对位置，再用该位置查询 Froxel 和共享受光。法线解码还用于屏幕 AO、SSR 和表面预览。GBuffer 四附件共 18 B/像素，D32 另计。 [表面生产](../../../../Shaders/Passes/GBuffer/Core.frag) · [编码消费](../../../../Shaders/Material/CoreGBuffer.glsl) · [实际 Deferred 着色](../../../../Shaders/Passes/Deferred/Lighting.glsl) · [架构 8.2](../../../../Docs/Architecture/Shading.md#geometry)
 
 ## Goals / Non-Goals
 
 **Goals**　以一个区分精度环节的原生对照定位偏差，修正对应生产者或消费者，令原 83 灯夹具通过已锁定的 HDR 门槛。原生正常格、完整局部灯退路、基础表面附件、共享 BRDF 与曝光合同作为验证边界。 [规格增量](specs/deferred-opaque-rendering/spec.md)
 
-**Non-Goals**　Froxel CPU 优化属于 D17-T03 测量结果指向的另一项工作。依赖基础附件格式或跨层 ABI 新设计的方案须取得单独的架构决定。 [测得的 Froxel 成本](../../../../Docs/Performance/OpenGLQualityCostBaseline.md#froxel-follow-up) · [架构文档归属](../../../../Docs/Architecture.md#project-docs)
+**Non-Goals**　Froxel CPU 优化属于 D17-T03 测量结果指向的另一项工作。依赖基础附件格式或跨层 ABI 新设计的方案须取得单独的架构决定。 [测得的 Froxel 成本](../../../../Docs/Performance/OpenGLQualityCostBaseline.md#froxel-follow-up) · [架构文档归属](../../../../Docs/Architecture/Lifetime.md#project-docs)
 
 ## Decisions
 
@@ -31,16 +31,16 @@ Deferred 的 `Core.frag` 写入 G0 的基色/AO 与 G1 的八面体法线、过�
 
 开发对照将主误差定位到原生 OpenGL 写入 G1 的八面体法线 XY 时的向零舍入。只对该两路施加最近偶数舍入即可消除冻结 83 灯组的全部超差，单独舍入粗糙度时仍有同五点超差。软件先按分量指数求 binary16 的间隔，在写入前选定一个可表示的有符号坐标。该设备上的 `packHalf2x16` 往返对照保留了原值与原超差。 [生产者实现](../../../../Shaders/Passes/GBuffer/Core.frag) · [G1 规格增量](specs/core-gbuffer/spec.md) · [原生误差定位](tasks.md#a-precision-evidence)
 
-固定格式、布局、实际消费者和辅助路由沿用当前合同。法线编解码、深度重建、粗糙度过滤、共享受光与曝光继续使用原实现。额外计算发生于通过覆盖的核心片元，性能和纹理带宽按正式运行的实测数据记录。 [附件合同](../../../../Docs/Architecture.md#geometry)
+固定格式、布局、实际消费者和辅助路由沿用当前合同。法线编解码、深度重建、粗糙度过滤、共享受光与曝光继续使用原实现。额外计算发生于通过覆盖的核心片元，性能和纹理带宽按正式运行的实测数据记录。 [附件合同](../../../../Docs/Architecture/Shading.md#geometry)
 
 <a id="native-gates"></a>
 ### 保留原结果域和图消费者
 
-在同一修复后正式 Release 上重放 83 灯三路，核对实际请求、正常 UI、着色程序、灯表、退路及主 View 布局。沿用 `2^-12 + 0.01 × abs(Forward)`、稳定 D32 `2e-6`、覆盖及原显示编码检查。使用整个登记连续区及完整异常坐标清单，避免只复核一个像素。将 32 灯有限列表作为对照，证明紧凑候选合同保持有效。 [规格增量](specs/deferred-opaque-rendering/spec.md) · [三路径参考](../../../../Docs/Performance/ThreePathReference.md#quality)
+在同一修复后正式 Release 上重放 83 灯三路，核对实际请求、正常 UI、着色程序、灯表、退路及主 View 布局。沿用 `2^-12 + 0.01 × abs(Forward)`、稳定 D32 `2e-6`、覆盖及原显示编码检查。使用整个登记连续区及完整异常坐标清单，避免只复核一个像素。将 32 灯有限列表作为对照，证明紧凑候选合同保持有效。 [规格增量](specs/deferred-opaque-rendering/spec.md) · [三路径参考](../../../../Docs/Performance/PathComparisons.md#quality)
 
-修正涉及共享编码或位置函数时，沿实际消费者验证 GBuffer 解码、表面预览、阴影、屏幕表面需求和相关 Shader 变体。优先复用匹配证据，挑最能区分错读、重复过滤或渲染角色变化的代表场景。保留扩展和透明的实际参绘证明，范围按受影响的生产角色决定。新增观测输入全放在 `build/` 的本 Change 目录，正式构建与性能入口沿用现有 Runtime。 [固定接口](../../../../Docs/Architecture.md#geometry) · [图和路径合同](../../../../Docs/Architecture.md#paths) · [Native 验证](../../../../Docs/Architecture.md#tests)
+修正涉及共享编码或位置函数时，沿实际消费者验证 GBuffer 解码、表面预览、阴影、屏幕表面需求和相关 Shader 变体。优先复用匹配证据，挑最能区分错读、重复过滤或渲染角色变化的代表场景。保留扩展和透明的实际参绘证明，范围按受影响的生产角色决定。新增观测输入全放在 `build/` 的本 Change 目录，正式构建与性能入口沿用现有 Runtime。 [固定接口](../../../../Docs/Architecture/Shading.md#geometry) · [图和路径合同](../../../../Docs/Architecture/Frame.md#paths) · [Native 验证](../../../../Docs/Architecture/Lifetime.md#tests)
 
-单列精度修复引入的图工作、绑定、上传、逻辑附件和 CPU/GPU 分布。沿用正式 Runtime、固定相机/曝光、已验证工作量、VSync 及样本窗口。83 灯 Deferred 的首轮成本记录供追溯。等画质成本比较取两边都通过门槛的对应控制或修复后同候选三路。 [运行时测量](../../../../Docs/Architecture.md#benchmark)
+单列精度修复引入的图工作、绑定、上传、逻辑附件和 CPU/GPU 分布。沿用正式 Runtime、固定相机/曝光、已验证工作量、VSync 及样本窗口。83 灯 Deferred 的首轮成本记录供追溯。等画质成本比较取两边都通过门槛的对应控制或修复后同候选三路。 [运行时测量](../../../../Docs/Architecture/Lifetime.md#benchmark)
 
 <a id="baseline-resume"></a>
 ### D17-T03 联合交审与归档

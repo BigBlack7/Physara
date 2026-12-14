@@ -13,7 +13,7 @@
 | 模式 / 关联范围 | D15-T01，普通合成与 SSR 的共用历史准入、深度身份和逐 View 的成对发布。 [提案](proposal.md) · [设计](design.md) |
 | Agent-A / Agent-B 会话 | A 为开发与整改会话。B 首审由维护者独立调度，复核沿当前问题单继续。 |
 | 待审版本 | `v2.0@80918d764b99aaa546c1e51af5a5fbe725bc068c` 上的 A 第二轮整改工作区。暂存区为空，清单登记源码、合同、产品、夹具和回执的 SHA-256。 [当前差异](../../../../build/d15-t01/a-fix-2/tracked.diff) · [相对 B 首轮复核的差异](../../../../build/d15-t01/a-fix-2/from-b.diff) · [第二轮整改交接清单](../../../../build/d15-t01/a-fix-2/handoff.json) |
-| A 建议的审查档位 | X，GPT-6.2 Astra，`xhigh`。同尺寸、同票据的多 View 出口必须区分，失败前缀的退休和成功历史发布跨越 RenderGraph、Runtime 与 View。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | X，GPT-6.2 Astra，`xhigh`。同尺寸、同票据的多 View 出口必须区分，失败前缀的退休和成功历史发布跨越 RenderGraph、Runtime 与 View。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 维护者已指派 B。实际档位、具体模型及推理级别尚待维护者确认。 |
 | 审查覆盖 / 排除项 | 相机生产编码和公共比较项、透明前历史与代表性深度、View 保存和 Runtime 的提交确认。逐像素 reactive 和 TAA 是 D15 后续包的交付。 |
 | 检查入口、结果与限制 | A 的 Debug/Release 构建及隐藏启动、双 View 同票据出口与两方向压力重试、暂停恢复、热重载、前缀、交换及 Fatal 结果已按清单核对并复用。B 独立运行投影探针、三路径 BLEND 单独合成，以及下列两项原生回归。手工面板和其他 GPU、后端未覆盖。 [A 的证据](tasks.md#a-local-evidence) · [B 的回放入口](../../../../build/d15-t01/b-review/ReviewMain.inc) |
@@ -37,7 +37,7 @@
 ### CR-002 [P2] 新 Scene 提交材质诊断后无法追溯旧反射对的普通帧回执
 
 - **位置**　文档安装调用 `View::ObserveScene`，立即清除持有普通回执的 `m_AcceptedOpaquePlan`。新 Scene 的 BaseColor 提交又在 `View::Publish` 替换 `m_RenderedScene`。保留的 `ReflectionHistory` 有资源和生产票据，但未保存这次是建史还是追踪、追踪用了哪一笔前驱。 [文档安装](../../../../Editor/Session/SceneDocuments.cpp) · [View.cpp](../../../../Engine/Renderer/View.cpp) · [ReflectionHistory](../../../../Engine/Renderer/View.hpp)
-- **依据**　切换 Scene 后，新 Scene 的取样资格为空。在新 Scene 首次普通提交前，旧成功记录仍可按原 Scene 和票据核对，诊断有自己的回执。 [跨 Scene 场景](specs/view-preparation/spec.md#scenario-exclude-a-different-scene-before-a-new-output-is-accepted) · [发布设计](design.md#4-在原有发布点替换完整的-per-view-记录)
+- **依据**　切换 Scene 后，新 Scene 的取样资格为空。在新 Scene 首次普通提交前，旧成功记录仍可按原 Scene 和票据核对，诊断有自己的回执。 [跨 Scene 场景](specs/view-preparation/spec.md#scenario-exclude-a-different-scene-before-a-new-output-is-accepted) · [发布设计](design.md#history-publication)
 - **复现与影响**　旧 Scene 的 9559 为 `Traced`，前驱 9558。安装新文档、加入可绘模型并接受 BaseColor 诊断 9560。View 仍持有票据 9559 的反射对，新 Scene 也没有错误取样，但按旧 Scene 查询普通回执已为空，最近显示记录已指向 9560。仅核对资源票据或空文档测试图会漏掉这项回执丢失。 [B 原生回放](../../../../build/d15-t01/b-review/review.log)
 - **整改与验证**　让最近一次成功普通结果的回执随历史保留，当前 Scene 的取样和有效路径继续按自身身份准入。用有几何的诊断重放上述序列，核对旧 Scene 的状态、生产票据与前驱均可追溯，新 Scene 无旧路资格，并在其首个匹配普通提交时发布新记录。
 - [x] A 已整改并自检

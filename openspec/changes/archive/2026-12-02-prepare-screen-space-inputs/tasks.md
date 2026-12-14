@@ -2,8 +2,8 @@
 
 ## 1. A 实施完整不透明表面
 
-- [x] 1.1 从 [D14-T01](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-t01) 登记当前实施 change。扩展两阶段不透明入口的 typed 需求和输出，表达当前 View 来源、匹配 D32、实际法线/粗糙度/覆盖表示、可选资格及层级前缀。用既有图编译检查核对消费者读最后表面写版本，Deferred 有辅助写入时依赖该写入，Forward 的附加独立 GBuffer 和折射后代表性 D32 仍各自可读。核对无新增需求时的原有组图。 [路径合同](../../../../Docs/Architecture.md#paths) · [表面规格](specs/screen-space-surface-inputs/spec.md)
-- [x] 1.2 沿现有前向冻结 Draw 增加紧凑 prepass 和等深颜色组合。共享实例材质、剔除、MASK、切线框架和一次感知粗糙度过滤，Deferred 复用 G1/G3/D32。以同一混合夹具读取核心、扩展、Unlit、MASK 孔与截止点、跨批次等深和真正有覆盖的远面。比较各自普通与前置组合的 D32、有效覆盖及胜出颜色，比较同一胜出者的三路字段。池复用一次后核对空白和留边。保留一处折射与 BLEND 前后深度的对照，证明共同表面仍取上游。样点可区分错序、旧 GBuffer 和合成 D32 时停止。 [表面设计](design.md) · [三路标样](../../../../Docs/Performance/ThreePathReference.md#quality)
+- [x] 1.1 从 [D14-T01](../../../../Docs/History/Initial.md#d14-t01) 登记当前实施 change。扩展两阶段不透明入口的 typed 需求和输出，表达当前 View 来源、匹配 D32、实际法线/粗糙度/覆盖表示、可选资格及层级前缀。用既有图编译检查核对消费者读最后表面写版本，Deferred 有辅助写入时依赖该写入，Forward 的附加独立 GBuffer 和折射后代表性 D32 仍各自可读。核对无新增需求时的原有组图。 [路径合同](../../../../Docs/Architecture/Frame.md#paths) · [表面规格](specs/screen-space-surface-inputs/spec.md)
+- [x] 1.2 沿现有前向冻结 Draw 增加紧凑 prepass 和等深颜色组合。共享实例材质、剔除、MASK、切线框架和一次感知粗糙度过滤，Deferred 复用 G1/G3/D32。以同一混合夹具读取核心、扩展、Unlit、MASK 孔与截止点、跨批次等深和真正有覆盖的远面。比较各自普通与前置组合的 D32、有效覆盖及胜出颜色，比较同一胜出者的三路字段。池复用一次后核对空白和留边。保留一处折射与 BLEND 前后深度的对照，证明共同表面仍取上游。样点可区分错序、旧 GBuffer 和合成 D32 时停止。 [表面设计](design.md) · [三路标样](../../../../Docs/Performance/PathComparisons.md#quality)
 - [x] 1.3 将覆盖、DeferredEligible 和 SSR 基底资格分开读取，按有效片元的波瓣及当前请求写入资格，沿同一生成 ABI 解读 G3。用 1.2 夹具的扩展覆盖样点检查不合格前景清除后方资格，增加可区分活动/退回等轴的各向异性纹素及清漆与基底不同法线的样点。核对 Unlit 仍覆盖、有效基底正确获资格、位 3 不改变现有 Deferred 照明。资格未被请求时沿实际角色核对专属采样和准备已裁剪。 [GBuffer 增量](specs/core-gbuffer/spec.md)
 - [x] 1.4 将新表面及其配套角色纳入现有生成、产品包、反射和原生准备。按可达变体检查片元输出数值类型、attachment 格式、每个活动槽和顶点布局。新增图角色在各自小节接入并通过同口径检查。原生读回证据与 1.2、1.3 共用同一包身份，避免重复运行相同材质矩阵。 [图形合同](../../../../.agents/skills/physara-graphics/SKILL.md) · [Shader 代际](../../../specs/shader-generation-reload/spec.md)
 
@@ -11,7 +11,7 @@
 
 - [x] 2.1 从现有 Deferred 重建抽取像素中心到当前采样 clip 的共享函数，交付有限可重建状态和米制 view-space 位置。沿当前相对坐标精度和 Deferred 误差与背景处理。以带非对称留边及不同显示尺寸的已知平面，用实际光栅矩阵和独立几何交点验证有限/无限透视、正交零深度、偏移采样及不可重建状态。采样偏移用夹具表达，不增加运行时设置。与 1.2 的正交原生样点复用，验证新旧 Deferred 受光在同口径内保持匹配。 [重建规格](specs/screen-space-surface-inputs/spec.md#requirement-reconstruct-position-in-the-current-raster-camera)
 - [x] 2.2 实现 R32F 基础级和逐级代表性 reduction，沿准确的图版本和 mip 范围准备单级采样与附件。核对源矩形原点、空白哨兵、覆盖零深度和 odd tail。以一个双轴奇数、一个单轴为 1 的尺寸，按独立手算小表读回边界、混合遮挡及空白样点，加一项邻近越界级诊断。对照原生实际 SRV 相对 base level 与当前目标尺寸，确认无 feedback、未初始化访问或相邻 mip 误读。所有已选择范围和原生样点匹配后停止。 [层级规格](specs/screen-space-surface-inputs/spec.md#requirement-build-a-representative-reverse-depth-hierarchy-for-declared-readers)
-- [x] 2.3 按当前图实际用途登记 R32F 2D、源 D32、附件字节和图空间。沿现有池统计核对只申请选定前缀，空需求裁掉专属 Pass、附件和上传，Deferred 复用附件没有重复计费。以 2.2 的原生图和 3.2 的组合压力覆盖支持用途及增量预算。记录逻辑字节、真实槽及在途范围，独立效果成本留在 D14-T05。 [资源与用途](../../../../Docs/Architecture.md#graph)
+- [x] 2.3 按当前图实际用途登记 R32F 2D、源 D32、附件字节和图空间。沿现有池统计核对只申请选定前缀，空需求裁掉专属 Pass、附件和上传，Deferred 复用附件没有重复计费。以 2.2 的原生图和 3.2 的组合压力覆盖支持用途及增量预算。记录逻辑字节、真实槽及在途范围，独立效果成本留在 D14-T05。 [资源与用途](../../../../Docs/Architecture/Frame.md#graph)
 
 ## 3. A 接通类型化预览与 View 退路
 
@@ -21,8 +21,8 @@
 
 ## 4. A 集成检查与交接
 
-- [x] 4.1 用正式 Windows x64/MSVC Debug 和 Release 构建与隐藏启动验证普通入口。用真实 OpenGL 单样本匹配冻结场景、实际选择的路径、相机、曝光、渲染范围与 Shader 代，核对三路颜色、完整表面、层级及透明前后深度的配对。复用各节同输入的读回，受影响标样按独立参考及记录的 HDR/法线/粗糙度量化和位置误差界判定。D11 夹具仅在确实仍可用且输入匹配时复用，必要时按已登记标样缩小重建本地夹具。身份和集成合同有证据且限制均已记录时停止。 [构建与启动](../../../../Docs/Build.md) · [行为验证](../../../../Docs/Architecture.md#tests)
-- [x] 4.2 A 将临时源码、脚本、夹具及回放数据归入 `build/d14-t01/`，在本 change 登记命令、结果、覆盖、复用和未验证范围，并记录待审工作区、产品包及回放输入身份。依据实际风险在 [当前问题单](../../../../build/d14-t01/final-verify/review-signed.md) 写 B 的 X/Y/Z 档位建议、对应模型及要核验的表面、原生 mip 或双 View 准入合同，交维护者调度。只在实施和本地验收满足后确认交接。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) · [验证停止条件](../../../../.agents/skills/physara-verification/SKILL.md)
+- [x] 4.1 用正式 Windows x64/MSVC Debug 和 Release 构建与隐藏启动验证普通入口。用真实 OpenGL 单样本匹配冻结场景、实际选择的路径、相机、曝光、渲染范围与 Shader 代，核对三路颜色、完整表面、层级及透明前后深度的配对。复用各节同输入的读回，受影响标样按独立参考及记录的 HDR/法线/粗糙度量化和位置误差界判定。D11 夹具仅在确实仍可用且输入匹配时复用，必要时按已登记标样缩小重建本地夹具。身份和集成合同有证据且限制均已记录时停止。 [构建与启动](../../../../Docs/Build.md) · [行为验证](../../../../Docs/Architecture/Lifetime.md#tests)
+- [x] 4.2 A 将临时源码、脚本、夹具及回放数据归入 `build/d14-t01/`，在本 change 登记命令、结果、覆盖、复用和未验证范围，并记录待审工作区、产品包及回放输入身份。依据实际风险在 [当前问题单](../../../../build/d14-t01/final-verify/review-signed.md) 写 B 的 X/Y/Z 档位建议、对应模型及要核验的表面、原生 mip 或双 View 准入合同，交维护者调度。只在实施和本地验收满足后确认交接。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) · [验证停止条件](../../../../.agents/skills/physara-verification/SKILL.md)
 
 ## 5. 独立审查与签收
 
@@ -52,7 +52,7 @@
 
 物理效果输出、历史以及效果成本属于后续 D14 工作包。当前证据覆盖上述 Intel/OpenGL 设备的单样本路径、登记的图预算与色深标样。Shader 换代、阶梯容量和重建探针在 Release 运行，Debug 运行正式启动、完整表面、窄边及预览切换。 [本轮输入与复跑清单](../../../../build/d14-t01/handoff.json)
 
-A 建议 B 采用 Y 档，当前映射为 GPT-6.2 Astra、`high`。首审重点为配对表面与真实光栅胜出者、G3 与预览角色的原生接口、每级依赖，以及两路重试中真正提交的票据和存储退路。实际审查配置由 B 按维护者调度登记。 [当前问题单](../../../../build/d14-t01/final-verify/review-signed.md) · [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier)
+A 建议 B 采用 Y 档，当前映射为 GPT-6.2 Astra、`high`。首审重点为配对表面与真实光栅胜出者、G3 与预览角色的原生接口、每级依赖，以及两路重试中真正提交的票据和存储退路。实际审查配置由 B 按维护者调度登记。 [当前问题单](../../../../build/d14-t01/final-verify/review-signed.md) · [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 <a id="a-correction-verification"></a>
 ## A 首轮整改与复核交接
@@ -143,4 +143,4 @@ B 已通过 CR-009，保留第三轮 `Forward.hpp` 注释。CR-010 修正使设�
 
 - A 建议审查 Y 档（GPT-6.2 Astra，`high`），B 按 Y 档独立执行并签收 CR-001 至 CR-010。完整问题单的签收原件与归档后可导航的阅读版均已留存。 [B 签收](#b-final-review) · [签收问题单原件](../../../../build/d14-t01/final-verify/signed-source/Docs/CodeReview.md) · [签收问题单阅读版](../../../../build/d14-t01/final-verify/review-signed.md)
 - 新建 `screen-space-surface-inputs`，同步 `core-gbuffer`、`editor-viewport-output` 和 `view-preparation`。共新增 5 项需求，更新 4 项需求，新增 13 个场景。已有场景均保留，46 份主规格通过严格校验。 [共同屏幕输入](../../../specs/screen-space-surface-inputs/spec.md) · [合并核对](../../../../build/d14-t01/final-verify/spec-merge.json) · [主规格校验](../../../../build/d14-t01/final-verify/openspec-synced-specs-validation.json)
-- OpenSpec 1.13.2 于 2026-12-02 完成归档，17 项任务闭环。D14-T01 已通过验收，D14-T02 的前置已满足。 [归档结果](../../../../build/d14-t01/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D14-T02](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-t02)
+- OpenSpec 1.13.2 于 2026-12-02 完成归档，17 项任务闭环。D14-T01 已通过验收，D14-T02 的前置已满足。 [归档结果](../../../../build/d14-t01/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D14-T02](../../../../Docs/History/Initial.md#d14-t02)

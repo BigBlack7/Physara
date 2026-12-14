@@ -2,14 +2,14 @@
 
 ## Context
 
-[D15-T04](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t04) 接在已归档的 TAA 交付之后。三条不透明路径在 `DeclareView` 汇入同一个天空、折射、排序 BLEND、可选高度雾、TAA 与显示链。合成对带有实际光栅矩形、代表性 D32 和几何覆盖。当前 `ForwardOutput::displayHdr` 同时是 ColorGrading 的颜色和 Runtime 取得 `TaaHdr` 配对图版本的入口。 [共享组装](../../../../Engine/Renderer/Paths/Forward.cpp) · [接受路径](../../../../Runtime/Frame.cpp) · [前置验收](../2026-12-04-add-hdr-taa/tasks.md#final-verification)
+[D15-T04](../../../../Docs/History/Initial.md#d15-t04) 接在已归档的 TAA 交付之后。三条不透明路径在 `DeclareView` 汇入同一个天空、折射、排序 BLEND、可选高度雾、TAA 与显示链。合成对带有实际光栅矩形、代表性 D32 和几何覆盖。当前 `ForwardOutput::displayHdr` 同时是 ColorGrading 的颜色和 Runtime 取得 `TaaHdr` 配对图版本的入口。 [共享组装](../../../../Engine/Renderer/Paths/Forward.cpp) · [接受路径](../../../../Runtime/Frame.cpp) · [前置验收](../2026-12-04-add-hdr-taa/tasks.md#final-verification)
 
-`ViewDocumentRequests::physicalCamera`、相机面板与 v1 文档已交付光圈、传感器高度、导航焦距和对焦距离。`CameraSnapshot::lens` 带有当前投影的有效焦距，源透视相机的 yfov 由投影本身决定。场景文件的已有物理字段可直接供本次工作使用。 [当前 View 请求](../../../../Engine/Renderer/View.hpp) · [物理相机合同](../../../../Docs/Architecture.md#camera)
+`ViewDocumentRequests::physicalCamera`、相机面板与 v1 文档已交付光圈、传感器高度、导航焦距和对焦距离。`CameraSnapshot::lens` 带有当前投影的有效焦距，源透视相机的 yfov 由投影本身决定。场景文件的已有物理字段可直接供本次工作使用。 [当前 View 请求](../../../../Engine/Renderer/View.hpp) · [物理相机合同](../../../../Docs/Architecture/Scene.md#camera)
 
 ## Goals / Non-Goals
 
 - **目标**　建立从每 View 的镜头输入到同笔 HDR 出口的明确数据合同。共享一套有界的空间滤波和图准入，能在正常视口和离屏输出区分请求、旁路与实际生产。
-- **相邻范围**　D15-T05 负责 Bloom，D15-T06 负责显示链终版，D15-T07 负责完整时域和镜头序列、颜色及压力门槛。基础景深从现有一层代表性深度近似透明与遮挡，覆盖的光学范围为透视薄透镜与圆形散景。 [阶段范围](../../../../Docs/Developments/D14-D15-ImagePipeline.md#dev-d15)
+- **相邻范围**　D15-T05 负责 Bloom，D15-T06 负责显示链终版，D15-T07 负责完整时域和镜头序列、颜色及压力门槛。基础景深从现有一层代表性深度近似透明与遮挡，覆盖的光学范围为透视薄透镜与圆形散景。 [阶段范围](../../../../Docs/History/Initial.md#dev-d15)
 
 ## Decisions
 
@@ -25,7 +25,7 @@ View 保存 Off／Physical 请求，Editor 沿现有实参命令及主 View 事�
 
 DoF 的颜色来自 TAA 稳定渲染栅格，或空间 AA 路径中的当笔雾后采样栅格。只有稳定色的像素中心使用当前 jitter 换算到采样栅格。None／FXAA 从对应像素直接读取，即使视图使用了显式采样偏移。CoC 用同址的 CompositeOutput raw D32 和合成覆盖判断实际表面，最终镜头合成沿用这次映射，将配对的几何覆盖写入 alpha。TAA 稳定 HDR 的 alpha 与历史有效性附件仍由原解析 Pass 生产。
 
-矩形内空背景采用 `1/d = 0`，包括天空和无代表性表面的 BLEND 合成点。有限远面的实际覆盖使 raw 0 仍可解释为有限视深。存在覆盖但位置无法解释的样点采用中性 CoC。折射点使用代表性入射表面，普通 BLEND 保留既有合成色和代表性深度。颜色可以包含多层贡献，其单层模糊是 D15 基线的近似。独立深度／表面预览继续取自己的生产对。 [当前合成对](../../../specs/static-forward-rendering/spec.md#requirement-deliver-the-shared-scene-composite-and-its-representative-reverse-depth) · [稳定与采样坐标](../../../../Docs/Architecture.md#taa)
+矩形内空背景采用 `1/d = 0`，包括天空和无代表性表面的 BLEND 合成点。有限远面的实际覆盖使 raw 0 仍可解释为有限视深。存在覆盖但位置无法解释的样点采用中性 CoC。折射点使用代表性入射表面，普通 BLEND 保留既有合成色和代表性深度。颜色可以包含多层贡献，其单层模糊是 D15 基线的近似。独立深度／表面预览继续取自己的生产对。 [当前合成对](../../../specs/static-forward-rendering/spec.md#requirement-deliver-the-shared-scene-composite-and-its-representative-reverse-depth) · [稳定与采样坐标](../../../../Docs/Architecture/Output.md#taa)
 
 ### 3. 采用单一半分辨率滤波预算
 
@@ -49,7 +49,7 @@ DoF 的颜色来自 TAA 稳定渲染栅格，或空间 AA 路径中的当笔雾�
 
 底色确认与远层滤波覆盖各自结算。部分可达的远层抽头可以提供局部滤波色，剩余份额沿用底色搜索。底色确认后，以露出位置的表面深度重建远层预乘色与覆盖，并用 CoC Pass 共用的镜头公式从该深度计算纵向半径。远层覆盖乘普通远层合成的过渡权重后占用相应份额，其余份额由底色填充。露出位置最前的候选同时满足远层权重为一及局部覆盖为满时，可直接交付滤波色。查遍可见参照仍缺少底色时，才按可用的局部远层覆盖归一估计颜色，无法解释的份额沿用原位置颜色。
 
-Filament 分析给出 CoC、分层、tile 膨胀和 gather 的组织依据。该 profile 使用 Physara 的深度和图约定，半分辨率节省过滤面积，代价是小亮点及深度交界处的空间量化。近远层的 HDR 计算采用有限归一化权重、可用 FP32 累加和 RGBA16F 工作色，亮点受实际附件范围约束。现有全屏图形 Pass 能表达各阶段的读取、附件写和生产顺序。 [固定快照镜头分析](../../../../Docs/Reference/Filament/CompositionAndDisplay.md#133-景深camera-参数先转成-coc再调度空间滤波) · [项目镜头合同](../../../../Docs/Architecture.md#lens-effects)
+Filament 分析给出 CoC、分层、tile 膨胀和 gather 的组织依据。该 profile 使用 Physara 的深度和图约定，半分辨率节省过滤面积，代价是小亮点及深度交界处的空间量化。近远层的 HDR 计算采用有限归一化权重、可用 FP32 累加和 RGBA16F 工作色，亮点受实际附件范围约束。现有全屏图形 Pass 能表达各阶段的读取、附件写和生产顺序。 [固定快照镜头分析](../../../../Docs/Reference/Filament/CompositionAndDisplay.md#133-景深camera-参数先转成-coc再调度空间滤波) · [项目镜头合同](../../../../Docs/Architecture/Output.md#lens-effects)
 
 ### 4. 拆开历史导出与真正显示输入
 
@@ -72,13 +72,13 @@ flowchart TD
     G --> X["可选 FXAA 与空间缩放"]
 ```
 
-按 `TaaHistory` 和反射历史各自的上游程序集合判定相容。只改变 DoF 请求、对焦或 DoF 专用 Shader 时，文档代负责候选新旧匹配，历史根据实际生产配方接续。共享 Shader 若改变了某个历史角色的输入，沿既有规则处理。显示阶段仍消费本帧原有相机与颜色域，独立深度、拾取与编辑叠加沿自己的输出合同。 [历史角色](../../../../Docs/Architecture.md#temporal-contract) · [显示顺序](../../../../Docs/Architecture.md#display-output)
+按 `TaaHistory` 和反射历史各自的上游程序集合判定相容。只改变 DoF 请求、对焦或 DoF 专用 Shader 时，文档代负责候选新旧匹配，历史根据实际生产配方接续。共享 Shader 若改变了某个历史角色的输入，沿既有规则处理。显示阶段仍消费本帧原有相机与颜色域，独立深度、拾取与编辑叠加沿自己的输出合同。 [历史角色](../../../../Docs/Architecture/Output.md#temporal-contract) · [显示顺序](../../../../Docs/Architecture/Output.md#display-output)
 
 ### 5. 复用帧前准备和成功接受事务
 
-`ForwardFrameData` 冻结每 View 的有效参数、Pipeline 需求和准备原因。按现有 Shader 产品目录和生成 ABI 登记各 Pass，打包与源码候选核对相同的绑定、目标和结构。按需推进完整角色集合，确认 D32 点读、各格式及附件组合的实际支持。支持的完整现有代可继续服务编译中的更新。缺少可用景深组合时先交付可运行的基线颜色及旁路状态。 [准备合同](../../../../Docs/Architecture.md#plan-readiness) · [产品热重载](../../../specs/shader-generation-reload/spec.md)
+`ForwardFrameData` 冻结每 View 的有效参数、Pipeline 需求和准备原因。按现有 Shader 产品目录和生成 ABI 登记各 Pass，打包与源码候选核对相同的绑定、目标和结构。按需推进完整角色集合，确认 D32 点读、各格式及附件组合的实际支持。支持的完整现有代可继续服务编译中的更新。缺少可用景深组合时先交付可运行的基线颜色及旁路状态。 [准备合同](../../../../Docs/Architecture/Frame.md#plan-readiness) · [产品热重载](../../../specs/shader-generation-reload/spec.md)
 
-通过 RenderGraph 声明所有读写、尺寸、裁剪范围、上传和导出。收尾确认镜头程序就绪，保留冻结常量供该槽各次图尝试借用。各次尝试的图存储估算、表面预览和实际声明共用同一个景深附件判定。联合准入使用实际保留的 AO／接触阴影、SSR 捕获与追踪；追踪条件包含冻结路径、屏幕效果组合和旧历史的程序身份。只建立反射历史的帧只计捕获开销。SSR 自身按可容纳同布局追踪帧的既有规则确认捕获资格。图拒绝后，减少效果的尝试可用释放的容量接回已就绪镜头。图编译、池容量或提交失败交给已有主／附加 View 与安全输出的处理。资源与绑定沿提交保活和图池回收。Runtime 发布时用存活合成 Pass、本图实际显示出口和 View／场景／请求及相机标识核对景深状态，再随成功票据一次确认。Editor 展示当前请求及与结果匹配的实际状态，弱化或明确标记仍在显示的旧结果。 [提交合同](../../../../Docs/Architecture.md#history-commit) · [图池合同](../../../specs/render-graph-resource-pool/spec.md)
+通过 RenderGraph 声明所有读写、尺寸、裁剪范围、上传和导出。收尾确认镜头程序就绪，保留冻结常量供该槽各次图尝试借用。各次尝试的图存储估算、表面预览和实际声明共用同一个景深附件判定。联合准入使用实际保留的 AO／接触阴影、SSR 捕获与追踪；追踪条件包含冻结路径、屏幕效果组合和旧历史的程序身份。只建立反射历史的帧只计捕获开销。SSR 自身按可容纳同布局追踪帧的既有规则确认捕获资格。图拒绝后，减少效果的尝试可用释放的容量接回已就绪镜头。图编译、池容量或提交失败交给已有主／附加 View 与安全输出的处理。资源与绑定沿提交保活和图池回收。Runtime 发布时用存活合成 Pass、本图实际显示出口和 View／场景／请求及相机标识核对景深状态，再随成功票据一次确认。Editor 展示当前请求及与结果匹配的实际状态，弱化或明确标记仍在显示的旧结果。 [提交合同](../../../../Docs/Architecture/Lifetime.md#history-commit) · [图池合同](../../../specs/render-graph-resource-pool/spec.md)
 
 ## Risks / Trade-offs
 

@@ -1,6 +1,6 @@
 # NVRHI · 扩展能力与完整执行示例
 
-[NVRHI 技术目录](../NVRHI_RHI_Vulkan_Analysis.md) · [源码索引](SourceIndex.md#na)
+[NVRHI 目录](../NVRHI.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#na)
 
 <a id="n11"></a>
 ## 11. 扩展路径：原生互操作、稀疏资源和光线追踪
@@ -233,3 +233,7 @@ Barrier 决定“这个访问如何看见前一个访问”；Timeline 决定“
 | 帧结束后的资源复用需求 | execute 返回 ID、GC、query | Timeline、在途引用、版本回收 |
 
 这两份源码的分界能解释一帧中的连续因果关系：渲染层先组织工作与数据，RHI 将其变为原生命令和依赖，GPU 执行后产生的完成值再驱动 CPU 资源复用。具体项目各有自己的接口和实现，阅读时以这里的职责关系连接，以各自源码验证细节。
+
+---
+
+[NVRHI 目录](../NVRHI.md) · 上篇 [执行、提交与回收](ExecutionAndLifetime.md) · 下篇 [源码索引](SourceIndex.md)

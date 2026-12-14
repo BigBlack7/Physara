@@ -2,7 +2,7 @@
 
 ## Why
 
-[D03-T05](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t05) 的独立 B 审查发现 [CR-001](tasks.md#b-final-review): D03-T02 已归档的 OpenGL 绑定 owner 错误拒绝公共 BufferRange 的零长度剩余范围. 本 change 仅承接这一存量合同修正, 不将它计作 T05 新能力或改写历史归档.
+[D03-T05](../../../../Docs/History/Initial.md#d03-t05) 的独立 B 审查发现 [CR-001](tasks.md#b-final-review): D03-T02 已归档的 OpenGL 绑定 owner 错误拒绝公共 BufferRange 的零长度剩余范围. 本 change 仅承接这一存量合同修正, 不将它计作 T05 新能力或改写历史归档.
 
 ## What Changes
 
@@ -22,5 +22,5 @@
 
 ## Impact
 
-- 正式修复仅位于 `RHI/OpenGL/Bindings.cpp` 的范围解析 owner 及直接说明, 公共 RHI、Common/Validation、Shader ABI、CMake 和依赖方向不变. 依据为 [架构7.1](../../../../Docs/Architecture.md#rhi)、[7.3](../../../../Docs/Architecture.md#opengl) 和公共 BufferRange/Resolve.
+- 正式修复仅位于 `RHI/OpenGL/Bindings.cpp` 的范围解析 owner 及直接说明, 公共 RHI、Common/Validation、Shader ABI、CMake 和依赖方向不变. 依据为 [架构7.1](../../../../Docs/Architecture/RHI.md#rhi)、[7.3](../../../../Docs/Architecture/RHI.md#opengl) 和公共 BufferRange/Resolve.
 - 验证与脚本仍只在 build 下; 复用 T05 消费者与缓存, 不创建测试框架. 本修正沿用同一问题单和 A/B 轮次, A 整改后交 B 复核, 通过后才分别执行本 change 与 T05 的最终 verify/sync/archive.

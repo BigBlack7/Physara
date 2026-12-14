@@ -8,7 +8,7 @@
 ## 2. Inspector 与资源状态
 
 - [x] 2.1 A 复用项目资源路径、AssetManager 和场景发布边界，实现纹理／环境源选择及候选身份核对，按目标显示 Pending／失败。呈现所选实例固定版本的导入支持与 View 实际有效状态。用 V2 的失败源、一个可控晚回结果和有效恢复证明拒绝、冻结及实际准备确认。 [资源阶段](design.md#resource-requests)
-- [x] 2.2 A 交付材质／灯／场景环境 Inspector 和共享主 View 曝光入口，更新实际操作说明。经过正式界面执行 V1 的字段修改、拒绝、撤销和清除，以及 V2 的曝光提交、另存／重开和当前请求与最后输出区分。 [编辑器规范](specs/editor-domain-edits/spec.md) · [构建与用法](../../../../Docs/Build.md#运行)
+- [x] 2.2 A 交付材质／灯／场景环境 Inspector 和共享主 View 曝光入口，更新实际操作说明。经过正式界面执行 V1 的字段修改、拒绝、撤销和清除，以及 V2 的曝光提交、另存／重开和当前请求与最后输出区分。 [编辑器规范](specs/editor-domain-edits/spec.md) · [构建与用法](../../../../Docs/Build.md#run-options)
 
 ## 3. 参考场景与出图口径
 
@@ -47,14 +47,14 @@
 | V4 · 视口与真实窗口 | 复用 V3 同一输入和实际提交，核对 None/FXAA 的显示前 HDR／D32、斜边和平区，按 ViewOutput、实际合成及窗口编码对照方向及颜色。对齐样点按 D3 的 8 位误差口径检查。 |
 | V5 · 成本事实与异步查询 | 同一参考场景比较首次上传和稳定重用，核对真实 GL 操作计数、资源口径和提交身份。用一轮安全 UI 或未出图的可达支路核对快照保留。支持的设备取一个真实 GPU 区间，验证等待、就绪、录制票据和安全退出；用受控延迟轮询覆盖容量分支，记录跳过及相关原生能力。 |
 
-开发检查留在 `build/d07-t06/`。复用证明同一合同的已有独立预期或与当前输入相符的结果。达到所有实际改变的合同和 D07 出口证据后停止；仅在实际输入变化、失败或发现缺口时扩大检查。帧统计留存实际口径与作用域；同口径性能比较另外按 [12.2](../../../../Docs/Architecture.md#benchmark) 立论。 [验证技能](../../../../.agents/skills/physara-verification/SKILL.md)
+开发检查留在 `build/d07-t06/`。复用证明同一合同的已有独立预期或与当前输入相符的结果。达到所有实际改变的合同和 D07 出口证据后停止；仅在实际输入变化、失败或发现缺口时扩大检查。帧统计留存实际口径与作用域；同口径性能比较另外按 [12.2](../../../../Docs/Architecture/Lifetime.md#benchmark) 立论。 [验证技能](../../../../.agents/skills/physara-verification/SKILL.md)
 
 <a id="d07-exit"></a>
 ## D07 阶段出口
 
-- 核对 D07-T01 至 T05 已有验收与当前消费者的衔接，并记录 T06 的实际实现与闭环结论。 [D07 工作包](../../../../Docs/Developments/D06-D07-SceneAndForward.md#dev-d07)
+- 核对 D07-T01 至 T05 已有验收与当前消费者的衔接，并记录 T06 的实际实现与闭环结论。 [D07 工作包](../../../../Docs/History/Initial.md#dev-d07)
 - V3 证明固定曝光下核心 PBR 的直接光和 IBL 同时经正式图消费，有可重复的线性 HDR 和数值依据。V4 验证主视口与真实窗口颜色及 None/FXAA。统计及已知原生覆盖在 V5 和最终验证记录中注明。
-- A 在 B 签收最终版本后记录实际结果和未覆盖范围，再按开发计划的阶段出口规则推进。 [完成规则](../../../../Docs/Developments/Developments.md#23-每项统一的完成门槛)
+- A 在 B 签收最终版本后记录实际结果和未覆盖范围，再按开发计划的阶段出口规则推进。 [完成规则](../../../../Docs/Iteration/Workflow.md#acceptance)
 
 <a id="a-local-checks"></a>
 ## A 实施与本地检查
@@ -144,4 +144,4 @@ B 已签收 CR-001 至 CR-008，代码正确性和注释可读性均通过。A �
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-OpenSpec 1.13.2 已在四份规范完成同步后归档本 change。十五项任务均已完成，B 签收原件及最终原生回放保存在验收清单。D07 阶段出口已通过，开发计划进入 D08，下一工作包为 D08-T01。当前问题单已按模板重置。 [归档回执](../../../../build/d07-t06/final/archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+OpenSpec 1.13.2 已在四份规范完成同步后归档本 change。十五项任务均已完成，B 签收原件及最终原生回放保存在验收清单。D07 阶段出口已通过，开发计划进入 D08，下一工作包为 D08-T01。当前问题单已按模板重置。 [归档回执](../../../../build/d07-t06/final/archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage)

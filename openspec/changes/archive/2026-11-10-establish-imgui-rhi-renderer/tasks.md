@@ -2,7 +2,7 @@
 
 ## 1. A 接通正式 Shader 与会话入口
 
-- [x] 1.1 在 `Engine/Shader/Interface` 和 `Shaders/UI` 建立 UI 声明与 `GraphicsBaselineV1` 程序。让 `PhysaraEditor` 依赖生成头与唯一包 target，沿 `LoadRhiProgram` 校验生成的 `AbiHash`。在 `build/d04-t02/` 下配置正式工程，构建消费目标并核对包来源、生成顺序和布局。用一份实际不匹配的包验证拒绝和逆序清理，按真实默认构建行为更新构建说明。 [构建入口](../../../../Docs/Build.md#shader-构建)
+- [x] 1.1 在 `Engine/Shader/Interface` 和 `Shaders/UI` 建立 UI 声明与 `GraphicsBaselineV1` 程序。让 `PhysaraEditor` 依赖生成头与唯一包 target，沿 `LoadRhiProgram` 校验生成的 `AbiHash`。在 `build/d04-t02/` 下配置正式工程，构建消费目标并核对包来源、生成顺序和布局。用一份实际不匹配的包验证拒绝和逆序清理，按真实默认构建行为更新构建说明。 [构建入口](../../../../Docs/Build.md#shader-build)
 - [x] 1.2 从实际 `EditorSession` 接入可选 RHI renderer。在首个 `NewFrame` 前设置固定版本的 renderer 能力、reset 回调和 atlas 限制，保留 CPU-only 会话的字体准备。核对两条路径均能封存第一帧，renderer 初始化失败能结束会话并释放已取得的资源，公开接口及 Engine 依赖中没有 ImGui 或 GLFW 细节。
 
 ## 2. A 准备和录制离屏 UI 几何
@@ -33,8 +33,8 @@
 ## 6. A 最终验证与收尾
 
 - [x] 6.1 B 接受后执行最终 OpenSpec verify，将每个场景对应到实际实现和匹配版本的证据。输入变化、检查失败或发现具体缺口时补跑相应检查，记录实际运行、复用和未覆盖范围。 [最终验证](#final-verification)
-- [x] 6.2 最终 verify 通过后同步 `editor-ui-rendering`，核对新增要求和全部场景完整，严格校验主规范与 change。 [主规范同步](#主规范同步)
-- [x] 6.3 在本 change 留存 B 接受及最终验证证据，按原生流程归档。更新开发计划的完成状态和归档链接，核对归档入口、链接及 change 状态后重置当前问题单。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 6.2 最终 verify 通过后同步 `editor-ui-rendering`，核对新增要求和全部场景完整，严格校验主规范与 change。 [主规范同步](#main-spec-sync)
+- [x] 6.3 在本 change 留存 B 接受及最终验证证据，按原生流程归档。更新开发计划的完成状态和归档链接，核对归档入口、链接及 change 状态后重置当前问题单。 [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="a-local-evidence"></a>
 ## A 实现与本地验证
@@ -118,11 +118,11 @@ B 核对两次再整改运行的日志、源清单、可执行文件、Shader �
 | 回调分流（2） | 准备阶段只接受已注册 reset 回调。录制以 `ClearState` 结束该命令，下一条 draw 完整重绑。图案在两次有效 draw 之间使用无纹理的 reset，核对两侧实际像素和无纹理诊断。R16 两配置还核对任意回调在准备期被拒绝。 [回调准备](../../../../Editor/ImGui/UiRenderer.cpp#L189) · [图形录制](../../../../Editor/ImGui/UiRenderer.cpp#L445) |
 | 线性域合成（2） | 正式 Shader 解码顶点 sRGB 并分开计算 RGB 和 alpha，`UiRenderer::Initialize` 建立独立混合因子。两种索引配置读回图标预期 `(56,71,130,136)`（各通道误差不超过 2）、线性纹理、基于 CPU atlas 计算的字形边缘及透明处底色。 [顶点 Shader](../../../../Shaders/UI/EditorUi.vert) · [片元 Shader](../../../../Shaders/UI/EditorUi.frag) · [Pipeline](../../../../Editor/ImGui/UiRenderer.cpp#L303) |
 | 纹理上传确认（4） | `UiTextures::PrepareUpload` 独立拥有整 mip 或更新矩形，`UiRenderer::Record` 以宿主同步诊断约束后续命令，`PreparedUiFrame::Finish` 核对同一列表、成功区间和非零票据。`CheckTextures` 核对首次上传先于采样、接受后确认及更新字节脱离源。`CheckUploadRejection` 触发 64 MiB 容量下的暂存和 VB 拒绝，确认原驻留内容、底色和请求保留。暂停取消与真实 RHI 写入错误覆盖失败回执，正票据保护已发前缀，下一次更新成功。零票据和列表不匹配的拒绝分支经源码核对。 [上传准备](../../../../Editor/ImGui/UiTextures.cpp#L225) · [同步诊断](../../../../Platform/DeviceHost.cpp#L482) · [回执](../../../../Editor/ImGui/UiRenderer.cpp#L572) |
-| 纹理解析与退休（2） | `UiTextures::Resolve/Destroy/Detach` 处理代和逻辑注销。`CheckTextures` 核对槽复用、重接后的旧 token 诊断占位、新代像素，以及上次提交后的逻辑销毁。`CheckGeometry` 在实际 Event 前检查驻留引用，在完成回收后检查原生纹理释放。原生序列通过受控关闭。 [纹理解析](../../../../Editor/ImGui/UiTextures.cpp#L304) · [退休合同](../../../../Docs/Architecture.md#retirement) |
+| 纹理解析与退休（2） | `UiTextures::Resolve/Destroy/Detach` 处理代和逻辑注销。`CheckTextures` 核对槽复用、重接后的旧 token 诊断占位、新代像素，以及上次提交后的逻辑销毁。`CheckGeometry` 在实际 Event 前检查驻留引用，在完成回收后检查原生纹理释放。原生序列通过受控关闭。 [纹理解析](../../../../Editor/ImGui/UiTextures.cpp#L304) · [退休合同](../../../../Docs/Architecture/Lifetime.md#retirement) |
 
 6 条需求和 17 个场景均有实现和对应证据。实现符合 design 的五项决定。Session 按消费方式接入 renderer，正式生成链提供 Shader ABI，同一 UI 帧内以拥有型准备值录制并结束，稳定代与上传请求分开管理，回执确认与实际退休各有明确责任。最终 verify 通过。 [设计决定](design.md#decisions) · [变更规范](specs/editor-ui-rendering/spec.md)
 
-### 主规范同步
+### 主规范同步<a id="main-spec-sync"></a>
 
 按 `instructions specs --json` 同步唯一新增 capability `editor-ui-rendering`。主规范沿用 delta 的 Purpose，6 条需求和 17 个场景逐字核对一致。`openspec validate --specs --strict --json` 通过 14/14，含活动 change 的 `openspec validate --all --strict --json` 通过 15/15。 [主规范](../../../specs/editor-ui-rendering/spec.md)
 
@@ -130,6 +130,6 @@ B 核对两次再整改运行的日志、源清单、可执行文件、Shader �
 
 OpenSpec 1.13.2 执行 `openspec archive establish-imgui-rhi-renderer --yes --skip-specs --json`，退出 0，归档到 `openspec/changes/archive/2026-11-10-establish-imgui-rhi-renderer/`。`--skip-specs` 保留已同步且严格校验通过的主规范。执行归档时为 17/18，第 6.3 项包含归档后的核对和问题单重置。
 
-移动后先核对五份归档文件及十四份主规范的字节摘要，再按归档层级调整链接。开发计划记录 D04-T02 完成，当前工作包推进至 D04-T03 待立项。`openspec list --json` 无活动 change，`openspec validate --all --strict --json` 为 14/14 valid，归档和开发计划的本地链接及锚点通过核对。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+移动后先核对五份归档文件及十四份主规范的字节摘要，再按归档层级调整链接。开发计划记录 D04-T02 完成，当前工作包推进至 D04-T03 待立项。`openspec list --json` 无活动 change，`openspec validate --all --strict --json` 为 14/14 valid，归档和开发计划的本地链接及锚点通过核对。 [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 问题单随后按模板重置，SHA-256 与模板一致，为 `a26066c0106ba8d1991974974acf06ddc62ed5d24e2878a42eda8f6fbec847fc`。第 6.3 项在实际重置后勾选，最终 18/18。 [问题单模板](../../../../Docs/CodeReview.md.tpl)

@@ -2,7 +2,7 @@
 
 ## Why
 
-D09 已在静态 Forward 中交付完整的直接光、阴影和冻结画质基准。D10-T01 为同一个 View 的有限范围灯建立空间候选，使 Forward+ 可以减少局部灯求值，同时保留完整灯表定义的照明。 [D09 阶段出口](../2026-11-25-verify-shadow-regressions-and-resource-pressure/tasks.md#final-verification) · [D10-T01](../../../../Docs/Developments/D08-D11-RenderPaths.md#d10-t01)
+D09 已在静态 Forward 中交付完整的直接光、阴影和冻结画质基准。D10-T01 为同一个 View 的有限范围灯建立空间候选，使 Forward+ 可以减少局部灯求值，同时保留完整灯表定义的照明。 [D09 阶段出口](../2026-11-25-verify-shadow-regressions-and-resource-pressure/tasks.md#final-verification) · [D10-T01](../../../../Docs/History/Initial.md#d10-t01)
 
 ## What Changes
 
@@ -20,5 +20,5 @@ D09 已在静态 Forward 中交付完整的直接光、阴影和冻结画质基�
 
 ## Impact
 
-- `Renderer/Prepare` 提供同轮的相机、采样范围和可见工作集，`Renderer/Lighting` 构造按需的 CPU 列表，Shader 生成接口提供数据布局及对应的查询输入。沿用 `scene-frame-preparation`、`view-preparation`、`punctual-lighting` 和 `shader-build` 的既有合同。 [相机](../../../../Docs/Architecture.md#view-preparation) · [灯准备](../../../../Docs/Architecture.md#light-preparation) · [完整灯表](../../../specs/punctual-lighting/spec.md)
-- 本 change 交付 D10-T01。T02 使用本 ABI 接通容量溢出退路、图内上传和统计，T03 接通共享着色的 Forward+ 变体，T04 交付按 View 的原子切换，T05 验收同输入 HDR 等价与多灯成本。现有 Forward 继续使用完整灯集合。 [D10 后续工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d10-t02)
+- `Renderer/Prepare` 提供同轮的相机、采样范围和可见工作集，`Renderer/Lighting` 构造按需的 CPU 列表，Shader 生成接口提供数据布局及对应的查询输入。沿用 `scene-frame-preparation`、`view-preparation`、`punctual-lighting` 和 `shader-build` 的既有合同。 [相机](../../../../Docs/Architecture/Frame.md#view-preparation) · [灯准备](../../../../Docs/Architecture/Frame.md#light-preparation) · [完整灯表](../../../specs/punctual-lighting/spec.md)
+- 本 change 交付 D10-T01。T02 使用本 ABI 接通容量溢出退路、图内上传和统计，T03 接通共享着色的 Forward+ 变体，T04 交付按 View 的原子切换，T05 验收同输入 HDR 等价与多灯成本。现有 Forward 继续使用完整灯集合。 [D10 后续工作包](../../../../Docs/History/Initial.md#d10-t02)

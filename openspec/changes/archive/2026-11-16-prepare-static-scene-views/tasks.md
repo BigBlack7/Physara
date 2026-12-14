@@ -144,6 +144,6 @@ B 的完整文件覆盖包含 Scene 的事务、层级、派生位姿及版本�
 <a id="archive-closure"></a>
 ## 归档结项
 
-2026-11-16，OpenSpec 1.13.2 已将 `prepare-static-scene-views` 按 `spec-driven` 归档至 `2026-11-16-prepare-static-scene-views`。`.openspec.yaml` 和五份 delta spec 逐字节保留，规划文件和任务记录的相对引用已随目录调整。开发计划登记 D06-T04 三项已验收，当前工作包推进至 D06-T05。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+2026-11-16，OpenSpec 1.13.2 已将 `prepare-static-scene-views` 按 `spec-driven` 归档至 `2026-11-16-prepare-static-scene-views`。`.openspec.yaml` 和五份 delta spec 逐字节保留，规划文件和任务记录的相对引用已随目录调整。开发计划登记 D06-T04 三项已验收，当前工作包推进至 D06-T05。 [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 归档后 OpenSpec 活动 change 数为 0，28 份主规范严格校验通过。核对引用、签收版源码和留存证据后，当前问题单按模板恢复并逐字节确认。归档任务完成 19/19。

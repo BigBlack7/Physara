@@ -1,8 +1,8 @@
 # 第三方依赖
 
-采用精简源码直接入库，只保留当前消费者需要的实现、传递头和许可/NOTICE，由本目录及 ShaderToolchain 的 CMakeLists.txt 显式组织。关闭上游 target 不能代替源码裁剪；不为加载上游工程保留未用实现、工具、测试、示例、CI、安装/打包或仓库维护文件。固定生成源码须有可复现来源，不能包含机器路径、时间戳或浮动版本。头文件库使用 INTERFACE target，需要编译的库随当前 Debug/Release 配置生成到 build 目录。配置和构建不联网，不使用 submodule，也不要求手动准备预编译库。当前支持 Windows x64/MSVC。
+[模块构建](CMakeLists.txt) · [Shader 工具链](ShaderToolchain/CMakeLists.txt) · [RHI 移植](../RHI/README.md#sources) · [离线通知](../Runtime/RuntimeNotices.md) · [归档校验值](#源码归档校验值)
 
-本表集中记录固定版本、完整源码 commit、保留范围和许可；不另外建立依赖版本配置文件或逐文件来源清单。既有依赖于 2026-10-21 获取, Shader 工具链于 2026-11-04 按对应 change 的固定 commit 获取, 构建不跟随浮动分支。
+构建使用随仓库提供的源码、传递头和固定生成输入。以本表登记的来源、保留范围和许可为准。安装包的实际通知与组件清单见[安装规则](../Runtime/CMakeLists.txt)。
 
 | 目录 | 固定版本 / 源码 commit | 许可 | 保留范围与用途 |
 |---|---|---|---|
@@ -26,7 +26,8 @@
 | tinygltf | v3.0.1 / [0d9ce1a9561688c6c6e7471430d15a50a0b15f1a](https://github.com/syoyo/tinygltf/tree/0d9ce1a9561688c6c6e7471430d15a50a0b15f1a) | MIT，见 LICENSE | 官方 C11 实现和配套 JSON C 头，用于 glTF/GLB 模型 |
 | vulkan-headers | v1.4.357 / [e3b1eec08173d6b825cd3ac88c885a63b621504a](https://github.com/KhronosGroup/Vulkan-Headers/tree/e3b1eec08173d6b825cd3ac88c885a63b621504a) | 见 [LICENSE.md](vulkan-headers/LICENSE.md)、LICENSES 下的 Apache-2.0 和 MIT 及各头 SPDX | Vulkan C 核心头及传递头，原生目标按需使用 |
 
-## Vulkan 头文件快照
+<a id="vulkan-头文件快照"></a>
+## Vulkan 头文件的保留范围
 
 从该提交的原始归档取得 Khronos XML registry 已生成的 `include/vulkan/vulkan_core.h`。沿引号 include 递归保留 `vk_platform.h` 和 `include/vk_video/` 的 12 份传递头，保持原目录和上游内容。保留三份许可文件。不含 C++ 绑定、registry、生成器、示例、上游工程或预编译库。根头 SHA-256 为 `a7ac0d7e35e77f642c175af5d36729cfdae2d626d2aaa9145c030a42bd44edc6`。
 
@@ -36,21 +37,21 @@
 
 2026-11-06 为 D03-T02 从同一固定 commit 的 raw 源补入原样 `spirv_glsl.cpp` (SHA256 `7f211747e8e879700119baa7bdd05dc2103e70b5aec297bf751ecc5a3ba3e1c5`) 与 `spirv_glsl.hpp` (`c3580710895edfabda19e4e70efa818b42a71460451ca024b747ebfd335ca43b`). 其 Windows include 闭包完全使用已保留的 core、GLSL 枚举和标准库头; 无新的生成步骤或本地上游源码改动. GL 4.6 builtin 规则在第一方适配中实现.
 
-- stb 仅提供头文件路径。首次实现图像解码时，在实际承担该职责的一个 cpp 中定义 STB_IMAGE_IMPLEMENTATION；需要图像写出时同样只定义一次 STB_IMAGE_WRITE_IMPLEMENTATION。实现宏不放公开头，不传播到所有消费者。
+- stb 的图像读取实现位于 [ImageDecode.cpp](../Engine/Asset/ImageDecode.cpp)，PNG 写出实现在 [ScreenshotEncoding.cpp](../Runtime/ScreenshotEncoding.cpp)。实现宏只在各自实现文件定义。
 - D16-T05 沿用上表的 TinyEXR、stb 和配套 miniz。`tinyexr.h` 的 `SaveEXRNPartImageToMemory` 在成功组装后交付最终缓冲，分配失败返回零。`stb_image_write.h` 在 PNG 最终缓冲分配失败时释放已压缩数据。Runtime 使用 stb 的 `STBIW_ZLIB_COMPRESS` 接口接入 miniz 的 `mz_compress2`。两条编码路径共用同一个固定 miniz C 目标，版本和许可对应上表。 [Runtime 适配](../Runtime/ScreenshotEncoding.cpp) · [TinyEXR 快照](tinyexr/tinyexr.h) · [stb 快照](stb/stb_image_write.h)
 - TinyGLTF 3 使用 C API。模型解析与编辑器场景 JSON 是两条独立的数据入口，不通过 TinyGLTF 保存编辑器场景。
 - D06-T02 的固定 C11 适配增加 opt-in 元数据读取，保留原始 JSON 字段，推迟 URI buffer 载荷，检查 GLB 块顺序、对齐和 BIN 填充。该模式将 JSON 或 arena 分配失败返回给 Asset，并在验证前拒绝非对象条目。Asset 负责所选 scene 的依赖和范围验证。适配涉及 `tiny_gltf_v3.c`、`tiny_gltf_v3.h` 与 `tinygltf_json_c.h` 的可选分配结果输出，默认调用继续使用上游载荷解析，沿用 MIT 许可。
 - D13-T05 在同一 `tinygltf_json_c.h` 的数值节点中保留非零尾数下溢为 `double` 零的标记。原解析值和语法沿用上游，色散字段借此报告准确位置。来源与 MIT 许可沿用上表。
 - ImGuizmo 的头文件要求先包含 imgui.h；其公开依赖由 CMake 的 PUBLIC 链接关系传递。
-- NVRHI 只供后续 RHI 开发参考，没有 target、include 路径或链接关系。移植时在第一方 RHI 中记录来源与差异。
+- NVRHI 是纯参考快照。公共接口和 Vulkan 移植的文件映射、摘要与适配差异见 [RHI 来源](../RHI/README.md#sources)。项目不编译或链接该快照。
 - `PhysaraAsset` 私有链接 `mikktspace` C11 静态目标，使用固定的 `mikktspace.c` 与 `mikktspace.h`。源算法和许可均沿用对应快照。适配器以所选法线纹理 UV 集提交局部几何并接收逐角点切线。
-- Shader 工具链的 Tools/Headers 固定输入取自上述 glslang commit 的 known_good.json, 当前由 ShaderToolchain/CMakeLists.txt 直接声明五个必要静态目标: glslang、默认资源限制、SPIRV-Tools-static、spirv-cross-core 和 spirv-cross-glsl, 不加载上游 CMake 或调用获取脚本. MSVC 对这些目标及 Shader 核心使用 /EHs, 允许 C ABI 桥接中的 C++ 分配异常正确展开, 保持 RTTI 与 Debug 迭代器检查; Tools 的 context 检查仅在 Debug 启用, PCH 为目标私有. SPIRV-Cross 编译 core 与当前 GL 准备消费的 GLSL backend, 不导出其它语言后端.
+- Shader 工具链的 Tools/Headers 固定输入取自上述 glslang commit 的 known_good.json, [构建规则](ShaderToolchain/CMakeLists.txt)直接声明所需的静态目标，包括 glslang、默认资源限制、SPIRV-Tools-static、spirv-cross-core 和 spirv-cross-glsl, 不加载上游 CMake 或调用获取脚本. MSVC 对这些目标及 Shader 核心使用 /EHs, 允许 C ABI 桥接中的 C++ 分配异常正确展开, 保持 RTTI 与 Debug 迭代器检查; Tools 的 context 检查仅在 Debug 启用, PCH 为目标私有. SPIRV-Cross 编译 core 与当前 GL 准备消费的 GLSL backend, 不导出其它语言后端.
 - 保留的上游实现与头文件不修改算法, build_info.h 与 Tools 六份生成源码的来源见下节. 普通配置/构建不需要 Python、语法 JSON、生成脚本、Git 或 Vulkan SDK. 上次上游 source/CMakeLists.txt 与 update_build_version.py 的构建适配已随未使用的上游构建流程移除.
 - glslang 有两项 Physara 私有协议适配: Public/ShaderLang.h 声明 IsReservedIdentifier 并为 Includer 增加默认空操作 RecordInclude; MachineIndependent/Scan.cpp 只读查询原 KeywordMap/ReservedSet, preprocessor/Pp.cpp 在成功 include 处报告原文件/行. 第一方据此提前拒绝词法器关键字及准确记录展开边. 三处源码保留原版权, 不改变语法、搜索、条件处理或 IR 算法. 第一方将源文件的 CRLF/CR 统一为 LF 编译视图以保持行号, 原始字节仍参与身份; 具体合同见 [Interface 说明](../Engine/Shader/Interface/README.md). 该私有头/库须一起重建, 指纹包含实际适配字节.
 
-除源码选择与 CMake 组织外，不修改上游算法。后续升级时从固定 tag/commit 获取源码，保留许可，更新本表及归档校验值，并检查实际消费者的构建。
+升级时从对应 tag 或 commit 取得源码，保留许可与本地适配说明，更新本表及归档校验值，再核对实际消费者和安装通知。
 
-### D07-T05 显示算法适配
+### 显示与屏幕算法适配
 
 `filament-display` 保留固定快照 `filament/src/ToneMapper.cpp` 的标量 ACESToneMapper 和 `ColorSpaceUtils.h/.cpp` 的必要矩阵、Oklab 变换和目标色域求交. `filament/src/details/ColorGrading.cpp` 提供 CAT16 白平衡、LogC 对比度与线性 Rec.2020 饱和度的计算与顺序. 适配器使用现有 GLM、单位亮度倍率和线性 Rec.709 输出. Renderer 烘焙固定尺寸的 RGBA16F 表, 根据限幅、色域边缘和单元内部插值比较标记需要复算的区域. 中性操作沿用 D07 响应. 零饱和度端点在标量和 GLSL 求值中均保留映射后的 Rec.709 亮度并统一通道. 同一快照的 GLSL 适配只用于已标记取样的直接求值, 使用表冻结的白平衡矩阵和创作参数, 保留 Apache-2.0 与嵌入的 MIT 声明. [ACESToneMapper](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ToneMapper.cpp#L377) · [调色](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/details/ColorGrading.cpp#L1018) · [色域映射](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ColorSpaceUtils.cpp#L263) · [GLSL 适配](../Shaders/PostProcess/FilamentSdrGrade.glsl)
 
@@ -87,7 +88,8 @@ cmake -S "$dependencyRoot/glslang" -B "$dependencyRoot/glslang-out" -G "Visual S
 
 从 tools-out 取上述六份文件, 从 glslang-out/include/glslang 取 build_info.h, 将 CRLF 规范为 LF 后与正式快照比较. 更新时同步固定来源和裁剪范围, 用实际 Shader 消费者构建并核对一个生成/编译/反射/包读取流程; 不恢复上游测试/工具目录或新增依赖维护框架.
 
-## 源码归档校验值
+<a id="源码归档校验值"></a>
+## 源码归档的 SHA-256
 
 以下 SHA256 对应 `https://codeload.github.com/<上表仓库>/zip/<固定 commit>` 的原始源码归档，用于核对获取来源，不参与每次 CMake 配置。
 
@@ -110,4 +112,3 @@ cmake -S "$dependencyRoot/glslang" -B "$dependencyRoot/glslang-out" -G "Visual S
 | stb | `fc6e7c840a0e025ee238fc09e136452614a4b765afa6ff4177d2e9e1b3493675` |
 | tinyexr | `41017d74a7eb1848d6d3a1a031882773582050b2b50c367c353eaa0ed673e790` |
 | tinygltf | `fe454348b521e0fdc9bce6e7c24d6a42572ecadcba3a507a217106b3b0cbef01` |
-

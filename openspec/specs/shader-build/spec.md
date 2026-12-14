@@ -10,6 +10,8 @@
 
 系统 SHALL 从同一接口声明生成 C++ 数据表示及布局检查、canonical GLSL 数据/阶段 IO 声明、逻辑绑定描述、反射预期与 ABI 身份. 支持的数据类型、布局规则、矩阵方向和数组范围 SHALL 明确, 生成物 SHALL 仅写入 binary tree; 业务消费者 SHALL 无需手写第二份字段布局、stage IO 或资源 binding. 声明名称 SHALL 在发布前拒绝 C++ 保留名及固定 GLSL 词法器的关键字/保留词汇. 插值限定 SHALL 仅用于 VS 输出和 FS 输入, 其它端点的非默认值 SHALL 拒绝.
 
+`generate` 成功时，`Interface.stamp` SHALL 只记录该接口的 `abiHash`。
+
 #### Scenario: Generate a supported interface
 - **WHEN** 接口包含受支持的固定宽度标量、向量、列主序矩阵及定长数组, 并指定其 buffer 布局
 - **THEN** CPU 与 Shader 产物表达相同字段含义, 且尺寸、对齐、成员 offset、矩阵 stride 和数组 stride 有可执行的核对手段
@@ -117,7 +119,15 @@ Compute 的最终反射 SHALL 核对实际工作组尺寸、活动结构化块�
 
 ### Requirement: Publish and consume complete compilation packages
 
-成功编译包 SHALL 具有明确版本, 并包含各阶段 SPIR-V、已核对反射、依赖及源映射、内容身份、ABI 身份和工具/profile 指纹. 读取方 SHALL 验证完整性、长度/范围和所需 ABI, 以拥有明确寿命的 CPU 数据提供字节码; 失败或中断 SHALL 不使部分更新被识别为成功包, 也不把保留的旧包伪装成新输入成功. 驱动必要 depfile/stamp 写失败 SHALL 不覆盖上一完整包, 成功时 stamp SHALL 等于包的 contentHash. depfile/stamp 在包之前发布时的可见时间 SHALL 不越过上一成功包, 首次缺少包时 SHALL 不视为完成; 最终包发布或清理失败后, 即使 stamp 被占用而不能删除, 解除失败条件后的受支持 CMake 构建 SHALL 实际重跑并使包和 stamp 对应当前内容身份. 包字节相同且核对成功时 MAY 仅刷新求值时间以收敛增量规则, 不替换字节或改变内容身份. 声明、请求及包元数据的 JSON 解析 SHALL 覆盖完整字节输入并拒绝原始 NUL.
+编译包 SHALL 包含版本、各阶段 SPIR-V、已核对反射、依赖、源映射、内容和 ABI 身份、工具与 profile 指纹。读取方 SHALL 核对完整性、长度、范围和所需 ABI，返回寿命明确的 CPU 字节码。声明、请求和包元数据的 JSON 解析 SHALL 覆盖全部字节并拒绝原始 NUL。
+
+`build` 成功时，`.stamp` 首行 SHALL 为本包的 `contentHash`。通用程序 SHALL 只有这一行。显式指定产品图形角色时 SHALL 另有一行 `GraphicsCodeHash`，按顶点、片元顺序拼接两个 SPIR-V 模块的 SHA-256 小写十六进制摘要。
+
+驱动 SHALL 在完整包之前写入 depfile 和标记，写失败时保留旧包，辅助文件的可见时间不晚于上一成功包。包缺失、失败或中断时 SHALL 不把部分结果或旧包当作本次成功。最终发布或清理失败后，即使标记被占用无法删除，解除失败条件后的受支持 CMake 构建 SHALL 重跑，使包与标记对应当前输入。包字节相同且核对成功时 MAY 仅刷新求值时间，不替换字节或改变内容身份。
+
+#### Scenario: Distinguish build inputs from the emitted graphics program
+- **WHEN** 同一份合法图形程序分别通过通用入口和指定匹配产品角色的入口构建成功
+- **THEN** 两份完成标记的首行各自匹配本包的编译内容身份。仅产品角色的标记含第二行，其值可从同包的顶点和片元字节独立重算。选择覆盖表使用登记角色的第二行与实际图形程序配对。
 
 #### Scenario: Read a complete matching package
 - **WHEN** CPU 消费者读取完整、受支持版本且 ABI 匹配的包

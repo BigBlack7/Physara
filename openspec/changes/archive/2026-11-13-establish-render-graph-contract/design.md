@@ -58,7 +58,7 @@ T01 加入正式声明模块，产品继续使用 D04 的既有路径。下游�
 
 | 后续包 | 消费 T01 的内容与接线边界 |
 |---|---|
-| [D05-T02](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t02) | 用版本、范围、内容依赖和输出记录构造 RAW/WAR/WAW。活性依赖和存储顺序约束分别表达；输出确定顺序和物理计划，非法图明确失败。 |
-| [D05-T03](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t03) | 按首次使用物化资源和绑定，从 Pass 权限解析实际句柄，将用途送给同一 RHI tracker。清除的传输用途先于 Draw；只读深度附件并采样需按 [§7.5](../../../../Docs/Architecture.md#barriers) 验证实际 GL 访问与像素，不能只检查状态位。Compute/image/SSBO 的多消费域同步留在 [D08-T04](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t04)。 |
-| [D05-T04](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t04) | 把诊断图、字体/区域、VB/IB 和投影上传，与 UI 采样、颜色附件及导出拆成可见依赖。稳定 UiTextureId 只映射到本帧的版本；PresentColor 仍由宿主取得，UI 和 View 仍按接受回执确认。替换 Runtime 原顺序编排。 |
-| [D05-T05](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t05) | 仅在主图尚未执行时建独立 UI-only 图，重新导入有效旧输出。执行中途失败取消呈现，已经发出的命令仍按现有提交或受控退出保活；失败不推进历史。 |
+| [D05-T02](../../../../Docs/History/Initial.md#d05-t02) | 用版本、范围、内容依赖和输出记录构造 RAW/WAR/WAW。活性依赖和存储顺序约束分别表达；输出确定顺序和物理计划，非法图明确失败。 |
+| [D05-T03](../../../../Docs/History/Initial.md#d05-t03) | 按首次使用物化资源和绑定，从 Pass 权限解析实际句柄，将用途送给同一 RHI tracker。清除的传输用途先于 Draw；只读深度附件并采样需按 [§7.5](../../../../Docs/Architecture/RHI.md#barriers) 验证实际 GL 访问与像素，不能只检查状态位。Compute/image/SSBO 的多消费域同步留在 [D08-T04](../../../../Docs/History/Initial.md#d08-t04)。 |
+| [D05-T04](../../../../Docs/History/Initial.md#d05-t04) | 把诊断图、字体/区域、VB/IB 和投影上传，与 UI 采样、颜色附件及导出拆成可见依赖。稳定 UiTextureId 只映射到本帧的版本；PresentColor 仍由宿主取得，UI 和 View 仍按接受回执确认。替换 Runtime 原顺序编排。 |
+| [D05-T05](../../../../Docs/History/Initial.md#d05-t05) | 仅在主图尚未执行时建独立 UI-only 图，重新导入有效旧输出。执行中途失败取消呈现，已经发出的命令仍按现有提交或受控退出保活；失败不推进历史。 |

@@ -22,9 +22,9 @@
 
 ## 4. A 集成测量与交审
 
-- [x] 4.1 按设计在同一 Windows x64 Release/OpenGL 产品工作区测隐藏和可见组，以 `ForwardReference` 或其固定工作包样例作为输入，记录实际打开的面板、同口径正常输出、待测源与完整输入 hash。保存可复算的 CPU/等待/GPU 样本数、median/p95、缺样、原生计数及诊断刷新记录。确认隐藏组零新增对应的昂贵展示工作，可见组受预算约束。差异解释仅基于实际匹配样本。 [测量合同](../../../../Docs/Architecture.md#benchmark) · [构建与运行](../../../../Docs/Build.md)
+- [x] 4.1 按设计在同一 Windows x64 Release/OpenGL 产品工作区测隐藏和可见组，以 `ForwardReference` 或其固定工作包样例作为输入，记录实际打开的面板、同口径正常输出、待测源与完整输入 hash。保存可复算的 CPU/等待/GPU 样本数、median/p95、缺样、原生计数及诊断刷新记录。确认隐藏组零新增对应的昂贵展示工作，可见组受预算约束。差异解释仅基于实际匹配样本。 [测量合同](../../../../Docs/Architecture/Lifetime.md#benchmark) · [构建与运行](../../../../Docs/Build.md)
 - [x] 4.2 构建受影响的 Debug/Release 产品和 Shader 包并检查常规启动，完成 1–3 所涉的最小原生组合检查。登记实际源码、包和执行身份、设备/驱动、重放入口、结果、复用范围和未覆盖项。检查与临时输入置于 `build/d16-t06/`，能够区分本轮新增回归后停止扩展矩阵。 [验证规则](../../../../.agents/skills/physara-verification/SKILL.md)
-- [x] 4.3 A 完成实现和本地检查后填写问题单的待审范围、版本和核对证据，按实际诊断归属、跨帧预览寿命及同口径测量风险建议 B 审查档位 X/Y/Z 和对应配置，记录理由。交接后由维护者调度 B，B 的任务保留待执行。 [问题单](review-signed.md) · [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.3 A 完成实现和本地检查后填写问题单的待审范围、版本和核对证据，按实际诊断归属、跨帧预览寿命及同口径测量风险建议 B 审查档位 X/Y/Z 和对应配置，记录理由。交接后由维护者调度 B，B 的任务保留待执行。 [问题单](review-signed.md) · [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. 独立审查、整改与复核
 
@@ -35,7 +35,7 @@
 ## 6. A 最终验证、同步与归档
 
 - [x] 6.1 B 签收后核对签收版本的源码、包、原生构建与验收输入，完成匹配版本的最终原生验证。保留实际复用、重放、限制和同口径显示成本证据，并记录最终 verify 结论。 [A 最终验证](#a-final-verify)
-- [x] 6.2 同步四份规格增量并严格验证，保留 B 配置、签收问题单、关键整改、复核和验收证据后归档。核对归档引用并更新开发计划，按模板复原问题单，再进入 D16-T07。 [规格同步与归档](#archive-closeout) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D16-T06](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t06) · [问题单模板](../../../../Docs/CodeReview.md.tpl)
+- [x] 6.2 同步四份规格增量并严格验证，保留 B 配置、签收问题单、关键整改、复核和验收证据后归档。核对归档引用并更新开发计划，按模板复原问题单，再进入 D16-T07。 [规格同步与归档](#archive-closeout) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D16-T06](../../../../Docs/History/Initial.md#d16-t06) · [问题单模板](../../../../Docs/CodeReview.md.tpl)
 
 <a id="a-local-verification"></a>
 
@@ -68,7 +68,7 @@
 
 两组 CPU、宿主节奏等待及实际 Present 各有 240 个有效样本，测量段中均为零槽忙轮次。可见组每帧新增两项存活 Pass，对应预览常量上传与转换，UI 行和图像也贡献 Draw 与上传。可见帧历史在 240 点处淘汰最旧数据。原始 `benchmark.log`、两组普通输出像素、`Measure.py` 和 `benchmark-summary.json` 保存在同一目录。测量条件限于这台设备及这组固定输入，较广驱动、效果交叉组合与端到端关闭留待后续阶段。
 
-已更新当前问题单。建议 B 按 X 档使用 GPT-6.2 Astra `xhigh`。审查重点为跨帧计时归属、类型化预览的图代与退休、容量比较对读回的影响，以及配对采样的有效性。 [当前问题单](review-signed.md) · [调度映射](../../../../Docs/Developments/AgentModels.md#model-mapping)
+已更新当前问题单。建议 B 按 X 档使用 GPT-6.2 Astra `xhigh`。审查重点为跨帧计时归属、类型化预览的图代与退休、容量比较对读回的影响，以及配对采样的有效性。 [当前问题单](review-signed.md) · [调度映射](../../../../Docs/Iteration/AgentModels.md#model-mapping)
 
 <a id="a-correction-1"></a>
 
@@ -154,7 +154,7 @@
 | `editor-frame-graph` | 3661×1224 画布仍保有三级 Bloom、相同正常颜色与深度，并在开关预览两侧选中同一实体。实际附件边界优先撤去预览。共享池暂占、6 MiB 硬上限、附加路独立接受或失败及窗口截图保存各沿自己的准入原因和回执。 [准入实现](../../../../Runtime/Frame.cpp) · [大画布回放](../../../../build/d16-t06/final-verify/Boundary-diagnostics.log) · [固定上限和离屏回放](../../../../build/d16-t06/final-verify/More-hard.log) |
 | `editor-viewport-output` | 原生检查 TAA 位、天空面和不同方向阴影层的源、转换与 UI 像素，换代和全裁剪沿图绑定处理。相机拟合失败只带状态枚举时，窗口票据 22 的预览显示拟合失败，保留场景票据 21 且无转换。隐藏视口显示缺少视口，恢复后的票据 24 核对实际 UI 色样。 [转换实现](../../../../Engine/Renderer/Paths/SurfacePreview.cpp) · [UI 入口](../../../../Editor/Session/EditorSession.cpp) · [拟合与恢复回放](../../../../build/d16-t06/final-verify/Layout-hard.log) |
 
-### 签收版本配对测量
+### 签收版本配对测量<a id="signed-comparison"></a>
 
 在 NVIDIA GeForce RTX 4080 Laptop GPU、OpenGL 4.6、621.01 驱动上，使用固定四面片、`ForwardReference.exr`、相机、1000×640 窗口、785×441 渲染画布和 981×551 显示画布。实际路径为 Forward，无 AA，VSync 关闭，保持同一计时选择。可见组绘制四个诊断面板及 Environment Face。两组各预热 120 帧，再取接受票据 153–392 和 516–755，每组 240 帧。普通颜色和 D32 逐字节相同。CPU、整图 GPU 和实际 PresentWait 均各有 240 个有效样本，缺样为 0。有限事件等待在采样段内均为普通节奏等待。耗时列为中位数 / p95。
 
@@ -179,6 +179,6 @@
 
 B 签收问题单原件 SHA-256 为 `796172734f3efe5f3901441edc6c476f55536147a5cd64cd6fe14a8ea3ec75c2`。归档阅读副本仅调整相对链接，保留 B 的签收、注释覆盖及实际配置记录。 [归档问题单](review-signed.md) · [签收原件](../../../../build/d16-t06/final-verify/review-signed-original.md)
 
-归档任务为 19/19，开发计划进入待提案的 D16-T07。 [归档回执](../../../../build/d16-t06/final-verify/openspec-archive.json) · [活动列表](../../../../build/d16-t06/final-verify/post-archive-list.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+归档任务为 19/19，开发计划进入待提案的 D16-T07。 [归档回执](../../../../build/d16-t06/final-verify/openspec-archive.json) · [活动列表](../../../../build/d16-t06/final-verify/post-archive-list.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 核对归档与开发计划引用后，`Docs/CodeReview.md` 已按模板逐字节复原。OpenSpec 活动 Change 列表为空。 [归档链接核对](../../../../build/d16-t06/final-verify/archive-links-before-reset.log) · [问题单复原记录](../../../../build/d16-t06/final-verify/ledger-reset.json)

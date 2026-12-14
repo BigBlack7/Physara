@@ -14,13 +14,13 @@
 ## 3. 验证镜头、调色与真实窗口
 
 - [x] 3.1 相同上游和相位验证 DoF Off／Physical、Bloom Off／Low／High 及二者协作。核对焦平面、近／远层亮点与遮挡、亮度阈值、正光晕、奇数尺寸和 +1 EV 归一增量。开关时同时确认两历史、目前实际显示 HDR、灯集合和分项存活工作，只补局部签收结果缺少的组合对照。 [镜头质量判据](design.md#quality)
-- [x] 3.2 用实际 HDR 生产色和独立 SDR 参考核对灰阶、高亮和发生 gamut mapping 的非中性色样，检查调色、FXAA、空间输出及 ViewOutput 的域与栅格。加入已知颜色和覆盖率的实际 UI 叠加，同时读线性合成底色、呈现目标和最终窗口码，按存储量化和一次编码判据核对覆盖处与留白处。 [色彩判据](design.md#quality) · [窗口呈现](../../../../Docs/Architecture.md#present)
+- [x] 3.2 用实际 HDR 生产色和独立 SDR 参考核对灰阶、高亮和发生 gamut mapping 的非中性色样，检查调色、FXAA、空间输出及 ViewOutput 的域与栅格。加入已知颜色和覆盖率的实际 UI 叠加，同时读线性合成底色、呈现目标和最终窗口码，按存储量化和一次编码判据核对覆盖处与留白处。 [色彩判据](design.md#quality) · [窗口呈现](../../../../Docs/Architecture/Output.md#present)
 
 ## 4. 验证历史和镜头的在途寿命
 
 - [x] 4.1 在主／离屏各有真实历史的序列保持旧输出引用，取得实际在途证据后 resize 一路，构造一个可区分的历史／镜头预算旁路或拒绝并解除。沿同一获得窗口和录制链验证一次真实取消或可恢复失败。比对实际接受／取消／呈现和完成票据、旧版标记与 D32、新版读回、池用量及各自恢复时的前驱。 [双 View 压力序列](design.md#lifetime)
 - [x] 4.2 用真实 Shader 组交付验证镜头专用换代和 TAA 生产换代，并用一项不兼容活动绑定证明候选拒绝。逐事件核对完整代发布、两种时域角色和实际颜色读回，记录有旧引用时管线和附件的保活及实际完成后的退休。 [热重载合同](../../../specs/shader-generation-reload/spec.md) · [压力设计](design.md#lifetime)
-- [x] 4.3 用带实际在途历史和镜头图的正常关闭验证停止新工作、排空已提交资源、释放旧引用并退出。记录真实完成及原生关闭回执。分项查询的关闭终态复用 5.2 的同类退出见证。 [关闭合同](../../../../Docs/Architecture.md#shutdown)
+- [x] 4.3 用带实际在途历史和镜头图的正常关闭验证停止新工作、排空已提交资源、释放旧引用并退出。记录真实完成及原生关闭回执。分项查询的关闭终态复用 5.2 的同类退出见证。 [关闭合同](../../../../Docs/Architecture/Lifetime.md#shutdown)
 
 ## 5. 交付分项观测并测量成本
 
@@ -31,23 +31,23 @@
 ## 6. A 本地集成与交接
 
 - [x] 6.1 完成受影响的正式 Debug／Release 构建和真实窗口宿主启动检查。用正式 Release 产品、Shader 包及同身份回放确认关键阶段见证和帧统计，核对 OpenSpec、运行文档、样本及源码身份。留存实际跑过、复用且匹配、以及仍未覆盖的范围。三个工作包门槛均有证据、相关缺口已处理时停止追加用例。 [构建入口](../../../../Docs/Build.md) · [验证规范](../../../../.agents/skills/physara-verification/SKILL.md)
-- [x] 6.2 在 [当前问题单](review-signed.md) 记录基准提交、暂存与未暂存差异、相关新文件、证据、运行命令和已知限制。按实际组合时域、原生在途寿命与采样归属风险填写 B 审查档位建议。完成本地检查后由维护者调度独立 B，B 的任务保持待办。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) · [独立审查流程](../../../../AGENTS.md#review-loop)
+- [x] 6.2 在 [当前问题单](review-signed.md) 记录基准提交、暂存与未暂存差异、相关新文件、证据、运行命令和已知限制。按实际组合时域、原生在途寿命与采样归属风险填写 B 审查档位建议。完成本地检查后由维护者调度独立 B，B 的任务保持待办。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) · [独立审查流程](../../../../AGENTS.md#review-loop)
 
 ## 7. 独立审查、整改和复核
 
-- [x] 7.1 B 独立核对待审版本与证据，按实际改动审查直接消费者及整个相关第一方文件并补齐注释。在问题单记录覆盖、可触发的缺陷、相关证据、调度与实际配置，以可复现时域、资源寿命和成本归属检查支持结论。2026-12-06 首审完成，CR-001 至 CR-008 待 A 整改。 [B 首审与证据](review-signed.md#问题与整改)
+- [x] 7.1 B 独立核对待审版本与证据，按实际改动审查直接消费者及整个相关第一方文件并补齐注释。在问题单记录覆盖、可触发的缺陷、相关证据、调度与实际配置，以可复现时域、资源寿命和成本归属检查支持结论。2026-12-06 首审完成，CR-001 至 CR-008 待 A 整改。 [B 首审与证据](review-signed.md#review-findings)
 - [x] 7.2 A 按当前问题单的稳定 CR 编号逐项整改，保留 B 注释并自查受影响的接口及回归证据。回交改动身份、修复、实际运行和限制，由 A 勾选本项。没有整改项时按审查规范登记适用性。2026-12-06 完成 CR-001 至 CR-008 第 1 轮整改自检。 [整改证据](#a-correction-1)
 - [x] 7.3 B 核对实际整改版本并独立复核证据和注释，按需要继续本轮闭环。B 关闭认可的发现并对最终代码正确性、注释可读性与验收版本签收，记录证据和限制。 [审查和注释](../../../../.agents/skills/physara-review/SKILL.md)
 
 ## 8. 最终验证、同步和 D15 归档
 
-- [x] 8.1 B 签收后，A 核对实际工作树、生成包、读回与采样产品和证据的签收身份。在匹配版本上完成 8 项最终原生复验、两次正式产品启动及 768 笔匹配样本复算。 [最终验证](#final-verification) · [验收规范](../../../../Docs/Architecture.md#tests)
-- [x] 8.2 已保留签收问题单、审查配置记录和验收证据。两份增量已同步，主规格严格校验通过，Change 已归档。归档链接核对后重置问题单，结算 D15-T07 三项检查及 D15 出口，并更新 D16 入口与 A 开发档位建议。 [归档记录](#archive-closeout) · [开发计划推进](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 8.1 B 签收后，A 核对实际工作树、生成包、读回与采样产品和证据的签收身份。在匹配版本上完成 8 项最终原生复验、两次正式产品启动及 768 笔匹配样本复算。 [最终验证](#final-verification) · [验收规范](../../../../Docs/Architecture/Lifetime.md#tests)
+- [x] 8.2 已保留签收问题单、审查配置记录和验收证据。两份增量已同步，主规格严格校验通过，Change 已归档。归档链接核对后重置问题单，结算 D15-T07 三项检查及 D15 出口，并更新 D16 入口与 A 开发档位建议。 [归档记录](#archive-closeout) · [开发计划推进](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="a-local-verification"></a>
 ## A 实施与本地验证
 
-在 v2.0@a1d4415 上沿用 ForwardOutput 的声明范围和 Runtime 非阻塞计时池，为 HDR TAA、DoF 与 Bloom 记录实际存活 Pass、首用逻辑字节、实际配置和两个像素布局。按 View index/generation 和原接受票据结算，既有屏幕效果记录仍使用原格式。回放源与 Shader 变体位于工作包的开发目录。 [图声明](../../../../Engine/Renderer/Paths/Forward.cpp) · [采集与结算](../../../../Runtime/ScreenTiming.cpp) · [字段与单位](../../../../Docs/Build.md#运行)
+在 v2.0@a1d4415 上沿用 ForwardOutput 的声明范围和 Runtime 非阻塞计时池，为 HDR TAA、DoF 与 Bloom 记录实际存活 Pass、首用逻辑字节、实际配置和两个像素布局。按 View index/generation 和原接受票据结算，既有屏幕效果记录仍使用原格式。回放源与 Shader 变体位于工作包的开发目录。 [图声明](../../../../Engine/Renderer/Paths/Forward.cpp) · [采集与结算](../../../../Runtime/ScreenTiming.cpp) · [字段与单位](../../../../Docs/Build.md#run-options)
 
 | 验收 | 当前原生证据 |
 | --- | --- |
@@ -92,7 +92,7 @@ Release 实测使用 Intel RaptorLake-S Mobile Graphics Controller、OpenGL 4.6.
 
 正式 Debug 与 Release 目标 Physara 构建通过。两次原生隐藏宿主启动均退出 0，实际参数和产品哈希随回执留存。16 个原生回放入口通过。开发探针以相同正式 Release 库和 Shader 包链接，后续只更新测光对照及计时检查的接受条件。各入口采用实际运行的可执行程序和结果哈希，成本复算沿用前批同输入、同产品的 768 笔样本。覆盖范围是记录的 Windows x64／Intel OpenGL 4.6／SDR sRGB 自动原生回放。 [Debug 构建](../../../../build/d15-t07/native/product-Debug.log) · [Release 构建](../../../../build/d15-t07/native/product-Release.log) · [产品启动](../../../../build/d15-t07/native/product-smoke.json) · [严格规格校验](../../../../build/d15-t07/native/openspec-validation.json) · [原生重放入口](../../../../build/d15-t07/native/Run.ps1) · [候选与结果清单](../../../../build/d15-t07/native/handoff.json)
 
-A 建议 B 采用 X 档，GPT-6.2 Astra，xhigh。复核重点为两种前驱、整图和分项异步计时在共享票据上的归属，以及预算压力、换代和交换失败时的实际资源保活。实际审查配置待维护者调度后由 B 填写。 [本轮问题单](review-signed.md) · [档位映射](../../../../Docs/Developments/AgentModels.md#model-mapping)
+A 建议 B 采用 X 档，GPT-6.2 Astra，xhigh。复核重点为两种前驱、整图和分项异步计时在共享票据上的归属，以及预算压力、换代和交换失败时的实际资源保活。实际审查配置待维护者调度后由 B 填写。 [本轮问题单](review-signed.md) · [档位映射](../../../../Docs/Iteration/AgentModels.md#model-mapping)
 
 <a id="a-correction-1"></a>
 ## A 第 1 轮整改自检
@@ -106,7 +106,7 @@ A 建议 B 采用 X 档，GPT-6.2 Astra，xhigh。复核重点为两种前驱、
 <a id="b-recheck-1"></a>
 ## B 第 1 轮独立复核签收
 
-2026-12-06，B 签收 `v2.0@a1d4415` 的本轮候选。CR-001 至 CR-008 均由 B 复核关闭。四个第一方文件含注释的 SHA-256 与首审补注后的版本一致。A 建议 X 档，维护者指定了本次 B 会话，实际档位、模型和推理级别未提供。 [逐项结论与注释覆盖](review-signed.md#问题与整改) · [B 签收清单](../../../../build/d15-t07/b-recheck-1/signed-inputs.json)
+2026-12-06，B 签收 `v2.0@a1d4415` 的本轮候选。CR-001 至 CR-008 均由 B 复核关闭。四个第一方文件含注释的 SHA-256 与首审补注后的版本一致。A 建议 X 档，维护者指定了本次 B 会话，实际档位、模型和推理级别未提供。 [逐项结论与注释覆盖](review-signed.md#review-findings) · [B 签收清单](../../../../build/d15-t07/b-recheck-1/signed-inputs.json)
 
 B 复跑七个整改入口，并将 A 的几何命中和环境退路判据用于三条路径的 TAA 相位 0 → 1 运动帧，启用 Physical DoF 与 Bloom High。三路各自的有效命中可区分透明前标记和透明合成色，未命中处通过 SSR Off 及环境关闭的对照。关闭票据 816 在释放应用持有者时仍未完成，最终由宿主排空。换代票据 3862 的旧 GL 程序在发布后存活，原提交完成及帧槽轮转后删除。八个质量组的窗口样点能区分旧画面，768 笔同配置原始样本的全部已报告分布复算吻合。证据范围为本机 Intel OpenGL 4.6 / SDR sRGB，正式产品构建及启动沿用匹配回执。 [三路径补测输入](../../../../build/d15-t07/b-recheck-1/StageReflection.inc) · [在途关闭](../../../../build/d15-t07/b-recheck-1/stage-shutdown.log) · [换代退休](../../../../build/d15-t07/b-recheck-1/stage-reload.log) · [成本复算](../../../../build/d15-t07/b-recheck-1/CheckCost.py)
 
@@ -130,4 +130,4 @@ B 复跑七个整改入口，并将 A 的几何命中和环境退路判据用于
 
 - 以 OpenSpec 1.13.2 核对两份已签收增量。Display Post Processing 同步 1 条需求和 4 个场景，Render Frame Statistics 同步 2 条需求和 3 个场景。主规格原有需求全部保留。活动 Change 与 49 份主规格的严格校验均通过。 [显示主规格](../../../specs/display-post-processing/spec.md#requirement-preserve-a-comparable-physical-display-sequence-across-render-paths) · [统计主规格](../../../specs/render-frame-statistics/spec.md#requirement-attribute-temporal-and-lens-gpu-work-to-the-accepting-view-and-submission) · [同步记录](../../../../build/d15-t07/final-verify/spec-sync.json) · [Change 校验](../../../../build/d15-t07/final-verify/openspec-validate-change.json) · [主规格校验](../../../../build/d15-t07/final-verify/openspec-validate-specs.json)
 - 2026-12-06 归档。B 的签收原件 SHA-256 为 77e79fb2a6d26eb0a322a6d9d6780141135e7ef37d78d14c5af5d15d5488d971，可读副本仅重定位 Markdown 链接。核对归档路径、签收内容及引用后，从模板重置当前问题单，并结算归档任务。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d15-t07/final-verify/signed-snapshot/CodeReview.md) · [归档回执](../../../../build/d15-t07/final-verify/openspec-archive.log) · [重置前的归档核对](../../../../build/d15-t07/final-verify/archive-rewritten.json)
-- D15-T07 的时域序列、镜头与显示、在途寿命与成本三项检查均结算，[D15 阶段出口](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-exit) 已通过。D16-T01 进入待规划，D16 的 A 开发档位建议为 M（GPT-6.2 Astra，high）。 [下一阶段入口及档位](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-development-tier)
+- D15-T07 的时域序列、镜头与显示、在途寿命与成本三项检查均结算，[D15 阶段出口](../../../../Docs/History/Initial.md#d15-exit) 已通过。D16-T01 进入待规划，D16 的 A 开发档位建议为 M（GPT-6.2 Astra，high）。 [下一阶段入口及档位](../../../../Docs/History/Initial.md#d16-development-tier)

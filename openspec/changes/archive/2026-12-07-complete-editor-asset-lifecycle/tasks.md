@@ -2,7 +2,7 @@
 
 ## 1. CPU 目录与资产载荷
 
-- [x] 1.1 实施开始时登记 [D16-T01](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t01) 与本 change 的引用。接通有界、可取消的项目资源目录快照，在不同进程工作目录用同一资源根观察模型、纹理和环境条目。用一个目录越界或不可完整枚举的对照检查权限与部分结果，确认列表过滤期间没有无关解码。 [目录合同](specs/editor-asset-browser/spec.md#requirement-browse-project-assets-from-a-bounded-directory-snapshot)
+- [x] 1.1 实施开始时登记 [D16-T01](../../../../Docs/History/Initial.md#d16-t01) 与本 change 的引用。接通有界、可取消的项目资源目录快照，在不同进程工作目录用同一资源根观察模型、纹理和环境条目。用一个目录越界或不可完整枚举的对照检查权限与部分结果，确认列表过滤期间没有无关解码。 [目录合同](specs/editor-asset-browser/spec.md#requirement-browse-project-assets-from-a-bounded-directory-snapshot)
 - [x] 1.2 在现有 glTF/GLB 导入发布中生成源描述的兼容证据，延续已采纳的 `sourceVersion` 算法。用 glTF 外部依赖改变、GLB JSON chunk 相同而载荷改变以及同字节刷新，核对描述身份、实际依赖指纹和固定 CPU 内容版本各自的变化。 [映射设计](design.md#source-mapping)
 - [x] 1.3 实现显式卸载、容量归还和槽复用。用小登记预算锁定旧读者，让旧刷新完成跨越卸载与重载，检查新登记的 generation、旧读者内容、迟到状态和载荷额度。覆盖共享加载的真实消费者与浏览取消，确认业务取消保持其它消费者的资格。 [CPU 卸载合同](specs/cpu-asset-publication/spec.md)
 
@@ -35,14 +35,14 @@
 - **目录、指纹及 CPU 额度（1.1–1.3）** 从不同于资源根的进程目录枚举三类资源。普通缺省分类目录视作空目录，非目录项产生部分结果。检验扫描取消与不触发解码。核对 GLB 同 JSON chunk 换载荷、glTF 外部依赖变化、同字节复用、跨卸载的迟到完成和槽位新 generation。单槽几何预算在旧读者存活时继续计费，最后一个旧读者释放后可重新加载。共享请求取消由原生回放覆盖，另一消费者仍取得原请求结果。 [CPU 回放](../../../../build/d16-t01/asset-replay.log) · [原生回放](../../../../build/d16-t01/native/replay.log)
 - **模型组和编辑历史（2.1–2.3）** 实际默认和显式 scene 选项实例指向同一源组。依赖变化后保留移动节点、稳定 ID、运行期身份、独立覆盖与已删除节点。合成的同描述候选取消可用 UV，Scene 拒绝保留原覆盖的采用。重排描述触发显式替换，已退役父引用被拒绝。取消保留原组，确认替换后旧选择和活动源相机退役。回放核对 Undo/Redo 的两个固定端点、过期组确认和文档切换。 [用例与判据](../../../../build/d16-t01/LifecycleProbe.cpp)
 - **驻留和图出口（3.1–3.3）** 原生顶点、索引页各有两个独立写区间。匹配的精确导出使一个生产者存活，另一写区间被裁剪。错误角色与跨未定义区间被拒绝。后继图经公共 RHI 将接受范围复制并读回。候选回放强制拒绝正常接受，实际前缀票据保留旧代，后续完整接受才使候选就绪。另用 4096 个驻留条目的定向压力探针区分归还后可恢复的 Pending 与同时保留活动和候选集合时的硬限制。成功提取的模型表含无可绘面版本，供核对旧目录退出和持有区间的独立退役。 [原生回放](../../../../build/d16-t01/native/replay.log)
-- **工作区及保存（4.1–5.1）** 正式工作区和 EditorSession 的意图边界覆盖类型及路径过滤、浏览选择失效、撤销候选和新源复查。PNG 与 EXR 缩略图由实际 UI 图接受，隐藏时停止登记，重显复用，卸载重载取得新 token。原生视口读回区分采用前旧红色和采用后新绿色，兼容采用完成时保存 v1 源引用，重开保留实体与创作参数。Save 和 Save As 对旧捕获快照明确报冲突，失败保留路径和原文件，保存期间的较晚采用或编辑保持未保存状态。 [原生回放](../../../../build/d16-t01/native/replay.log) · [产品入口](../../../../Docs/Build.md#运行)
+- **工作区及保存（4.1–5.1）** 正式工作区和 EditorSession 的意图边界覆盖类型及路径过滤、浏览选择失效、撤销候选和新源复查。PNG 与 EXR 缩略图由实际 UI 图接受，隐藏时停止登记，重显复用，卸载重载取得新 token。原生视口读回区分采用前旧红色和采用后新绿色，兼容采用完成时保存 v1 源引用，重开保留实体与创作参数。Save 和 Save As 对旧捕获快照明确报冲突，失败保留路径和原文件，保存期间的较晚采用或编辑保持未保存状态。 [原生回放](../../../../build/d16-t01/native/replay.log) · [产品入口](../../../../Docs/Build.md#run-options)
 - **额度与覆盖口径** 目录最多保留 4096 条文件，扫描最多 16384 项、32 级和 1 Mi 个 UTF-16 单元的路径文本。越界或无法完整枚举会显示部分结果。缩略图缓存至多 32 项和 512 KiB RGBA 像素，4 个作业槽分享另至多 64 KiB 结果像素。图像使用同尺寸 UI 驻留额度，实际在途资源计入设备图池。队列暂满保留占位，缓存已满可淘汰不可见项。回放使用 Windows x64、Intel OpenGL 4.6 和 SDR sRGB，通过测试夹具在正式工作区收集意图的边界注入操作，并用暂缓提交覆盖无槽可用期间的 CPU 推进。驱动队列饱和、其他显卡、人工鼠标交互及完整材质组合矩阵留待对应覆盖。 [夹具](../../../../build/d16-t01/LifecycleFixtures.py) · [回放构建](../../../../build/d16-t01/BuildReplay.py)
 - **正式构建、运行及规格（5.2）** Debug 与 Release 的 Physara 目标构建通过，两个正式可执行文件从工作包目录以隐藏窗口启动并退出 0。原生探针链接同批 Release 库并使用对应 Shader 包。核对改动文档和链接，通过严格 OpenSpec 校验。 [Debug 构建](../../../../build/d16-t01/product-Debug.log) · [Release 构建](../../../../build/d16-t01/product-Release.log) · [Debug 启动](../../../../build/d16-t01/debug-smoke.log) · [Release 启动](../../../../build/d16-t01/release-smoke.log) · [严格校验](../../../../build/d16-t01/openspec-validation.json)
 
 <a id="independent-review"></a>
 ## 6. A/B 独立审查、注释与整改
 
-- [x] 6.1 Agent A 完成本地检查后，在 [当前问题单](review-signed.md) 登记待审版本、工作树输入及生效产物、回放证据、覆盖与限制、建议的 B 审查档位及具体风险。维护者按现有流程调度独立审查。A 完成其交接项后，独立审查及最终验证项继续待办。 [模型档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 6.1 Agent A 完成本地检查后，在 [当前问题单](review-signed.md) 登记待审版本、工作树输入及生效产物、回放证据、覆盖与限制、建议的 B 审查档位及具体风险。维护者按现有流程调度独立审查。A 完成其交接项后，独立审查及最终验证项继续待办。 [模型档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 - [x] 6.2 Agent B 在维护者指定的独立会话核对需求、源码和证据，重点审查映射无法证明时的保留、迟到身份、真实上传资格和在途退休。补齐本轮涉及的第一方文件注释，在同一问题单登记 CR、实际审查配置、注释覆盖及结论。
 - [x] 6.3 Agent A 按问题单修正各项并自检，记录与新提交输入对应的修复和最小回归证据。仅由 A 勾选所属整改项。
 - [x] 6.4 Agent B 独立复核整改、最终版本及注释，关闭或说明撤回各项 CR，验收后登记签收身份和证据。仅由 B 勾选所属复核项。 [独立审查闭环](../../../../AGENTS.md#review-loop)
@@ -179,4 +179,4 @@ A 建议 B 用 X 档复核。重点是失败前缀不能授予采用资格、组
 
 2026-12-07，同步 6 个能力的增量，包括新增资产浏览主规格、向 4 个能力追加需求和更新场景文档引用需求。8 条新增、1 条修改，保留已有场景及其他需求。OpenSpec 1.13.2 严格校验通过 50 份主规格及本 change。 [同步清单](../../../../build/d16-t01/final-verify/spec-sync-plan.json) · [主规格校验](../../../../build/d16-t01/final-verify/openspec-validate-specs.json) · [Change 校验](../../../../build/d16-t01/final-verify/openspec-validate-change.json)
 
-归档保留 B 第七轮签收的问题单、工作区和实跑证据。归档副本沿用签收内容并修正相对链接，签收原件 SHA-256 为 `9f2ddb9ee3b0df5c99a34e31bfb5ed1ff529bd7059be4c15a8cd956cc1c75ad2`。签收与最终验证均留存后重置活页问题单，D16-T01 完成，D16-T02 的前置已满足。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t01/final-verify/CodeReview.signed.md) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+归档保留 B 第七轮签收的问题单、工作区和实跑证据。归档副本沿用签收内容并修正相对链接，签收原件 SHA-256 为 `9f2ddb9ee3b0df5c99a34e31bfb5ed1ff529bd7059be4c15a8cd956cc1c75ad2`。签收与最终验证均留存后重置活页问题单，D16-T01 完成，D16-T02 的前置已满足。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t01/final-verify/CodeReview.signed.md) · [开发计划](../../../../Docs/History/Initial.md#current-stage)

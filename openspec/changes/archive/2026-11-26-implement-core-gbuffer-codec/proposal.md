@@ -2,7 +2,7 @@
 
 ## Why
 
-D10 已交付可比较的 Forward 与 Forward+。D11-T01 需要把两者共用的核心表面模型存入固定附件，使后续表面路由和屏幕光照可以从同一像素恢复材质、着色法线、预曝光自发光和照明资格。 [工作包与前置](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t01) · [几何合同](../../../../Docs/Architecture.md#geometry) · [材质合同](../../../../Docs/Architecture.md#materials)
+D10 已交付可比较的 Forward 与 Forward+。D11-T01 需要把两者共用的核心表面模型存入固定附件，使后续表面路由和屏幕光照可以从同一像素恢复材质、着色法线、预曝光自发光和照明资格。 [工作包与前置](../../../../Docs/History/Initial.md#d11-t01) · [几何合同](../../../../Docs/Architecture/Shading.md#geometry) · [材质合同](../../../../Docs/Architecture/Shading.md#materials)
 
 ## What Changes
 

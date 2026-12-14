@@ -13,10 +13,10 @@
 | 模式 / 关联范围 | D15-T02 · [add-pre-taa-height-fog](proposal.md) |
 | Agent-A / Agent-B 会话 | A 负责本包实施与整改。B 由维护者调度独立审查和复核。 |
 | 待审版本 | `v2.0@be1db850e5e4ab96c261e67a6d5b4c50b5abc490` 加当前工作区。B 核对 A 第四轮交接后补充一行接口注释，并登记签收时的工作区及回放身份。 [A 第四轮清单](../../../../build/d15-t02/a-fix-4/handoff.json) · [B 签收清单](../../../../build/d15-t02/b-recheck-4/signed-inputs.json) |
-| A 建议的审查档位 | X（GPT-6.2 Astra，`xhigh`）。同一提交需核对透明前反射与雾后 HDR 的两种配对、双 View 出口、雾真实生效与普通前驱，以及失败后仍可读的已接受输出。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | X（GPT-6.2 Astra，`xhigh`）。同一提交需核对透明前反射与雾后 HDR 的两种配对、双 View 出口、雾真实生效与普通前驱，以及失败后仍可读的已接受输出。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 独立 Codex 会话。实际档位、模型型号与推理级别待维护者确认。 |
 | 审查覆盖 / 排除项 | 依六份增量规格核对 Scene 事务与 v1、Inspector 与 View Settings、Shader 生成和热重载、三路径共享合成、显示消费、普通与反射前驱，以及按 View 独立接受或保留旧票据的分支。未手工操作 UI，原生覆盖限于 Intel OpenGL 4.6。 |
-| 检查入口、结果与限制 | B 校验第四轮交接清单并独立运行 Release 的 `perspective`、`endpoints`、`numerics`，三组均通过。原生设备为 Intel RaptorLake-S OpenGL 4.6，驱动 32.0.101.6129。Debug/Release 构建、隐藏启动、旧包拒绝、三路径及双 View 的回归引用对应版本的 A 记录。 [第四轮证据](tasks.md#a-第四轮整改与复验) · [B 独立回放](../../../../build/d15-t02/b-recheck-4/signed-inputs.json) |
+| 检查入口、结果与限制 | B 校验第四轮交接清单并独立运行 Release 的 `perspective`、`endpoints`、`numerics`，三组均通过。原生设备为 Intel RaptorLake-S OpenGL 4.6，驱动 32.0.101.6129。Debug/Release 构建、隐藏启动、旧包拒绝、三路径及双 View 的回归引用对应版本的 A 记录。 [第四轮证据](tasks.md#correction-four) · [B 独立回放](../../../../build/d15-t02/b-recheck-4/signed-inputs.json) |
 
 ## 问题与整改
 
@@ -121,7 +121,7 @@
 ## A 整改版本与本地复验
 
 - 复核版本和初审输入均已登记。从仓库根目录运行 `python build/d15-t02/a-fix-1/Handoff.py --check` 核对版本。使用同目录 `Run.py` 复跑 `review-budget`、`review-rays`、`review-document` 和 `review-inspector`。 [整改清单](../../../../build/d15-t02/a-fix-1/handoff.json) · [B 输入快照](../../../../build/d15-t02/a-fix-1/review-input.json) · [回放入口](../../../../build/d15-t02/a-fix-1/Recheck.cpp)
-- 正式 Debug 和 Release 构建、同配置雾包 ABI 校验和隐藏启动通过。用当前 Release 库复跑原有数值、三路径、双 View 时域身份、v1 文档和缺包恢复用例。本轮 OpenGL 覆盖 Intel RaptorLake-S，Inspector 覆盖实际控件的自动输入和确认。完整桌面交互、其它 GPU 与后端留待后续验证。 [实施与复验证据](tasks.md#a-首轮整改与复验)
+- 正式 Debug 和 Release 构建、同配置雾包 ABI 校验和隐藏启动通过。用当前 Release 库复跑原有数值、三路径、双 View 时域身份、v1 文档和缺包恢复用例。本轮 OpenGL 覆盖 Intel RaptorLake-S，Inspector 覆盖实际控件的自动输入和确认。完整桌面交互、其它 GPU 与后端留待后续验证。 [实施与复验证据](tasks.md#correction-one)
 
 ## 本轮验收与留存
 
@@ -139,14 +139,14 @@
 ## A 第二轮整改与本地复验
 
 - 已验证 B 首次复核的记录、探针与首轮回放身份，并保留原问题单。当前复核从仓库根目录运行 `python build/d15-t02/a-fix-2/Handoff.py --check` 核对输入与产物，运行同目录 `Run.py endpoints` 重放两项发现。 [本轮交接清单](../../../../build/d15-t02/a-fix-2/handoff.json) · [B 输入快照](../../../../build/d15-t02/a-fix-2/review-input.json) · [测试入口](../../../../build/d15-t02/a-fix-2/Endpoint.cpp)
-- Debug、Release 构建及隐藏启动、雾包 ABI、均匀与薄雾数值、三路径合成、双 View 历史、v1 文档和缺包恢复均通过。GPU 回放覆盖 Intel RaptorLake-S OpenGL 4.6。其它 GPU、后端和完整桌面交互留待后续验证。 [OpenSpec 复验证据](tasks.md#a-第二轮整改与复验)
+- Debug、Release 构建及隐藏启动、雾包 ABI、均匀与薄雾数值、三路径合成、双 View 历史、v1 文档和缺包恢复均通过。GPU 回放覆盖 Intel RaptorLake-S OpenGL 4.6。其它 GPU、后端和完整桌面交互留待后续验证。 [OpenSpec 复验证据](tasks.md#correction-two)
 
 ## A 第三轮整改与本地复验
 
 - 已核对 B 的原始乘积回放、雾包及第二次复核版输入，并保存原问题单。从仓库根目录用 `python build/d15-t02/a-fix-3/Handoff.py --check` 核对本轮输入与产物，用同目录 `Run.py endpoints` 重放乘积对照、既有端点及 v1 Open 对照。 [本轮交接清单](../../../../build/d15-t02/a-fix-3/handoff.json) · [B 的原始乘积回放](../../../../build/d15-t02/b-recheck-2/product.log) · [A 回放入口](../../../../build/d15-t02/a-fix-3/Endpoint.cpp)
-- Debug、Release 的正式构建、隐藏启动与新生成的 160 字节雾参数 ABI 校验通过。均匀及薄雾、三路透明后合成、双 View 历史和缺包恢复回归通过。原生 GPU 回放覆盖 Intel RaptorLake-S OpenGL 4.6，其他 GPU、后端及完整桌面交互留待后续验证。 [OpenSpec 复验证据](tasks.md#a-第三轮整改与复验)
+- Debug、Release 的正式构建、隐藏启动与新生成的 160 字节雾参数 ABI 校验通过。均匀及薄雾、三路透明后合成、双 View 历史和缺包恢复回归通过。原生 GPU 回放覆盖 Intel RaptorLake-S OpenGL 4.6，其他 GPU、后端及完整桌面交互留待后续验证。 [OpenSpec 复验证据](tasks.md#correction-three)
 
 ## A 第四轮整改与本地复验
 
 - 已核对并保留 B 第三次复核的问题单、探针与产物身份。从仓库根目录执行 `python build/d15-t02/a-fix-4/Handoff.py --check`，使用同目录 `Run.py perspective` 和 `Run.py endpoints` 复跑透视与正交端点。 [本轮交接清单](../../../../build/d15-t02/a-fix-4/handoff.json) · [B 的透视读回](../../../../build/d15-t02/b-recheck-3/perspective.log) · [A 的透视回放入口](../../../../build/d15-t02/a-fix-4/Perspective.cpp)
-- Debug、Release 构建、隐藏启动及新布局的雾包 ABI 校验通过。上轮包虽然同为 160 字节，新 ABI 校验仍能识别其布局差异并拒绝。原生回放使用 Intel RaptorLake-S OpenGL 4.6。 [旧 ABI 拒绝记录](../../../../build/d15-t02/a-fix-4/abi-prior-rejected.log) · [OpenSpec 复验证据](tasks.md#a-第四轮整改与复验)
+- Debug、Release 构建、隐藏启动及新布局的雾包 ABI 校验通过。上轮包虽然同为 160 字节，新 ABI 校验仍能识别其布局差异并拒绝。原生回放使用 Intel RaptorLake-S OpenGL 4.6。 [旧 ABI 拒绝记录](../../../../build/d15-t02/a-fix-4/abi-prior-rejected.log) · [OpenSpec 复验证据](tasks.md#correction-four)

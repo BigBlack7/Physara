@@ -11,7 +11,7 @@
 | 模式 / 关联范围 | D15-T05 HDR Bloom，`add-hdr-bloom`。 [设计](design.md) · [实施与证据](tasks.md) |
 | Agent-A / Agent-B 会话 | A 为 D15-T05 开发会话，B 为维护者指定的本次独立审查会话 |
 | B 签收版本 | 基准 `c075d19ecd073a2ab3fcfc50ef6fe9546e4a1c66`，含 B 第一次复核的注释及本轮 CR-002 修正。按清单核对未暂存实现、新增文件、正式产物、回放及实际链接库。 [第二次整改输入指纹](../../../../build/d15-t05/a-fix-2/handoff.json) |
-| A 建议的审查档位 | Y（GPT-6.2 Astra，`high`）。重点检查绝对阈值的一次预曝光和奇数尾格归一化、图内合成与实际显示消费的身份、双 View 剩余预算与旁路确认，以及下游程序换代对两个历史前驱的影响。可以用现有逐项原生回放独立核对。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | Y（GPT-6.2 Astra，`high`）。重点检查绝对阈值的一次预曝光和奇数尾格归一化、图内合成与实际显示消费的身份、双 View 剩余预算与旁路确认，以及下游程序换代对两个历史前驱的影响。可以用现有逐项原生回放独立核对。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 独立 Codex 会话。档位、具体模型及推理级别待维护者确认。 |
 | 审查覆盖 / 排除项 | Bloom 图及 Shader ABI、共享 HDR 尾段、状态确认、编辑与 v1 事务，及其直接消费者。D15-T06 显示扩展、D15-T07 阶段出口和 D18-T05 flare 按各自工作包跟踪。 |
 | 检查入口、结果与限制 | A 重建 Windows x64 Debug／Release 正式产品并完成隐藏启动。以本轮 Release 原生回放验证存活背景及真实基线容量拒绝，设备为 Intel RaptorLake-S Mobile Graphics，OpenGL 4.6，驱动 32.0.101.6129。 [第二次整改验证](tasks.md#a-correction-2) |
@@ -21,7 +21,7 @@
 ### CR-001 [P1] Bloom 常量上传触顶会使本可提交的主视口退回旧画面
 
 - **位置**　`DeclareBloom` 每级新增一次常量上传（Bloom.cpp:140）。`DeclareView` 将其统一标为 `ForwardView`。`TryFrame` 在录制前检查上传容量，超限后的单路分支在 Frame.cpp:1373–1396。 [Bloom 子图](../../../../Engine/Renderer/PostProcess/Bloom.cpp) · [共享 HDR 尾段](../../../../Engine/Renderer/Paths/Forward.cpp) · [Runtime](../../../../Runtime/Frame.cpp)
-- **依据**　当 Bloom 增量超出预算且前序 HDR 能交付时，该 View 应接受基线输出、保留请求并报告旁路原因。 [View 准入规格](specs/view-preparation/spec.md) · [设计决定](design.md#以本轮实际图的剩余容量准入)
+- **依据**　当 Bloom 增量超出预算且前序 HDR 能交付时，该 View 应接受基线输出、保留请求并报告旁路原因。 [View 准入规格](specs/view-preparation/spec.md) · [设计决定](design.md#bloom-budget)
 - **问题**　单路 Physical Lighting、无表面预览和其他可撤回的屏幕效果时，High 的五笔 32 B 上传可单独触发 `ExceedsLimit`。本机正式 `DeviceHost::CheckUploadCapacity` 对 4094 笔小写入返回 `Ready`，加五笔后返回 `ExceedsLimit`（设备上限 4096）。Runtime 此时走 `RebuildWithoutViewport`，失去本应可发布的正常帧。若同路还有 SSR、接触阴影或 AO，代码会先撤这些上游工作。该判断发生在命令列表打开之前。 [B 边界实测](../../../../build/d15-t05/b/boundaries.log)
 - **整改与验证要求**　让上传预检能识别并旁路致使基线超限的该路 Bloom，然后按真实存活上传重新准入。用一笔接近上传上限的单 View 工作先确认 Off 正常，再开 High，核对正常颜色获得新票据、前序效果保留、Bloom 有具体容量原因。释放额度后 High 应恢复；基线自身也超限时应保留原有失败结果。
 - [x] A 已整改并自检

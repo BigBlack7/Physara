@@ -31,7 +31,7 @@
 
 - [x] 5.1 B 签收后执行 OpenSpec verify，将新增及修改需求对应到最终实现、签收版本的原生结果和可见行为。只补实际缺口，区分本轮运行、复用与未覆盖范围，保留最终验收记录。 [最终验证](#final-verification)
 - [x] 5.2 最终验证通过后同步 `frame-slot-lifecycle`、`editor-viewport-output` 的 Purpose 与全部新增需求，以及 `opengl-window-presentation`、`runtime-lifecycle` 的完整替换需求。核对保留场景及其它主规范，执行严格校验。 [主规范同步](#spec-sync)
-- [x] 5.3 在 change 留存 A/B 签收、修订及最终验证证据，按原生流程归档。更新工作包状态及归档入口，核对归档后重置当前问题单。 [归档结果](#archive-result) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 5.3 在 change 留存 A/B 签收、修订及最终验证证据，按原生流程归档。更新工作包状态及归档入口，核对归档后重置当前问题单。 [归档结果](#archive-result) · [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="a-local-verification"></a>
 ## A 实现与本地验证
@@ -159,4 +159,4 @@ CR-001 和 CR-002 的两项在途压力检查得到 14 个 CPU 帧，分别提�
 
 执行 `openspec archive establish-frame-slots-and-viewport-output --yes --skip-specs --json`，退出 0，归档到 `openspec/changes/archive/2026-11-11-establish-frame-slots-and-viewport-output/`。主规范已单独同步。归档移动时为 15/16，剩余 5.3 即归档及移动后的收尾核对。8 份归档文件移动前后摘要一致；随后调整归档层级的相对链接，将历史问题单引用指向本 change 的留存结论。17 份主规范与同步结果一致，无活动 change，归档后严格校验 17/17 通过。 [CLI 记录](../../../../build/d04-t04/final-verification/archive-cli.json)
 
-开发计划记录 D04-T04 完成并指向归档，下一工作包 D04-T05 待立项。归档与文档链接核对通过后，当前问题单按空模板重置，SHA256 与模板同为 `a26066c0106ba8d1991974974acf06ddc62ed5d24e2878a42eda8f6fbec847fc`。5.3 完成，最终 16/16。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [问题单模板](../../../../Docs/CodeReview.md.tpl)
+开发计划记录 D04-T04 完成并指向归档，下一工作包 D04-T05 待立项。归档与文档链接核对通过后，当前问题单按空模板重置，SHA256 与模板同为 `a26066c0106ba8d1991974974acf06ddc62ed5d24e2878a42eda8f6fbec847fc`。5.3 完成，最终 16/16。 [开发计划](../../../../Docs/History/Initial.md#current-stage) · [问题单模板](../../../../Docs/CodeReview.md.tpl)

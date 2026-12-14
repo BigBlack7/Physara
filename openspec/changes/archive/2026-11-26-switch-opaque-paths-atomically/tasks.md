@@ -139,4 +139,4 @@ B 在 Intel RaptorLake-S Mobile、OpenGL 4.6.0、驱动 32.0.101.6129 上运行�
 <a id="archive-closeout"></a>
 ## 归档与阶段推进
 
-D10-T04 已验收并归档，下一工作包为 D10-T05。B 的六项签收结论、最终验证及主规格同步记录均已留存。签收问题单保留原字节，原文链接以 Docs 为基准。 [签收问题单](../../../../build/d10-t04/final/review-signed.md) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [下一工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d10-t05)
+D10-T04 已验收并归档，下一工作包为 D10-T05。B 的六项签收结论、最终验证及主规格同步记录均已留存。签收问题单保留原字节，原文链接以 Docs 为基准。 [签收问题单](../../../../build/d10-t04/final/review-signed.md) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [下一工作包](../../../../Docs/History/Initial.md#d10-t05)

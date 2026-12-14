@@ -13,7 +13,7 @@
 
 **Non-Goals**
 
-- D17-T05 的运行包与安装入口、D17-T03 的独立性能优化、额外设备或后端的能力扩展各沿对应工作推进。 [D17-T05](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t05) · [成本优化候选](../../../../Docs/Performance/OpenGLQualityCostBaseline.md#froxel-follow-up)
+- D17-T05 的运行包与安装入口、D17-T03 的独立性能优化、额外设备或后端的能力扩展各沿对应工作推进。 [D17-T05](../../../../Docs/History/Initial.md#d17-t05) · [成本优化候选](../../../../Docs/Performance/OpenGLQualityCostBaseline.md#froxel-follow-up)
 
 ## Decisions
 
@@ -31,12 +31,12 @@
 | Shader 与窗口 | 核对有效代切换及后续实际颜色。以 100% 与 150% 的原生窗口缩放往返，使用 `2560×1600` 显示器，登记逻辑尺寸、framebuffer 像素和有效 View 矩形。执行一次不同有效像素的用户 resize，最小化期间观察事件/退休且无新普通提交，恢复后用当前尺寸在同一 Device/context 实际交换。 |
 | 回到锚点 | 恢复初始输入与采集条件，取得接受输出。推进前一阶段的已登记票据和 CPU 作业至可核对终态，记录各 owner 账本。持续绘制可能有新工作，核对对象以已登记的最后使用票据为界。 |
 
-每步在交接中提供完成条件和有限时限。正式会话连续 60 秒没有该步骤对应的事件、作业或接受回执时保留首因并停止该次验收。最小化阶段以事件和退休为进展。固定输入采样适合作为等输入基准，动态步骤使用普通编辑会话的事件、接受和退休回执。路径/AA 组合的静态矩阵沿 T01 匹配证据。 [交互与统计入口](../../../../Docs/Build.md#普通帧与资源退休) · [时域有效性](../../../../Docs/Architecture.md#temporal-contract)
+每步在交接中提供完成条件和有限时限。正式会话连续 60 秒没有该步骤对应的事件、作业或接受回执时保留首因并停止该次验收。最小化阶段以事件和退休为进展。固定输入采样适合作为等输入基准，动态步骤使用普通编辑会话的事件、接受和退休回执。路径/AA 组合的静态矩阵沿 T01 匹配证据。 [交互与统计入口](../../../../Docs/Architecture/Lifetime.md#retirement) · [时域有效性](../../../../Docs/Architecture/Output.md#temporal-contract)
 
 <a id="peer-views"></a>
 ### 2. 沿同一帧入口验证两个 View
 
-用工作包下的定向回放在 `RenderFrame` 提交两路准备，复用真实 DeviceHost、图、共享 SceneFrame 和各 View 状态。为两路设置可区分的相机、有效矩形和历史，连续三轮验证双路正常接受、一路因资源或布局未获接受且另一路继续、两路最终恢复，覆盖全部帧槽的实际轮转。记录两路 HDR/深度的生产身份、TAA 样本和适用的 SSR 前驱，以及可区分的实际输出。成功的场景提交发布各自历史，队列顺序允许读到相容的已提交版本。物理资源在最后实际访问完成且外部持有解除后才可重新分配。普通应用中的窗口操作由正式单主 View 会话证明。 [帧入口](../../../../Runtime/Frame.hpp) · [历史提交](../../../../Docs/Architecture.md#history-commit) · [现有多 View 合同](../../../specs/view-preparation/spec.md)
+用工作包下的定向回放在 `RenderFrame` 提交两路准备，复用真实 DeviceHost、图、共享 SceneFrame 和各 View 状态。为两路设置可区分的相机、有效矩形和历史，连续三轮验证双路正常接受、一路因资源或布局未获接受且另一路继续、两路最终恢复，覆盖全部帧槽的实际轮转。记录两路 HDR/深度的生产身份、TAA 样本和适用的 SSR 前驱，以及可区分的实际输出。成功的场景提交发布各自历史，队列顺序允许读到相容的已提交版本。物理资源在最后实际访问完成且外部持有解除后才可重新分配。普通应用中的窗口操作由正式单主 View 会话证明。 [帧入口](../../../../Runtime/Frame.hpp) · [历史提交](../../../../Docs/Architecture/Lifetime.md#history-commit) · [现有多 View 合同](../../../specs/view-preparation/spec.md)
 
 <a id="resource-checkpoints"></a>
 ### 3. 按真实 owner 记录容量、复用和最终退休
@@ -51,7 +51,7 @@
 | Shader worker 与原生 Pipeline | 记录候选及活跃代、CPU 包/原生缓存各自限额、编译/创建、失效和最后使用。失败请求有终态且可恢复到有效代。 |
 | RHI、读回和 Editor 预算 | 记录上传物理块和 volatile 区段、在途 query/截图/拾取、拒绝与重用。日志、曲线、图明细和缩略图按现有可见范围取有界快照。 |
 
-使用既有统计、诊断和 owner 计数。需要补足观察时，优先在工作包内记录独立的状态/原生事件，标明采集带来的读回开销和执行差异。任何面向产品的诊断只由事实 owner 生成有界快照。计划归并两组压力对照。其一令 query 与上传先真实取得使用，再控制完成观察滞后，证明占满期间既有对象保活、请求按协议跳采或暂缓、真实完成后可回绕。上传以同一物理块/区段的再次使用和可辨读回证明，当前实现使用可退休的映射块。其二通过现有预算入口覆盖图或上传在空闲下仍超硬限，以及由旧输出持有或在途票据导致的临时压力。受控的小额度、延迟观察和实际硬限分别记录。收集证据仍沿正常帧的非阻塞回收协议。 [图池与限额](../../../../Engine/Renderer/RenderGraph/GraphResourcePool.hpp) · [OpenGL 上传](../../../../RHI/OpenGL/Upload.hpp) · [运行统计](../../../specs/render-frame-statistics/spec.md) · [原生退休](../../../../Docs/Architecture.md#retirement)
+使用既有统计、诊断和 owner 计数。需要补足观察时，优先在工作包内记录独立的状态/原生事件，标明采集带来的读回开销和执行差异。任何面向产品的诊断只由事实 owner 生成有界快照。计划归并两组压力对照。其一令 query 与上传先真实取得使用，再控制完成观察滞后，证明占满期间既有对象保活、请求按协议跳采或暂缓、真实完成后可回绕。上传以同一物理块/区段的再次使用和可辨读回证明，当前实现使用可退休的映射块。其二通过现有预算入口覆盖图或上传在空闲下仍超硬限，以及由旧输出持有或在途票据导致的临时压力。受控的小额度、延迟观察和实际硬限分别记录。收集证据仍沿正常帧的非阻塞回收协议。 [图池与限额](../../../../Engine/Renderer/RenderGraph/GraphResourcePool.hpp) · [OpenGL 上传](../../../../RHI/OpenGL/Upload.hpp) · [运行统计](../../../specs/render-frame-statistics/spec.md) · [原生退休](../../../../Docs/Architecture/Lifetime.md#retirement)
 
 <a id="failure-and-exit"></a>
 ### 4. 用定点失败区分画面恢复与退出回滚
@@ -71,12 +71,12 @@
 | GLFW/WGL 和 Device | GLFW 初始化、窗口创建、context 激活、GL 入口加载、环境能力检查、raw RHI Device 创建及 Validation 包装、交换间隔请求、输入回调安装失败。对涉及部分取得的阶段选择已真实取得资源的断点。 |
 | 产品拥有者和首帧 | 资源定位、资产服务、Scene/View 构造、Editor/ImGui 平台与必需 UI 包、文档会话、Graphics 列表和首个必需字体 atlas 的准备/上传。分别定位真实的失败返回，按受影响的所有权边界记录合流或回滚证据。 |
 
-使用现有公开的失败输入、已登记定向回放，或 `build/d17-t04/` 中的最小控错副本。每份副本留候选输入、具体注入位置、合法对照及实际原生启用范围。生产候选只按复现出的合同缺陷调整。检查的职责仍归原 owner。 [取消与关闭合同](../../../../Docs/Architecture.md#shutdown) · [Runtime 关闭合同](../../../specs/runtime-lifecycle/spec.md)
+使用现有公开的失败输入、已登记定向回放，或 `build/d17-t04/` 中的最小控错副本。每份副本留候选输入、具体注入位置、合法对照及实际原生启用范围。生产候选只按复现出的合同缺陷调整。检查的职责仍归原 owner。 [取消与关闭合同](../../../../Docs/Architecture/Lifetime.md#shutdown) · [Runtime 关闭合同](../../../specs/runtime-lifecycle/spec.md)
 
 <a id="evidence"></a>
 ### 5. 固定候选与验收边界
 
-冻结源码及未提交的有效输入、产品和实际装载包、版本化资产及派生输入标识，记录 Debug/Release、设备/驱动/系统、实际 GL profile、诊断开关、窗口与 View 像素、采集边界和操作顺序。暂定基线为 D17-T01 至 T03 已覆盖的 Windows x64/Intel OpenGL 4.6 配置，跨 DPI 时使用现有两档显示器。按执行时的真实观察填写设备与缩放。先核对匹配的前序证据，再补本轮长时累积、联动和清理阶段缺口。构建、日志、脚本、夹具和探针按 `build/d17-t04/` 或 `build/artifacts/d17-t04/` 归类。可重建配方、覆盖映射、门槛、汇总结果和原始证据标识写入本 change 的 tasks 记录，供独立复核与 T05 引用。 [构建入口](../../../../Docs/Build.md#构建) · [验收约定](../../../../AGENTS.md#workflow)
+冻结源码及未提交的有效输入、产品和实际装载包、版本化资产及派生输入标识，记录 Debug/Release、设备/驱动/系统、实际 GL profile、诊断开关、窗口与 View 像素、采集边界和操作顺序。暂定基线为 D17-T01 至 T03 已覆盖的 Windows x64/Intel OpenGL 4.6 配置，跨 DPI 时使用现有两档显示器。按执行时的真实观察填写设备与缩放。先核对匹配的前序证据，再补本轮长时累积、联动和清理阶段缺口。构建、日志、脚本、夹具和探针按 `build/d17-t04/` 或 `build/artifacts/d17-t04/` 归类。可重建配方、覆盖映射、门槛、汇总结果和原始证据标识写入本 change 的 tasks 记录，供独立复核与 T05 引用。 [构建入口](../../../../Docs/Build.md#developer-build) · [验收约定](../../../../AGENTS.md#workflow)
 
 ## Risks / Trade-offs
 

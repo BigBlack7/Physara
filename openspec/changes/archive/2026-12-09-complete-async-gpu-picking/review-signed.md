@@ -8,10 +8,10 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | 2026-12-09，B 第二次整改复核通过。CR-001 至 CR-005 全部关闭，D16-T04 已签收，交 A 最终验证。 |
-| 模式 / 关联范围 | 单个 Change，D16-T04 主视口异步 GPU 拾取与失效防护。 [工作包](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t04) · [提案](proposal.md) |
+| 模式 / 关联范围 | 单个 Change，D16-T04 主视口异步 GPU 拾取与失效防护。 [工作包](../../../../Docs/History/Initial.md#d16-t04) · [提案](proposal.md) |
 | Agent-A / Agent-B 会话 | A 为本轮开发会话，B 为维护者指定的本次独立审查会话。 |
 | 签收版本 | `v2.0` 基准 `800be3b7a77679f9ad1a402778b1151fdfc16d7e` 加第二次整改的工作区。签收清单记录源码、产物、夹具及 B 填写后的两份文档身份。 [B 签收清单](../../../../build/d16-t04/b-recheck-2/signed-inputs.json) · [A 整改输入](../../../../build/d16-t04/a-correction-2/handoff.json) |
-| A 建议的审查档位 | **X 档**。须联合核对三条渲染路径及透射的实际深度胜出、图标遮挡与 Shader 代匹配，再沿真实 Copy、提交、轮询和退休验证较新选择始终优先。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | **X 档**。须联合核对三条渲染路径及透射的实际深度胜出、图标遮挡与 Shader 代匹配，再沿真实 Copy、提交、轮询和退休验证较新选择始终优先。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 维护者已指定 B 角色，实际档位、模型与推理级别未提供。 |
 | 审查覆盖 / 排除项 | EditorSession 输入与选择、静态 ID 和图标深度仲裁、图准入退路、Runtime 读回所有权与 Shader 交付。D16-T05 负责通用截图与编码。 |
 | 检查入口、结果与限制 | 本轮生成工具反例、合法包检查、Debug 与 Release 产品及 Shader 构建、双配置 32 轮隐藏启动、Release 源码热重载与拾取均通过。原生范围为 Intel RaptorLake-S Mobile、OpenGL 4.6、驱动 32.0.101.6129。 [CR-005 定向验证](tasks.md#a-correction-2) |

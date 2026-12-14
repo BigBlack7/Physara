@@ -2,7 +2,7 @@
 
 ## Why
 
-D08-T02 已交付有界上传和在途保活，D08-T04 已交付 Shader 写入对多类消费者的同步。D08-T05 补齐从 GPU 生产、传输到 CPU 确认完成并读取的一条正式链路，供后续拾取、截图和帧计时直接复用。 [D08-T05 工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t05) · [D08-T02 验收](../2026-11-20-complete-versioned-gpu-residency/tasks.md#final-verification) · [D08-T04 验收](../2026-11-21-enable-opengl-compute-synchronization/tasks.md#final-verification)
+D08-T02 已交付有界上传和在途保活，D08-T04 已交付 Shader 写入对多类消费者的同步。D08-T05 补齐从 GPU 生产、传输到 CPU 确认完成并读取的一条正式链路，供后续拾取、截图和帧计时直接复用。 [D08-T05 工作包](../../../../Docs/History/Initial.md#d08-t05) · [D08-T02 验收](../2026-11-20-complete-versioned-gpu-residency/tasks.md#final-verification) · [D08-T04 验收](../2026-11-21-enable-opengl-compute-synchronization/tasks.md#final-verification)
 
 ## What Changes
 
@@ -28,4 +28,4 @@ D08-T02 已交付有界上传和在途保活，D08-T04 已交付 Shader 写入�
 ## Impact
 
 - 主要涉及 RHI/OpenGL 的 Transfer、Staging、FormatCaps、ContextState、Queries 和物理包退休，以及 Common/Validation、RenderGraph 的直接传输消费者和 RHI 能力说明。沿用已有 Graphics 队列、公开 NVRHI 形状及 Runtime 计时入口。
-- 本工作包交付拾取、截图与计时所需的底层传输和完成合同。资源池、跨帧导入和图预算由 D08-T06 交付。Editor 拾取、截图编码与应用级请求管理按各自工作包交付。Forward/Forward+ 的完整 MSAA 及深度/法线 resolve 由 D18-T01 单独定义。 [命令执行](../../../../Docs/Architecture.md#command-execution) · [读回](../../../../Docs/Architecture.md#readbacks) · [能力](../../../../Docs/Architecture.md#capabilities) · [D08-T06](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t06) · [D18-T01](../../../../Docs/Developments/D18-D19-Extensions.md#d18-t01)
+- 本工作包交付拾取、截图与计时所需的底层传输和完成合同。资源池、跨帧导入和图预算由 D08-T06 交付。Editor 拾取、截图编码与应用级请求管理按各自工作包交付。Forward/Forward+ 的完整 MSAA 及深度/法线 resolve 由 D18-T01 单独定义。 [命令执行](../../../../Docs/Architecture/RHI.md#command-execution) · [读回](../../../../Docs/Architecture/Lifetime.md#readbacks) · [能力](../../../../Docs/Architecture/RHI.md#capabilities) · [D08-T06](../../../../Docs/History/Initial.md#d08-t06) · [D18-T01](../../../../Docs/History/Initial.md#legacy-d18-t01)

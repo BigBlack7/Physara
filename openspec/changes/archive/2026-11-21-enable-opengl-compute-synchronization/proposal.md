@@ -2,7 +2,7 @@
 
 ## Why
 
-D08-T02 已建立版本化上传和在途保活，D08-T03 已交付固定数量的 indexed indirect 消费。D08-T04 为后续 Renderer 计算 Pass 补齐真正的 Compute Pipeline、存储访问和同步，使 Shader 产出的数据能安全地交给采样、间接绘制及传输。 [D08-T04 工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t04) · [D08-T02 验收](../2026-11-20-complete-versioned-gpu-residency/tasks.md#final-verification) · [D08-T03 验收](../2026-11-20-complete-draw-batching/tasks.md#final-verification)
+D08-T02 已建立版本化上传和在途保活，D08-T03 已交付固定数量的 indexed indirect 消费。D08-T04 为后续 Renderer 计算 Pass 补齐真正的 Compute Pipeline、存储访问和同步，使 Shader 产出的数据能安全地交给采样、间接绘制及传输。 [D08-T04 工作包](../../../../Docs/History/Initial.md#d08-t04) · [D08-T02 验收](../2026-11-20-complete-versioned-gpu-residency/tasks.md#final-verification) · [D08-T03 验收](../2026-11-20-complete-draw-batching/tasks.md#final-verification)
 
 ## What Changes
 
@@ -31,4 +31,4 @@ D08-T02 已建立版本化上传和在途保活，D08-T03 已交付固定数量�
 ## Impact
 
 - 涉及 Engine/Shader、RHI/OpenGL、RHI/Validation、Engine/Renderer/RenderGraph 及 RHI 能力说明。使用现有公共类型和 Graphics 队列，不引入平台新队列或修改公开 ABI。
-- Compute 的首批范围是 canonical 单计算阶段、直接 Dispatch、有限 structured Buffer 与颜色 image，以及与现有 graphics/transfer 的同步。间接消费使用 D08-T03 的 `DrawIndexedIndirect`。间接 Dispatch、typed/raw UAV、图形阶段 UAV、其它扩展计算 profile 及定制渲染算法仍属后续范围。传输与公开 staging/query 扩展归 D08-T05，资源池和预算扩展归 D08-T06，变体和热重载归 D08-T07。 [D08 阶段计划](../../../../Docs/Developments/D08-D11-RenderPaths.md#dev-d08) · [同步合同](../../../../Docs/Architecture.md#barriers) · [能力合同](../../../../Docs/Architecture.md#capabilities)
+- Compute 的首批范围是 canonical 单计算阶段、直接 Dispatch、有限 structured Buffer 与颜色 image，以及与现有 graphics/transfer 的同步。间接消费使用 D08-T03 的 `DrawIndexedIndirect`。间接 Dispatch、typed/raw UAV、图形阶段 UAV、其它扩展计算 profile 及定制渲染算法仍属后续范围。传输与公开 staging/query 扩展归 D08-T05，资源池和预算扩展归 D08-T06，变体和热重载归 D08-T07。 [D08 阶段计划](../../../../Docs/History/Initial.md#dev-d08) · [同步合同](../../../../Docs/Architecture/RHI.md#barriers) · [能力合同](../../../../Docs/Architecture/RHI.md#capabilities)

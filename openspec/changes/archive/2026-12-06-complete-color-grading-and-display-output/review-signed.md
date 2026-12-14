@@ -11,14 +11,14 @@
 | 模式 / 关联范围 | D15-T06，`complete-color-grading-and-display-output`。 [提案](proposal.md) · [设计](design.md) |
 | Agent-A / Agent-B 会话 | A 为本次实施会话，B 为维护者调度的独立审查会话。 |
 | B 签收版本 | `v2.0@7903a0a13d807fd5bfbb2192841defb0ee12d0d6` 上的第三轮整改工作树，含 B 对边界运算的注释及重建的两份正式调色包。 [B 签收清单](../../../../build/d15-t06/b-recheck-3/signed-inputs.json) · [A 第三轮交接清单](../../../../build/d15-t06/a-fix-3/handoff.json) · [第二轮整改清单](../../../../build/d15-t06/a-fix-2/handoff.json) · [首轮整改清单](../../../../build/d15-t06/a-fix-1/handoff.json) · [A 首次交接版本](../../../../build/d15-t06/a/handoff.json) |
-| A 建议的审查档位 | X，GPT-6.2 Astra，xhigh。重点复核固定色域上界相等与相邻档位的分支、FP32 余量算法、新增常量的反射绑定，以及零饱和度和极小正请求的端点。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | X，GPT-6.2 Astra，xhigh。重点复核固定色域上界相等与相邻档位的分支、FP32 余量算法、新增常量的反射绑定，以及零饱和度和极小正请求的端点。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 独立 Codex 会话。实际档位、具体模型与推理级别待维护者确认。 |
 | 审查覆盖 / 排除项 | 每 View 调色请求、v1 持久化与完整数值输入。审查 LUT 求值、缓存、独立冷表、真实上传计数、失败与恢复。确认三路径正常显示图的颜色阶段、票据和输出域，并按约定补齐第一方注释。D15-T07 负责阶段序列与性能门槛。 |
 | 检查入口、结果与限制 | Debug/Release 构建和隐藏启动通过，Release 链接的 12 项回放退出 0。OpenSpec Change 与 49 份主规格通过严格校验。原生范围为本机 Intel RaptorLake-S Mobile、OpenGL 4.6.0 Build 32.0.101.6129、SDR sRGB。 [A 第三轮证据](tasks.md#a-correction-3) · [B 第二次复核反例](../../../../build/d15-t06/b-recheck-2/neighbor-upper-inside.log) |
 
 ## 问题与整改
 
-### CR-001 [P1] 非中性 LUT 在蓝色色样上超过显示精度门槛
+### CR-001 [P1] 非中性 LUT 在蓝色色样上超过显示精度门槛<a id="review-lut-precision"></a>
 
 - 位置　`BakeColorLut` 烘焙最终显示 RGB，`DisplayColorGrading.frag` 对八个相邻节点插值。[CPU 烘焙](../../../../Engine/Renderer/PostProcess/ColorLut.cpp) · [Shader 取样](../../../../Shaders/PostProcess/DisplayColorGrading.frag)
 - 依据　V1 规定半精度 atlas 与独立直接计算的标样逐通道 display-linear 误差 ≤0.02。最终 sRGB 写入另有相对于查表结果的两码值容差。[显示规格](specs/display-post-processing/spec.md) · [V1](tasks.md#verification-scope)

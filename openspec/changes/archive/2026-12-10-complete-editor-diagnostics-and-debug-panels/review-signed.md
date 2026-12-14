@@ -11,8 +11,8 @@
 | 模式 / 关联范围 | D16-T06 `complete-editor-diagnostics-and-debug-panels` 单 change。 [提案](proposal.md) · [设计](design.md) |
 | Agent-A / Agent-B 会话 | 开发会话 A / 本次独立审查会话 B，维护者协调后续交接 |
 | 待审版本 / B 签收版本 | `v2.0` 基准 `b4847f9ccd702ad6cad50746023fe49296a9e556`。A 第三轮源码集合 SHA-256 `229f9b46c4cd8905f74bd194fe1ed5fa21b339c57ca108ea89a068b74bb2d12e`。`build/d16-t06/a-correction-3/a-correction-evidence.json` 登记 55 个源码与构建输入、两套产品、Shader 包、原生回放及记录。B 仅补充注释后的签收集合为 `88ec56d4e94236dcf89fcdac38ddeb09f055c9aca11914e0957f872a97ecbe1d`。 [签收与证据](#b-recheck-3) |
-| A 建议的审查档位 | **X，GPT-6.2 Astra，`xhigh`**。需要联合核对迟到计时与窗口交换各自的票据、同图预览的子资源版本与跨帧寿命，以及共享图池拒绝时现有拾取和截图的独立交付。面板隐藏成本需用相同质量的实际样本复核。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
-| B 实际审查配置 | 维护者已调度独立 B 会话。实际档位、模型及推理级别尚未确认，按[调度约定](../../../../Docs/Developments/AgentModels.md#review-tier)保留待确认。 |
+| A 建议的审查档位 | **X，GPT-6.2 Astra，`xhigh`**。需要联合核对迟到计时与窗口交换各自的票据、同图预览的子资源版本与跨帧寿命，以及共享图池拒绝时现有拾取和截图的独立交付。面板隐藏成本需用相同质量的实际样本复核。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
+| B 实际审查配置 | 维护者已调度独立 B 会话。实际档位、模型及推理级别尚未确认，按[调度约定](../../../../Docs/Iteration/AgentModels.md#review-tier)保留待确认。 |
 | 审查覆盖 / 排除项 | Editor 的诊断面板、工作区和 Inspector，Runtime 的诊断和图准入，Renderer 的统计和类型化预览，OpenGL 原生调度计数，Shader 接口、产品包和 CMake 接线，以及四份对应规格增量。D16-T07 全流程及 D17 基准矩阵属于后续工作包。 |
 | 检查入口、结果与限制 | Windows x64 Debug/Release 产品重建和常规启动通过。Intel 与 NVIDIA 原生回放验证了双向模式变更、相机换代、画布和图池退路。NVIDIA 另核对无正文的拟合失败、隐藏视口及恢复时的实际 UI。B 独立重放并用第三轮候选重测 480 帧。 [A 第三轮整改与自检](tasks.md#a-correction-3) |
 
@@ -81,7 +81,7 @@
 ### CR-005 [P2] Resources 缺少真实绑定缓存和驻留额度，无法解释哪一项耗尽
 
 - **位置**　[StaticDraw.cpp](../../../../Engine/Renderer/Draw/StaticDraw.cpp) 376 附近、[StaticGpu.cpp](../../../../Engine/Renderer/Materials/StaticGpu.cpp) 29–32、1818–1830、2039–2056，[ForwardRenderer::ResidencyCounts](../../../../Engine/Renderer/Paths/Forward.cpp) 1072–1103 及 [FormatResources](../../../../Editor/Diagnostics/Panels.cpp) 405–447。
-- **依据**　[诊断规格](specs/editor-diagnostics/spec.md)、[现行驻留与复用规格](../../../specs/render-frame-statistics/spec.md) 和[架构 §11.4](../../../../Docs/Architecture.md#diagnostics) 分别要求材质行、绑定、驻留用量和可用额度。
+- **依据**　[诊断规格](specs/editor-diagnostics/spec.md)、[现行驻留与复用规格](../../../specs/render-frame-statistics/spec.md) 和[架构 §11.4](../../../../Docs/Architecture/Lifetime.md#diagnostics) 分别要求材质行、绑定、驻留用量和可用额度。
 - **问题**　`materialBindings` 按材质页和采样组合复用，多个数值不同的材质行可以命中同一绑定。快照只复制 `materials`、材质请求/命中/代和 sampler 数，缺少绑定缓存自己的条目和复用事实。设备及单 View 已有字节与条目上限、占用和拒绝路径，面板只有分项字节及旧场景计数，无法据此判断本次准备受哪个额度限制。
 - **整改与验证要求**　在现有绑定查找和驻留记账处发布对应值，区分活动缓存、仍计费的退休存储、实际限额与当前压力，标明可用的高水位和单位。用同页同采样但不同数值行验证绑定命中与材质命中能分开，再对照一次受限准备及旧正常场景票据。避免面板遍历资源重算。
 - [x] A 已整改并自检

@@ -2,7 +2,7 @@
 
 ## Why
 
-D04-T01 已建立 EditorSession 与输入路由，D04-T04 已让主视口持有稳定身份并呈现诊断颜色。D04-T05 需要让编辑意图在帧边界修改权威状态，使拖拽可撤销、视口能解释请求为何尚未生效、窗口设置能报告原生应用结果。 [D04-T05 工作包](../../../../Docs/Developments/D03-D05-FramePipeline.md#d04-t05) · [D04-T01 验收](../2026-11-10-establish-editor-session-input/tasks.md#final-verification) · [D04-T04 验收](../2026-11-11-establish-frame-slots-and-viewport-output/tasks.md#final-verification)
+D04-T01 已建立 EditorSession 与输入路由，D04-T04 已让主视口持有稳定身份并呈现诊断颜色。D04-T05 需要让编辑意图在帧边界修改权威状态，使拖拽可撤销、视口能解释请求为何尚未生效、窗口设置能报告原生应用结果。 [D04-T05 工作包](../../../../Docs/History/Initial.md#d04-t05) · [D04-T01 验收](../2026-11-10-establish-editor-session-input/tasks.md#final-verification) · [D04-T04 验收](../2026-11-11-establish-frame-slots-and-viewport-output/tasks.md#final-verification)
 
 ## What Changes
 
@@ -24,5 +24,5 @@ D04-T01 已建立 EditorSession 与输入路由，D04-T04 已让主视口持有�
 
 ## Impact
 
-- `Editor/Commands` 提供两类已实现编辑的事务和历史，Session 组织应用，Panels 产生意图，Viewport 生成封存帧的像素请求。Renderer/View 负责接受比例请求和发布诊断输出。Platform 私有边界核对 Win32 标题与 WGL 交换区间。Runtime 负责按主循环顺序连接这些入口。 [领域命令](../../../../Docs/Architecture.md#edits) · [视口输入](../../../../Docs/Architecture.md#viewport-input) · [配置准备](../../../../Docs/Architecture.md#plan-readiness)
-- D05 接入整帧 RenderGraph，D06-T06 扩展到场景字段和相机操作，渲染路径准备与切换依其后续工作包交付。本 change 提供这些工作可以消费的会话编辑和请求边界。 [D05](../../../../Docs/Developments/D03-D05-FramePipeline.md#dev-d05) · [D06-T06](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t06) · [路径切换合同](../../../../Docs/Architecture.md#plan-readiness)
+- `Editor/Commands` 提供两类已实现编辑的事务和历史，Session 组织应用，Panels 产生意图，Viewport 生成封存帧的像素请求。Renderer/View 负责接受比例请求和发布诊断输出。Platform 私有边界核对 Win32 标题与 WGL 交换区间。Runtime 负责按主循环顺序连接这些入口。 [领域命令](../../../../Docs/Architecture/Scene.md#edits) · [视口输入](../../../../Docs/Architecture/Scene.md#viewport-input) · [配置准备](../../../../Docs/Architecture/Frame.md#plan-readiness)
+- D05 接入整帧 RenderGraph，D06-T06 扩展到场景字段和相机操作，渲染路径准备与切换依其后续工作包交付。本 change 提供这些工作可以消费的会话编辑和请求边界。 [D05](../../../../Docs/History/Initial.md#dev-d05) · [D06-T06](../../../../Docs/History/Initial.md#d06-t06) · [路径切换合同](../../../../Docs/Architecture/Frame.md#plan-readiness)

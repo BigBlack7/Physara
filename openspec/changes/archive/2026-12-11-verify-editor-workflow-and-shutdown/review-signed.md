@@ -8,17 +8,17 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | 2026-12-11 · B 第二次复核通过。CR-001 至 CR-006 全部关闭，已签收，交 A 最终验证 |
-| 模式 / 关联范围 | D16-T07 · 验证编辑全流程与关闭完整性。 [Change](proposal.md) · [工作包](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t07) |
+| 模式 / 关联范围 | D16-T07 · 验证编辑全流程与关闭完整性。 [Change](proposal.md) · [工作包](../../../../Docs/History/Initial.md#d16-t07) |
 | Agent-A / Agent-B 会话 | A 为 D16-T07 开发会话。B 为维护者调度的本次独立审查会话。 |
 | B 签收版本 | `v2.0@9771a9d474bc`，暂存区为空。本轮候选包含 B 第一次复核的注释和 CR-006 对 OpenGL 退出收拢的修正，以及文档与 OpenSpec change。逐文件 SHA-256、产品、Shader 包、链接输入和回放证据见本轮清单。 [第二轮整改清单](../../../../build/d16-t07/a-correction-2/handoff.json) · [第一轮整改清单](../../../../build/d16-t07/a-correction-1/handoff.json) · [首审前清单](../../../../build/d16-t07/handoff.json) |
-| A 建议的审查档位 | X（GPT-6.2 Astra，`xhigh`）。核对窗口关闭授权是否绑定实际保存和版本，确认后是否停止录制及发布，并联查帧票据、原生完成与 context 可用性对资源退出顺序的影响。实际配置由维护者确认。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | X（GPT-6.2 Astra，`xhigh`）。核对窗口关闭授权是否绑定实际保存和版本，确认后是否停止录制及发布，并联查帧票据、原生完成与 context 可用性对资源退出顺序的影响。实际配置由维护者确认。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 实际档位、模型和推理级别待维护者确认。 |
 | 审查覆盖 / 排除项 | 本轮复核 OpenGL 退出等待失败、成功收拢后排空原生删除、保留原始错误及清理中新失败的传播。CR-001 至 CR-005 保留 B 第一次复核结论。构建目录按登记的证据引用。D17 的设备矩阵、长时运行和运行包验收留在其对应工作包。 [设计](design.md#shutdown-order) |
 | 检查入口、结果与限制 | A 已完成 Debug、Release 重建和正式启动、票据观察及产品退出回放。B 独立重编并运行三组原生删除检查，全部通过。环境为 Windows x64 与 Intel OpenGL 4.6 单机，等待和清理错误定点控制，WGL 不可用由实际原生绑定失败证实。 [第二轮复验](tasks.md#a-correction-2) · [回放命令](../../../../build/d16-t07/a-correction-2/Replay.ps1) |
 
-## 问题与整改
+## 问题与整改<a id="review-findings"></a>
 
-**6 项全部关闭。** CR-001 至 CR-005 在第一次复核通过，[CR-006](#cr-006) 在第二次复核通过。下文保留各项发现时的位置和复现结果，最终版本及证据见[本轮验收与留存](#本轮验收与留存)。
+**6 项全部关闭。** CR-001 至 CR-005 在第一次复核通过，[CR-006](#cr-006) 在第二次复核通过。下文保留各项发现时的位置和复现结果，最终版本及证据见[本轮验收与留存](#review-acceptance)。
 
 ### CR-001 [P1] 按下 Discard 后到达的新编辑被一并放弃
 
@@ -34,7 +34,7 @@
 ### CR-002 [P1] 退出时先等待其他作业，未提交的保存仍可覆盖场景文件
 
 - **位置**　[Main.cpp](../../../../Runtime/Main.cpp) 173–187、256–272、496–501， [ScreenshotReadbacks.cpp](../../../../Runtime/ScreenshotReadbacks.cpp) 31–44， [EditorSession.cpp](../../../../Editor/Session/EditorSession.cpp) 615–625， [SceneDocuments.cpp](../../../../Editor/Session/SceneDocuments.cpp) 602–615。
-- **依据**　[退出顺序](design.md#shutdown-order) 和 [架构 11.5](../../../../Docs/Architecture.md#shutdown) 要求先停止发布，再取消和等待作业。已经取得文件提交资格的写入按实际结果收束。
+- **依据**　[退出顺序](design.md#shutdown-order) 和 [架构 11.5](../../../../Docs/Architecture/Lifetime.md#shutdown) 要求先停止发布，再取消和等待作业。已经取得文件提交资格的写入按实际结果收束。
 - **问题**　普通 Save 尚在写临时文件时，窗口提示允许 Discard。退出决定生效后，RunEditor 先析构截图队列并等待 worker，RunProduct 随后销毁 Shader 重载器，会话还会先停用资产浏览器。直到这些等待结束，文档才调用 `commit->Cancel()`。若任一等待阻塞，保存线程仍能在这段时间通过 [ResourceCommit::Begin](../../../../Engine/Core/ResourceIO.cpp)（389、767–781）并重命名。此时取消已无法保留原文件。只在文档自身收到取消时检查提交资格，覆盖不到这个交错。
 - **整改与验证要求**　将撤销尚未取得的文件发布资格与阻塞等待分开，在首个可能的 join 之前处理文档和截图。让普通保存停在 Begin 前，同时延迟另一作业退出。确认 Discard 后先释放保存线程，原文件应逐字节不变且临时文件清理。另保留已进入提交的对照，确保真实成功或失败得到收束。
 - [x] A 已整改并自检
@@ -45,7 +45,7 @@
 ### CR-003 [P1] 拾取或截图先观察到 fence 失败时，主循环仍能继续等待
 
 - **位置**　[PickReadbacks.cpp](../../../../Runtime/PickReadbacks.cpp) 86–102， [ScreenshotReadbacks.cpp](../../../../Runtime/ScreenshotReadbacks.cpp) 578–597， [Main.cpp](../../../../Runtime/Main.cpp) 279–296、383–419， [Submission.cpp](../../../../RHI/OpenGL/Submission.cpp) 310–320、364–373。
-- **依据**　[完成与退休](../../../../Docs/Architecture.md#retirement) 和 [运行时退出合同](specs/runtime-lifecycle/spec.md#requirement-exit-in-ownership-order-with-meaningful-results) 要求失去可靠完成证明时停止新渲染并受控退出。
+- **依据**　[完成与退休](../../../../Docs/Architecture/Lifetime.md#retirement) 和 [运行时退出合同](specs/runtime-lifecycle/spec.md#requirement-exit-in-ownership-order-with-meaningful-results) 要求失去可靠完成证明时停止新渲染并受控退出。
 - **问题**　帧槽与读回的 Event 都轮询同一提交队列。`GL_WAIT_FAILED` 使后端进入 Faulted 并置 m_WorkFailed， [Device.cpp](../../../../RHI/OpenGL/Device.cpp) 35–42 只报告 Error。读回方结束单个请求，Runtime 只检查 Fatal。暂停时仍推进 Shader，随后重开诊断，回收跳过已失败的队列，主循环可再次等待。若随即达到 poll limit，原故障还可能被当成正常退出。[原生回放](../../../../build/d16-t07/b-close-input/RetireProbe.log) mode 2 由拾取先观察失败，实测 `fatal=0`、`gc-clear=1`、`shutdown-error=0`，退出收拢执行一次 glFinish。
 - **整改与验证要求**　让实际丢失完成证明的状态传到 Runtime，在继续准备、发布或等待前保留首错并退出 1。保留普通单请求失败的恢复能力。用已有在途复制在暂停轮次触发首次失败，检查无后续录制、等待或假完成，引用保留至合法收拢。对照正常 Pending 可继续轮询。
 - [x] A 已整改并自检
@@ -79,7 +79,7 @@
 ### CR-006 [P2] 首次在退出等待中遇到 fence 失败，收拢成功后仍跳过纹理删除
 
 - **位置**　[Submission.cpp](../../../../RHI/OpenGL/Submission.cpp) 23–28、258–279、470–493、508–531 的 FailCompletion、WaitSync 和 DrainWork， [Device.cpp](../../../../RHI/OpenGL/Device.cpp) 341–370 的 Drain。
-- **依据**　[运行时退出合同](specs/runtime-lifecycle/spec.md#requirement-exit-in-ownership-order-with-meaningful-results) 和 [架构 11.5](../../../../Docs/Architecture.md#shutdown) 要求可用 context 完成退出收拢后，在销毁 context 前排空原生删除队列。
+- **依据**　[运行时退出合同](specs/runtime-lifecycle/spec.md#requirement-exit-in-ownership-order-with-meaningful-results) 和 [架构 11.5](../../../../Docs/Architecture/Lifetime.md#shutdown) 要求可用 context 完成退出收拢后，在销毁 context 前排空原生删除队列。
 - **问题**　进入 DrainWork 时尚无错误，设备先切到 Draining。首个阻塞等待返回 `GL_WAIT_FAILED` 后，FailCompletion 又把阶段改为 Faulted。即使随后 `glFinish` 成功且 context 仍可用，首个包退休后第 513 行仍按该 Faulted 值将 `nativeAvailable` 清为 false。后续 Drain 释放 CPU 节点，却跳过对应的原生删除。运行中已经失败再进入关闭时，阶段会先重设为 Draining，所以 CR-003 的回放不会触发这个分支。
 - **B 复现**　[检查源码](../../../../build/d16-t07/b-recheck-1/DrainProbe.cpp) · [三组原生结果](../../../../build/d16-t07/b-recheck-1/DrainProbe.log)。隐藏窗口实际提交 R32_UINT 纹理到 staging 的复制，跟踪同一源纹理的创建、收拢后存活和删除。正常退出与运行中先失败的对照各删除一次。仅让退出时首次非零超时等待失败，mode 2 保留了 `OpenGL.WaitForCompletion` 错误，`glFinish=1 aliveAfterFinish=1 deletedSync=1 tex=2 deletes=0`。确认缺少显式删除，未据此推断 context 销毁后仍泄漏。
 - **整改与验证要求**　区分已由退出收拢处理的等待故障与后续清理中新发生的错误。收拢成功且 context 可用时继续原生清理，保留原始失败及非零退出结果，不推进虚假完成。重放上述三组，故障组要求纹理保持到收拢后且只删除一次。复核已确认失效时仍不发 GL 调用。
@@ -103,7 +103,7 @@
 | [Presentation.cpp](../../../../Platform/Presentation.cpp) | 窗口目标与单次取得 | 观察失败停止取得，Pending 保留原票据 | 在宿主重开诊断前复制本次首错 | 已核对 |
 | [Backend.hpp](../../../../RHI/OpenGL/Backend.hpp)、[Device.cpp](../../../../RHI/OpenGL/Device.cpp)、[Submission.cpp](../../../../RHI/OpenGL/Submission.cpp) | 设备阶段、提交队列与原生删除 | 区分停止信号、完成证明与 context 健康 | 注明错误码、无错误码故障及阻塞等待的不同入口 | 已核对成功收拢、继续删除和清理新故障的阶段说明 |
 
-## 本轮验收与留存
+## 本轮验收与留存<a id="review-acceptance"></a>
 
 - **B 首审版本与结论**　基准 `9771a9d474bc3e57f2e90fb860af14777a6ca58d`。补注释前 13 个未暂存文件和 7 个新增 change 文件与 A 清单逐项匹配，暂存区为空。首审时 5 项均交 A 整改。
 - **B 首审独立检查**　对照 Release 清单核对 24 个库。用交审的 DocumentPanel.cpp 与 ImGui 运行 [关闭输入检查](../../../../build/d16-t07/b-close-input/CloseProbe.cpp)。用 [读回检查](../../../../build/d16-t07/b-close-input/RetireProbe.cpp) 在 Intel OpenGL 隐藏窗口实际提交 R32_UINT 复制前缀，分别在同槽取得和拾取轮询时定点返回一次 GL_WAIT_FAILED。无注入对照无报错，两次失败各在关闭时调用一次 glFinish。以上为组件回放，未实测完整产品退出码，截图同类路径及 CR-002、005 为源码推导。

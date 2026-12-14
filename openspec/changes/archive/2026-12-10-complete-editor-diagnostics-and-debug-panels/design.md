@@ -4,13 +4,13 @@
 
 `Runtime::FrameStatistics` 已把普通接受帧、最近就绪 GPU 区间、图和池、Shader、阴影及 Froxel 按值交给 Editor。`Workspace.cpp` 在 Frame Statistics 内聚合大量行。帧槽忙主要由 Runtime 日志记录，`PresentWait` 已由 Platform 实测。Core 的诊断环目前没有面板消费者。图编译计划已拥有 Pass 顺序、用途范围、资源版本和物理槽生存期，现有快照只保留总量。
 
-现有 Inspector、View Settings 和 Surface Preview 分别沿字段事务、View 接受回执及帧内 UI token 工作。资产缩略图按可见条目准备，已有 32 项、64 像素边长、4 个作业名额。预览和新诊断沿这些入口扩展。 [提案](proposal.md) · [UI 与会话](../../../../Docs/Architecture.md#editor-input) · [诊断](../../../../Docs/Architecture.md#diagnostics)
+现有 Inspector、View Settings 和 Surface Preview 分别沿字段事务、View 接受回执及帧内 UI token 工作。资产缩略图按可见条目准备，已有 32 项、64 像素边长、4 个作业名额。预览和新诊断沿这些入口扩展。 [提案](proposal.md) · [UI 与会话](../../../../Docs/Architecture/Scene.md#editor-input) · [诊断](../../../../Docs/Architecture/Lifetime.md#diagnostics)
 
 ## Goals / Non-Goals
 
 - 保持 owner → Runtime 值快照 → Editor 展示与需求的依赖方向。用实际接受或准备的身份解释统计、预算和降级。
 - 在同一渲染图安全交付类型化预览，按当前可见范围限制诊断工作，并以配对样本验证主 View 质量和 UI 成本。
-- D16-T07 承接整个编辑/关闭流程验证，D17-T02 承接通用测量入口。D16-T06 聚焦 Windows x64/OpenGL 产品链及主 View 的诊断能力。 [后续工作包](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t07) · [运行时测量工作包](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t02)
+- D16-T07 承接整个编辑/关闭流程验证，D17-T02 承接通用测量入口。D16-T06 聚焦 Windows x64/OpenGL 产品链及主 View 的诊断能力。 [后续工作包](../../../../Docs/History/Initial.md#d16-t07) · [运行时测量工作包](../../../../Docs/History/Initial.md#d17-t02)
 
 ## Decisions
 
@@ -69,7 +69,7 @@
 
 用同一 Release 构建、原生 OpenGL 设备和实际工作区，在相同布局下保持主视口可见，固定场景与资源 hash、相机、View 与窗口像素尺寸、实际路径/AA/效果及 Shader 代、灯和 Froxel/路由、VSync 及采样配置。隐藏组关闭诊断内容，可见组打开参与测量的统计、日志、图和资源内容，并记录一个实际可用的预览通道及实际可见范围。通过匹配像素见证确认两组的正常颜色、深度和工作范围，区分诊断加入的 UI 与 Preview 工作。每组拟用至少 120 个正常接受帧预热，记录之后 240 个正常接受帧及相应宿主轮次，实报有效 CPU/GPU 样本和缺样。测量用可重复的本地产品 replay 和既有统计输出，在 `build/d16-t06/` 保存实际输入、日志和证据。
 
-CPU 工作、UI 构建、槽忙轮次及等待、PresentWait、整图 GPU、分配与上传等分别列样本数及适用的 median/p95。关联时使用原提交身份，停止时未就绪的区间记录缺样。隐藏组应观察到零新增昂贵展示工作，实际刷新和存储量须符合上限。时间结果报告实测差异及条件，遇缺样、不同质量或影响结论的波动时只追加对应的定向检查。 [测量合同](../../../../Docs/Architecture.md#benchmark) · [统计增量](specs/render-frame-statistics/spec.md)
+CPU 工作、UI 构建、槽忙轮次及等待、PresentWait、整图 GPU、分配与上传等分别列样本数及适用的 median/p95。关联时使用原提交身份，停止时未就绪的区间记录缺样。隐藏组应观察到零新增昂贵展示工作，实际刷新和存储量须符合上限。时间结果报告实测差异及条件，遇缺样、不同质量或影响结论的波动时只追加对应的定向检查。 [测量合同](../../../../Docs/Architecture/Lifetime.md#benchmark) · [统计增量](specs/render-frame-statistics/spec.md)
 
 ## Risks / Trade-offs
 

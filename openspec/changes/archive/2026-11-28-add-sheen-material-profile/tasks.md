@@ -18,13 +18,13 @@
 
 ## 4. A · 三路径、角色准入与编辑结果
 
-- [x] 4.1 完成三路径的 sheen 与组合受光。用同一真实导入的小场景包含 sheen MASK、核心下表面、清漆+sheen、IOR/specular 和一个等深及镜像双面标样。固定相机、分辨率、曝光、灯及阴影，对 Direct 和 Physical 分别比较正常接受票据、D32、影图和显示映射前 HDR，并读取 Deferred G1/G3、扩展 Draw 数和四附件。确认孔内核心资格、基底 G1、相同深度与登记精度内工作色。 [三路径规格](specs/static-forward-rendering/spec.md) · [现有比较判据](../../../../Docs/Performance/ThreePathReference.md#quality) [三路径读回](../../../../build/d12-t03/proof-paths.json)
+- [x] 4.1 完成三路径的 sheen 与组合受光。用同一真实导入的小场景包含 sheen MASK、核心下表面、清漆+sheen、IOR/specular 和一个等深及镜像双面标样。固定相机、分辨率、曝光、灯及阴影，对 Direct 和 Physical 分别比较正常接受票据、D32、影图和显示映射前 HDR，并读取 Deferred G1/G3、扩展 Draw 数和四附件。确认孔内核心资格、基底 G1、相同深度与登记精度内工作色。 [三路径规格](specs/static-forward-rendering/spec.md) · [现有比较判据](../../../../Docs/Performance/PathComparisons.md#quality) [三路径读回](../../../../build/d12-t03/proof-paths.json)
 - [x] 4.2 逐角色核对两族 24 个正式配方的阶段活动输入、实际绑定和设备上限。用一个真实编译的缺 sheen 活动绑定包覆盖冷准入、独立表面与受光切换，以及当前未选角色的热拒绝。随后合法候选在实际受光提交恢复，记录独立表面的图读与配对 G1/G3/D32。用共享接口的合法源码重载实测活动与候选的编码字节和条目，核对有界同驻和整代发布，按实际需要复验额度调整。 [准入规格](specs/shader-generation-reload/spec.md) · [角色与覆盖设计](design.md#routes-and-admission) · [冷、热准入和恢复](../../../../build/d12-t03/replay-fault-Release.log)
 - [x] 4.3 用 1.2 的同源双实例和 4.1 的标样，确认实际 Inspector、覆盖编辑、清除、Undo/Redo、诊断后恢复受光。记录有效材质身份、最后接受的受光票据、匹配历史和两个实例的颜色。非法提交保留之前可读结果。面板及历史与连续正常提交一致后停止。 [实例规格](specs/editor-domain-edits/spec.md) [实际面板](../../../../build/d12-t03/native/sheen-inspector-accepted.txt) · [历史回放](../../../../build/d12-t03/sheen-routes-Release.log)
 
 ## 5. A 本地检查、B 审查、A 整改与 B 复核
 
-- [x] 5.1 按实际 ABI 变更重建 Debug、Release 正式产品与生成包，隐藏启动，执行 `openspec validate add-sheen-material-profile --strict`。复用匹配的 T01/T02 数值及 D11 三路径证据，在当前版本定向核对实际受影响的基底、清漆和环境消费者。记录设备、驱动、配置、输入和产物身份及已跑、复用、未覆盖范围。在当前问题单按分级登记 B 建议档位，说明方向能量归一、环境代和阶段资源风险，交由维护者调度。 [构建说明](../../../../Docs/Build.md) · [B 档位](../../../../Docs/Developments/AgentModels.md#review-tier) · [签收问题单](../../../../build/d12-t03/final/review-signed.md)
+- [x] 5.1 按实际 ABI 变更重建 Debug、Release 正式产品与生成包，隐藏启动，执行 `openspec validate add-sheen-material-profile --strict`。复用匹配的 T01/T02 数值及 D11 三路径证据，在当前版本定向核对实际受影响的基底、清漆和环境消费者。记录设备、驱动、配置、输入和产物身份及已跑、复用、未覆盖范围。在当前问题单按分级登记 B 建议档位，说明方向能量归一、环境代和阶段资源风险，交由维护者调度。 [构建说明](../../../../Docs/Build.md) · [B 档位](../../../../Docs/Iteration/AgentModels.md#review-tier) · [签收问题单](../../../../build/d12-t03/final/review-signed.md)
 - [x] 5.2 独立 B 核对实际待审输入、标准字段、逐灯与 IBL 配对、Shader 冷热准入、覆盖路由和环境候选。按受影响的第一方文件完善注释，记录问题、复现证据、代码与注释结论和覆盖限制。 [审查闭环](../../../../AGENTS.md#review-loop) · [B 首审与首次整改复核](../../../../build/d12-t03/final/review-signed.md)
 - [x] 5.3 A 按问题编号整改和自检，重放被改动或缺证的风险，登记匹配输入及结果；独立 B 接收同一待验版本。 [首轮整改](#a-correction-verification) · [第二轮整改](#a-second-correction) · [签收问题单](../../../../build/d12-t03/final/review-signed.md)
 - [x] 5.4 独立 B 验证整改并补齐注释，所有问题已通过或有依据撤回后签收最终版，记录实际审查配置、版本、复核范围与限制。 [B 最终签收](#b-second-review)
@@ -32,7 +32,7 @@
 ## 6. A · 最终验证、同步与归档
 
 - [x] 6.1 对 B 签收的源码、包、产物及原生证据执行 OpenSpec verify。对影响范围或证据缺口重建或重放，核对七项能力与代表性读回，登记实际支持组合、验证与复用范围、档位建议及独立签收。 [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [A 最终验证](#final-verification)
-- [x] 6.2 最终验证通过后同步对应主规格并归档。核对严格校验、归档链接及计划状态。留存落签问题单并按模板重置当前问题单，开发计划登记 D12-T03 完成及依赖。 [工作包](../../../../Docs/Developments/D12-D13-Materials.md#d12-t03) · [归档记录](#archive-closeout)
+- [x] 6.2 最终验证通过后同步对应主规格并归档。核对严格校验、归档链接及计划状态。留存落签问题单并按模板重置当前问题单，开发计划登记 D12-T03 完成及依赖。 [工作包](../../../../Docs/History/Initial.md#d12-t03) · [归档记录](#archive-closeout)
 
 <a id="a-local-verification"></a>
 ## A 本地验证与交接
@@ -114,5 +114,5 @@ OpenSpec 1.13.2 严格校验通过。七项能力的 12 条需求及 34 个场�
 ## 规格同步与归档
 
 - 已同步七份增量，新增七条需求并更新五条需求。同步后 45 份主规格和本变更均通过严格校验，归档后 45 份主规格复验通过。 [同步摘要](../../../../build/d12-t03/final/spec-sync.json) · [同步后主规格校验](../../../../build/d12-t03/final/openspec-sync-validation.json) · [同步后变更校验](../../../../build/d12-t03/final/openspec-post-sync-change-validation.json) · [归档后主规格校验](../../../../build/d12-t03/final/openspec-main-validation.json)
-- 2026-11-28 归档 `add-sheen-material-profile`，OpenSpec 活动列表为空。开发计划登记 D12-T03 完成，D12-T04 的既定前置已满足。 [归档回执](../../../../build/d12-t03/final/openspec-archive.json) · [活动列表](../../../../build/d12-t03/final/openspec-post-archive-list.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [D12-T04](../../../../Docs/Developments/D12-D13-Materials.md#d12-t04)
+- 2026-11-28 归档 `add-sheen-material-profile`，OpenSpec 活动列表为空。开发计划登记 D12-T03 完成，D12-T04 的既定前置已满足。 [归档回执](../../../../build/d12-t03/final/openspec-archive.json) · [活动列表](../../../../build/d12-t03/final/openspec-post-archive-list.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [D12-T04](../../../../Docs/History/Initial.md#d12-t04)
 - 归档前后的实现输入与签收版本一致。核对归档路径、同步内容、任务状态及本地链接后，按模板重置当前问题单。B 签收的问题单保留原始字节，SHA-256 为 `ca04e6978c5c11a1b7d5d6cd5e1f4d56a35d924d1bbc37402c`。 [签收问题单](../../../../build/d12-t03/final/review-signed.md) · [重置前核对](../../../../build/d12-t03/final/archive-before-reset.json)

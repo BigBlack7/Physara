@@ -2,7 +2,7 @@
 
 ## 1. v1 场景和主 View 字段往返
 
-- [x] 1.1 依据设计中的字段表对齐 v1 读写与 Scene 领域校验，修正可复现的遗漏。用同一份有独立预期的组合场景 Save As 并重开，以实体 ID 与 Primitive 槽逐项比对持久化及有效值。夹具合计覆盖实例层级及删除结果、网格标志、三类灯、两类投影、每种已支持的材质字段与纹理槽，以及环境与雾。独立实例分布合法材质配方，区分继承、显式零或 false、有限／无限、外置图及源槽采样编辑。核对依赖文件哈希和场景编码内的相对路径。 [字段表](design.md#1-沿现有领域记录补齐-v1-往返) · [文档增量](specs/scene-document-persistence/spec.md)
+- [x] 1.1 依据设计中的字段表对齐 v1 读写与 Scene 领域校验，修正可复现的遗漏。用同一份有独立预期的组合场景 Save As 并重开，以实体 ID 与 Primitive 槽逐项比对持久化及有效值。夹具合计覆盖实例层级及删除结果、网格标志、三类灯、两类投影、每种已支持的材质字段与纹理槽，以及环境与雾。独立实例分布合法材质配方，区分继承、显式零或 false、有限／无限、外置图及源槽采样编辑。核对依赖文件哈希和场景编码内的相对路径。 [字段表](design.md#document-roundtrip) · [文档增量](specs/scene-document-persistence/spec.md)
 - [x] 1.2 沿现有 `physicalCamera` 契约核对主 View 的全部持久请求及其默认值。保存非默认组合，比较文件值、重开后的类型化请求和首个匹配已接受结果，区分请求、实际旁路和 GPU 待就绪。至少一次使用实体相机，随后切到保存的导航，再各改一项 Scene 与主 View、保存重开，核对修改及其余字段。用一份已发布的 v1 旧输入核对省略字段的默认读取和可再保存。随本组更新 `Docs/Build.md` 的 v1 及主 View 字段说明。 [旧版参考场景](../../../../Assets/Scenes/ForwardReference.scene.json) · [构建与操作](../../../../Docs/Build.md)
 
 ## 2. 项目根引用与真实文件边界
@@ -13,18 +13,18 @@
 ## 3. Close Scene 与文档动作串行化
 
 - [x] 3.1 将 File 菜单、文件面板、会话替换意图和空文档安装接入 Close Scene。由同一工作区操作检查干净关闭、脏关闭的取消与放弃、未命名文档 Save and Continue 的目标提示及实际成功后关闭。比较 Scene 身份、路径、两个保存版本、View 请求、布局、选择、历史与关联的文件诊断。重开已保存路径后继续编辑。把实际菜单入口、关闭结果和未保存提示写入 `Docs/Build.md`。 [工作区文档合同](specs/scene-document-persistence/spec.md) · [编辑状态退役](specs/editor-domain-edits/spec.md)
-- [x] 3.2 收拢直接替换与保存后继续的资格判断，保持保存快照与后续编辑独立。分别推进一项快照捕获后的 Scene 编辑和一项 View 编辑，验证成功另存只登记捕获的版本与路径、实际落盘值可重开、继续关闭仍待处理。对现存目标构造一个可达的原生提交失败或提交前取消，验证原字节、路径和保存基线有效。另一个提交边界分支沿已有证据，触及其实现时复播对应分支。 [安全写入与继续设计](design.md#3-复用单文档准入继续和退役路径) · [既有文件回执](../2026-11-16-add-static-scene-documents/tasks.md#a-local-verification)
-- [x] 3.3 核对 Open 冻结期间第二个文件动作与文档重放失去资格，UI、布局和取消仍可用。用受控时序分别见证取消后晚到的 Open 候选及 Close Scene 成功后晚到的待实例化结果，确认它们失去发布资格且共享 Asset 消费者仍取得结果。沿 Runtime 停机入口核对在途作业的取消或提交收拢，验证真实文件结果以及销毁后的发布隔离。 [会话合同](specs/editor-domain-edits/spec.md) · [受控退出](../../../../Docs/Architecture.md#shutdown)
+- [x] 3.2 收拢直接替换与保存后继续的资格判断，保持保存快照与后续编辑独立。分别推进一项快照捕获后的 Scene 编辑和一项 View 编辑，验证成功另存只登记捕获的版本与路径、实际落盘值可重开、继续关闭仍待处理。对现存目标构造一个可达的原生提交失败或提交前取消，验证原字节、路径和保存基线有效。另一个提交边界分支沿已有证据，触及其实现时复播对应分支。 [安全写入与继续设计](design.md#document-retirement) · [既有文件回执](../2026-11-16-add-static-scene-documents/tasks.md#a-local-verification)
+- [x] 3.3 核对 Open 冻结期间第二个文件动作与文档重放失去资格，UI、布局和取消仍可用。用受控时序分别见证取消后晚到的 Open 候选及 Close Scene 成功后晚到的待实例化结果，确认它们失去发布资格且共享 Asset 消费者仍取得结果。沿 Runtime 停机入口核对在途作业的取消或提交收拢，验证真实文件结果以及销毁后的发布隔离。 [会话合同](specs/editor-domain-edits/spec.md) · [受控退出](../../../../Docs/Architecture/Lifetime.md#shutdown)
 
 ## 4. 本机工作区布局
 
 - [x] 4.1 复用 ImGui 设置恢复并保存主窗口停靠。使用隔离本机设置位置，通过实际工作区拆分并停靠面板，正常退出，再从另一当前目录启动。比较恢复前后的父停靠节点、标签组和可用面板，核对新会话独立的选择、显隐缺省、历史和空场景。手动重开刚保存的场景确认布局、场景文件键和文档路径各归其 owner。记录实际布局文件位置及生效时机。 [布局增量](specs/editor-session-input/spec.md) · [产品操作文档](../../../../Docs/Build.md)
-- [x] 4.2 验证缺失布局的首次启动及一次本机布局写入失败。检查可继续使用缺省工作区，未完成替换保留已存在的布局文件，已保存场景及 Dirty 判定按文件回执，不受本机布局失败影响。随本组记录用户可观察的回退行为。 [本机布局设计](design.md#4-在-imgui-接入边界恢复本机停靠布局)
+- [x] 4.2 验证缺失布局的首次启动及一次本机布局写入失败。检查可继续使用缺省工作区，未完成替换保留已存在的布局文件，已保存场景及 Dirty 判定按文件回执，不受本机布局失败影响。随本组记录用户可观察的回退行为。 [本机布局设计](design.md#workspace-layout)
 
 ## 5. A 本地集成与交审
 
 - [x] 5.1 用当前输入构建正式 Windows x64 Debug 和 Release `Physara`，通过两种配置的隐藏启动与受控退出。用正式工作区复核保存或另存、关闭、重开、继续编辑和文件失败恢复的跨模块链，依据前四组证据合并同风险检查。记录版本、输入、二进制、实际设备与退出结果，区分已运行、复用与未覆盖的检查。开发验证用资源、日志及临时工程放入 `build/d16-t02/`。每项改变的合同均有代表性证据且通过严格 OpenSpec、使用文档链接和差异检查后结束本地验证。 [构建说明](../../../../Docs/Build.md) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md)
-- [x] 5.2 A 完成本地检查后，在活页问题单登记基准提交、影响文件及本轮 diff、复核所需夹具／程序和产物、实际命令和限制。依据文件替换、Scene/View 快照与本机 UI 状态隔离的实际影响给出 B 审查档位建议及理由。后续审查项交由各自会话完成。 [当前问题单](review-signed.md) · [B 档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 5.2 A 完成本地检查后，在活页问题单登记基准提交、影响文件及本轮 diff、复核所需夹具／程序和产物、实际命令和限制。依据文件替换、Scene/View 快照与本机 UI 状态隔离的实际影响给出 B 审查档位建议及理由。后续审查项交由各自会话完成。 [当前问题单](review-signed.md) · [B 档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 6. 独立审查、整改与复核
 
@@ -36,7 +36,7 @@
 ## 7. A 最终验证、同步与归档
 
 - [x] 7.1 B 验收后，A 核对签收版本与实际代码、构建配置、夹具及原生程序身份，复用相同输入的已核验证据，在签收版本上完成最终原生文档及工作区回放。记录实际验证命令、结果、限制及签收信息。 [A 最终验证](#a-final-verify)
-- [x] 7.2 最终验证通过后同步三份已验收增量，严格校验主规格并按 OpenSpec 归档。留存签收问题单、建议与实际审查配置、验证证据及限制，更新 D16-T02 状态和下一阶段内工作包引用。归档成功后按模板重置活页问题单。 [归档记录](#archive-closeout) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 7.2 最终验证通过后同步三份已验收增量，严格校验主规格并按 OpenSpec 归档。留存签收问题单、建议与实际审查配置、验证证据及限制，更新 D16-T02 状态和下一阶段内工作包引用。归档成功后按模板重置活页问题单。 [归档记录](#archive-closeout) · [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="a-local-verification"></a>
 ## A 本地验证与交审
@@ -117,4 +117,4 @@ OpenSpec 1.13.2 严格校验通过本 change 和 50 份主规格。已核对文�
 
 2026-12-07，同步 `scene-document-persistence`、`editor-domain-edits` 和 `editor-session-input` 三份增量，共修改 6 条需求并追加 1 条工作区布局需求。保留未涉及的场景和需求。OpenSpec 1.13.2 对本 change 和 50 份主规格严格校验通过，逐条比对确认主规格已包含全部增量。 [同步清单](../../../../build/d16-t02/final-verify/spec-sync-plan.json) · [主规格校验](../../../../build/d16-t02/final-verify/openspec-validate-specs.json) · [Change 校验](../../../../build/d16-t02/final-verify/openspec-validate-change.json)
 
-B 签收问题单原件 SHA-256 为 `0a0a9c6490320c4233230bcff90e84e9d8db9ac157e47e58d2d61a9121685a12`。归档阅读副本保留审核正文，相对链接随归档位置更新。归档核对通过后按模板重置活页问题单。开发计划已登记 D16-T02 完成，并指向待提案的 D16-T03。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t02/final-verify/CodeReview.signed.md) · [OpenSpec 归档回执](../../../../build/d16-t02/final-verify/openspec-archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+B 签收问题单原件 SHA-256 为 `0a0a9c6490320c4233230bcff90e84e9d8db9ac157e47e58d2d61a9121685a12`。归档阅读副本保留审核正文，相对链接随归档位置更新。归档核对通过后按模板重置活页问题单。开发计划已登记 D16-T02 完成，并指向待提案的 D16-T03。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t02/final-verify/CodeReview.signed.md) · [OpenSpec 归档回执](../../../../build/d16-t02/final-verify/openspec-archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage)

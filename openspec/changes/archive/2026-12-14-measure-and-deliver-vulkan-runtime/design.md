@@ -2,7 +2,7 @@
 
 ## Context
 
-[D18-T08](../../../../Docs/Developments/D18-Vulkan.md#d18-t08) 从 `v2.0@51ef0a38d66059805e973ea133b09db40aee13a9` 的 [T07 签收结果](../2026-12-14-verify-opengl-vulkan-rendering-parity/tasks.md#final-verify) 出发。旧配对是 Intel OpenGL 与 RTX 4080 Laptop Vulkan，能证明登记场景的输出，不能证明 GL 已选独显。维护者本次明确要求渲染器始终优先使用高性能独显，个人验收机有合格独显。由此收紧[窗口选卡](specs/native-window-host/spec.md)，并显式修改[原 Vulkan 同组顺序](specs/vulkan-window-presentation/spec.md)。
+[D18-T08](../../../../Docs/History/Initial.md#d18-t08) 从 `v2.0@51ef0a38d66059805e973ea133b09db40aee13a9` 的 [T07 签收结果](../2026-12-14-verify-opengl-vulkan-rendering-parity/tasks.md#final-verify) 出发。旧配对是 Intel OpenGL 与 RTX 4080 Laptop Vulkan，能证明登记场景的输出，不能证明 GL 已选独显。维护者本次明确要求渲染器始终优先使用高性能独显，个人验收机有合格独显。由此收紧[窗口选卡](specs/native-window-host/spec.md)，并显式修改[原 Vulkan 同组顺序](specs/vulkan-window-presentation/spec.md)。
 
 [Runtime](../../../../Runtime/Main.cpp) 已有默认 GL 和显式后端选择。现有 [BenchmarkReport](../../../../Runtime/BenchmarkReport.cpp) 能分别交付 CPU 工作、整图 GPU、交换、图池和驻留数据，未独立测量宿主提交，物理显存标为不可用。[安装规则](../../../../Runtime/CMakeLists.txt) 已收集两端共用的运行包，随包[指南](../../../../Runtime/Runtime.md)仍以 OpenGL 为主，许可清单未覆盖 Vulkan-Headers。
 
@@ -23,14 +23,14 @@
 <a id="selection"></a>
 ### 1. Platform 在宿主就绪前做一次硬件选择
 
-遵循[后端边界](../../../../Docs/Architecture.md#vulkan)。[DeviceHost](../../../../Platform/DeviceHost.cpp) 在主线程校验参数之后建立本次创建所需的适配器快照，GL 与 Vulkan 共享硬件分类、排序及拒绝原因。具体后端继续验证自己的实际设备。用于帮助和参数诊断的路径无需探查 GPU。对外只通过 [HostInfo](../../../../Platform/DeviceHost.hpp) 等已有值对象传递必要事实，原生对象不进入 Runtime、Editor 或公共 RHI。
+遵循[后端边界](../../../../Docs/Architecture/RHI.md#vulkan)。[DeviceHost](../../../../Platform/DeviceHost.cpp) 在主线程校验参数之后建立本次创建所需的适配器快照，GL 与 Vulkan 共享硬件分类、排序及拒绝原因。具体后端继续验证自己的实际设备。用于帮助和参数诊断的路径无需探查 GPU。对外只通过 [HostInfo](../../../../Platform/DeviceHost.hpp) 等已有值对象传递必要事实，原生对象不进入 Runtime、Editor 或公共 RHI。
 
 1. 用 Windows [高性能枚举](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_6/nf-dxgi1_6-idxgifactory6-enumadapterbygpupreference)获取系统偏好次序，记录原始适配器标识和枚举下标。按可用的 [DXCore 属性](https://learn.microsoft.com/en-us/windows/win32/api/dxcore_interface/ne-dxcore_interface-dxcoreadapterproperty)核对 InstanceLuid、IsHardware 和 IsIntegrated，排除软件、纯计算和不能确认属于本次图形候选的条目。Windows 接口和入口解析留在 Platform。按实际可用性查询，缺少某个可选接口时仍可使用其他可验证的原生事实，不能把一次枚举错误解释成没有独显。
 2. 先分独显、核显两组。组内能完整对齐时采用系统高性能顺序，平级或缺少可靠顺序时按原生枚举下标稳定处理，保留使用了哪种依据。不能将部分排序和未匹配项混成非传递比较。只对同一设备的已验证映射评分，不能把同名、重复枚举或转译设备当成优先独显。系统偏好表达的是选卡顺序，绝对速度需通过实际工作量测量。按显存容量、厂商名字或型号字符串打分会误判共享内存或同名设备。
 3. 维护者所说的“无显卡才核显”沿用 T07 的资格边界，即没有可用独显。没有枚举到独显或全部独显有逐项可追溯的普通准入拒因，才允许已通过全部要求的核显。**系统把 GL 分配到核显、无法确认身份、初始化中途出错均不能证明独显不合格。** 可以确定有更高优先级的合格卡时，不得在低优先级卡上发布正常帧。应用内容、UI 包等后续失败也不触发降卡。
-4. 启动诊断保留后端、首因、偏好依据、候选原编号、实得设备及类别、可用身份来源和退路。只有实际就绪后发布成功。无合格设备退出 1，错误参数退出 2。生命周期服从[现有关闭顺序](../../../../Docs/Architecture.md#shutdown)，不在失效后换设备继续旧帧。
+4. 启动诊断保留后端、首因、偏好依据、候选原编号、实得设备及类别、可用身份来源和退路。只有实际就绪后发布成功。无合格设备退出 1，错误参数退出 2。生命周期服从[现有关闭顺序](../../../../Docs/Architecture/Lifetime.md#shutdown)，不在失效后换设备继续旧帧。
 
-<a id="opengl"></a>
+<a id="opengl-adapter"></a>
 ### 2. OpenGL 先请求，再核验当前上下文
 
 [固定 GLFW](../../../../ThirdParty/glfw/src/win32_init.c) 已有导出 `NvOptimusEnablement` 和 `AmdPowerXpressRequestHighPerformance` 的条件分支。[当前静态目标](../../../../ThirdParty/CMakeLists.txt) 没有开启 `_GLFW_USE_HYBRID_HPG`。优先在该私有目标启用现成分支，检查 Debug、Release 最终 exe 导出名及值，避免重复定义与修改上游源码。仅为产品提供高性能偏好，不能以导出存在替代实际设备核验。[Windows 对应用的图形偏好](https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/3D%20Settings/Setting_the_Preferred_Graphics_Processor.htm)可能覆盖驱动面板选择。
@@ -39,7 +39,7 @@
 
 WGL 返回的实际设备由系统和驱动共同决定。若当前进程拿到错误或无法确认的设备，不把创建相同上下文的盲重试当作切卡。先回滚，提示当前 exe 路径、目标和实得设备、在 Windows 图形设置中为此 exe 选“高性能”并重启。搬移后路径可能不同，要重新核验。不得静默修改注册表、要求用户禁用核显或在错误设备上继续运行。
 
-<a id="vulkan"></a>
+<a id="vulkan-candidates"></a>
 ### 3. Vulkan 按实际候选降序尝试
 
 [SelectDevice](../../../../Platform/VulkanDeviceHost.cpp) 当前按独显和其余设备稳定分组，同组取原顺序。将旧分组谓词改为一次读取每项的排序事实，保留原 `VkPhysicalDevice`、下标和绑定关系。[现有设备探查](../../../../RHI/Vulkan/Profile.cpp) 已能读取 [VkPhysicalDeviceIDProperties](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceIDProperties.html)。排序前只查询必要的物理设备属性，只有 `deviceLUIDValid` 为真时才使用 LUID 与节点，避免先创建全部逻辑设备或重复执行窗口资格检查。
@@ -49,7 +49,7 @@ WGL 返回的实际设备由系统和驱动共同决定。若当前进程拿到�
 <a id="statistics"></a>
 ### 4. 补充提交耗时和进程显存，不重定义历史统计
 
-遵循[测量架构](../../../../Docs/Architecture.md#benchmark)和[统计增量](specs/render-frame-statistics/spec.md)。在 [Frame.cpp](../../../../Runtime/Frame.cpp) 现有 `host.SubmitPresentation` 调用前后用同一单调时钟取差。通过 [场景帧统计](../../../../Editor/Session/FrameStatistics.hpp)、[FrameStatistics](../../../../Runtime/FrameStatistics.cpp) 和 [Benchmark](../../../../Runtime/Benchmark.cpp) 传递一次有效值，随对应帧发布。局部结果不跨尝试复用，保留上一合格帧的身份。按现有采样资格过滤首个合格预热、采样和失败结果。
+遵循[测量架构](../../../../Docs/Architecture/Lifetime.md#benchmark)和[统计增量](specs/render-frame-statistics/spec.md)。在 [Frame.cpp](../../../../Runtime/Frame.cpp) 现有 `host.SubmitPresentation` 调用前后用同一单调时钟取差。通过 [场景帧统计](../../../../Editor/Session/FrameStatistics.hpp)、[FrameStatistics](../../../../Runtime/FrameStatistics.cpp) 和 [Benchmark](../../../../Runtime/Benchmark.cpp) 传递一次有效值，随对应帧发布。局部结果不跨尝试复用，保留上一合格帧的身份。按现有采样资格过滤首个合格预热、采样和失败结果。
 
 | 观测 | 归属和解释 |
 |---|---|
@@ -86,7 +86,7 @@ WGL 返回的实际设备由系统和驱动共同决定。若当前进程拿到�
 - 核对 [Vulkan-Headers 固定快照](../../../../ThirdParty/README.md#vulkan-头文件快照)的版本、[LICENSE.md](../../../../ThirdParty/vulkan-headers/LICENSE.md)及 LICENSES 下的 Apache-2.0.txt、MIT.txt。在 [RuntimeNotices](../../../../Runtime/RuntimeNotices.md) 与安装规则补齐来源、通知和正文，复核 [NVRHI 移植](../../../../RHI/README.md#vulkan-profile)、已有组件和嵌入资源。只分发[四项授权参考输入](../../../../Assets/README.md#forward-参考场景)。不复制系统 loader、SDK、驱动、验证层、个人资产或工具缓存。
 - 检查 exe 导入和运行时加载。保留 [VulkanLoader](../../../../Platform/VulkanLoader.cpp) 按需接入，OpenGL 冷启动不得解析 Vulkan 为前置。两配置搬到无源码依赖的路径，从无关工作目录验证默认、显式两个后端、实际设备、有效编辑器呈现和退出。不能用轮询上限、程序存在或空 UI 代替实际场景验收。
 - Release 使用可写副本，两端分别打开原始场景，切到 Physical Lighting，修改同一灯的强度，记录前后值及画面，另存不同名称，退出重启并打开刚写入的文件。核对模型、环境与原件摘要。按[资源失败合同](../../../specs/runtime-lifecycle/spec.md)区分启动缺 UI、首次需用的场景包缺失和写入失败。缺 loader 等故障只用受控进程或现有证据，不改系统安装。
-- [运行指南](../../../../Runtime/Runtime.md) 作为随包 Readme，说明可写位置、入口、选卡、搬移后系统偏好和故障处置。[构建说明](../../../../Docs/Build.md) 维护双端构建、依赖、可搬移布局与复测命令。支持表把硬件下限、设备实测、配置、受控与未覆盖分开，痕迹可回查 [T07 边界](../2026-12-14-verify-opengl-vulkan-rendering-parity/tasks.md#a-device)。[架构指南](../../../../Docs/Architecture.md#project-docs)仅在采纳长期技术合同或纠错时更新。
+- [运行指南](../../../../Runtime/Runtime.md) 作为随包 Readme，说明可写位置、入口、选卡、搬移后系统偏好和故障处置。[构建说明](../../../../Docs/Build.md) 维护双端构建、依赖、可搬移布局与复测命令。支持表把硬件下限、设备实测、配置、受控与未覆盖分开，痕迹可回查 [T07 边界](../2026-12-14-verify-opengl-vulkan-rendering-parity/tasks.md#a-device)。[架构指南](../../../../Docs/Architecture/Lifetime.md#project-docs)仅在采纳长期技术合同或纠错时更新。
 
 ## Risks / Trade-offs
 
@@ -99,4 +99,4 @@ WGL 返回的实际设备由系统和驱动共同决定。若当前进程拿到�
 
 先贯通选卡与诊断，再补统计，按完整候选安装、实测、复核。用户保留原工作区，改用独立可写前缀，配置和个人文档按原相对布局迁移。回退时切回留存的上一份完整前缀，不混用程序和包，不把回退结果算作新候选通过。
 
-B 签收后 A 最终验证，按增量同步并归档。归档后再核对 [D18 出口](../../../../Docs/Developments/D18-Vulkan.md#d18-exit)及[初始开发封存](../../../../Docs/Iteration/Workflow.md#initial-close)。未通过时保留未完成状态。仅在出口通过后切换工作入口，不移动历史 D 文档，不启动迭代、创建标签或发布。
+B 签收后 A 最终验证，按增量同步并归档。归档后再核对 [D18 出口](../../../../Docs/History/Initial.md#d18-exit)及[初始开发封存](../../../../Docs/History/Initial.md#initial-close)。未通过时保留未完成状态。仅在出口通过后切换工作入口，不移动历史 D 文档，不启动迭代、创建标签或发布。

@@ -2,7 +2,7 @@
 
 ## Context
 
-[提案](proposal.md)对应 [D18-T06](../../../../Docs/Developments/D18-Vulkan.md#d18-t06)。规划基准为 `v2.0` 的 `c702ad6`。以下为已核对的现状，后文决策为拟议实现。
+[提案](proposal.md)对应 [D18-T06](../../../../Docs/History/Initial.md#d18-t06)。规划基准为 `v2.0` 的 `c702ad6`。以下为已核对的现状，后文决策为拟议实现。
 
 | 边界 | 已有实现与接入缺口 |
 |---|---|
@@ -16,7 +16,7 @@
 
 **目标**
 
-遵守[帧流程](../../../../Docs/Architecture.md#frame-flow)、[Vulkan 接入](../../../../Docs/Architecture.md#vulkan)、[UI](../../../../Docs/Architecture.md#imgui-renderer)、[呈现](../../../../Docs/Architecture.md#present)、[退休](../../../../Docs/Architecture.md#retirement)、[历史](../../../../Docs/Architecture.md#history-commit)、[读回](../../../../Docs/Architecture.md#readbacks)和[关闭](../../../../Docs/Architecture.md#shutdown)。让一个设备、一张存活图、一个已授权批次和一份窗口取得能互相核对。取消或晚到的原生结果必须有唯一的处理方。
+遵守[帧流程](../../../../Docs/Architecture/Runtime.md#frame-flow)、[Vulkan 接入](../../../../Docs/Architecture/RHI.md#vulkan)、[UI](../../../../Docs/Architecture/Output.md#imgui-renderer)、[呈现](../../../../Docs/Architecture/Output.md#present)、[退休](../../../../Docs/Architecture/Lifetime.md#retirement)、[历史](../../../../Docs/Architecture/Lifetime.md#history-commit)、[读回](../../../../Docs/Architecture/Lifetime.md#readbacks)和[关闭](../../../../Docs/Architecture/Lifetime.md#shutdown)。让一个设备、一张存活图、一个已授权批次和一份窗口取得能互相核对。取消或晚到的原生结果必须有唯一的处理方。
 
 **不在本次范围**
 

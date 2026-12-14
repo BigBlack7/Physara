@@ -2,7 +2,7 @@
 
 ## Context
 
-D16-T05 的用户行为见[提案](proposal.md)。现有 `Runtime::DeclareFrame` 从 `ForwardOutput` 取得干净视口色，再用 Editor 的 `BuildGraph` 把叠加和 UI 写入 Host 取得的 `PresentColor`。OpenGL 在图尾交接之后读取该纹理并准备后缓冲，窗口交换单独结算。正常主 View 生产仅在实际 UI 消费时进入图，诊断及回退能走自己的颜色入口。 [帧编排](../../../../Runtime/Frame.cpp) · [View 生产出口](../../../../Engine/Renderer/Paths/Forward.hpp) · [平台交接](../../../../Docs/Architecture.md#present)
+D16-T05 的用户行为见[提案](proposal.md)。现有 `Runtime::DeclareFrame` 从 `ForwardOutput` 取得干净视口色，再用 Editor 的 `BuildGraph` 把叠加和 UI 写入 Host 取得的 `PresentColor`。OpenGL 在图尾交接之后读取该纹理并准备后缓冲，窗口交换单独结算。正常主 View 生产仅在实际 UI 消费时进入图，诊断及回退能走自己的颜色入口。 [帧编排](../../../../Runtime/Frame.cpp) · [View 生产出口](../../../../Engine/Renderer/Paths/Forward.hpp) · [平台交接](../../../../Docs/Architecture/Output.md#present)
 
 D08 已交付单样本颜色对 Read staging 的原生复制和真实 pitch。D14 的 `FrameStatistics` 与可选 `ScreenTiming` 分别轮转 Frame 和 Pass 的 TimerQuery。D16-T04 的 `PickReadbacks` 已经在宿主后续轮从 Graphics Event 取得完成。截图需要把这些原语用于多行、有文件消费端的图像结果。 [传输](../../../specs/opengl-immediate-transfer/spec.md) · [查询](../../../specs/opengl-completion-queries/spec.md) · [拾取读回](../../../../Runtime/PickReadbacks.cpp) · [统计 owner](../../../../Runtime/FrameStatistics.hpp)
 
@@ -15,7 +15,7 @@ D08 已交付单样本颜色对 Read staging 的原生复制和真实 pitch。D1
 
 **后续工作归属**
 
-- D16-T06 负责完善诊断面板与查询预算展示，D16-T07 负责所有编辑功能及失败关闭组合的阶段验收。当前包验证截图、计时和本次新增的关闭责任。 [开发分工](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t06)
+- D16-T06 负责完善诊断面板与查询预算展示，D16-T07 负责所有编辑功能及失败关闭组合的阶段验收。当前包验证截图、计时和本次新增的关闭责任。 [开发分工](../../../../Docs/History/Initial.md#d16-t06)
 
 ## Decisions
 
@@ -35,7 +35,7 @@ D08 已交付单样本颜色对 Read staging 的原生复制和真实 pitch。D1
 | `ViewOutput` | 主路 `ForwardOutput::display.Color()`。经过当前显示 profile、实际启用的 AA 与最终空间输出，早于 Overlay/UI | `displayLayout.outputExtent` 完整画布，保留定义的留边，以输出像素尺寸写 PNG |
 | `FrameOutput` | 当前取得的 `PresentColor` 经正常 `PreparedUiFrame::BuildGraph` 合成写入后的版本 | `PresentTarget::extentPixels` 全客户区，含实际合成界面，以 framebuffer 物理像素写 PNG |
 
-`SceneHDR` 的选择依据是阶段 9 从 `CompositeOutput` 开始。在已交付的显示比较规格中，`displayHdr` 是显示变换实际读取的、可能含 TAA 或镜头效果的另一个颜色角色。本包以各自的生产边界使用两者。View 截图仅复用有真实视觉消费者的正常主路，隐藏或全裁剪时保持场景裁剪。FrameOutput 依赖当前正常 UI 合成，主视口不可用但普通 UI 仍在绘制时也能使用。安全 UI 的旧场景或退路帧仍遵守各自接受规则。拷贝 `PresentColor` 可获得应用实际合成像素，并复用图内同步，窗口装饰和原生交换属于 Platform 的下游边界。 [后处理起点](../../../../Docs/Architecture.md#stage-9) · [显示比较合同](../../../specs/display-post-processing/spec.md) · [编辑与呈现边界](../../../../Docs/Architecture.md#stage-10)
+`SceneHDR` 的选择依据是阶段 9 从 `CompositeOutput` 开始。在已交付的显示比较规格中，`displayHdr` 是显示变换实际读取的、可能含 TAA 或镜头效果的另一个颜色角色。本包以各自的生产边界使用两者。View 截图仅复用有真实视觉消费者的正常主路，隐藏或全裁剪时保持场景裁剪。FrameOutput 依赖当前正常 UI 合成，主视口不可用但普通 UI 仍在绘制时也能使用。安全 UI 的旧场景或退路帧仍遵守各自接受规则。拷贝 `PresentColor` 可获得应用实际合成像素，并复用图内同步，窗口装饰和原生交换属于 Platform 的下游边界。 [后处理起点](../../../../Docs/Architecture/Output.md#stage-9) · [显示比较合同](../../../specs/display-post-processing/spec.md) · [编辑与呈现边界](../../../../Docs/Architecture/Output.md#stage-10)
 
 用 `ForwardOutput::source` 的实际预览模式、级数和局部灯身份识别生效的诊断。诊断请求回退到常规受光时仍可捕获。View 确定空场景、占位或 Forward 准备硬拒绝时，将具体原因交给仍待取源的主 View 请求。冷启动占位和安全 UI 复用旧色时沿用同一规则。等待帧槽、Shader、环境或驻留时，合格请求仍按自身身份排队。已经取得本次复制的请求继续按其冻结来源结算。 [来源规格](specs/editor-screenshot-capture/spec.md#requirement-request-a-specific-screenshot-source-from-the-editor)
 
@@ -50,7 +50,7 @@ D08 已交付单样本颜色对 Read staging 的原生复制和真实 pitch。D1
 
 在正常图成功执行实际复制、Close 成功且 Host 回执接受有效完整颜色后，立即在下一笔 Graphics 提交前 Set EventQuery。已取得的原票据用于读回和退休关联。交换结果按现有呈现合同单独结算。后续宿主输入轮先应用取消及来源失效，再用零等待查询推进可消费的截图，即使这轮无可用帧槽也处理。完成时 Map 实际 staging 整级，按 `rowPitch` 跨本地行，用逻辑复制范围宽度计算每行所取字节。只拷已定义行，检查尺寸、行跨度和可表示字节数，成功 Unmap 后才让 CPU 作业接手。允许同格式、已安全退休且容得下新复制范围的较宽 staging 复用。这样可以沿产品路径产生 `rowPitch > logicalRowBytes`，仍由定义过的左上区域确定文件像素。
 
-截图以最多三个占用中的请求记录为起点，分别约束在途 staging、拥有型原始像素及编码交付。一次宿主轮最多向编码端移交一帧图像。单笔原始像素最多 64 MiB，Runtime 直接持有的截图 staging 和已预约的 CPU 原始像素各最多 96 MiB，额度在准备阶段按真实 footprint 和格式核算。`3840 × 2160 × 8` 的单笔 HDR 原始像素约 63.3 MiB，可作为设计容量点，实际仍须满足设备的 staging 及图预算。可安全归还的空闲不匹配端点可以淘汰，已发复制的端点由原包继续保活，直至实际完成或受控退出。只为退休保留的槽在安全之前继续占用，失去查询观察者的端点退出复用并交回 RHI 保活与原生预算处理。未就绪保持 Pending，查询/映射的真实错误独立报告。正常输入和绘制中只做有界预算检查、非阻塞可用性观察和已就绪的 CPU 拷行。 [读回架构](../../../../Docs/Architecture.md#readbacks) · [实际保活与失败](../../../../Docs/Architecture.md#retirement)
+截图以最多三个占用中的请求记录为起点，分别约束在途 staging、拥有型原始像素及编码交付。一次宿主轮最多向编码端移交一帧图像。单笔原始像素最多 64 MiB，Runtime 直接持有的截图 staging 和已预约的 CPU 原始像素各最多 96 MiB，额度在准备阶段按真实 footprint 和格式核算。`3840 × 2160 × 8` 的单笔 HDR 原始像素约 63.3 MiB，可作为设计容量点，实际仍须满足设备的 staging 及图预算。可安全归还的空闲不匹配端点可以淘汰，已发复制的端点由原包继续保活，直至实际完成或受控退出。只为退休保留的槽在安全之前继续占用，失去查询观察者的端点退出复用并交回 RHI 保活与原生预算处理。未就绪保持 Pending，查询/映射的真实错误独立报告。正常输入和绘制中只做有界预算检查、非阻塞可用性观察和已就绪的 CPU 拷行。 [读回架构](../../../../Docs/Architecture/Lifetime.md#readbacks) · [实际保活与失败](../../../../Docs/Architecture/Lifetime.md#retirement)
 
 每张图按请求身份递增检查两个预算。已有请求暂占额度时跳过本轮放不下的项，保留其身份及当前端点，下一项仍可准入。 [调度规格](specs/editor-frame-graph/spec.md#scenario-schedule-the-oldest-admissible-capture)
 
@@ -61,7 +61,7 @@ D08 已交付单样本颜色对 Read staging 的原生复制和真实 pitch。D1
 
 复用 `Core::JobQueue` 的拥有型输入、取消和完成取回，配置一个 CPU worker，工作输入包括紧密顶部起行像素、编码和来源元数据、请求 ID 和保存目标。Worker 不接收纹理、查询、映射地址、FrameSlot 或 DrawData。截图输入量与活动条目同时有界，编码缓冲也按选定输出格式和尺寸设上限。完成结果由 Runtime 按原请求收束后交 Editor。
 
-Runtime 私有链接已固定的 codec。TinyEXR 使用内存写入接口生成单 part、ZIP scanline FLOAT RGB，从 HALF 工作色解码并用快照的正有限 `preExposure` 反解。保留有限且可表示的值，写入标准 `chromaticities`、`physaraColorSpace=scene-linear` 和原输入曝光 `physaraSourcePreExposure`。PNG 用仓库固定的 stb 单个私有实现编成 8 位 RGB，从 `SRGBA8_UNORM` 的存储码取 RGB，并在 PNG 中交付 sRGB 标记。PNG/EXR 编码都用同一顶部起行的数据语义。内存编码允许检查尺寸、颜色、格式与作业取消，并把使用的最终路径及错误独立于编码器生命周期保存。 [固定依赖](../../../../ThirdParty/README.md) · [坐标与颜色](../../../../Docs/Architecture.md#conventions)
+Runtime 私有链接已固定的 codec。TinyEXR 使用内存写入接口生成单 part、ZIP scanline FLOAT RGB，从 HALF 工作色解码并用快照的正有限 `preExposure` 反解。保留有限且可表示的值，写入标准 `chromaticities`、`physaraColorSpace=scene-linear` 和原输入曝光 `physaraSourcePreExposure`。PNG 用仓库固定的 stb 单个私有实现编成 8 位 RGB，从 `SRGBA8_UNORM` 的存储码取 RGB，并在 PNG 中交付 sRGB 标记。PNG/EXR 编码都用同一顶部起行的数据语义。内存编码允许检查尺寸、颜色、格式与作业取消，并把使用的最终路径及错误独立于编码器生命周期保存。 [固定依赖](../../../../ThirdParty/README.md) · [坐标与颜色](../../../../Docs/Architecture/Runtime.md#conventions)
 
 PNG 行过滤和容器沿用 stb，通过其压缩回调调用同一份固定 miniz。压缩或最终缓冲分配失败时释放已取得的中间数据并报告请求失败。TinyEXR 的最终缓冲在文件数据组装完整后才移交给调用者。两处快照适配和定点验证记录在依赖清单与任务证据中。 [固定依赖](../../../../ThirdParty/README.md) · [整改验证](tasks.md#a-corrections)
 
@@ -70,7 +70,7 @@ PNG 行过滤和容器沿用 stb，通过其压缩回调调用同一份固定 mi
 <a id="capture-shutdown"></a>
 ### 5. 沿宿主的停止和逆依赖顺序关闭
 
-Runtime 退出输入循环就停止受理，撤回待录制和待编码请求，通知取消并 join 编码 worker，之后释放截图端点外部持有。未证明完成的已发访问由在途包及 Host 的显式关闭处理。原生环境可用时由现有 owner 收拢完成与删除，设备失效按已有退出路径释放 CPU 所有权。使用 RAII 覆盖异常离开，成功成品可独立于会话保留。 [关闭合同](../../../../Docs/Architecture.md#shutdown) · [退出实现](../../../../Runtime/Main.cpp)
+Runtime 退出输入循环就停止受理，撤回待录制和待编码请求，通知取消并 join 编码 worker，之后释放截图端点外部持有。未证明完成的已发访问由在途包及 Host 的显式关闭处理。原生环境可用时由现有 owner 收拢完成与删除，设备失效按已有退出路径释放 CPU 所有权。使用 RAII 覆盖异常离开，成功成品可独立于会话保留。 [关闭合同](../../../../Docs/Architecture/Lifetime.md#shutdown) · [退出实现](../../../../Runtime/Main.cpp)
 
 ## Risks / Trade-offs
 

@@ -2,9 +2,9 @@
 
 ## Context
 
-[D08-T08 与阶段出口](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t08) 要求在同一交付版本验证准备、执行和退休的交界。规划时 `v2.0` 的基准提交为 `cc0345a`（D08-T06），D08-T07 的交付源码、主规格与归档在工作区。实施时以实际构建输入重建身份，纳入相关未跟踪源码，基准提交仅用于定位差异。
+[D08-T08 与阶段出口](../../../../Docs/History/Initial.md#d08-t08) 要求在同一交付版本验证准备、执行和退休的交界。规划时 `v2.0` 的基准提交为 `cc0345a`（D08-T06），D08-T07 的交付源码、主规格与归档在工作区。实施时以实际构建输入重建身份，纳入相关未跟踪源码，基准提交仅用于定位差异。
 
-[统计快照](../../../../Docs/Architecture.md#diagnostics)规定各层事实的归属，[合同验证](../../../../Docs/Architecture.md#tests)要求原生同步以真实结果和完成证明判定，[测量合同](../../../../Docs/Architecture.md#benchmark)规定同画质及采样口径。排序和图执行边界可对照锁定的 [Filament 绘制命令](../../../../Docs/Reference/Filament/VisibilityAndCommands.md#f6)；提交、上传版本与资源回收的区分可对照锁定的 [NVRHI 完成与回收](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n10)。原生判定使用 Physara 当前的 OpenGL 合同。
+[统计快照](../../../../Docs/Architecture/Lifetime.md#diagnostics)规定各层事实的归属，[合同验证](../../../../Docs/Architecture/Lifetime.md#tests)要求原生同步以真实结果和完成证明判定，[测量合同](../../../../Docs/Architecture/Lifetime.md#benchmark)规定同画质及采样口径。排序和图执行边界可对照锁定的 [Filament 绘制命令](../../../../Docs/Reference/Filament/VisibilityAndCommands.md#f6)；提交、上传版本与资源回收的区分可对照锁定的 [NVRHI 完成与回收](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n10)。原生判定使用 Physara 当前的 OpenGL 合同。
 
 ## Goals and scope
 
@@ -15,7 +15,7 @@
 ### 1. 选择一份可共享的固定输入
 
 - 从获准用于 Physara 的 [Forward 参考场景](../../../../Assets/README.md#forward-参考场景)派生固定回放，在临时资源树中布置可辨认标样、同源重复实例和不同几何范围。两路相机的可见集合有交叠也有独占项。批处理对照中有非零 baseVertex、firstInstance 和至少两个兼容间接记录，位置避开会因顺序改变的等深重叠。按实际打开的文件记录场景、模型及依赖的 SHA-256、来源许可和派生参数。
-- 启动使用正式包和真实窗口/GL host。帧回放沿 [Runtime::RenderFrame](../../../../Runtime/Frame.hpp) 的 `OffscreenViewRequest`、正式 EditorSession 输入和 Renderer/Graph/RHI 路径驱动，同一接受提交分别观测主视口及离屏输出。必要的调度与观测写在 `build/d08-t08/`，产品启动沿[现有入口](../../../../Docs/Build.md#运行)。`--poll-limit` 只限制事件轮次，测量按实际接受的场景帧计数。
+- 启动使用正式包和真实窗口/GL host。帧回放沿 [Runtime::RenderFrame](../../../../Runtime/Frame.hpp) 的 `OffscreenViewRequest`、正式 EditorSession 输入和 Renderer/Graph/RHI 路径驱动，同一接受提交分别观测主视口及离屏输出。必要的调度与观测写在 `build/d08-t08/`，产品启动沿[现有入口](../../../../Docs/Build.md#run-options)。`--poll-limit` 只限制事件轮次，测量按实际接受的场景帧计数。
 - 优先用已归档的局部证明和可取得的前置回放。复用结果时核对相关源码、编译选项和配置、Shader 包、实际库和可执行文件、fixture、设备及驱动身份。前置归档提供原合同与检查入口，本轮组合场景须有对应当前输入的证据。[增量与多 View](../2026-11-19-prepare-incremental-scene-views/tasks.md#final-verification) · [版本化驻留](../2026-11-20-complete-versioned-gpu-residency/tasks.md#final-verification) · [批处理](../2026-11-20-complete-draw-batching/tasks.md#final-verification) · [Compute](../2026-11-21-enable-opengl-compute-synchronization/tasks.md#final-verification) · [传输与 queries](../2026-11-22-complete-opengl-transfer-queries/tasks.md#final-verification) · [图资源池](../2026-11-23-complete-render-graph-resource-pooling/tasks.md#final-verification) · [Shader 热重载](../2026-11-23-complete-shader-variant-hot-reload/tasks.md#final-verification)
 
 ### 2. 按事实归属对账并关联原生证据
@@ -50,7 +50,7 @@ V1、V2、V3 和 V6 可共享固定场景回放。V4 使用实际支持的 Graph
 2. 固定静态场景及相机、曝光、材质/扩展比例、灯和环境、Forward 模式、实际渲染与显示范围、AA、View 数与 UI 布局、有效 VSync 及调试观测配置。在真实设备上以固定单样本 Physical Lighting 作为初始测量 profile。比对匹配接受输出的预曝光 HDR、Reverse-Z 深度及显示线性颜色，验证可见表面、设置和环境相同。冻结段的画质输入取首个编辑前的加载态，关联实际计时的场景文件及接受内容版本。稀疏段沿同一源槽的覆盖颜色验证编辑前后结果。登记采样位置、色域、数值容差及误差统计，保留能发现错材质、错实例和错误深度的标样。
 3. 三种执行先让各槽、驻留、池和程序完成暖机。增量比较冻结段及固定稀疏编辑序列；批处理用重复实例和兼容命令的冻结段。各用同一段匹配接受帧，待测方案与对照交错执行。起步使用三组成对轮次，每轮 120 个已接受帧；按观测到的方差说明采样充分性，只有结果受噪声影响且补采有判别价值时才追加。稳态窗口内关闭额外原生跟踪和像素读回，统一使用已有统计及非阻塞计时。若对照未通过等画质或采样条件，保留失败和原因并补正确对照。
 4. 报告 CPU 的准备、图声明、图编译、图执行与 UI 时间，GPU 的同范围有效 Ready 样本，单独报告槽/事件等待和实际 PresentWait。临时测量在各执行侧从 UI 准备完成后登记图用量起，到图封存为止取样图声明，使两侧的参数准备都进入同一组 CPU 区间。对每组列出样本数量、median/p95、轮次离散程度及 Pending、跳过、失败和缺失数。列出 CPU 改写、静态/动态上传次数与字节、原生分配、绑定、Draw、批次和池的用量变化。GPU 结果按原提交配对，缺失维持缺失。保留接受与实际交换结果，说明图内 UI 是否参与。
-5. 对增量和批处理分别给出收益、退化或证据不足以区分的结论，说明质量门槛、波动与适用范围。未证实收益的复杂优化把复现入口、成本和待重评假设交回 [D08-T01](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t01) 或 [D08-T03](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t03) 的能力范围，按对应 OpenSpec 处理后续变更。两项比较均须有有效对照证据；保留分布覆盖不足或设备缺失所造成的待验收项。
+5. 对增量和批处理分别给出收益、退化或证据不足以区分的结论，说明质量门槛、波动与适用范围。未证实收益的复杂优化把复现入口、成本和待重评假设交回 [D08-T01](../../../../Docs/History/Initial.md#d08-t01) 或 [D08-T03](../../../../Docs/History/Initial.md#d08-t03) 的能力范围，按对应 OpenSpec 处理后续变更。两项比较均须有有效对照证据；保留分布覆盖不足或设备缺失所造成的待验收项。
 
 ## Risks / Trade-offs
 

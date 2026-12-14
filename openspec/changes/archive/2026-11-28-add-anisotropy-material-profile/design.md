@@ -2,9 +2,9 @@
 
 ## Context
 
-基准为 `v2.0@c58ecb9`，当前 T01 到 T03 已验收。导入通过 `GltfData`、`GltfGeometry` 和 `GltfScene` 完成字段、框架与能力判定。Scene 合成固定模型版本和 Primitive 稀疏覆盖。Renderer 按颜色与表面用途选择几何属性、材质槽和程序，现有扩展颜色家族可复用核心或 IOR/specular 基底。环境库已有 GGX 预滤波、DFG、SH 以及独立的 Charlie 需求。 [提案](proposal.md) · [开发包](../../../../Docs/Developments/D12-D13-Materials.md#d12-t04) · [T03 验收](../2026-11-28-add-sheen-material-profile/tasks.md#final-verification)
+基准为 `v2.0@c58ecb9`，当前 T01 到 T03 已验收。导入通过 `GltfData`、`GltfGeometry` 和 `GltfScene` 完成字段、框架与能力判定。Scene 合成固定模型版本和 Primitive 稀疏覆盖。Renderer 按颜色与表面用途选择几何属性、材质槽和程序，现有扩展颜色家族可复用核心或 IOR/specular 基底。环境库已有 GGX 预滤波、DFG、SH 以及独立的 Charlie 需求。 [提案](proposal.md) · [开发包](../../../../Docs/History/Initial.md#d12-t04) · [T03 验收](../2026-11-28-add-sheen-material-profile/tasks.md#final-verification)
 
-本次遵循几何、材质、光照与计划就绪四项合同。方向映射以固定 Khronos 规范及 schema 为准，GGX D/V 与间接光方向取锁定的 Filament 实现。 [静态几何](../../../../Docs/Architecture.md#geometry) · [标准参数](../../../../Docs/Architecture.md#materials) · [统一光照](../../../../Docs/Architecture.md#lighting) · [准备与就绪](../../../../Docs/Architecture.md#plan-readiness) · [Khronos 扩展](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_anisotropy/README.md) · [Khronos schema](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_anisotropy/schema/material.KHR_materials_anisotropy.schema.json)
+本次遵循几何、材质、光照与计划就绪四项合同。方向映射以固定 Khronos 规范及 schema 为准，GGX D/V 与间接光方向取锁定的 Filament 实现。 [静态几何](../../../../Docs/Architecture/Shading.md#geometry) · [标准参数](../../../../Docs/Architecture/Shading.md#materials) · [统一光照](../../../../Docs/Architecture/Shading.md#lighting) · [准备与就绪](../../../../Docs/Architecture/Frame.md#plan-readiness) · [Khronos 扩展](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_anisotropy/README.md) · [Khronos schema](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_anisotropy/schema/material.KHR_materials_anisotropy.schema.json)
 
 ## Goals / Non-Goals
 
@@ -74,4 +74,4 @@ IBL 以增粗方向垂直的单位轴 B 为参照，将视向投影到垂直于 
 
 ## Migration Plan
 
-在同一产品构建中生成 Shader 接口、消费它的 CPU 二进制与全量正式包。ABI 不匹配沿现有准入拒绝。v1 读写增加可省略字段，普通文档沿现有默认和继承恢复。工作包的最终 verify 使用 B 签收的源、包和注册输入，之后同步增量并正常归档。 [A/B 交接](../../../../AGENTS.md#review-loop) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+在同一产品构建中生成 Shader 接口、消费它的 CPU 二进制与全量正式包。ABI 不匹配沿现有准入拒绝。v1 读写增加可省略字段，普通文档沿现有默认和继承恢复。工作包的最终 verify 使用 B 签收的源、包和注册输入，之后同步增量并正常归档。 [A/B 交接](../../../../AGENTS.md#review-loop) · [开发计划](../../../../Docs/History/Initial.md#current-stage)

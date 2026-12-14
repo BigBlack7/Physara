@@ -20,8 +20,8 @@
 
 ## 4. A 集成验证与交审
 
-- [x] 4.1 用正式 Windows x64/MSVC Debug、Release 构建及匹配的生成 Shader 包，运行现有隐藏启动入口。用配对的 Release 样点连接前述原生证据，比较 Forward、Forward+、Deferred 的同一冻结输入、曝光、阴影与环境、两份深度和预显示 RGBA16F。透明前核心颜色沿 D11 固定参考的对应容差，折射颜色以各路实际背景及独立算得的局部阴影和能量对照；覆盖和诊断身份逐项核对。记录构建、设备、编译包、输入、票据、原始数据、预期及分项通过范围。出现差异时仅扩大相应检查，达到上述门槛即停止。 [构建入口](../../../../Docs/Build.md) · [三路径基准](../../../../Docs/Performance/ThreePathReference.md#quality)
-- [x] 4.2 将开发夹具、脚本及暂存测试数据放在 `build/d13-t03/`，沿正式库和产品入口采集。记录实际运行、输入一致的复用证据和未覆盖范围。登记基准提交以及改动和未跟踪输入、产物及独立复现入口。A 完成本地检查后按覆盖、光照数值、实际图寿命及失败接受风险在问题单给出 B 的档位建议和理由，交由维护者调度。 [验证规则](../../../../.agents/skills/physara-verification/SKILL.md) · [A 交审](#a-handoff) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.1 用正式 Windows x64/MSVC Debug、Release 构建及匹配的生成 Shader 包，运行现有隐藏启动入口。用配对的 Release 样点连接前述原生证据，比较 Forward、Forward+、Deferred 的同一冻结输入、曝光、阴影与环境、两份深度和预显示 RGBA16F。透明前核心颜色沿 D11 固定参考的对应容差，折射颜色以各路实际背景及独立算得的局部阴影和能量对照；覆盖和诊断身份逐项核对。记录构建、设备、编译包、输入、票据、原始数据、预期及分项通过范围。出现差异时仅扩大相应检查，达到上述门槛即停止。 [构建入口](../../../../Docs/Build.md) · [三路径基准](../../../../Docs/Performance/PathComparisons.md#quality)
+- [x] 4.2 将开发夹具、脚本及暂存测试数据放在 `build/d13-t03/`，沿正式库和产品入口采集。记录实际运行、输入一致的复用证据和未覆盖范围。登记基准提交以及改动和未跟踪输入、产物及独立复现入口。A 完成本地检查后按覆盖、光照数值、实际图寿命及失败接受风险在问题单给出 B 的档位建议和理由，交由维护者调度。 [验证规则](../../../../.agents/skills/physara-verification/SKILL.md) · [A 交审](#a-handoff) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. 独立审查与归档
 
@@ -51,7 +51,7 @@
 <a id="a-handoff"></a>
 ## A 交审
 
-建议 B 采用 X 档，GPT-6.2 Astra `xhigh`。独立复核需把镜面/BTDF 的能量分配、两份深度的图版本、双 View 独立预算和完整 Shader 代的接受记录对应到同一冻结输入。基准为 `v2.0@cf06c022fb1371563bd4ce3d6fb2e50e579c9feb`。 [签收问题单](../../../../build/d13-t03/final-verify/review-signed.md) · [输入与产物清单](../../../../build/d13-t03/handoff.json) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+建议 B 采用 X 档，GPT-6.2 Astra `xhigh`。独立复核需把镜面/BTDF 的能量分配、两份深度的图版本、双 View 独立预算和完整 Shader 代的接受记录对应到同一冻结输入。基准为 `v2.0@cf06c022fb1371563bd4ce3d6fb2e50e579c9feb`。 [签收问题单](../../../../build/d13-t03/final-verify/review-signed.md) · [输入与产物清单](../../../../build/d13-t03/handoff.json) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 <a id="a-correction-1"></a>
 ## A 第一轮整改
@@ -116,5 +116,5 @@ CR-002 的 34 MiB Shader 热重载共驻与坏包保代、CR-003 的单路折射
 
 - 同步 10 份主规格，新增 9 条需求、更新 4 条需求。签收增量的 17 个新增场景写入主规格，既有场景保留。逐项比对归档增量后，45 份主规格通过 OpenSpec 1.13.2 严格校验。 [增量合并](../../../../build/d13-t03/final-verify/spec-merge-apply.json) · [归档后比对](../../../../build/d13-t03/final-verify/spec-merge-archived.json) · [主规格校验](../../../../build/d13-t03/final-verify/openspec-post-archive-validation.json)
 - B 已关闭 CR-001 至 CR-006，代码和注释验收通过。CR-001 对应双路独立接受与共享冷上传，CR-002 对应源码候选共驻和失败保代，CR-003 对应折射与预览统一计费，CR-004 对应逐灯可见性，CR-005 对应不透明扩展角色计数，CR-006 对应选路变化后的预览重新准入。B 注释覆盖固定源、Scene/Editor、Renderer/View/Runtime、Shader 构建与 GLSL。A 建议 X 档（GPT-6.2 Astra xhigh），B 的实际模型子型号、推理级别和档位待维护者确认。问题单保留签收原件和重接归档链接的阅读版。 [签收记录](#b-recheck-2) · [签收问题单](../../../../build/d13-t03/final-verify/review-signed.md) · [签收原件](../../../../build/d13-t03/final-verify/signed-source/Docs/CodeReview.md)
-- 2026-11-30 按 spec-driven 归档，15 项任务完成，当前问题单按模板复位。开发计划登记 D13-T03 验收完成，D13-T04 的前置已满足。原生回放及临时证据位于对应工作包的 build 目录。 [归档回执](../../../../build/d13-t03/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D13-T04](../../../../Docs/Developments/D12-D13-Materials.md#d13-t04)
+- 2026-11-30 按 spec-driven 归档，15 项任务完成，当前问题单按模板复位。开发计划登记 D13-T03 验收完成，D13-T04 的前置已满足。原生回放及临时证据位于对应工作包的 build 目录。 [归档回执](../../../../build/d13-t03/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D13-T04](../../../../Docs/History/Initial.md#d13-t04)
 

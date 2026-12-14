@@ -8,7 +8,7 @@
 ## 2. 版本化驻留与场景批
 
 - [x] 2.1 在现有驻留 owner 内实现按布局分配的有界顶点/索引页，以及按 UBO 对齐的材质表和范围绑定缓存，让 Forward 直接消费。用两份共页几何和不同材质的原生输出核对非零 offset；通过编辑一个实例与发布新版模型核对旧代保留、局部更新及完成后的复用。
-- [x] 2.2 补齐按固定版本、解释、有效视图范围和 sampler 的预算/淘汰，沿现有环境 CPU 产品键和需求入口完成 GPU 产品记账及换代。用同一图像的颜色/数据与有无 mip 契约验证实际采样，观察环境查询调整复用烘焙/驻留及换源后的完整产品。 [纹理与环境设计](design.md#纹理解释和环境产品沿用现有版本发布线)
+- [x] 2.2 补齐按固定版本、解释、有效视图范围和 sampler 的预算/淘汰，沿现有环境 CPU 产品键和需求入口完成 GPU 产品记账及换代。用同一图像的颜色/数据与有无 mip 契约验证实际采样，观察环境查询调整复用烘焙/驻留及换源后的完整产品。 [纹理与环境设计](design.md#texture-publication)
 - [x] 2.3 连接所有实际 View/Draw 生产者与场景批封存，合并兼容脏范围，保持 UI 自有上传、存活计划准入及逐代确认。用相邻写、空洞、共享/私有两路以及一个后置生产者拒绝，核对实际写、封存前诊断与重试身份。
 - [x] 2.4 接通已准备、在途及淘汰代的预算和退休，记录最终默认页、缓存条目及帧工作集限制与依据。通过固定低容量或代表性上限区分可在退休后恢复的 Pending 和确定超限，核对旧 View 输出资格、基础 UI 与中断前缀的保活。 [驻留规范](specs/static-gpu-residency/spec.md)
 
@@ -17,7 +17,7 @@
 - [x] 3.1 沿 `UploadWorkPacket`、Device 和真实提交包复用 persistent/coherent 区段，使准入使用实际存活写的顺序、容量与分配规则。用一次大 Buffer 写、PBO 写及完成前后的重用检查验证原始值、对齐、上限和完成后无需新增 chunk；复用仍覆盖本合同的普通写/行距证据。 [上传规范](specs/opengl-resource-uploads/spec.md)
 - [x] 3.2 支持公开 volatile 描述、版本写入和范围解析，把记录内已写与提交内使用过的版本交给原退休协议。用小 `maxVersions` 复核耗尽无覆写、槽 0 及完成后环回，检验无有效写入的 Draw 和一个可到达的非法描述或写入。记录实际 backing 预算，核对公开 `maxVersions` 的后端说明。 [资源分配规范](specs/opengl-device-resources/spec.md) · [RHI 合同](../../../../RHI/RHI.hpp)
 - [x] 3.3 在原有图形绑定计划、Shader lowering 与 Validation 接通 volatile UBO、push 布局及独立物理 UBO 位置。以实际 VS/FS link 和活动布局核对 push 大小、偏移、阶段及普通/volatile/push 不冲突；用不兼容布局验证公开拒绝。 [Pipeline 规范](specs/opengl-shader-pipelines/spec.md)
-- [x] 3.4 通过 `SetPushConstants` 和直接 Draw 消费即时数据，检查同一图形状态下连续写入、状态重设和新 recording 的行为。用真实 OpenGL 已完成的两组区域读回及一次已发前缀的失败/放弃核对逐次值和保活。更新 [RHI 能力表](../../../../RHI/README.md#opengl-原生消费边界)，核对新增支持与仍属后续的能力。 [Draw 规范](specs/opengl-immediate-draw/spec.md)
+- [x] 3.4 通过 `SetPushConstants` 和直接 Draw 消费即时数据，检查同一图形状态下连续写入、状态重设和新 recording 的行为。用真实 OpenGL 已完成的两组区域读回及一次已发前缀的失败/放弃核对逐次值和保活。更新 [RHI 能力表](../../../../RHI/README.md#gl)，核对新增支持与仍属后续的能力。 [Draw 规范](specs/opengl-immediate-draw/spec.md)
 
 ## 4. 统计与正式路径集成
 
@@ -143,4 +143,4 @@ B 第 1 轮初审提出 CR-001 至 CR-006，初审注释版源码的 binary diff
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-OpenSpec 1.13.2 已在 7 份主规范完成同步后归档本 change。D08-T02 已验收并归档，下一工作包为 D08-T03。B 签收原件与最终验收证据已留存，当前问题单已按模板重置。 [归档回执](../../../../build/d08-t02/final/archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [B 签收原件](../../../../build/d08-t02/final/review-signed.md)
+OpenSpec 1.13.2 已在 7 份主规范完成同步后归档本 change。D08-T02 已验收并归档，下一工作包为 D08-T03。B 签收原件与最终验收证据已留存，当前问题单已按模板重置。 [归档回执](../../../../build/d08-t02/final/archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [B 签收原件](../../../../build/d08-t02/final/review-signed.md)

@@ -8,17 +8,17 @@
 ## 2. A 接通共享合成与成对发布
 
 - [x] 2.1 将普通颜色、代表性 raw D32、覆盖解释、透明不确定性和当前生产身份交给同一图的实际读者。复用 D13／D14 混合标样，在三条单样本路径同时核对不透明、折射及仅 BLEND 的可区分像素，再用同一场景的无透明计划核对深度复用。读回区分有限远面有效零深度与背景，确认关闭时域读者时图上无专用标记资源。 [合成增量](specs/static-forward-rendering/spec.md) · [D13 透明基线](../2026-12-01-integrate-static-transparency/tasks.md#final-verification)
-- [x] 2.2 复用 Runtime 出口匹配和 `View::Publish`，由相同 View 的普通颜色与完整角色出口确认本次历史。新 Scene 准备更新取样资格，先前成功结果继续按其原身份追溯，普通接受时再结算角色的启用或关闭。用同票据、同尺寸而相机及色块不同的双 View 核对 RGBA16F、D32、矩形、采样矩阵、曝光和实际 Shader 代。用另一 View 或不同深度生产点的出口作拒绝对照。 [发布设计](design.md#4-在原有发布点替换完整的-per-view-记录)
+- [x] 2.2 复用 Runtime 出口匹配和 `View::Publish`，由相同 View 的普通颜色与完整角色出口确认本次历史。新 Scene 准备更新取样资格，先前成功结果继续按其原身份追溯，普通接受时再结算角色的启用或关闭。用同票据、同尺寸而相机及色块不同的双 View 核对 RGBA16F、D32、矩形、采样矩阵、曝光和实际 Shader 代。用另一 View 或不同深度生产点的出口作拒绝对照。 [发布设计](design.md#history-publication)
 
 ## 3. A 核对暂停、重试和原生提交
 
 - [x] 3.1 以同一双 View 连续序列经过一次仅 UI 的 `NoSceneOutputs`、窗口最小化、单路暂停和恢复，并在新 Scene 首个普通结果前经过诊断输出。核对每路旧票据、相机和曝光的保留，及恢复时相容路径接续或不相容路径重建。让另一条路在单路暂停时正常出图，并在恢复前改变一次有效布局，使两路的前驱和切换边界可区分。 [帧槽合同](../../../specs/frame-slot-lifecycle/spec.md) · [诊断输出合同](../../../specs/editor-viewport-output/spec.md)
 - [x] 3.2 用现有图编译或准入拒绝入口检查同次取得中可用主路或可用离屏路的两种保留方向。逐笔记录成功／失败、未接受路的旧出口可读、解除限制后的恢复。用一次有真实退休票据的执行失败前缀检查发布冻结，另核对正常提交后的窗口交换错误。Fatal 沿现行停止入口校验，若失败链输入完全相同可引用已登记证据。 [D14 压力和失败基线](../2026-12-03-verify-screen-space-effects-across-paths/tasks.md#final-verification)
-- [x] 3.3 通过正式 Physara 构建和隐藏启动检查集成，使用本工作包对应的 Release 产物完成原生读回和状态序列。登记环境、数据、可执行文件、Shader 包、复用／重放记录及未覆盖范围。仅在改变生成接口时扩大至直接 Shader 消费者的编译和反射。临时材料归入 `build/d15-t01/`。受影响场景达到上述判据，且产物与证据匹配后结束本地验证。 [构建说明](../../../../Docs/Build.md#构建) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md)
+- [x] 3.3 通过正式 Physara 构建和隐藏启动检查集成，使用本工作包对应的 Release 产物完成原生读回和状态序列。登记环境、数据、可执行文件、Shader 包、复用／重放记录及未覆盖范围。仅在改变生成接口时扩大至直接 Shader 消费者的编译和反射。临时材料归入 `build/d15-t01/`。受影响场景达到上述判据，且产物与证据匹配后结束本地验证。 [构建说明](../../../../Docs/Build.md#developer-build) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md)
 
 ## 4. A 发起独立审查
 
-- [x] 4.1 本地验证完成后在当前问题单登记基准提交、相关暂存与未暂存差异、新增输入、匹配产物、可复现回放与限制。按实际提交和跨帧风险给出 X／Y／Z 建议并附依据。保留待 B 项，由维护者配置并调度审查。 [当前问题单](review-signed.md) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.1 本地验证完成后在当前问题单登记基准提交、相关暂存与未暂存差异、新增输入、匹配产物、可复现回放与限制。按实际提交和跨帧风险给出 X／Y／Z 建议并附依据。保留待 B 项，由维护者配置并调度审查。 [当前问题单](review-signed.md) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. 独立审查与整改
 
@@ -28,8 +28,8 @@
 
 ## 6. A 最终验证与归档
 
-- [x] 6.1 A 核对 B 签收的源码、产物和回放身份，完成最终 verify，登记实际回放、复用证据、独立审查及验证限制。 [最终验证](#final-verification) · [项目完成门槛](../../../../Docs/Developments/Developments.md#23-每项统一的完成门槛)
-- [x] 6.2 两份增量已同步并严格校验，签收问题单已留存。归档和链接核对通过后已按模板重置当前问题单，开发计划转至 D15-T02。 [规格同步与归档](#archive-closeout) · [阶段交接](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 6.1 A 核对 B 签收的源码、产物和回放身份，完成最终 verify，登记实际回放、复用证据、独立审查及验证限制。 [最终验证](#final-verification) · [项目完成门槛](../../../../Docs/Iteration/Workflow.md#acceptance)
+- [x] 6.2 两份增量已同步并严格校验，签收问题单已留存。归档和链接核对通过后已按模板重置当前问题单，开发计划转至 D15-T02。 [规格同步与归档](#archive-closeout) · [阶段交接](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="a-local-evidence"></a>
 
@@ -47,7 +47,7 @@
 
 回放复用 D14 的第一方生成几何和 OpenGL 读回入口，使用本工作包的实际 Runtime、产品库及 Shader 包。补充的观测与注入只在本地夹具副本。复现使用 [夹具生成](../../../../build/d15-t01/PrepareReplay.py)、[编译](../../../../build/d15-t01/Compile.ps1) 和 [运行入口](../../../../build/d15-t01/Run.py)。配对、生命周期和失败测试均记录实际票据。逐像素 reactive 与 TAA 属于对应后续工作包。手工编辑器面板及其他 GPU、后端未覆盖。[交接清单](../../../../build/d15-t01/handoff.json)
 
-A 建议 B 使用 **X 档（GPT-6.2 Astra，`xhigh`）**。审查重点是同票据两路的出口身份、新 Scene 与旧历史的隔离，以及执行错误前缀和资源退休的发布边界。由维护者配置 B。 [问题单](review-signed.md) · [档位依据](../../../../Docs/Developments/AgentModels.md#review-tier)
+A 建议 B 使用 **X 档（GPT-6.2 Astra，`xhigh`）**。审查重点是同票据两路的出口身份、新 Scene 与旧历史的隔离，以及执行错误前缀和资源退休的发布边界。由维护者配置 B。 [问题单](review-signed.md) · [档位依据](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 <a id="a-correction-1"></a>
 
@@ -116,5 +116,5 @@ OpenSpec 1.13.2 严格校验通过。三项变更需求与 15 个场景均已按
 
 - 两份现行规格同步了 3 项修改需求，原有 10 个场景的内容全部留存，并加入 5 个验收场景。归档前核对合并结果，49 份现行规格与活动 change 均通过严格校验。 [view-preparation](../../../specs/view-preparation/spec.md) · [static-forward-rendering](../../../specs/static-forward-rendering/spec.md) · [合并核对](../../../../build/d15-t01/final-verify/sync-audit.json) · [主规格严格校验](../../../../build/d15-t01/final-verify/openspec-synced-specs-validation.json)
 - OpenSpec 1.13.2 已于 2026-12-03 完成归档。两份主规格在移动前已同步，归档保留当时的增量及 B 签收结论。 [归档回执](../../../../build/d15-t01/final-verify/openspec-archive.json) · [B 签收记录](review-signed.md) · [签收原件](../../../../build/d15-t01/final-verify/review-signed.original.md)
-- D15-T01 已验收。当前工作包已指向具备前置的 D15-T02 · 实现 TAA 前高度雾合成。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D15-T02](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t02)
+- D15-T01 已验收。当前工作包已指向具备前置的 D15-T02 · 实现 TAA 前高度雾合成。 [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D15-T02](../../../../Docs/History/Initial.md#d15-t02)
 - 归档链接核对通过后，当前问题单已按模板逐字节复位。OpenSpec 当前无活动 change，归档的 13 项任务均已完成。 [归档链接核对](../../../../build/d15-t01/final-verify/archive-audit-before-reset.json) · [活动清单](../../../../build/d15-t01/final-verify/openspec-final-list.json)

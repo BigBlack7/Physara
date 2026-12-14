@@ -2,7 +2,7 @@
 
 ## 1. A · 来源与构建边界
 
-- [x] 1.1 将[当前入口](../../../../Docs/Developments/Developments.md#current-stage)和 [D18-T01](../../../../Docs/Developments/D18-Vulkan.md#d18-t01)转为实施中，记录候选分支、提交和相关工作区输入。用 [NVRHI 源码索引](../../../../Docs/Reference/NVRHI/SourceIndex.md#na)逐项核对固定 Vulkan 头、实现和直接依赖，在 [RHI 来源记录](../../../../RHI/README.md)保存源到目标、摘要口径、命名、MIT 通知和去向。复算已用文件的摘要，确认排除项未被列为实现，参考目录无改动。
+- [x] 1.1 将[当前入口](../../../../Docs/History/Initial.md#current-stage)和 [D18-T01](../../../../Docs/History/Initial.md#d18-t01)转为实施中，记录候选分支、提交和相关工作区输入。用 [NVRHI 源码索引](../../../../Docs/Reference/NVRHI/SourceIndex.md#na)逐项核对固定 Vulkan 头、实现和直接依赖，在 [RHI 来源记录](../../../../RHI/README.md)保存源到目标、摘要口径、命名、MIT 通知和去向。复算已用文件的摘要，确认排除项未被列为实现，参考目录无改动。
 - [x] 1.2 对照[设计中的差异](design.md)登记静态分发、队列族、普通绑定、Common 与首次布局、非 coherent 映射、无待决 barrier 时的 copy、失效提交和 VCB 游标。逐项给出上游位置、采用或修正理由、负责的 T 和可观察验证点，确认未把后续修正登记为 T01 已完成。
 - [x] 1.3 固定 Vulkan-Headers 的来源与最小传递头，核对实际 include 闭包、许可和通知，更新 [ThirdParty 清单](../../../../ThirdParty/README.md)与[构建说明](../../../../Docs/Build.md)。从干净配置验证头文件无需 SDK 或下载，排除上游工程、未用工具和开发夹具。
 - [x] 1.4 接入独立后端目标与 Platform 私有消费边界，用独立通用 RHI 消费者和后端消费者核对 Debug/Release 编译、链接及包含路径。确认通用层不需要 Vulkan、GLFW 或参考 NVRHI，产品无强制 Vulkan 导入库依赖。后续只随受影响输入补建。
@@ -27,7 +27,7 @@
 - [x] 4.1 在 `build/d18-t01/` 内用同一临时工程消费正式查询与请求，按实际候选建立临时 instance、surface、逻辑设备和单队列。核对实际传入的功能、扩展及必要入口，提交时间线信号 0 至 1，记录提交结果、有限等待、实得值和逆序清理。失败提交不等待失败编号。至少一台真实设备完成完整基础条件和本项验证，证据不全则保留待验收。
 - [x] 4.2 在空 binary tree 按[开发构建](../../../../Docs/Build.md#developer-build)离线构建 Debug 和 Release，可沿用 1.3–1.4 的同输入结果。核对两配置的代表拒绝结果、Shader 指纹与配套包，并以现有 `Physara.exe --hidden --poll-limit=3` 检查 GL 初始化、可绘制时的正常呈现及退出。只在失败或输入改变时扩大检查，不运行双后端画质、性能或安装矩阵。
 - [x] 4.3 在本任务文件保留命令、候选源码与未跟踪输入、依赖及构建产物身份、配置、设备和驱动、查询与完成回执、拒因及限制。区分实跑、匹配复用、受控对照、失败和未覆盖。每个独立风险有可区分结果即停止，测试脚本、样例和临时工程仅留在对应 build 目录。
-- [x] 4.4 A 自检完成后更新执行入口和 [Docs/CodeReview.md](review-signed.md)，登记待审版本、直接消费者、验证入口和证据限制。按[审查分级](../../../../Docs/Developments/AgentModels.md#review-tier)给出 X/Y/Z 建议、当时映射与具体风险，交维护者调度独立 B，保持 B 项未勾选。
+- [x] 4.4 A 自检完成后更新执行入口和 [Docs/CodeReview.md](review-signed.md)，登记待审版本、直接消费者、验证入口和证据限制。按[审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier)给出 X/Y/Z 建议、当时映射与具体风险，交维护者调度独立 B，保持 B 项未勾选。
 
 ## 5. 独立审查、整改与签收
 
@@ -110,7 +110,7 @@ foreach ($cfg in 'Debug','Release') {
 
 ### A1 交接
 
-2026-12-12，A 完成本地检查，已交[当前问题单](review-signed.md)。建议 B 首审 [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)（GPT-6.3 Astra，`max`），重点独立核对实际启用、受控失败与设备回滚、跨集合与格式组合限额、源码到回执的一致性。实际调度、首审及签收待维护者和 B 登记，尚未执行最终 verify、主规格同步或归档。
+2026-12-12，A 完成本地检查，已交[当前问题单](review-signed.md)。建议 B 首审 [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)（GPT-6.3 Astra，`max`），重点独立核对实际启用、受控失败与设备回滚、跨集合与格式组合限额、源码到回执的一致性。实际调度、首审及签收待维护者和 B 登记，尚未执行最终 verify、主规格同步或归档。
 
 ### B1 首审
 
@@ -152,7 +152,7 @@ A2 自检通过 `git diff --check`、未跟踪第一方文本的空白与冲突�
 - [Debug](../../../../build/d18-t01/b2/Debug/native.log) 和 [Release](../../../../build/d18-t01/b2/Release/native.log) 的原生结果均与 A2 逐行一致。每配置 36 项受控拒绝，限制过滤和原子位后 29 项必需图像查询仍通过。A2 表中 `ao/contact` 的 R16_FLOAT 只对应 AO。B 另核对接触阴影实际使用的 R8_UNORM 颜色附件与采样组合、拾取图标 R32_UINT 实例属性和无窗口扩展的设备创建，见[补充 Debug](../../../../build/d18-t01/b2/Debug/Roles.log)及 [Release](../../../../build/d18-t01/b2/Release/Roles.log)。
 - 本轮沿用 A1 的 OpenGL 交换回执及 Debug 原场景超时限制。未验收 Vulkan 图形管线、像素、非 coherent 可见性或呈现退休。最终验证、规格同步与归档由 A 接续第 6 节。
 
-## A 最终验证
+## A 最终验证<a id="delivery-verification"></a>
 
 ### 6.1 签收身份与留存
 
@@ -191,4 +191,4 @@ A2 自检通过 `git diff --check`、未跟踪第一方文本的空白与冲突�
 
 [移动对账](../../../../build/d18-t01/final-verify/archive-move.json)确认元数据、提案、设计、增量、任务和签收副本六份文件移动前后逐字节相同。随后调整相对链接，历史问题单指向[签收阅读副本](review-signed.md)。核对除链接外的签收原文、正式代码及 52 份既有主规格均未改变。归档后[活动列表](../../../../build/d18-t01/final-verify/active.json)为空，[全量严格校验](../../../../build/d18-t01/final-verify/post-archive-validate.json)通过 53/53。
 
-完成签收留存、归档与链接核对后，实时问题单已按[空模板](../../../../Docs/CodeReview.md.tpl)逐字节恢复。[初始开发总表](../../../../Docs/Developments/Developments.md#current-stage)和 [D18 分卷](../../../../Docs/Developments/D18-Vulkan.md#d18-t01)已确认本项验收，下一工作包 [D18-T02](../../../../Docs/Developments/D18-Vulkan.md#d18-t02) 待维护者调度。
+完成签收留存、归档与链接核对后，实时问题单已按[空模板](../../../../Docs/CodeReview.md.tpl)逐字节恢复。[初始开发总表](../../../../Docs/History/Initial.md#current-stage)和 [D18 分卷](../../../../Docs/History/Initial.md#d18-t01)已确认本项验收，下一工作包 [D18-T02](../../../../Docs/History/Initial.md#d18-t02) 待维护者调度。

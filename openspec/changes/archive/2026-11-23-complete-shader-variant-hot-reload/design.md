@@ -2,7 +2,7 @@
 
 ## Context
 
-现有 `Compiler::Build` 已从程序 JSON、接口产物与传递源生成带反射和身份的 canonical 包。它只校验每个 define 的允许值，产品用途由各处加载调用和预期活动资源识别。`ForwardPrograms` 及 `DisplayDevice::PrepareStage` 在 View 准备中首次读包和创建 Pipeline。`Runtime` 已有帧槽、场景和 View 的匹配接受，OpenGL 的创建与回收已经归 context owner。 [Shader 构建](../../../../Docs/Architecture.md#shader-build) · [帧流程](../../../../Docs/Architecture.md#frame-flow) · [准备合同](../../../../Docs/Architecture.md#plan-readiness)
+现有 `Compiler::Build` 已从程序 JSON、接口产物与传递源生成带反射和身份的 canonical 包。它只校验每个 define 的允许值，产品用途由各处加载调用和预期活动资源识别。`ForwardPrograms` 及 `DisplayDevice::PrepareStage` 在 View 准备中首次读包和创建 Pipeline。`Runtime` 已有帧槽、场景和 View 的匹配接受，OpenGL 的创建与回收已经归 context owner。 [Shader 构建](../../../../Docs/Architecture/Runtime.md#shader-build) · [帧流程](../../../../Docs/Architecture/Runtime.md#frame-flow) · [准备合同](../../../../Docs/Architecture/Frame.md#plan-readiness)
 
 ## Goals / Non-Goals
 
@@ -27,7 +27,7 @@
 <a id="source-notification"></a>
 ### 2. 用当前请求和实际依赖组织 CPU 工作
 
-Runtime 增加开发会话启动参数 `--shader-source-root=<checkout>` 以指定工作区。普通会话沿用 `LocateResources` 得到的包路径。启用时只观察项目选定的 `Shaders`、`Engine/Shader/Interface` 和目录声明所在位置，原生通知读取及取消留在 Windows 文件边界。监听端合并已观察到的路径和根变化。连续保存、替换、缺项及通知溢出以有界脏集合或根标记回到实际输入求值。依赖图由 Shader 决定受影响程序，不由监听层猜测文件用途。 [Core 实际消费边界](../../../../Docs/Architecture.md#core)
+Runtime 增加开发会话启动参数 `--shader-source-root=<checkout>` 以指定工作区。普通会话沿用 `LocateResources` 得到的包路径。启用时只观察项目选定的 `Shaders`、`Engine/Shader/Interface` 和目录声明所在位置，原生通知读取及取消留在 Windows 文件边界。监听端合并已观察到的路径和根变化。连续保存、替换、缺项及通知溢出以有界脏集合或根标记回到实际输入求值。依赖图由 Shader 决定受影响程序，不由监听层猜测文件用途。 [Core 实际消费边界](../../../../Docs/Architecture/Runtime.md#core)
 
 沿用 `Core::JobQueue` 的有界提交和取消。一个 Shader worker 持有当前进程的 Compiler 环境，串行处理自持的请求及构建结果。每次记录待处理的最新请求，合并其脏范围。更早的作业可在阶段间取消，进行中的第三方编译返回后再按请求身份丢弃。请求只携带 CPU 数据，推进不借用帧 arena、View、Device 或待销毁窗口。对已有依赖缺失或新增候选路径的情况，保留足以触发后续恢复的观察入口。相同失败在输入或请求变化后才重新求值。
 
@@ -62,12 +62,12 @@ FrameSlot 在声明图时保存已就绪代及适用的 View 计划，Pass 仅�
 
 ABI 比较以运行中生成头的 hash 和实际消费合同为准。相同 ABI 仍须核对角色、跨阶段 IO、活动资源与绑定计划。深度片元覆盖配方使用材质行及基色纹理和采样器，准备时按反射核对这一活动集合。CPU 数据格式变化由权威接口及普通重建端对齐。候选 Ready 后由 Runtime 在帧边界复核身份并整体发布。设备预留退役记录与句柄计数空间，切换时同步交付代及容量事实。原生创建的 Error 在候选自己的诊断作用域收拢，真实 Fatal 或 context 失效按既有运行退出协议处理。
 
-Active 只表示 Shader 计划可用。View 接受状态继续由匹配正常图输出与 Graphics 票据确认。切换前冻结的槽沿实发包持有旧代。Pending 或 Failed 期间选用仍兼容的旧计划，或通过 D08-T06 的保留输出进入既有 UI 合成。退出依次停止通知、取消并收拢 CPU 作业、释放候选与会话持有，最后由现有 context owner 收拢仍在途的原生依赖。 [Shader 代](specs/shader-generation-reload/spec.md) · [帧消费](specs/editor-frame-graph/spec.md) · [退休与关闭](../../../../Docs/Architecture.md#retirement)
+Active 只表示 Shader 计划可用。View 接受状态继续由匹配正常图输出与 Graphics 票据确认。切换前冻结的槽沿实发包持有旧代。Pending 或 Failed 期间选用仍兼容的旧计划，或通过 D08-T06 的保留输出进入既有 UI 合成。退出依次停止通知、取消并收拢 CPU 作业、释放候选与会话持有，最后由现有 context owner 收拢仍在途的原生依赖。 [Shader 代](specs/shader-generation-reload/spec.md) · [帧消费](specs/editor-frame-graph/spec.md) · [退休与关闭](../../../../Docs/Architecture/Lifetime.md#retirement)
 
 <a id="reload-diagnostics"></a>
 ### 5. 从实际工作点发布诊断和计量
 
-在 Engine/Shader 的输入检查、编译与反射层保留程序、变体、阶段、原文件位置和有界日志。程序声明的目录拒绝携带实际路径、冲突字段和值及获准条件。接口声明错误附带源路径及已知字段，GLSL 错误使用原始行或实际原生位置。Active 的失败诊断按原生键保留原始原因，需求缩减时保留仍请求的键及其诊断。包构建次数含预检，实际 GLSL 阶段数从 glslang 解析入口计量，编译时间还包含 glslang 链接和 SPIR-V 生成。原生缓存命中按实际查询得到的 Pipeline 键计量，包括显示链的每个就绪阶段。统计快照区分候选状态与 View 最近一次接受提交，面板显隐仅改变自己的构建工作。 [统计能力](specs/render-frame-statistics/spec.md) · [事实归属](../../../../Docs/Architecture.md#diagnostics)
+在 Engine/Shader 的输入检查、编译与反射层保留程序、变体、阶段、原文件位置和有界日志。程序声明的目录拒绝携带实际路径、冲突字段和值及获准条件。接口声明错误附带源路径及已知字段，GLSL 错误使用原始行或实际原生位置。Active 的失败诊断按原生键保留原始原因，需求缩减时保留仍请求的键及其诊断。包构建次数含预检，实际 GLSL 阶段数从 glslang 解析入口计量，编译时间还包含 glslang 链接和 SPIR-V 生成。原生缓存命中按实际查询得到的 Pipeline 键计量，包括显示链的每个就绪阶段。统计快照区分候选状态与 View 最近一次接受提交，面板显隐仅改变自己的构建工作。 [统计能力](specs/render-frame-statistics/spec.md) · [事实归属](../../../../Docs/Architecture/Lifetime.md#diagnostics)
 
 ## Risks / Trade-offs
 

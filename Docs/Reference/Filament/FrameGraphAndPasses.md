@@ -1,6 +1,6 @@
 # Filament · FrameGraph、后端与表面阶段
 
-[Filament 技术目录](../Filament_Rendering_Pipeline_Analysis.md) · [源码索引](SourceIndex.md#fa)
+[Filament 目录](../Filament.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#fa)
 
 <a id="f7"></a>
 ## 7. FrameGraph：把 Draw 列表放入有依赖的 Pass
@@ -473,3 +473,7 @@ material(inout M):
 Cloth 初始化 sheenColor 为当时 baseColor 的平方根，用户之后改 baseColor 不会自动重算。Thickness 在次表面/折射分支的解释不同；不能将 nm 薄膜厚度和场景单位的几何厚度混用。
 
 片元现在已获得 M 与最终几何状态 S。下一节沿 evaluateMaterial(M) 展开，说明它们怎样和 CPU 准备的灯、环境、阴影纹理共同产生线性 HDR。
+
+---
+
+[Filament 目录](../Filament.md) · 上篇 [可见性、GPU 数据与绘制命令](VisibilityAndCommands.md) · 下篇 [材质响应与光照求值](Lighting.md)

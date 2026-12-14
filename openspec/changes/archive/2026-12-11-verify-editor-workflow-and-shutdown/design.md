@@ -15,7 +15,7 @@ D16-T01 至 T06 已归档。当前产品在 `RunEditor` 的终止判断中直接
 
 **Non-Goals**
 
-- 支持矩阵、可复用性能与压力基准、运行包交付由 D17 分阶段验收。 [开发计划](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#dev-d17)
+- 支持矩阵、可复用性能与压力基准、运行包交付由 D17 分阶段验收。 [开发计划](../../../../Docs/History/Initial.md#dev-d17)
 
 ## Decisions
 
@@ -31,7 +31,7 @@ D16-T01 至 T06 已归档。当前产品在 `RunEditor` 的终止判断中直接
 | 切换与消费 | 依次请求 Forward+ 与 Deferred，在受支持的单样本 Physical Lighting 下启用 Bloom Low，以自发光标样观察效果。对一个可见标样进行拾取，从相同受光流程请求 ViewOutput PNG，并在等待时继续一个具备资格的输入轮次。 | 受理配置与实际接受帧分开核对，匹配的路径与效果有新输出及可辨像素。拾取更新对应的 Hierarchy 选择。解码截图符合生产帧身份、像素范围和颜色源，文件发布在读回完成后。其它截图出口复用 T05 分源证据。 |
 | 保存与重开 | Save Scene As 到副本的另一路径，等到保存成功后 Close Scene，再在同一工作区打开已保存文档。选择 Physical Lighting 后取得新接受帧。 | 从 JSON 按稳定 ID 核对本地 TRS、覆盖与灯参数，核对主 View 姿态及已保存的请求。实际路径与效果重新接受，旧选择、历史和手势退役，文件来源原始字节可复核。 |
 
-阶段出口再用一个兼容的源刷新验证 `Refresh source` 到 `Adopt candidate` 的衔接，使用受控的完成时序观察旧版画面和新版接纳。待消费的旧文档拾取与受影响的截图在切换文档前布置，观察过期及请求退休。可用同一次重开核对旧结果的失效。面板可见性、票据与预算归属检查以本次会话定位，隐藏成本优先引用 T06 的签收配对证据，核对当前改动是否触及其测量输入。 [资产刷新](../../../specs/editor-asset-browser/spec.md#requirement-control-model-refresh-and-observe-the-effective-binding) · [截图失效](../../../specs/editor-screenshot-capture/spec.md#requirement-preserve-request-identity-through-cancellation-and-target-changes) · [T06 配对测量](../2026-12-10-complete-editor-diagnostics-and-debug-panels/tasks.md#签收版本配对测量)
+阶段出口再用一个兼容的源刷新验证 `Refresh source` 到 `Adopt candidate` 的衔接，使用受控的完成时序观察旧版画面和新版接纳。待消费的旧文档拾取与受影响的截图在切换文档前布置，观察过期及请求退休。可用同一次重开核对旧结果的失效。面板可见性、票据与预算归属检查以本次会话定位，隐藏成本优先引用 T06 的签收配对证据，核对当前改动是否触及其测量输入。 [资产刷新](../../../specs/editor-asset-browser/spec.md#requirement-control-model-refresh-and-observe-the-effective-binding) · [截图失效](../../../specs/editor-screenshot-capture/spec.md#requirement-preserve-request-identity-through-cancellation-and-target-changes) · [T06 配对测量](../2026-12-10-complete-editor-diagnostics-and-debug-panels/tasks.md#signed-comparison)
 
 <a id="close-intent"></a>
 ### 2. 在 CPU 输入边界确认窗口关闭
@@ -43,14 +43,14 @@ Runtime 先检查终止性的 poll limit 与运行失败，然后解释原生关
 <a id="shutdown-order"></a>
 ### 3. 在停止发布后按所有权收拢
 
-用 CPU 退出决定统一截断下一轮接单、发布、准备及提交。在等待任何 worker 前，由文档和截图 owner 撤销尚未取得文件提交资格的写入。各 owner 通过现有取消和 join 收拢资产、文档、Shader 与截图作业。尚未取得提交资格的临时结果按各自提交边界清理，已进入提交的工作记录真实文件结果。临时回放通过门控让确实已开始的作业跨过关闭决定，并在等待 join 时释放测试门控。 [资产关闭](../../../../Engine/Asset/AssetManager.cpp) · [Shader reload](../../../../Engine/Shader/Reload.cpp) · [截图生命周期](../../../../Runtime/ScreenshotReadbacks.cpp) · [关闭合同](../../../../Docs/Architecture.md#shutdown)
+用 CPU 退出决定统一截断下一轮接单、发布、准备及提交。在等待任何 worker 前，由文档和截图 owner 撤销尚未取得文件提交资格的写入。各 owner 通过现有取消和 join 收拢资产、文档、Shader 与截图作业。尚未取得提交资格的临时结果按各自提交边界清理，已进入提交的工作记录真实文件结果。临时回放通过门控让确实已开始的作业跨过关闭决定，并在等待 join 时释放测试门控。 [资产关闭](../../../../Engine/Asset/AssetManager.cpp) · [Shader reload](../../../../Engine/Shader/Reload.cpp) · [截图生命周期](../../../../Runtime/ScreenshotReadbacks.cpp) · [关闭合同](../../../../Docs/Architecture/Lifetime.md#shutdown)
 
 退出按 FrameSlot、图输出和活动呈现的实际阶段处理。已发 GPU 访问由原生工作包继续持有。Editor、Renderer 和帧局部对象交还逻辑引用与输入回调后，Host 按现有预检收拢物理依赖，未完成的原生包、上传和删除队列仍由正确的 context 保活。可用设备先按有效完成证明收拢，只有丢失可靠完成证明时才使用退出专用 `glFinish` 路径。首次故障发生在退出等待时，成功收拢后仍继续原生删除，原始故障保留到退出结果。后续清理新失败或设备已确认不可用时，完成 CPU 侧释放并将剩余原生对象交给 context 销毁。观测从停止提交延伸至释放 validation、raw device、context/window、GLFW 和 Diagnostics。部分初始化和重复关闭按相同的逆依赖原则核对。 [帧槽合同](specs/frame-slot-lifecycle/spec.md) · [宿主设备交接](../../../../Platform/RhiDeviceHost.cpp) · [后端排空](../../../../RHI/OpenGL/Submission.cpp)
 
 <a id="failure-replay"></a>
 ### 4. 在实际生产边界复验故障
 
-沿 D05 的 native 检查入口选代表性故障，必要的注入只影响开发回放。保留错误首因、实际处理分支、票据、现有资源引用与结果终态。普通帧和安全图使用实际合成窗口。观察原生删除发生在合适的 context 与完成边界，线程退出由 join 和工作状态确认，宿主释放另用同进程重新创建核对。 [架构验证合同](../../../../Docs/Architecture.md#tests) · [原生宿主释放合同](../../../specs/native-window-host/spec.md#requirement-release-native-ownership-completely-and-repeatably)
+沿 D05 的 native 检查入口选代表性故障，必要的注入只影响开发回放。保留错误首因、实际处理分支、票据、现有资源引用与结果终态。普通帧和安全图使用实际合成窗口。观察原生删除发生在合适的 context 与完成边界，线程退出由 join 和工作状态确认，宿主释放另用同进程重新创建核对。 [架构验证合同](../../../../Docs/Architecture/Lifetime.md#tests) · [原生宿主释放合同](../../../specs/native-window-host/spec.md#requirement-release-native-ownership-completely-and-repeatably)
 
 | 边界 | 原生验证判据 |
 | --- | --- |

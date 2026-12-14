@@ -14,7 +14,7 @@
 | A 整改版本 | 同一基准。整改回放重新链接已构建的 Release 对象与库，按需使用定点分配失败和写入门控变体。[整改清单](../../../../build/d16-t05/a-correction-1/handoff.json) · [本轮验证范围](tasks.md#a-corrections) |
 | A 第二轮整改版本 | 同一基准。重新构建 Frame 与 Forward 的实际消费者，回放链接本轮 Release 对象和库。[整改清单](../../../../build/d16-t05/a-correction-2/handoff.json) · [验证范围](tasks.md#a-correction-2) |
 | A 第三轮整改版本 | 同一基准。更新窗口截图的取源反馈，回放链接本轮 Release 产品对象和库。已取源的 CPU 作业使用本地写入门控复验。[整改清单](../../../../build/d16-t05/a-correction-3/handoff.json) · [验证范围](tasks.md#a-correction-3) |
-| A 建议的审查档位 | X。风险在于三个真实生产者、复制所属票据、staging 寿命、取消与文件提交竞争。[审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | X。风险在于三个真实生产者、复制所属票据、staging 寿命、取消与文件提交竞争。[审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | X，GPT-6.2 Astra，`xhigh`，与 A 建议一致。 |
 | 审查覆盖 / 排除项 | 从菜单和主 View 准备沿实际图版本查到正常提交、失败前缀、EventQuery、Map/Unmap、CPU 编码和无覆盖发布。交叉核对窗口呈现、拾取、帧计时和作业关闭的直接消费者。 |
 | 首审检查入口与限制 | B 在同一 Intel OpenGL 4.6 设备上复现 CR-001 至 CR-003，回放链接 A 已核对的 Release 产品对象和库。其余三项以源码判定。正常三出口像素、宽 staging、慢 worker、退出和 Debug/Release 启停引用 [A 本地检查](tasks.md#a-local-evidence)。 |
@@ -22,7 +22,7 @@
 | B 第二次复核 | 复核前核对 A 第二轮清单，35 份工作区输入、3 个可执行文件、32 份链接输入、14 份回放输入、30 份生成接口、756 个 Shader 包、37 份证据与 4 份原始反例记录均匹配。独立复跑九项交接场景及阴影诊断，用本版 Release 对象与库重链上轮探针。[第二轮清单](../../../../build/d16-t05/a-correction-2/handoff.json) · [B 探针构建](../../../../build/d16-t05/b-recheck-2/Build.cmd) |
 | B 第三次复核与签收 | `v2.0` 基准 `6b486e8b77cbf5507fb4a1d374dd91528fe6f370` 加第三轮整改工作区、B 的注释和本轮记录，暂存区为空。交审前后源码差异仅涉及两处注释。签收清单登记最终工作区、匹配产物、探针及证据。[B 签收清单](../../../../build/d16-t05/b-recheck-3/signed-inputs.json) |
 
-## 问题与整改
+## 问题与整改<a id="review-findings"></a>
 
 ### CR-001 [P1] 阴影诊断画面可以保存为 SceneHDR 和干净受光视口
 
@@ -130,7 +130,7 @@
 | Runtime 的 `ScreenshotEncoding.{hpp,cpp}`，Core 的 `ResourceIO.{hpp,cpp}` | worker 独占像素与路径，通过共享提交门发布文件 | 补充提交资格与实际重命名结果的区别 | 说明 HALF 到 B/G/R FLOAT 平面、PNG 存储码与方向及无覆盖重命名 | 已核对错误回传及文件名限制 |
 | Editor、Runtime、ThirdParty 的 `CMakeLists.txt` | Editor 提供值类型，Runtime 私有链接 codec | 已核对可见性及现有构建入口 | 核对共用 miniz 目标，补充 stb 解码与编码实现宏的归属 | 当前目标说明已核对 |
 
-## 本轮验收与留存
+## 本轮验收与留存<a id="review-acceptance"></a>
 
 - **代码正确性**　B 第三次复核确认 CR-008 通过，前七项结论继续有效，8/8 关闭。已完成本轮签收。签收后的行为或构建输入变更须复核相应影响。
 - **注释可读性**　通过。补充图池对照后发生硬拒绝时的结算时机，以及 `RejectQueued` 仅处理指定目标排队项的合同。21 份第一方 C++、头文件和 CMake 输入的非注释内容及行序一致。将两处注释恢复为 A 交审文字后，两个文件的 SHA-256 均与原清单匹配。

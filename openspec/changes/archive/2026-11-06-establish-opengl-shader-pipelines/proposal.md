@@ -2,7 +2,7 @@
 
 ## Why
 
-[D03-T01](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t01) 已交付权威接口和 canonical Shader 包, 但 GL 的 Shader、BindingLayout/Set、InputLayout 和 GraphicsPipeline 创建仍返回 Unsupported. 本 change 完整覆盖下一工作包 [D03-T02](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t02), 将这些 CPU 输入准备为真实可链接的 GL Program 和可追溯的紧凑绑定计划, 为后续公共 RHI Draw 提供唯一准备链.
+[D03-T01](../../../../Docs/History/Initial.md#d03-t01) 已交付权威接口和 canonical Shader 包, 但 GL 的 Shader、BindingLayout/Set、InputLayout 和 GraphicsPipeline 创建仍返回 Unsupported. 本 change 完整覆盖下一工作包 [D03-T02](../../../../Docs/History/Initial.md#d03-t02), 将这些 CPU 输入准备为真实可链接的 GL Program 和可追溯的紧凑绑定计划, 为后续公共 RHI Draw 提供唯一准备链.
 
 ## What Changes
 
@@ -29,5 +29,5 @@
 
 - 实现范围为 `RHI/OpenGL`、必要的 `RHI/Validation` 校验、`Engine/Shader` 的包消费适配, 及这些模块的 CMake. 保留公共 RHI 签名、枚举和 descriptor 语义, 不引入公共 CombinedTextureSampler 或 GL 句柄协议.
 - `PhysaraRHIOpenGL` 私有依赖 `spirv-cross-glsl`, `PhysaraShader` 的公共包消费接口按实际签名传播 `PhysaraRHI`; 通用 `PhysaraRHI` 继续可独立使用, 不依赖 loader、编译工具链、Core 或 Engine.
-- 按 [Architecture 1.3](../../../../Docs/Architecture.md#shader-build)、[7.2](../../../../Docs/Architecture.md#rhi-objects)、[7.3](../../../../Docs/Architecture.md#opengl) 和 [坐标合同](../../../../Docs/Architecture.md#conventions) 实现, 不改长期架构或历史归档. 更新开发计划状态/change 引用, 实施时同步 `RHI/README.md`、`Docs/Build.md`、`ThirdParty/README.md` 的实际能力与来源.
+- 按 [Architecture 1.3](../../../../Docs/Architecture/Runtime.md#shader-build)、[7.2](../../../../Docs/Architecture/RHI.md#rhi-objects)、[7.3](../../../../Docs/Architecture/RHI.md#opengl) 和 [坐标合同](../../../../Docs/Architecture/Runtime.md#conventions) 实现, 不改长期架构或历史归档. 更新开发计划状态/change 引用, 实施时同步 `RHI/README.md`、`Docs/Build.md`、`ThirdParty/README.md` 的实际能力与来源.
 - 验收使用 build 中的有限真实 GL 创建/link/反射检查, 不新增测试框架、默认样例目标、产品入口、Renderer、Editor、呈现或完整 D03 阶段声明. A/B 审查和最终 verify 保持独立, 规划文档完成不代表实现通过.

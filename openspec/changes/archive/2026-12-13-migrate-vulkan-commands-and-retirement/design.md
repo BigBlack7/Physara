@@ -2,7 +2,7 @@
 
 ## Context
 
-[D18-T05 计划](../../../../Docs/Developments/D18-Vulkan.md#d18-t05)的验收对象是 RHI 的一次真实执行链。参见[提案](proposal.md)和[可观察行为](specs/vulkan-command-execution/spec.md)。提案基线为 `v2.0` 的 `3a9e57912f533b92638455b31b25193a6e20e5a5`。以下区分已存在的事实和本次选择。
+[D18-T05 计划](../../../../Docs/History/Initial.md#d18-t05)的验收对象是 RHI 的一次真实执行链。参见[提案](proposal.md)和[可观察行为](specs/vulkan-command-execution/spec.md)。提案基线为 `v2.0` 的 `3a9e57912f533b92638455b31b25193a6e20e5a5`。以下区分已存在的事实和本次选择。
 
 | 已有事实 | 对实现的约束 |
 |---|---|
@@ -28,7 +28,7 @@
 
 ### 1. 用同一个设备和显式分发接入冻结来源
 
-对照 [RHI 来源表](../../../../RHI/README.md#vulkan-profile)中 NVRHI `6b96fb03e07539f08327aea76c56d55f1de9d906` 的 LF 摘要、[记录与 barrier](../../../../Docs/Reference/NVRHI/RecordingAndBarriers.md#n6)、[执行与提交](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n8)及[架构 7.8](../../../../Docs/Architecture.md#vulkan)。在现有 PhysaraRHIVulkan 目标按职责拆分文件。保留适用的 NVIDIA MIT 头，记录自主适配。沿用固定 C 头，不编译参考快照或引入系统 loader 链接。
+对照 [RHI 来源表](../../../../RHI/README.md#vulkan-profile)中 NVRHI `6b96fb03e07539f08327aea76c56d55f1de9d906` 的 LF 摘要、[记录与 barrier](../../../../Docs/Reference/NVRHI/RecordingAndBarriers.md#n6)、[执行与提交](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n8)及[架构 7.8](../../../../Docs/Architecture/RHI.md#vulkan)。在现有 PhysaraRHIVulkan 目标按职责拆分文件。保留适用的 NVIDIA MIT 头，记录自主适配。沿用固定 C 头，不编译参考快照或引入系统 loader 链接。
 
 | 冻结输入 | 在 RHI/Vulkan 中的落点与差异 |
 |---|---|
@@ -64,7 +64,7 @@
 
 ### 4. 状态、访问与图授权各有职责
 
-[架构 7.5](../../../../Docs/Architecture.md#barriers)规定单一同步发射者。复用 [Common tracker](../../../../RHI/Common/StateTracking.hpp)的状态、永久声明、恢复及 UAV 策略。在 Vulkan 命令侧补齐实际操作的阶段、访问类型、精确范围及跨批次前后关系。记录每份物理资源最后未满足的写、尚需排序的读和已可见的消费域。缓冲按半开字节区间处理重叠与相邻合并，纹理按 aspect、mip、层跟踪布局，矩形覆盖与整层布局分开。随资源或批次释放，避免裸地址重用。不能靠资源状态变化或单个 dirty 标志推断所有依赖。
+[架构 7.5](../../../../Docs/Architecture/RHI.md#barriers)规定单一同步发射者。复用 [Common tracker](../../../../RHI/Common/StateTracking.hpp)的状态、永久声明、恢复及 UAV 策略。在 Vulkan 命令侧补齐实际操作的阶段、访问类型、精确范围及跨批次前后关系。记录每份物理资源最后未满足的写、尚需排序的读和已可见的消费域。缓冲按半开字节区间处理重叠与相邻合并，纹理按 aspect、mip、层跟踪布局，矩形覆盖与整层布局分开。随资源或批次释放，避免裸地址重用。不能靠资源状态变化或单个 dirty 标志推断所有依赖。
 
 | 实际用途 | 同步与解释 |
 |---|---|
@@ -100,7 +100,7 @@ Automatic 从当前绑定和实际命令收集访问，Explicit 消费已提交�
 
 ### 7. 区分上传占用、版本和主机借用
 
-普通上传区段按实际需求从有界块中分配，随录制登记。超过常规块的单次请求在预算内单独取得空间。错误在改变已提交区段前报告。切换版本不修改 BindingSet 的单版描述符。对照[版本编码](../../../../ThirdParty/nvrhi/src/common/versioning.h)和[架构 7.4](../../../../Docs/Architecture.md#uploads)，采用带阶段的 owner ID，禁止截断或以槽下标 0 表示失败。
+普通上传区段按实际需求从有界块中分配，随录制登记。超过常规块的单次请求在预算内单独取得空间。错误在改变已提交区段前报告。切换版本不修改 BindingSet 的单版描述符。对照[版本编码](../../../../ThirdParty/nvrhi/src/common/versioning.h)和[架构 7.4](../../../../Docs/Architecture/RHI.md#uploads)，采用带阶段的 owner ID，禁止截断或以槽下标 0 表示失败。
 
 | 当前状态 | 允许的下一步 |
 |---|---|
@@ -117,13 +117,13 @@ Automatic 从当前绑定和实际命令收集访问，Explicit 消费已提交�
 
 ### 8. 查询只观察既有工作
 
-[事件与读回顺序](../../../../Docs/Architecture.md#readbacks)沿用图尾复制、关闭并接受、捕获事件、后续轮询、完成后按实际 pitch 映射。事件保存所属设备和队列最后接受值，零快照为空闲。非零快照再次使用须复位。Poll、显式 Wait、WaitForIdle 和 GC 共用时间线事实。显式等待只等进入调用时的目标，应用等待有界，超时可继续观察。正常帧和关闭不依赖 vkDeviceWaitIdle。
+[事件与读回顺序](../../../../Docs/Architecture/Lifetime.md#readbacks)沿用图尾复制、关闭并接受、捕获事件、后续轮询、完成后按实际 pitch 映射。事件保存所属设备和队列最后接受值，零快照为空闲。非零快照再次使用须复位。Poll、显式 Wait、WaitForIdle 和 GC 共用时间线事实。显式等待只等进入调用时的目标，应用等待有界，超时可继续观察。正常帧和关闭不依赖 vkDeviceWaitIdle。
 
 计时按[队列有效位数](https://docs.vulkan.org/refpages/latest/refpages/source/VkQueueFamilyProperties.html)和设备 timestampPeriod 判断支持。用成对时间戳、区间身份和有界查询池，处理跨有效位回绕和纳秒到秒的换算。不同对象可交错计时。重置必须满足命令作用域限制。上次使用的 available 可能在设备执行新 reset 前仍为真，见 [vkGetQueryPoolResults](https://docs.vulkan.org/refpages/latest/refpages/source/vkGetQueryPoolResults.html)。首版保守地等本次已接受批次完成再非阻塞检查两端 availability，不依赖未启用的 hostQueryReset。只有合法区间的新结果能缓存，未配对或已弃用的标记按实际占用收回。可选图计时准入失败允许跳过统计，设备故障仍走错误路径。
 
 ### 9. 退休、失败和宿主退出
 
-按[架构 11.1](../../../../Docs/Architecture.md#retirement)在录制使用点取得依赖。保留每次实际绑定的管线、帧缓冲、上传与读回存储、集合及其资源、间接和几何缓冲、查询池区间，不能只持有最后一次状态。按变更与对象身份去重。遵守 trackLiveness=false 的调用方保活责任，集合自身仍持有资源和视图。用外部持有者覆盖真实完成，不把提前释放未托管集合当合法样例。
+按[架构 11.1](../../../../Docs/Architecture/Lifetime.md#retirement)在录制使用点取得依赖。保留每次实际绑定的管线、帧缓冲、上传与读回存储、集合及其资源、间接和几何缓冲、查询池区间，不能只持有最后一次状态。按变更与对象身份去重。遵守 trackLiveness=false 的调用方保活责任，集合自身仍持有资源和视图。用外部持有者覆盖真实完成，不把提前释放未托管集合当合法样例。
 
 队列批次持有物理记录及依赖，避免再持有可重新打开的列表或 Validation 包装。设备的在途表仍可能经资源强引用回到设备。用明确的 owner 收拢打断这条环，不能等设备析构才清空。主循环按公共入口推进回收，测试宿主退出前显式停收与排空。在 [窗口宿主关闭路径](../../../../Platform/VulkanDeviceHost.cpp)的 StopResources 与最终引用判断之间加入可重试的 RHI 收拢。停收后保留查询完成与清理所需分发。窗口的 [DrainLostWindow](../../../../Platform/VulkanPresentation.cpp) 继续单独处理窗口引用。异线程最后解除只交付安全释放，需 owner 串行的命令池、队列及共享删除工作由 owner 完成。
 

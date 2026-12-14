@@ -11,7 +11,7 @@
 | 模式 / 关联范围 | D14-T05，三路径屏幕效果、双 View 压力与分项 GPU 时间。 [提案](proposal.md) · [统计规格](specs/render-frame-statistics/spec.md) |
 | Agent-A / Agent-B 会话 | A 为开发交接会话，本次为维护者调度的独立 B 审查会话。 |
 | 待审版本 | `v2.0@5fb06958d93e65fafd3bd32c3d8b669fe5589043` 上的当前工作区，包含未暂存与新增文件。 [完整交接清单](../../../../build/d14-t05/handoff.json) · [已跟踪差异](../../../../build/d14-t05/tracked.diff) |
-| A 建议的审查档位 | X，GPT-6.2 Astra，`xhigh`。图执行器内嵌时间戳涉及失败退出与包寿命，两路可能共用票据，迟到/缺失区间影响分位数和共享成本归属。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | X，GPT-6.2 Astra，`xhigh`。图执行器内嵌时间戳涉及失败退出与包寿命，两路可能共用票据，迟到/缺失区间影响分位数和共享成本归属。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | A 整改回交版本 | 同一基准提交上的本轮工作区。 [相对 B 的源码差异](../../../../build/d14-t05/a-correction-1/from-b.diff) · [产品、夹具及全部回执](../../../../build/d14-t05/a-correction-1/handoff.json) |
 | A 第二轮回交 | 基于 B 第一次复核后的工作区。 [本轮差异](../../../../build/d14-t05/a-correction-2/from-b.diff) · [输入、产品与回执](../../../../build/d14-t05/a-correction-2/handoff.json) |
 | A 第三轮回交 | 基于 B 第二次复核后的工作区。建议 X 档，重点核对呈现错误后整图终态的唯一性及失败前缀的归属。 [本轮差异](../../../../build/d14-t05/a-correction-3/from-b.diff) · [输入、产品与回执](../../../../build/d14-t05/a-correction-3/handoff.json) |
@@ -90,7 +90,7 @@
 ### CR-005 [P2] 全开组合的普通 HDR 缺少能检出三路径共同错误的颜色对照
 
 - **位置**　任务 1.2 和 4.1 的组合画质门槛。三个效果全开时，主检查对照三路径 HDR、各自的中间纹理和发光标记。单项接收板检查只比较全关与单开。 [质量验收设计](design.md#quality) · [组合场景](../../../../build/d14-t05/Stage.inc) · [分量检查](../../../../build/d14-t05/Effects.py)
-- **依据**　设计要求区分 SAO 对间接光、接触对主灯、SSR 对环境反射的贡献，并用已接受前驱的实际照明预测组合。三路径共享最终受光逻辑。 [物理合同](../../../../Docs/Architecture.md#surface-effects) · [共享受光实现](../../../../Shaders/Lighting/OpaqueLighting.glsl)
+- **依据**　设计要求区分 SAO 对间接光、接触对主灯、SSR 对环境反射的贡献，并用已接受前驱的实际照明预测组合。三路径共享最终受光逻辑。 [物理合同](../../../../Docs/Architecture/Shading.md#surface-effects) · [共享受光实现](../../../../Shaders/Lighting/OpaqueLighting.glsl)
 - **缺口与影响**　例如 Forward 接收板像素 `(539,124)` 红通道在全关、仅接触、全开时分别为 0.0128403、0.0052071、0.0051804。单项检查能检出“仅接触”失效，却不会检出仅在三效果共存时三个路径同时漏乘该处接触因子。镜面检查也允许“前驱照明取错但仍是红色”的结果通过。当前实测有颜色响应，这里缺的是组合幅值的独立判据。 [单项见证](../../../../build/d14-t05/component-quality.json) · [三路径差分](../../../../build/d14-t05/quality-signed-candidate-pixels.json)
 - **整改与验证要求**　选少量可分离的接收点，用独立灯光/环境对照约束全开普通 HDR。在可命中的反射点，以原前驱票据的实际辐亮度和置信度核对组合贡献。给出数值、容差和一个只改组合消费才会失败的负对照。可复用当前匹配的原始像素，只对缺少的输入补采。
 - [x] A 已整改并自检

@@ -8,14 +8,14 @@
 
 交付 Renderer/PostProcess 可消费的单样本 HDR → SDR 合同。场景与相机继续只提供本帧物理输入，PostProcess 只拥有显示变换所需资源，View 保存用户请求和实际接受记录，Editor 及 Platform 分别承担线性合成和窗口呈现。前向阶段直接交付的 HDR、深度和投影足以用于数值比较。
 
-可编辑 ColorGrading、HDR 显示设备、历史及镜头效果、通用截图交付由各自工作包定义。本包固定显示参数，只开放 None/FXAA 和现有渲染比例入口。 [阶段边界](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d07-t05) · [显示输出](../../../../Docs/Architecture.md#display-output)
+可编辑 ColorGrading、HDR 显示设备、历史及镜头效果、通用截图交付由各自工作包定义。本包固定显示参数，只开放 None/FXAA 和现有渲染比例入口。 [阶段边界](../../../../Docs/History/Initial.md#d07-t05) · [显示输出](../../../../Docs/Architecture/Output.md#display-output)
 
 ## Decisions
 
 <a id="fixed-profile"></a>
 ### 1. 固定线性输出的 ACES 查表
 
-沿项目固定 Filament 快照使用 `ACESToneMapper` 及 `gamutMapping_sRGB` 对应路径。CPU 查表节点按以下合同求值。linear Rec.709/D65 转至 linear Rec.2020，中性白平衡和创作参数取恒等值，应用 ACES 的单位亮度倍率，转回目标 Rec.709/D65 并做目标色域映射，最后限在 SDR [0,1]。选用线性输出，额外曝光乘数为 1，luminance scaling 和抖动关闭。CPU LUT 包含成对的原色矩阵、色调映射和色域处理，场景 Shader 继续在同一工作原色和预曝光域。 [架构约定](../../../../Docs/Architecture.md#conventions) · [固定 ToneMapper](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ToneMapper.cpp#L377) · [固定 ColorGrading](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/details/ColorGrading.cpp#L1069) · [色域映射](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ColorSpaceUtils.cpp#L263)
+沿项目固定 Filament 快照使用 `ACESToneMapper` 及 `gamutMapping_sRGB` 对应路径。CPU 查表节点按以下合同求值。linear Rec.709/D65 转至 linear Rec.2020，中性白平衡和创作参数取恒等值，应用 ACES 的单位亮度倍率，转回目标 Rec.709/D65 并做目标色域映射，最后限在 SDR [0,1]。选用线性输出，额外曝光乘数为 1，luminance scaling 和抖动关闭。CPU LUT 包含成对的原色矩阵、色调映射和色域处理，场景 Shader 继续在同一工作原色和预曝光域。 [架构约定](../../../../Docs/Architecture/Runtime.md#conventions) · [固定 ToneMapper](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ToneMapper.cpp#L377) · [固定 ColorGrading](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/details/ColorGrading.cpp#L1069) · [色域映射](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/ColorSpaceUtils.cpp#L263)
 
 - HDR shaper 取固定 Filament LogC 的正向曲线 `s(x) = 0.244161 × log10(5.555556 × x + 0.047996) + 0.386036`，在 Physical Lighting 输入时将各通道限制到 `[0, s⁻¹(1)]`，上端约为 58.8566。查表坐标将 `[s(0), 1]` 重映射到 `[0,1]`，令黑对应首节点。CPU 以反函数解码均匀采样节点，GPU 以同一曲线编码。该零点归一化是 Physara 的 LUT 约定，色调算子及固定色域参考使用同一上游版本。上端截断只作用于显示查表，HDR 源保留附件可表示的超白。 [LogC 曲线](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/materials/colorGrading/colorGrading.fs#L1)
 - 采用 64³ 个线性节点，RGBA16F 单 mip 512×512 atlas，蓝轴 64 个切片按 8×8 排列，每片两个轴分别是 R/G。该布局复用正式二维 Shader 反射、纹理上传和双线性采样。每次在相邻两个 B 切片内按 R/G 的有效 texel center 双线性取样，再按 B 插值。明确形状和范围便于独立核对切片拼接、暗部与饱和通道，保留现有二维包合同。 [Shader 生成约定](../../../../Engine/Shader/Interface/README.md) · [固定显示要求](specs/display-post-processing/spec.md)
@@ -34,7 +34,7 @@ Editor 从封存的逻辑内容宽高和实际 framebuffer/client 比率得到�
 Forward 声明场景、深度与天空版本，PostProcess 消费最后的 HDR 颜色，图显式声明工作色及 LUT 采样、各显示阶段的读写和最终 ViewOutput。正常路径顺序为固定显示变换或诊断限幅 → 可选 FXAA → 可选双线性缩放 → 显示色写入。None 跳过 FXAA，渲染和显示的有效矩形同位置同尺寸时为逐像素映射。尾部阶段直接写最终 SRGBA8，只有存在后继计算时使用 RGBA16F 中间色。图像外给既有场景底色 `linear RGB = 0.018`、alpha 1，矩形内的输出 alpha 为 1。 [现有底色及工作附件](../../../../Engine/Renderer/Paths/Forward.cpp) · [显示后处理增量](specs/display-post-processing/spec.md)
 
 - FXAA 采用固定快照的 opaque FXAA 3.11 分支与对应锐度和亮度阈值，按现有 preset 取 8、0.08、0.04。Physara 以线性 Rec.709 的亮度开平方近似感知亮度，必要时通过中间纹理 alpha 交付该标量。边缘方向和阈值消费该标量，所有 RGB 过滤在线性显示域。使用实际渲染栅格的 texel 步长，采样坐标夹在有效矩形的首末 texel center。固定色块保持原色，矩形外的底色由终段写入。 [固定 FXAA 参数](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/materials/antiAliasing/fxaa/fxaa.mat#L39) · [FXAA 输入约定](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/materials/antiAliasing/fxaa/fxaa.fs#L131)
-- 空间缩放按目标有效矩形内的像素中心映射归一化 UV，再映射来源有效矩形内双线性取样。后处理终点是 ViewOutput。存储写入由 SRGBA8 编码，UI 采样返回 display-linear，再按自身顶点和图标色彩解码、直通 alpha 合成。窗口依据实际后缓冲编码呈现并维持逻辑行序。 [颜色合同](../../../../Docs/Architecture.md#conventions) · [UI 合成](../../../specs/editor-ui-rendering/spec.md) · [窗口呈现](../../../specs/opengl-window-presentation/spec.md)
+- 空间缩放按目标有效矩形内的像素中心映射归一化 UV，再映射来源有效矩形内双线性取样。后处理终点是 ViewOutput。存储写入由 SRGBA8 编码，UI 采样返回 display-linear，再按自身顶点和图标色彩解码、直通 alpha 合成。窗口依据实际后缓冲编码呈现并维持逻辑行序。 [颜色合同](../../../../Docs/Architecture/Runtime.md#conventions) · [UI 合成](../../../specs/editor-ui-rendering/spec.md) · [窗口呈现](../../../specs/opengl-window-presentation/spec.md)
 - 供比较的 HDR 保持图上显示前的 `workingColor`、配对 D32 和实际渲染快照。需要读回时从其授权图输出取 RGBA16F，并随样本记录 preExposure、工作原色和渲染矩形。比较出口按需消费，不为普通帧保留额外读回缓冲或跨帧 HDR 副本。 [现有 HDR 验证](../2026-11-18-add-forward-environment-lighting/tasks.md#final-verification)
 
 <a id="accepted-settings"></a>

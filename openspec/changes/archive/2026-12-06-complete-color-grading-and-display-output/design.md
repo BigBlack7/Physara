@@ -7,7 +7,7 @@ D07-T05 用一份设备级中性 atlas 交付 ACES SDR、可选 FXAA 和两套�
 ## Goals / Non-Goals
 
 - View 持有调色请求和已接受配置，Renderer/PostProcess 持有 LUT 变换和设备资源，RenderGraph 用实际读写表达关系，Runtime 从对应正常提交发布结果。Editor 借用这些状态显示和保存请求。
-- 内部阶段版本为真实颜色消费者和读回提供确定的角色。D15-T07 负责更广的多帧、镜头、颜色与压力门槛，D16-T05 负责截图产品入口。SDR sRGB 是本次物理输出目标，其他目标的能力由各自完整的颜色和呈现合同定义。 [D15-T07](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t07) · [D16-T05](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t05)
+- 内部阶段版本为真实颜色消费者和读回提供确定的角色。D15-T07 负责更广的多帧、镜头、颜色与压力门槛，D16-T05 负责截图产品入口。SDR sRGB 是本次物理输出目标，其他目标的能力由各自完整的颜色和呈现合同定义。 [D15-T07](../../../../Docs/History/Initial.md#d15-t07) · [D16-T05](../../../../Docs/History/Initial.md#d16-t05)
 
 ## Decisions
 
@@ -36,7 +36,7 @@ CPU 按需烘焙并冻结输入矩阵，沿用原 atlas、图资源和上传笔�
 <a id="lut-residency"></a>
 ### 3. 设备级复用只按表的内容身份合并
 
-让 `DisplayDevice` 按固定 profile 和完整规范化参数选择不可变 LUT 代。以一份惰性中性表和与当前可绘两路 View 对应的最多两份近期非中性表保留复用，近期表按实际使用更新。准备中的帧各自持有其表和待上传字节，逐次编辑淘汰的只是缓存引用。已记录的纹理引用由图及真实提交寿命保活。窗口、布局、AA、路径、相机曝光和场景变更可复用匹配的表。直接照明、材质预览、实际阴影诊断、测试图及无显示需求的工作沿自身合同选择，只有实际需要物理显示的候选请求表。每 View 单独复制中性表会重复用量，维护一张可变设备 atlas 则会令两路不同值和在途读者争用同一内容。 [跨帧资源合同](../../../../Docs/Architecture.md#graph-resources)
+让 `DisplayDevice` 按固定 profile 和完整规范化参数选择不可变 LUT 代。以一份惰性中性表和与当前可绘两路 View 对应的最多两份近期非中性表保留复用，近期表按实际使用更新。准备中的帧各自持有其表和待上传字节，逐次编辑淘汰的只是缓存引用。已记录的纹理引用由图及真实提交寿命保活。窗口、布局、AA、路径、相机曝光和场景变更可复用匹配的表。直接照明、材质预览、实际阴影诊断、测试图及无显示需求的工作沿自身合同选择，只有实际需要物理显示的候选请求表。每 View 单独复制中性表会重复用量，维护一张可变设备 atlas 则会令两路不同值和在途读者争用同一内容。 [跨帧资源合同](../../../../Docs/Architecture/Frame.md#graph-resources)
 
 所有当前候选引用的表按其实际资源身份去重。将该规则同时用于准备阶段的上传预留、拒绝一路后的重算、图存储估算和 `ForwardFrame` 声明。每张图为每份存活的待写表计一笔上传，显示矩形常量按路计算。待写表从未定义内容导入，调色取实际写版本。已初始化表按其资源边界状态直接导入。两种情况都为每 View 传递对应 `TextureId`。动态与中性表都纳入现行上传项数、字节和原生区段容量，执行前以编译后存活上传表为准。 [显示资源入口](../../../../Engine/Renderer/PostProcess/Display.cpp) · [构图预算入口](../../../../Runtime/Frame.cpp)
 
@@ -45,7 +45,7 @@ CPU 按需烘焙并冻结输入矩阵，沿用原 atlas、图资源和上传笔�
 <a id="display-chain"></a>
 ### 4. 阶段版本随实际图尾段交付
 
-沿 `Forward.cpp` 现有公共入口衔接各渲染策略。构图将 `ReflectionHdr` 留在透明前，将 `TaaHdr` 与本次采样 D32 留在镜头前，最后将 DoF 或 Bloom 等真正采用的 HDR 版本交给 `DisplayFrame`。由现有 `DisplayFrame::SelectStages` 挑选阶段及目标格式。以小型图内结果返回调色后的版本、有效 FXAA 版本以及最终 ViewOutput。后继和明确的图消费者读取相应版本，已有 `displayHdr` 继续描述实际 HDR 来源。尾段没有下一阶段时可直接写终端，图内版本不跨图保存，长寿命只沿实际 retained output 或经明确声明且有需求的历史导出。 [公共路径合同](../../../../Docs/Architecture.md#paths) · [现有输出类型](../../../../Engine/Renderer/Paths/Forward.hpp)
+沿 `Forward.cpp` 现有公共入口衔接各渲染策略。构图将 `ReflectionHdr` 留在透明前，将 `TaaHdr` 与本次采样 D32 留在镜头前，最后将 DoF 或 Bloom 等真正采用的 HDR 版本交给 `DisplayFrame`。由现有 `DisplayFrame::SelectStages` 挑选阶段及目标格式。以小型图内结果返回调色后的版本、有效 FXAA 版本以及最终 ViewOutput。后继和明确的图消费者读取相应版本，已有 `displayHdr` 继续描述实际 HDR 来源。尾段没有下一阶段时可直接写终端，图内版本不跨图保存，长寿命只沿实际 retained output 或经明确声明且有需求的历史导出。 [公共路径合同](../../../../Docs/Architecture/Frame.md#paths) · [现有输出类型](../../../../Engine/Renderer/Paths/Forward.hpp)
 
 | 角色 | 栅格和颜色 |
 | --- | --- |
@@ -54,14 +54,14 @@ CPU 按需烘焙并冻结输入矩阵，沿用原 atlas、图资源和上传笔�
 | ViewOutput | 显示画布与有效矩形，`SRGBA8_UNORM` 存储、自动解码采样、不透明 alpha。等布局按阶段实际尾节点直写 |
 | 编辑器及窗口 | 编辑叠加和 UI 依据自身颜色/覆盖率作线性合成，沿用真实呈现边界的 sRGB 编码和方向 |
 
-FXAA 用已调色图的线性 RGB 与感知亮度，采样约束在渲染矩形。后续双线性缩放按显示有效矩形的像素中心映射渲染矩形，保留当前留边合同，矩形相同且画布一致时沿原像素。显式比较可在同一图读取各角色并核对最终接受票据。HDR、ViewOutput 和含 UI 的呈现出口由各自生产者标识，为后续截图工作包提供输入。 [显示与编码规范](../../../../Docs/Architecture.md#display-output) · [读回工作包](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t05)
+FXAA 用已调色图的线性 RGB 与感知亮度，采样约束在渲染矩形。后续双线性缩放按显示有效矩形的像素中心映射渲染矩形，保留当前留边合同，矩形相同且画布一致时沿原像素。显式比较可在同一图读取各角色并核对最终接受票据。HDR、ViewOutput 和含 UI 的呈现出口由各自生产者标识，为后续截图工作包提供输入。 [显示与编码规范](../../../../Docs/Architecture/Output.md#display-output) · [读回工作包](../../../../Docs/History/Initial.md#d16-t05)
 
 <a id="display-acceptance"></a>
 ### 5. 用实际接受的图确认路径、AA 与调色
 
-冻结合格的路径、场景与相机输入、两套布局、AA 决策、调色值、实际 LUT 代、Shader 代及颜色版本。用当前正常协商的结果组装 `RenderedScene` 的显示信息，经 `Runtime/Frame.cpp` 的正常接受路径与选定图的活跃生产链配对。保留主 View 的有效 UI 采样条件与离屏 View 自己的正常导出条件。采用 LUT 时由实际调色 Pass 和终端色的传递关系确认对应表，FXAA 或 TAA 以确实执行的阶段和输出证明，诊断及测试图报告自己的真实配置。沿用现有 `documentRevision` 阻止同尺寸陈旧候选确认。只有仍可完整交付的原有效策略能够用当前输入接受新帧，候选路径仍分别报告 Pending 或 Failed。 [Runtime 交付](../../../../Runtime/Frame.cpp) · [管线与兼容合同](../../../../Docs/Architecture.md#plan-readiness)
+冻结合格的路径、场景与相机输入、两套布局、AA 决策、调色值、实际 LUT 代、Shader 代及颜色版本。用当前正常协商的结果组装 `RenderedScene` 的显示信息，经 `Runtime/Frame.cpp` 的正常接受路径与选定图的活跃生产链配对。保留主 View 的有效 UI 采样条件与离屏 View 自己的正常导出条件。采用 LUT 时由实际调色 Pass 和终端色的传递关系确认对应表，FXAA 或 TAA 以确实执行的阶段和输出证明，诊断及测试图报告自己的真实配置。沿用现有 `documentRevision` 阻止同尺寸陈旧候选确认。只有仍可完整交付的原有效策略能够用当前输入接受新帧，候选路径仍分别报告 Pending 或 Failed。 [Runtime 交付](../../../../Runtime/Frame.cpp) · [管线与兼容合同](../../../../Docs/Architecture/Frame.md#plan-readiness)
 
-View Settings 布局只预留文字区域。每次 UI 准备用主视口图像命令选中的颜色生成该区的文字。正常候选以颜色代标示待确认并显示该候选的实际调色、路径、AA、profile 和两套尺寸，接受票据由完整提交后的 View 回执提供。安全 UI 重建重新排版该区文字，保留所采样颜色的旧接受票据及当前失败或等待原因。占位或无主视口采样时标为未确认。直接照明和各诊断预览沿各自的 LinearClamp 或测试图合同。TAA 只在合格的普通候选解析并确认它的样本和配对历史，保持其 1:1 HDR 布局。纯调色或显示 shader 换代只作用于显示尾段，TAA 与 SSR 继续依各自的上游身份判定历史。改变实际路径或上游生产输入时按既有角色规则重新判定。 [历史合同](../../../../Docs/Architecture.md#temporal-contract) · [视口增量规格](specs/editor-viewport-output/spec.md)
+View Settings 布局只预留文字区域。每次 UI 准备用主视口图像命令选中的颜色生成该区的文字。正常候选以颜色代标示待确认并显示该候选的实际调色、路径、AA、profile 和两套尺寸，接受票据由完整提交后的 View 回执提供。安全 UI 重建重新排版该区文字，保留所采样颜色的旧接受票据及当前失败或等待原因。占位或无主视口采样时标为未确认。直接照明和各诊断预览沿各自的 LinearClamp 或测试图合同。TAA 只在合格的普通候选解析并确认它的样本和配对历史，保持其 1:1 HDR 布局。纯调色或显示 shader 换代只作用于显示尾段，TAA 与 SSR 继续依各自的上游身份判定历史。改变实际路径或上游生产输入时按既有角色规则重新判定。 [历史合同](../../../../Docs/Architecture/Output.md#temporal-contract) · [视口增量规格](specs/editor-viewport-output/spec.md)
 
 ## Risks / Trade-offs
 

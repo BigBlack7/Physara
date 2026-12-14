@@ -9,8 +9,8 @@
 ## Goals / Non-Goals
 
 - 在现有 Windows x64/OpenGL 单 Graphics 队列上完成从存活计划、预算准入、首次物化到真实退休的闭环。由兼容存储复用、像素或字节结果及票据证据共同验收。
-- 交付显式跨帧入口、导出保留和状态回传。以产品视口与 UI 作为直接消费者，以成对颜色/深度和 D08-T05 staging 检查后续历史与读回需要的资源合同。实际 SSR、TAA 历史生产点及业务拾取与截图由后续工作包接入。 [SSR 历史](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-t04) · [HDR 历史](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t01) · [拾取](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t04)
-- 首发按完整原生对象复用。异步多队列与 heap aliasing 属于独立立项范围，Shader 热重载和 D08 阶段整体性能测量沿各自工作包推进。 [开发计划边界](../../../../Docs/Developments/Developments.md#current-stage) · [D08-T07](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t07) · [D08-T08](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t08)
+- 交付显式跨帧入口、导出保留和状态回传。以产品视口与 UI 作为直接消费者，以成对颜色/深度和 D08-T05 staging 检查后续历史与读回需要的资源合同。实际 SSR、TAA 历史生产点及业务拾取与截图由后续工作包接入。 [SSR 历史](../../../../Docs/History/Initial.md#d14-t04) · [HDR 历史](../../../../Docs/History/Initial.md#d15-t01) · [拾取](../../../../Docs/History/Initial.md#d16-t04)
+- 首发按完整原生对象复用。异步多队列与 heap aliasing 属于独立立项范围，Shader 热重载和 D08 阶段整体性能测量沿各自工作包推进。 [开发计划边界](../../../../Docs/History/Initial.md#current-stage) · [D08-T07](../../../../Docs/History/Initial.md#d08-t07) · [D08-T08](../../../../Docs/History/Initial.md#d08-t08)
 
 ## Decisions
 
@@ -60,8 +60,8 @@
 
 - View 继续以自己的身份、角色、当前请求与输出代确认主视口或离屏输出。最后接受色在新候选成功前持有，resize、相同描述的下一帧和格式变化也走同一规则。UI registry 保持稳定 token，与本图中由 Pass 解析的确切版本衔接。旧图经安全 UI 被实际采样时，旧持有延续至这次读取真正完成。图内帧缓存的引用随其安全复用释放。
 - 诊断图、字体 atlas 和占位的初次持久交接保留实际池持有。UI 注册表确认托管创建时，按请求版本、范围、用途和更新权选择出口。已存在的 UI atlas 局部更新仍由 UI owner 按规范导入、Load 和提交确认维护，其可更新内容与 View 的保留版本分开。失败的部分更新不确认新的 UI 请求。Window PresentColor 继续按宿主的独立尺寸和票据交接。
-- `ShaderRead` 交付 UI 采样和已支持的历史读取。颜色与深度需要配对时，调用方对同一 View、尺寸/格式代和接受票据一起确认。只在有该消费的图声明对应范围出口，不在每个产品帧额外生产历史。图内读回继续用 `MarkReadback` 和 `CopySource`，图外通过 `Readback` 出口在合法录制追加复制并登记源实际读。读回保留源到相应最后使用安全完成，CPU 结果沿 D08-T05 的接受、Event、非阻塞 Poll 和 Map。 [历史发布](../../../../Docs/Architecture.md#history-commit) · [传输与 staging](../../../specs/opengl-immediate-transfer/spec.md)
-- 录制从已知物理状态接续，无内容的池槽仍是本图未定义版本。确认从未使用的预留可立即归还。普通失败前缀若获可靠票据，仍由原包和池保护，完成后只把末态明确的对象归为空闲。受控退出路径保留未获可靠票据的已发工作，状态不明的对象按原设备协议释放。失效 context 下仅进行允许的 CPU 收拢。 [退休协议](../../../../Docs/Architecture.md#retirement) · [退出协议](../../../../Docs/Architecture.md#shutdown)
+- `ShaderRead` 交付 UI 采样和已支持的历史读取。颜色与深度需要配对时，调用方对同一 View、尺寸/格式代和接受票据一起确认。只在有该消费的图声明对应范围出口，不在每个产品帧额外生产历史。图内读回继续用 `MarkReadback` 和 `CopySource`，图外通过 `Readback` 出口在合法录制追加复制并登记源实际读。读回保留源到相应最后使用安全完成，CPU 结果沿 D08-T05 的接受、Event、非阻塞 Poll 和 Map。 [历史发布](../../../../Docs/Architecture/Lifetime.md#history-commit) · [传输与 staging](../../../specs/opengl-immediate-transfer/spec.md)
+- 录制从已知物理状态接续，无内容的池槽仍是本图未定义版本。确认从未使用的预留可立即归还。普通失败前缀若获可靠票据，仍由原包和池保护，完成后只把末态明确的对象归为空闲。受控退出路径保留未获可靠票据的已发工作，状态不明的对象按原设备协议释放。失效 context 下仅进行允许的 CPU 收拢。 [退休协议](../../../../Docs/Architecture/Lifetime.md#retirement) · [退出协议](../../../../Docs/Architecture/Lifetime.md#shutdown)
 
 <a id="graph-diagnostics"></a>
 ### 5. 从事实 owner 采集图摘要与池快照

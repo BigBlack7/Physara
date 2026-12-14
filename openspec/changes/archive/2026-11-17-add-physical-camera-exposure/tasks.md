@@ -103,4 +103,4 @@
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-`openspec archive add-physical-camera-exposure --skip-specs --yes --json` 已将 change 及 `.openspec.yaml` 移至 `2026-11-17-add-physical-camera-exposure`，四份主规范已在归档前同步。归档相对链接和开发计划登记已核对。D07-T02 验收完成后，阶段入口转到 D07-T03。签收和验证证据留存后，当前问题单按模板恢复。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [当前问题单](../../../../Docs/CodeReview.md)
+`openspec archive add-physical-camera-exposure --skip-specs --yes --json` 已将 change 及 `.openspec.yaml` 移至 `2026-11-17-add-physical-camera-exposure`，四份主规范已在归档前同步。归档相对链接和开发计划登记已核对。D07-T02 验收完成后，阶段入口转到 D07-T03。签收和验证证据留存后，当前问题单按模板恢复。 [开发计划](../../../../Docs/History/Initial.md#current-stage) · [当前问题单](../../../../Docs/CodeReview.md)

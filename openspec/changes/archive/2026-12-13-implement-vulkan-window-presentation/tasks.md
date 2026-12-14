@@ -2,7 +2,7 @@
 
 ## 1. A · 窗口所有权与创建边界
 
-- [x] 1.1 依据 [D18-T02](../../../../Docs/Developments/D18-Vulkan.md#d18-t02)、[宿主合同](../../../specs/native-window-host/spec.md)和[设计 1](design.md)拆出共用窗口阶段，接入 Platform 私有 VulkanDeviceHost 入口。编译正式 Platform 与原生消费者，确认公共头和 Engine 未引入 Vulkan 类型、GLFW 或新的窗口虚函数，现有 GL 工厂仍要求验证设备就绪。
+- [x] 1.1 依据 [D18-T02](../../../../Docs/History/Initial.md#d18-t02)、[宿主合同](../../../specs/native-window-host/spec.md)和[设计 1](design.md)拆出共用窗口阶段，接入 Platform 私有 VulkanDeviceHost 入口。编译正式 Platform 与原生消费者，确认公共头和 Engine 未引入 Vulkan 类型、GLFW 或新的窗口虚函数，现有 GL 工厂仍要求验证设备就绪。
 - [x] 1.2 让两条路径沿用同一进程占用、窗口身份、线程和重入保护。在原生调用处观察第二宿主、跨线程、回调重入和停止后的请求均先被拒绝，合法宿主及回调不受影响。验证释放后新身份可占用，旧宿主重复关闭无副作用。
 - [x] 1.3 接通 GLFW_NO_API 的可见与隐藏窗口和[输入发布](../../../specs/window-input/spec.md)。以实际轮询、有限等待、最小化恢复和关闭意图核对逻辑尺寸、像素、缩放及事件顺序，确认没有 GL 激活、WGL 设置或隐式窗口销毁。创建中断保留带阶段和原生来源的首错并恢复原回调。
 
@@ -26,7 +26,7 @@
 - [x] 4.1 按[设计 5](design.md)区分成功、SUBOPTIMAL、呈现 OUT_OF_DATE、SURFACE_LOST 及明确未入队的内存错误。检查提交值始终保留，已入队路径仍追踪呈现 fence，未入队路径不等未绑定 fence，按真实归属处置未消费信号与图像。
 - [x] 4.2 在正常回收、重建及关闭共用按代退休判断。控制呈现完成观察晚于渲染完成，证明这段时间内没有提前重用信号量、销毁链或无限增加旧代。允许事件处理，证据齐全后才释放，正常帧及重建不依赖全设备等待。
 - [x] 4.3 合并连续窗口变化和失配，在帧边界结束旧取得并按最新可用范围重建。实测非零变化、暂停、恢复及重建后再次呈现，覆盖重复同尺寸失配，拒绝旧凭据。确认独立 View 调整不触发建链，新建失败不恢复已销毁链。
-- [x] 4.4 按[关闭合同](../../../../Docs/Architecture.md#shutdown)分别验证有活动取得、有待退休呈现时的关闭。首轮 Pending 保留原生环境并停止新工作，后续收拢成功只释放一次。核对设备子对象、交换链、设备、surface、实例、窗口和 GLFW 的实际清理顺序。
+- [x] 4.4 按[关闭合同](../../../../Docs/Architecture/Lifetime.md#shutdown)分别验证有活动取得、有待退休呈现时的关闭。首轮 Pending 保留原生环境并停止新工作，后续收拢成功只释放一次。核对设备子对象、交换链、设备、surface、实例、窗口和 GLFW 的实际清理顺序。
 - [x] 4.5 用受控结果区分提交失败、完成观察异常和确认的 DEVICE_LOST。核对首因、停止锁存、最后有效值和销毁序列。设备仍可用时不得跳过既有工作，失效时不得等待失败编号、继续发帧或自动恢复。
 
 ## 5. A · 集成验收与交接
@@ -34,7 +34,7 @@
 - [x] 5.1 在 Windows x64 Debug、Release 各用至少一台合格真实设备贯通“取得 → 呈现 → 取消 → 再取得 → 窗口重建 → 再呈现 → 退出”。按配置核对 [7 条需求](specs/vulkan-window-presentation/spec.md)的正反例。可用时启用 Khronos 验证层，核对同步及对象寿命诊断，层不可用时记录缺口。没有真实正例则保留待验收。
 - [x] 5.2 按[开发构建与运行入口](../../../../Docs/Build.md#developer-build)核对两配置正式消费边界与 GL 回归。运行现有 `Physara.exe --hidden --poll-limit=3`，核对 GL 就绪、事件、可绘制时的交换证据及正常退出。若三轮未证明实际交换，补一笔现有成功交换检查。记录无 Vulkan 产品开关与无新增静态 loader 依赖。
 - [x] 5.3 将命令、基准提交、暂存与未暂存差异、相关未跟踪输入、配置及二进制身份、设备/驱动、实际序列、拒因和限制留在本文件。开发消费者、受控分发和原始回执仅放 `build/d18-t02/`，不得在正式代码留注入开关。受控调用不向驱动转发非法操作，不把模拟结果当成原生通过。已有证据能区分相同风险时复用并注明匹配依据，不扩展至画质、性能或安装矩阵。
-- [x] 5.4 核对[开发入口](../../../../Docs/Developments/Developments.md#current-stage)及 D18 分卷的状态和链接。在[当前问题单](review-signed.md)登记唯一交审版本、必要证据、直接消费者和未覆盖项。按[调度表](../../../../Docs/Developments/AgentModels.md#review-tier)给出 X/Y/Z 建议、当时映射与具体风险，交维护者调度 B。
+- [x] 5.4 核对[开发入口](../../../../Docs/History/Initial.md#current-stage)及 D18 分卷的状态和链接。在[当前问题单](review-signed.md)登记唯一交审版本、必要证据、直接消费者和未覆盖项。按[调度表](../../../../Docs/Iteration/AgentModels.md#review-tier)给出 X/Y/Z 建议、当时映射与具体风险，交维护者调度 B。
 
 <a id="review-loop"></a>
 ## 6. 独立审查、整改与复核
@@ -98,7 +98,7 @@ foreach ($cfg in 'Debug','Release') {
 
 ### 5.4 首审交接
 
-2026-12-12，A1 已交[实时问题单](review-signed.md)。建议 B 采用 [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，当时映射 GPT-6.3 Astra，`max`。重点核对跨 API 窗口独占、实际扩展及特性启用、取消和呈现失败后仍持有的同步责任、重建与关闭时的两类完成依据。实际配置及独立审查由维护者与 B 登记。尚未签收，未执行最终验证、主规格同步或归档。
+2026-12-12，A1 已交[实时问题单](review-signed.md)。建议 B 采用 [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，当时映射 GPT-6.3 Astra，`max`。重点核对跨 API 窗口独占、实际扩展及特性启用、取消和呈现失败后仍持有的同步责任、重建与关闭时的两类完成依据。实际配置及独立审查由维护者与 B 登记。尚未签收，未执行最终验证、主规格同步或归档。
 
 A1 最终交审前检查通过 `git diff --check`、新增文件空白与冲突标记检查、9 份文档的 339 个本地链接及锚点检查、当前 change 严格校验及全量严格校验（54/54）。第 1–5 节 21 项已完成，第 6–7 节按独立审查流程保留。
 
@@ -163,7 +163,7 @@ B 已签收并完成 6.3。第 7 节由 A 按签收输入完成，当前保留�
 2026-12-13，A 核对 `v2.0@9f564748ee0238544a5f20f75a438fe418bd9039`、空暂存区、`git diff HEAD` 和 `git status --short -uall`。以 B2 签收的已跟踪和新增文件为准。最终原生重放前后各运行 `python build/d18-t02/b2/Verify.py`，均与 B2 的 21 项工作区输入和 19 项材料匹配。回溯 A1、B1、A2 的 90、18、55 项材料与两配置 Shader 集合。B2 与 A2 仅 5 份 Platform 文件注释不同，核对宏、续行、正文和构建命令后确认未改变行为。此后的改动限于收尾记录、主规格、归档链接和开发计划。
 
 - [问题单原件](../../../../build/d18-t02/final-verify/signed/review-signed-original.md) SHA-256 `eff4d02f6858fde826d851c8a25b900036c8fe0c3a6a18e8b61e4e5c8d8c848a`。[签收时任务原件](../../../../build/d18-t02/final-verify/signed/tasks-signed-original.md) SHA-256 `a5575b0861982aa526e7f5839d1374e18fd5e4e198ee84f4bd5d2f3b8cb85170`。[签收阅读副本](review-signed.md)只调整相对链接，保留 B1、A2、B2 的正文、勾选和各轮结论。
-- A 建议 X 档（GPT-6.3 Astra，`max`）。维护者调度独立 B 会话完成两轮工作。B1 提出 2 项 P1、3 项 P2 并补注，A2 逐项修正，B2 已关闭 CR-001 至 CR-005，分别签收代码正确性和注释可读性。按[调度表](../../../../Docs/Developments/AgentModels.md#review-tier)保留未确认字段，两轮实际档位、模型与推理级别均待维护者确认。
+- A 建议 X 档（GPT-6.3 Astra，`max`）。维护者调度独立 B 会话完成两轮工作。B1 提出 2 项 P1、3 项 P2 并补注，A2 逐项修正，B2 已关闭 CR-001 至 CR-005，分别签收代码正确性和注释可读性。按[调度表](../../../../Docs/Iteration/AgentModels.md#review-tier)保留未确认字段，两轮实际档位、模型与推理级别均待维护者确认。
 
 ### 7.2 OpenSpec verify 与原生结果
 
@@ -203,4 +203,4 @@ B 已签收并完成 6.3。第 7 节由 A 按签收输入完成，当前保留�
 
 [移动对账](../../../../build/d18-t02/final-verify/archive-move.json)确认元数据、提案、设计、增量、任务及[签收阅读副本](review-signed.md#b2-evidence)六份文件移动前后逐字节一致。随后调整相对链接，历史审查引用指向本次签收副本。归档后[活动列表](../../../../build/d18-t02/final-verify/active.json)为空，[全量严格校验](../../../../build/d18-t02/final-verify/post-archive-validate.json) 54/54 通过。
 
-归档工件、签收原文及 244 个本地链接核对通过后，实时问题单已按[空模板](../../../../Docs/CodeReview.md.tpl)逐字节恢复。[初始开发总表](../../../../Docs/Developments/Developments.md#current-stage)与 [D18 分卷](../../../../Docs/Developments/D18-Vulkan.md#d18-t02)已登记验收。[D18-T03 · 迁移 Vulkan 资源与视图](../../../../Docs/Developments/D18-Vulkan.md#d18-t03) 待维护者调度。
+归档工件、签收原文及 244 个本地链接核对通过后，实时问题单已按[空模板](../../../../Docs/CodeReview.md.tpl)逐字节恢复。[初始开发总表](../../../../Docs/History/Initial.md#current-stage)与 [D18 分卷](../../../../Docs/History/Initial.md#d18-t02)已登记验收。[D18-T03 · 迁移 Vulkan 资源与视图](../../../../Docs/History/Initial.md#d18-t03) 待维护者调度。

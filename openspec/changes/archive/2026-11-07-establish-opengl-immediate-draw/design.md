@@ -15,7 +15,7 @@
 | clear/copy/graphics/Draw 尚为 Unsupported | [CommandListUnsupported.cpp](../../../../RHI/OpenGL/CommandListUnsupported.cpp) | 只移出本次交付入口, 其它拒绝继续可见 |
 | lease/提交/退出目前按 Buffer/Texture 上传 owner 记账 | [Upload.cpp](../../../../RHI/OpenGL/Upload.cpp)、[Submission.cpp](../../../../RHI/OpenGL/Submission.cpp) | 新绘制根和复合依赖必须接入, 不能直接增加强引用导致关闭永远报 ResourceInUse |
 
-合同依据为 [Architecture 7.2](../../../../Docs/Architecture.md#rhi-objects)、[7.3](../../../../Docs/Architecture.md#opengl)、[7.5](../../../../Docs/Architecture.md#barriers)、[7.6](../../../../Docs/Architecture.md#command-execution)、[坐标/颜色](../../../../Docs/Architecture.md#conventions) 与 [11.1](../../../../Docs/Architecture.md#retirement). 固定上游行为按 [NVRHI 执行分析](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n8) 及本地 `ThirdParty/nvrhi` 对照, 不将该参考目录编入工程.
+合同依据为 [Architecture 7.2](../../../../Docs/Architecture/RHI.md#rhi-objects)、[7.3](../../../../Docs/Architecture/RHI.md#opengl)、[7.5](../../../../Docs/Architecture/RHI.md#barriers)、[7.6](../../../../Docs/Architecture/RHI.md#command-execution)、[坐标/颜色](../../../../Docs/Architecture/Runtime.md#conventions) 与 [11.1](../../../../Docs/Architecture/Lifetime.md#retirement). 固定上游行为按 [NVRHI 执行分析](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n8) 及本地 `ThirdParty/nvrhi` 对照, 不将该参考目录编入工程.
 
 现有 [资源上传规范](../../../specs/opengl-resource-uploads/spec.md) 的 CPU 源消费、唯一列表、提交、不重放、完成和退出要求继续适用; 本 change 不另建一套生命周期. [Shader/Pipeline 规范](../../../specs/opengl-shader-pipelines/spec.md) 的准备与 ABI 合同不变. 需要变更的旧能力边界仅写入本 change 的 device-resources delta, 不回改历史归档.
 
@@ -33,7 +33,7 @@
 
 执行支持普通 topology、基础 raster/depth/stencil/blend/write mask、一个 viewport/scissor、Draw/DrawIndexed 中的实例数和偏移. clear 支持该 attachment profile 的浮点/归一化颜色、整型颜色以及 depth/stencil. 必要 copy 为普通 Buffer 的合法字节区间和同 format、单样本二维 texture slice 的 1:1 区域, 包含数组/cube 的选层; depth/stencil 同格式复制保留完整 texel/aspect 数据.
 
-本次不支持的 1D/3D clear/copy、Buffer UInt clear、staging texture copy、格式重解释 copy、MSAA/resolve、多 viewport、Compute/UAV、indirect、volatile/push 等继续明确拒绝. 其中完整传输与 Buffer UInt clear 留在 [D08-T05](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t05), 不为首条图形链扩展其 UAV-storage 前置. 这不撤销已有相应 storage/上传能力. 不扩大 Shader profile、源扩展白名单或包 ABI. 公共 `ClearTextureFloat` 与整数 clear 的适用数值类型分别验证, 不以隐式类型替换接受未交付组合.
+本次不支持的 1D/3D clear/copy、Buffer UInt clear、staging texture copy、格式重解释 copy、MSAA/resolve、多 viewport、Compute/UAV、indirect、volatile/push 等继续明确拒绝. 其中完整传输与 Buffer UInt clear 留在 [D08-T05](../../../../Docs/History/Initial.md#d08-t05), 不为首条图形链扩展其 UAV-storage 前置. 这不撤销已有相应 storage/上传能力. 不扩大 Shader profile、源扩展白名单或包 ABI. 公共 `ClearTextureFloat` 与整数 clear 的适用数值类型分别验证, 不以隐式类型替换接受未交付组合.
 
 选择这个范围是为了闭合 T03 的直接图形执行与必要数据搬运. 一次实现所有公共命令会越过 D08; 只实现一个硬编码三角形则不能满足现有工作包.
 

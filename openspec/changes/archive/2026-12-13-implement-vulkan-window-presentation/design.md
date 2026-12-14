@@ -2,7 +2,7 @@
 
 ## Context
 
-[D18-T02](../../../../Docs/Developments/D18-Vulkan.md#d18-t02) 承接 [T01 的验收边界](../2026-12-12-establish-vulkan-device-profile/tasks.md)。T01 用临时窗口核对了 surface 支持和时间线 0→1，没有创建交换链。两台设备都能建立基础请求，只有当时的 NVIDIA 候选报告了 swapchain maintenance1。T01 没有请求该特性，不能据此宣称任何一台已通过呈现验收。
+[D18-T02](../../../../Docs/History/Initial.md#d18-t02) 承接 [T01 的验收边界](../2026-12-12-establish-vulkan-device-profile/tasks.md)。T01 用临时窗口核对了 surface 支持和时间线 0→1，没有创建交换链。两台设备都能建立基础请求，只有当时的 NVIDIA 候选报告了 swapchain maintenance1。T01 没有请求该特性，不能据此宣称任何一台已通过呈现验收。
 
 [当前创建流程](../../../../Platform/DeviceHost.cpp)先激活 GL context，再核实默认缓冲、建立 raw/Validation 设备并读取 WGL 设置。[现有呈现](../../../../Platform/Presentation.cpp)按槽保存 PresentColor 和 Event，末端复制后才交换。[Runtime](../../../../Runtime/Frame.cpp)在准备失败时可直接退还尚未录制的 GL 取得。Vulkan 成功取得时已承担图像和信号的处理责任，即使之后没有任何场景命令。
 
@@ -11,7 +11,7 @@
 **目标**
 
 - 按[增量规格](specs/vulkan-window-presentation/spec.md)在正式 Platform 路径验证真实窗口图像的完整寿命。任一时刻均能判断谁有权推进、哪些原生操作已接受、哪些对象仍不可复用。
-- 为 [T03](../../../../Docs/Developments/D18-Vulkan.md#d18-t03)、[T05](../../../../Docs/Developments/D18-Vulkan.md#d18-t05) 和 [T06](../../../../Docs/Developments/D18-Vulkan.md#d18-t06) 留下明确的借用边界与单次提交交接。
+- 为 [T03](../../../../Docs/History/Initial.md#d18-t03)、[T05](../../../../Docs/History/Initial.md#d18-t05) 和 [T06](../../../../Docs/History/Initial.md#d18-t06) 留下明确的借用边界与单次提交交接。
 
 **非目标**
 
@@ -21,7 +21,7 @@
 
 ### 1. 同一窗口所有权，两个明确的就绪条件
 
-[架构 7.8](../../../../Docs/Architecture.md#vulkan)将原生窗口与设备寿命交给 Platform。增加 Platform 内部的 VulkanDeviceHost 所有者和可由原生消费者显式调用的创建入口，实现在 `Platform/VulkanDeviceHost.cpp`。沿用 [DeviceHost 内部状态](../../../../Platform/DeviceHostInternal.hpp)能共用的窗口事实与操作保护。继续由现有产品工厂返回满足 [native-window-host](../../../specs/native-window-host/spec.md) 的 GL 宿主。把半初始化 Vulkan 设备从该工厂作为 Ready 返回会违反 GetDevice 的承诺。
+[架构 7.8](../../../../Docs/Architecture/RHI.md#vulkan)将原生窗口与设备寿命交给 Platform。增加 Platform 内部的 VulkanDeviceHost 所有者和可由原生消费者显式调用的创建入口，实现在 `Platform/VulkanDeviceHost.cpp`。沿用 [DeviceHost 内部状态](../../../../Platform/DeviceHostInternal.hpp)能共用的窗口事实与操作保护。继续由现有产品工厂返回满足 [native-window-host](../../../specs/native-window-host/spec.md) 的 GL 宿主。把半初始化 Vulkan 设备从该工厂作为 Ready 返回会违反 GetDevice 的承诺。
 
 | 共用或分开的责任 | 处置 |
 |---|---|
@@ -67,9 +67,9 @@
 
 **每槽的资源。** 在取得之前准备二进制 image-available、独立的 acquire fence、二进制 render-finished、整批提交 fence、present fence、宿主命令存储及回执位置。只在上次实际用途已完成后重用。fence 重置与待观察登记分开，已重置不代表已有操作会发信号。保留 acquire fence 是为了在成功取得后连等待提交也未被接受的异常路径仍能证明取得信号操作已结束。[同一提交批次中的信号操作没有先后保证](https://docs.vulkan.org/spec/latest/chapters/synchronization.html#synchronization-signal-operation-order)。因此另用提交 fence 覆盖整批信号，尤其是呈现未入队时无人等待的 render-finished。只在提交接受后观察它。每笔在途记录标明原生对象与所属代，槽复用额外受该槽呈现 fence 约束。
 
-**正常交接。** 按[架构 10.3](../../../../Docs/Architecture.md#present)提前登记本图像的一次 wait/signal。T02 由宿主自有的最小命令缓冲完整清色，使用 T01 单队列提交和同步 2 barrier。首次使用允许显式丢弃旧内容，从 UNDEFINED 转 TRANSFER_DST_OPTIMAL，覆盖全部像素后由传输写转 PRESENT_SRC_KHR。等待阶段覆盖首次布局转换及清除，首版保守使用 ALL_COMMANDS。不得把“已取得”当作已有有效颜色。用现有 vkQueueSubmit 和时间线结构，二进制信号量在配套值数组中占零值位置，提交一次同时给出 render-finished 和单调的宿主完成值。只有成功接受才登记该值。
+**正常交接。** 按[架构 10.3](../../../../Docs/Architecture/Output.md#present)提前登记本图像的一次 wait/signal。T02 由宿主自有的最小命令缓冲完整清色，使用 T01 单队列提交和同步 2 barrier。首次使用允许显式丢弃旧内容，从 UNDEFINED 转 TRANSFER_DST_OPTIMAL，覆盖全部像素后由传输写转 PRESENT_SRC_KHR。等待阶段覆盖首次布局转换及清除，首版保守使用 ALL_COMMANDS。不得把“已取得”当作已有有效颜色。用现有 vkQueueSubmit 和时间线结构，二进制信号量在配套值数组中占零值位置，提交一次同时给出 render-finished 和单调的宿主完成值。只有成功接受才登记该值。
 
-**未使用图像的取消。** 采用[架构 11.5](../../../../Docs/Architecture.md#shutdown)允许的显式释放路径。丢弃尚未提交的录制，宿主发出只等待 image-available、只发宿主时间线的空工作提交。观察该值且图像无设备访问后，按原链和 imageIndex 调用 [vkReleaseSwapchainImagesKHR 或 EXT](https://docs.vulkan.org/refpages/latest/refpages/source/vkReleaseSwapchainImagesKHR.html)。释放不替代信号消费，也不改变已知布局。此路径不发 render-finished、不调用 present、不读取旧颜色、不借用 FrameArena。选择它可以避免取消时显示空白帧。归还未成功前不清除责任。
+**未使用图像的取消。** 采用[架构 11.5](../../../../Docs/Architecture/Lifetime.md#shutdown)允许的显式释放路径。丢弃尚未提交的录制，宿主发出只等待 image-available、只发宿主时间线的空工作提交。观察该值且图像无设备访问后，按原链和 imageIndex 调用 [vkReleaseSwapchainImagesKHR 或 EXT](https://docs.vulkan.org/refpages/latest/refpages/source/vkReleaseSwapchainImagesKHR.html)。释放不替代信号消费，也不改变已知布局。此路径不发 render-finished、不调用 present、不读取旧颜色、不借用 FrameArena。选择它可以避免取消时显示空白帧。归还未成功前不清除责任。
 
 ### 5. 分开证明提交、呈现和退休
 

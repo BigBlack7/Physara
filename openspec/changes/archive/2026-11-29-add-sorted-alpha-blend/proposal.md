@@ -2,7 +2,7 @@
 
 ## Why
 
-当前静态 glTF 导入和场景文档已保留 `alphaMode=BLEND`，Renderer 仍跳过这类 Primitive，Inspector 也只提供 OPAQUE 和 MASK 编辑。本次交付 [D13-T01](../../../../Docs/Developments/D12-D13-Materials.md#d13-t01)，让核心半透明材质在 D12 已验收的三条不透明路径上共用一个有序的 HDR 合成后段。
+当前静态 glTF 导入和场景文档已保留 `alphaMode=BLEND`，Renderer 仍跳过这类 Primitive，Inspector 也只提供 OPAQUE 和 MASK 编辑。本次交付 [D13-T01](../../../../Docs/History/Initial.md#d13-t01)，让核心半透明材质在 D12 已验收的三条不透明路径上共用一个有序的 HDR 合成后段。
 
 ## What Changes
 
@@ -10,7 +10,7 @@
 - 按每个 View 的稳定相机空间深度远到近排序，同深由稳定 Primitive 身份定序。只按相邻兼容项合批。
 - 在不透明、辅助颜色和天空之后，以预乘覆盖率合成 RGB。BLEND 只读 Reverse-Z 深度，继承工作色的几何覆盖标记，显示链消费合成后的工作色。覆盖率 alpha 与光学透射率分别解释。
 - Inspector 提供兼容材质的 BLEND 模式编辑和继承恢复，按实际接受的 View、目标与票据说明混合角色、跳过原因和 Primitive 排序的质量限制。沿用场景 v1 的稀疏覆盖与撤销重做。
-- 折射背景 mip、透射、体积和色散按 [D13-T02 至 T05](../../../../Docs/Developments/D12-D13-Materials.md#d13-t02) 逐包交付，统一透明链的阶段出口在 [D13-T06](../../../../Docs/Developments/D12-D13-Materials.md#d13-t06) 验收。
+- 折射背景 mip、透射、体积和色散按 [D13-T02 至 T05](../../../../Docs/History/Initial.md#d13-t02) 逐包交付，统一透明链的阶段出口在 [D13-T06](../../../../Docs/History/Initial.md#d13-t06) 验收。
 
 ## Capabilities
 

@@ -2,7 +2,7 @@
 
 ## Why
 
-D09-T01 已从每个 View 的稳定相机和冻结场景交付有预算的阴影计划，但方向光只有一个 CPU 拟合段。D09-T02 要把主方向光的计划接入正式帧图，让视口可以验证稳定级联、画外遮挡和级联过渡。 [D09-T01 验收](../2026-11-24-prepare-shadow-plans/tasks.md#final-verification) · [D09-T02](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t02)
+D09-T01 已从每个 View 的稳定相机和冻结场景交付有预算的阴影计划，但方向光只有一个 CPU 拟合段。D09-T02 要把主方向光的计划接入正式帧图，让视口可以验证稳定级联、画外遮挡和级联过渡。 [D09-T01 验收](../2026-11-24-prepare-shadow-plans/tasks.md#final-verification) · [D09-T02](../../../../Docs/History/Initial.md#d09-t02)
 
 ## What Changes
 
@@ -26,5 +26,5 @@ D09-T01 已从每个 View 的稳定相机和冻结场景交付有预算的阴影
 
 ## Impact
 
-- Renderer/Lighting 准备级联和预算，Draw 与 Passes 消费 caster，Forward 连接查询和 ViewOutput。Shader 从生成接口消费投影、层及区间数据，随现有产品程序代准备。Renderer 面板提交会话诊断请求并显示实际接受状态。 [准备合同](../../../../Docs/Architecture.md#light-preparation) · [几何合同](../../../../Docs/Architecture.md#geometry) · [阴影合同](../../../../Docs/Architecture.md#shadows)
-- D09-T03 承接聚光与点光的 GPU 深度和查询，D09-T04 承接 Hard/PCF 质量及共享光照查询，D09-T05 完成画质和资源压力回归。 [后续工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t03)
+- Renderer/Lighting 准备级联和预算，Draw 与 Passes 消费 caster，Forward 连接查询和 ViewOutput。Shader 从生成接口消费投影、层及区间数据，随现有产品程序代准备。Renderer 面板提交会话诊断请求并显示实际接受状态。 [准备合同](../../../../Docs/Architecture/Frame.md#light-preparation) · [几何合同](../../../../Docs/Architecture/Shading.md#geometry) · [阴影合同](../../../../Docs/Architecture/Shading.md#shadows)
+- D09-T03 承接聚光与点光的 GPU 深度和查询，D09-T04 承接 Hard/PCF 质量及共享光照查询，D09-T05 完成画质和资源压力回归。 [后续工作包](../../../../Docs/History/Initial.md#d09-t03)

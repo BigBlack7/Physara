@@ -31,8 +31,8 @@
 ## 6. 签收版验证与 D10 出口
 
 - [x] 6.1 A 在 B 签收的输入上执行最终 verify。核对计划、实际产物和签收记录，原生复验必要 HDR／退路、上传和区间归属，逐项记载重跑、匹配复用和未覆盖结果。涉及受审实施或测量输入的变动时先取得相应 B 复核。 [原生验收](#final-native-evidence)
-- [x] 6.2 A 以已签收的质量和成本整理 `Docs/Performance/ForwardPlusReference.md`，七组分布、三个冻结输入摘要与 D09 深度计数均和最终复算一致。签收问题单原字节已留存。锁定的 OpenSpec 严格校验通过，`skip_specs: true` 对应零规格增量。 [双路径基准](../../../../Docs/Performance/ForwardPlusReference.md) · [签收问题单](../../../../build/d10-t05/final/review-signed.md)
-- [x] 6.3 A 完成 OpenSpec 归档并核对归档回执、链接和归档后的规格状态。将实际支持范围和验收引用写入工作包、当前阶段及 D10 出口，满足条件后标记 D11 入口可用。归档及证据留存确认后依空模板重置当前问题单。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [问题单模板](../../../../Docs/CodeReview.md.tpl)
+- [x] 6.2 A 以已签收的质量和成本整理 Forward+ 专项对照，七组分布、三个冻结输入摘要与 D09 深度计数均和最终复算一致。签收问题单原字节已留存。锁定的 OpenSpec 严格校验通过，`skip_specs: true` 对应零规格增量。 [双路径基准](../../../../Docs/Performance/PathComparisons.md#plus) · [签收问题单](../../../../build/d10-t05/final/review-signed.md)
+- [x] 6.3 A 完成 OpenSpec 归档并核对归档回执、链接和归档后的规格状态。将实际支持范围和验收引用写入工作包、当前阶段及 D10 出口，满足条件后标记 D11 入口可用。归档及证据留存确认后依空模板重置当前问题单。 [开发计划](../../../../Docs/History/Initial.md#current-stage) · [问题单模板](../../../../Docs/CodeReview.md.tpl)
 
 <a id="final-native-evidence"></a>
 ### 签收输入的最终验证
@@ -54,7 +54,7 @@ B 签收的基准提交、两处产品注释、A 交接及 B 原生复核资料�
 
 本轮基准为 `v2.0@2e94c06064d32f1cfcf2000e6e1b1c7020ac3155`，产品源码与 D10-T04 归档后提交一致，暂存区为空。D10-T04 的 20 项签收源码及 26 项已登记的 Release 对象、库和产品逐字节匹配。正式 Release 构建完成，`Physara.exe --hidden --poll-limit=15` 退出 0。原生设备为 Intel RaptorLake-S Mobile，OpenGL 4.6.0 驱动 32.0.101.6129，有效 VSync 0。 [输入清单](../../../../build/d10-t05/a/input-manifest.json) · [正式构建](../../../../build/d10-t05/a/product-release.log) · [D10-T04 签收证据](../2026-11-26-switch-opaque-paths-atomically/tasks.md#final-verification)
 
-四项获准的 D09 参考源文件字节与项目登记一致。历史 D09 临时夹具与原始图像已清理，本轮按参考参数以正式导入的铜球和 EXR、生成的见证板和冻结 SceneFrame 重建，分别登记输入身份与数值判据。D10-T01/T02 的宽索引、行序和预算合同作为前置；D10-T03/T04 证明原有角色准入及切换边界。本轮对双路径的全图、实际候选和本地性能取新证据。 [参考及重建参数](../../../../Docs/Performance/ForwardShadowReference.md#fixture) · [资产许可](../../../../Assets/README.md#forward-参考场景) · [临时夹具](../../../../build/d10-t05/a/Scenes.inc)
+四项获准的 D09 参考源文件字节与项目登记一致。历史 D09 临时夹具与原始图像已清理，本轮按参考参数以正式导入的铜球和 EXR、生成的见证板和冻结 SceneFrame 重建，分别登记输入身份与数值判据。D10-T01/T02 的宽索引、行序和预算合同作为前置；D10-T03/T04 证明原有角色准入及切换边界。本轮对双路径的全图、实际候选和本地性能取新证据。 [参考及重建参数](../../../../Docs/Performance/PathComparisons.md#shadow-fixture) · [资产许可](../../../../Assets/README.md#forward-参考场景) · [临时夹具](../../../../build/d10-t05/a/Scenes.inc)
 
 ### A 原生接受与读回
 
@@ -129,4 +129,4 @@ B 签收 `v2.0@2e94c06064d32f1cfcf2000e6e1b1c7020ac3155`、输入清单中两处
 <a id="archive-closeout"></a>
 ## 归档与阶段推进
 
-D10-T05 已验收并归档，D10 阶段出口通过。B 签收记录按原字节留存，记录内的相对链接以 Docs 为起点。D11-T01 的前置条件已满足。 [归档审计](../../../../build/d10-t05/final/archive-audit.json) · [签收问题单](../../../../build/d10-t05/final/review-signed.md) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [下一工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t01)
+D10-T05 已验收并归档，D10 阶段出口通过。B 签收记录按原字节留存，记录内的相对链接以 Docs 为起点。D11-T01 的前置条件已满足。 [归档审计](../../../../build/d10-t05/final/archive-audit.json) · [签收问题单](../../../../build/d10-t05/final/review-signed.md) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [下一工作包](../../../../Docs/History/Initial.md#d11-t01)

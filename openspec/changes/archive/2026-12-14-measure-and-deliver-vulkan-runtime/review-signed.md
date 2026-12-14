@@ -9,12 +9,12 @@
 |---|---|
 | 状态 / 轮次 | 2026-12-14 · **B3 已签收。** CR-001–008 全部关闭，代码正确性与注释可读性均通过。[B3 验收](#b3) · [A3 交接](tasks.md#a3)。待维护者调度 A 执行第 7 节。 |
 | 模式 / 关联范围 | D18-T08 · [measure-and-deliver-vulkan-runtime](proposal.md) · [设计](design.md)及四份规格增量，范围为产品窗口选卡、提交与显存统计、双端同卡测量和安装交付。 |
-| Agent-A / Agent-B 会话 | A1 开发 → [B1 首审](#b1-evidence) → [A2 整改](tasks.md#a2) → [B2 复核](#b2-conflict) → A3 整改与自检 → [B3 复核与签收](#b3)。 |
+| Agent-A / Agent-B 会话 | A1 开发 → [B1 首审](#b1-evidence) → [A2 整改](tasks.md#a2-correction) → [B2 复核](#b2-conflict) → A3 整改与自检 → [B3 复核与签收](#b3)。 |
 | 待审版本 | v2.0@51ef0a38d66059805e973ea133b09db40aee13a9，无暂存。未暂存 23 份含本单，未跟踪 Platform/GraphicsAdapter.cpp、.hpp 及本 change 8 份文件。[A3 清单](../../../../build/artifacts/d18-t08/A3/A3.json) SHA-256 `a009488c91284301cfa325eba3e388a544ebb6e5dc399a0e8d00bf94d4d8f0c2`，[B3 签收清单](../../../../build/artifacts/d18-t08/B3/B3.json)含本轮注释，源码摘要排除本单与活动 tasks。保留 [B2 原件](../../../../build/artifacts/d18-t08/A3/B2-CodeReview.md)和 [A2 清单](../../../../build/artifacts/d18-t08/A2/A2.json)。 |
-| A 建议的审查档位 | [X](../../../../Docs/Developments/AgentModels.md#review-tier) · [GPT-6.3 Astra / max](../../../../Docs/Developments/AgentModels.md#model-mapping)。需联查 DXGI / WGL 与 Vulkan 窗口准入、异步票据和同卡采样。错卡、错归等待或安装漂移均会使交付证据失效。 |
+| A 建议的审查档位 | [X](../../../../Docs/Iteration/AgentModels.md#review-tier) · [GPT-6.3 Astra / max](../../../../Docs/Iteration/AgentModels.md#model-mapping)。需联查 DXGI / WGL 与 Vulkan 窗口准入、异步票据和同卡采样。错卡、错归等待或安装漂移均会使交付证据失效。 |
 | B 实际审查配置 | B1 首审、B2 和 B3 复核均由维护者调度。三轮实际档位、模型与推理级别均待维护者确认。 |
 | 审查覆盖 / 排除项 | 覆盖 Core 原生错误域、Platform、Vulkan 原生设备能力、窗口准入和建链、Editor 帧快照、Runtime 计时与报告、GLFW 私有选项、安装 CMake、指南、通知和直接消费者。原生硬件仅 RTX 4080 Laptop。多独显、仅核显、无 loader 与丢失为受控对照。未覆盖其他机器、长测或对外发布。 |
-| 检查入口、结果与限制 | [A3 候选与复用范围](tasks.md#a3) · [B3 重放](../../../../build/artifacts/d18-t08/B3/Replay.log) · [搬移版实跑](../../../../build/artifacts/d18-t08/B3/Installed.py)。B3 复核 46 项宿主、14 项受控 Runtime 和 3 次搬移版启动，另查多条冲突共同改变顺序的情形。沿用 [B2 复算](#b2)，未重测性能或执行 A 的最终验证。 |
+| 检查入口、结果与限制 | [A3 候选与复用范围](tasks.md#a3) · [B3 重放](../../../../build/artifacts/d18-t08/B3/Replay.log) · [搬移版实跑](../../../../build/artifacts/d18-t08/B3/Installed.py)。B3 复核 46 项宿主、14 项受控 Runtime 和 3 次搬移版启动，另查多条冲突共同改变顺序的情形。沿用 [B2 复算](#b2-recheck)，未重测性能或执行 A 的最终验证。 |
 
 ## 问题与整改
 
@@ -49,7 +49,7 @@
 ### CR-003 [P1] OpenGL 在更高优先级硬件尚未分类时接受了次选独显
 
 - **位置**　[GraphicsAdapter.cpp](../../../../Platform/GraphicsAdapter.cpp) `HardwareKind` 第 26–37 行、`OrderHardware` 第 124–153 行及 [OpenGLDeviceHost.cpp](../../../../Platform/OpenGLDeviceHost.cpp) `VerifyRenderingAdapter` 第 228–251 行。
-- **依据**　[OpenGL 实际设备要求](specs/native-window-host/spec.md)要求身份信息不能消除误选风险时拒绝进入编辑或采样。[设计 §2](design.md#opengl)要求核对真实上下文及优先级。
+- **依据**　[OpenGL 实际设备要求](specs/native-window-host/spec.md)要求身份信息不能消除误选风险时拒绝进入编辑或采样。[设计 §2](design.md#opengl-adapter)要求核对真实上下文及优先级。
 - **问题**　DXCore 的硬件或集成属性查询失败会留下 `Unknown`。排序把它移到所有已分类项之后，只有首项为核显时才检查队尾是否未知。[用例 11](#b1-evidence) 中排名 0 的条目类别未知，真实上下文匹配排名 1 的独显，宿主仍返回 `READY kind=1 preferred=1 selected=1`。用例 12 只把排名 0 的条目标成独显，立即拒绝相同上下文。丢失分类证据反而放宽了准入。
 - **整改与验证要求**　区分已排除的非图形条目与类别尚未查明的候选。核对未知项能否改变首选，不能排除其优先时停止并指出未确认项。对照用例 10–12，同时保留本机明确排在实得独显之后的无关条目、无可靠同组排名和仅合格核显的适用路径。
 
@@ -136,7 +136,7 @@ B1 覆盖 11 份第一方 C++ 和 3 份 CMake 文件。B2 继续核对原有文�
 <a id="b1-evidence"></a>
 ### 2026-12-14 · B1 首审证据
 
-- **候选**　注释前执行 `python -X utf8 -B build/artifacts/d18-t08/Evidence.py`，核对上表基准及实际差异，26 份源输入、2646 项产物摘要、78 次运行、4 份安装相符。B1 仅对上述 14 份源码和构建文件改注释，另更新本单与 [6.2](tasks.md#b1)。按 A1 的 `source.sha256` 路径升序逐行拼接路径、空格、当前文件小写 SHA-256 和 LF，UTF-8 总摘要为 `35577c2f82df05ebfa3e4aba9b7299bdd1dcc342d7836c2b0e51a3183c5fa475`。排除本单与活动 tasks。
+- **候选**　注释前执行 `python -X utf8 -B build/artifacts/d18-t08/Evidence.py`，核对上表基准及实际差异，26 份源输入、2646 项产物摘要、78 次运行、4 份安装相符。B1 仅对上述 14 份源码和构建文件改注释，另更新本单与 [6.2](tasks.md#b1-review)。按 A1 的 `source.sha256` 路径升序逐行拼接路径、空格、当前文件小写 SHA-256 和 LF，UTF-8 总摘要为 `35577c2f82df05ebfa3e4aba9b7299bdd1dcc342d7836c2b0e51a3183c5fa475`。排除本单与活动 tasks。
 - **B 实跑**　修改注释前在 [B1 临时工程](../../../../build/artifacts/d18-t08/B1/CMakeLists.txt) 用 VS 2022 x64 Release 编译 [隐藏宿主入口](../../../../build/artifacts/d18-t08/B1/Probe.cpp)及[受控输入](../../../../build/artifacts/d18-t08/B1/Inputs.py)，11 份链接库与 A1 一致。调用 `ReviewSelection.exe <用例号>`。[结果](../../../../build/artifacts/d18-t08/B1/Cases.log) SHA-256 为 `7d51c13f5366b05f3c636c5f5b1601b903f7c859dd7a048ad9a6f19a619621b9`。0、10 使用未替换的 Vulkan、GL 输入，均选中 RTX 4080 Laptop 并正常关闭。其余用例复用真实上下文或合格 Vulkan 句柄，只改变硬件清单、候选属性或指定查询和创建结果。用例中的核显为模拟分类。退出值来自检查入口，未由该入口提交场景或测量性能。
 - **用例边界**　1 为时间线信号量创建失败，4 为独显缺少 depthClamp。2、5 分别为分类冲突且有、无后继核显，3 只留下 CPU 类型。11、12 只改变更高排名候选的分类，13、14 分别为错 LUID 和 GL 查询错误。最初选择模拟句柄时取到了版本不足的转译设备，已改为取本机符合 1.3 的独显句柄后重跑。仅引用 Cases.log 这一轮。
 - **计时与画质复算**　由 [A1 原始采样](../../../../build/artifacts/d18-t08/measure/)独立核对 6 × 240 行，均完成 120 帧预热。每组票据和轮次各自递增，239 次节奏等待，四项有效数均为 240。CPU 五项和、提交、GPU 和呈现的中位数及最近秩 p95 与[汇总](../../../../build/artifacts/d18-t08/cost.json)一致。LUID 87156、节点掩码 1、末票据及分组记账相符。GL 间隔 1，Vulkan 为 FIFO 且无 WGL 区间。两端[受控提交](../../../../build/artifacts/d18-t08/simulate/)的 0、2、0、2 ms 得中位数 1、p95 为 2，失败空分布保持空值。
@@ -146,7 +146,7 @@ B1 覆盖 11 份第一方 C++ 和 3 份 CMake 文件。B2 继续核对原有文�
 - **B 验收版本与结论**　A1 代码正确性未通过，CR-001–008 均未关闭。B1 注释可读性通过本轮检查，非注释内容、宏和续行、文件换行形式均与输入相符。整改后须同步复核受影响说明。A1 的二进制和运行证据对应注释前的输入。
 - **下一步**　A 保留 B1 注释，按原编号修正并自检，登记新候选和受影响的重建、实跑或等价复用依据。B 复核前保持所有 B 勾选为空。维护者调度下一轮。
 
-<a id="b2"></a>
+<a id="b2-recheck"></a>
 ### 2026-12-14 · B2 复核 A2
 
 **代码正确性未通过，暂不签收。** CR-001、003–008 共 7 项通过。CR-002 继续由 A 整改，原有 A 自检勾选仅记录 A2。复核通过项若受下一次修改影响，B 将重新核对。

@@ -8,10 +8,10 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | **2026-12-13 · B3 独立复核通过，CR-001–006 全部关闭。** 已签收 D18-T03 的代码和注释，待维护者调度 A 执行第 7 组收尾。[签收证据](#b3-evidence) |
-| 模式 / 关联范围 | [D18-T03 · 迁移 Vulkan 资源与视图](../../../../Docs/Developments/D18-Vulkan.md#d18-t03) · [migrate-vulkan-resources-and-views](proposal.md) · [规格增量](specs/vulkan-device-resources/spec.md) · [设计](design.md) |
+| 模式 / 关联范围 | [D18-T03 · 迁移 Vulkan 资源与视图](../../../../Docs/History/Initial.md#d18-t03) · [migrate-vulkan-resources-and-views](proposal.md) · [规格增量](specs/vulkan-device-resources/spec.md) · [设计](design.md) |
 | Agent-A / Agent-B 会话 | A1 实施，B1 首审，A2 整改，B2 复核，A3 沿 CR-006 追加整改，B3 由原审查会话独立签收 |
 | 签收版本 | `v2.0` 基准 `399964dc80b62d07c4f1e194d36bcaf49f4640e2`，无暂存。未暂存与新增输入见 [A3 清单](../../../../build/d18-t03/a3/handoff.json)，SHA-256 为 `131dccd00a576719c6726bbdd7f844ebdc629f3e649341bc21dfc07d86876cd0`。另含 B3 在 ValidationBackend.hpp 的声明注释及两份审查记录，见 [B3 签收清单](../../../../build/d18-t03/b3/signed-intake.json) |
-| A 建议的审查档位 | [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，GPT-6.3 Astra / `max`。主机缓存维护须联合核对真实内存类型、分配尾部和失败顺序。窗口重建与失效退出须同时证明跨线程最后释放、GPU 和呈现退休 |
+| A 建议的审查档位 | [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，GPT-6.3 Astra / `max`。主机缓存维护须联合核对真实内存类型、分配尾部和失败顺序。窗口重建与失效退出须同时证明跨线程最后释放、GPU 和呈现退休 |
 | B 实际审查配置 | B1 首审、B2 和 B3 复核的实际档位、模型及推理级别均待维护者确认 |
 | 审查覆盖 / 排除项 | RHI/Vulkan.hpp、RHI/Vulkan、Platform 的 Vulkan 宿主与共用状态、来源及构建说明。沿 Common/Validation、图附件、材质及 UI 的实际消费者核对范围、设备归属、视图解释、初态和借用。T04 绑定、T05 命令与 GPU 可见性、T06 产品接入留后续 |
 | 检查入口、结果与限制 | [B3 独立重放](#b3-evidence) · [A3 自检](#a3-evidence) · [B2 复核](#b2-evidence) · [A2 自检](#a2-evidence) · [B1 首审](#b1-evidence)。B3 两配置共 8 次实跑，使用真实资源与受控故障 |

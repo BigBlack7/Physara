@@ -2,14 +2,14 @@
 
 ## Why
 
-[D12-T04 · 实现 anisotropy 与方向语义](../../../../Docs/Developments/D12-D13-Materials.md#d12-t04) 要让标准 glTF 拉丝材质的高光方向随表面几何正确变化。当前 D12-T01 至 T03 已具备共享基底、扩展颜色路由和环境响应，但导入仍将 `KHR_materials_anisotropy` 视为未支持扩展，颜色角色也缺少方向纹理、切线定向波瓣及匹配 IBL。
+[D12-T04 · 实现 anisotropy 与方向语义](../../../../Docs/History/Initial.md#d12-t04) 要让标准 glTF 拉丝材质的高光方向随表面几何正确变化。当前 D12-T01 至 T03 已具备共享基底、扩展颜色路由和环境响应，但导入仍将 `KHR_materials_anisotropy` 视为未支持扩展，颜色角色也缺少方向纹理、切线定向波瓣及匹配 IBL。
 
 ## What Changes
 
 - 导入 lit OPAQUE/MASK 材质的 `KHR_materials_anisotropy`，保留强度、以弧度表达的旋转和线性 RGB 纹理。校验切线空间及有效 UV，接入 Inspector、实例稀疏覆盖、撤销重做及 v1 场景读写。
-- 在共享表面和光照库内，为核心或 IOR/specular 基底交付各向异性 GGX 直接镜面和配套的 bent-reflection 环境近似。使用固定规范的双轴粗糙度和项目已采纳的 Filament 参考，并覆盖源切线、角点生成、UV 镜像、负与非均匀缩放、双面及基底 normal map。 [材质合同](../../../../Docs/Architecture.md#materials) · [光照合同](../../../../Docs/Architecture.md#lighting) · [几何合同](../../../../Docs/Architecture.md#geometry)
+- 在共享表面和光照库内，为核心或 IOR/specular 基底交付各向异性 GGX 直接镜面和配套的 bent-reflection 环境近似。使用固定规范的双轴粗糙度和项目已采纳的 Filament 参考，并覆盖源切线、角点生成、UV 镜像、负与非均匀缩放、双面及基底 normal map。 [材质合同](../../../../Docs/Architecture/Shading.md#materials) · [光照合同](../../../../Docs/Architecture/Shading.md#lighting) · [几何合同](../../../../Docs/Architecture/Shading.md#geometry)
 - 复用 Forward 全灯及 Forward+/Deferred ForwardExtension 的 Froxel 消费。Depth、Shadow、SurfaceAux 与诊断继续按各自的资源需求准备。按实际角色验收冷包、候选代的绑定与预算，并以三路径 HDR、深度和参考图闭合交付。
-- 首轮范围为一组各向异性颜色角色。需要同时交付 anisotropy 与清漆或 sheen 波瓣的材质，在导入时依 required/optional 规则拒绝或报告降级，实例编辑按相同的颜色可用性边界校验。薄膜由 [D12-T05](../../../../Docs/Developments/D12-D13-Materials.md#d12-t05) 交付，扩展组合及阶段能力回归由 [D12-T06](../../../../Docs/Developments/D12-D13-Materials.md#d12-t06) 汇合，透明与透射留在 [D13](../../../../Docs/Developments/D12-D13-Materials.md#dev-d13)。
+- 首轮范围为一组各向异性颜色角色。需要同时交付 anisotropy 与清漆或 sheen 波瓣的材质，在导入时依 required/optional 规则拒绝或报告降级，实例编辑按相同的颜色可用性边界校验。薄膜由 [D12-T05](../../../../Docs/History/Initial.md#d12-t05) 交付，扩展组合及阶段能力回归由 [D12-T06](../../../../Docs/History/Initial.md#d12-t06) 汇合，透明与透射留在 [D13](../../../../Docs/History/Initial.md#dev-d13)。
 
 ## Capabilities
 

@@ -2,7 +2,7 @@
 
 ## Why
 
-[D17-T04](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t04) 要在持续编辑、原生窗口换代和资源受压的条件下验收 OpenGL 产品。T01 的原生一致性结果、T02 的固定输入采样与 D16 的定向退出回放提供了对照，本轮需要观察多轮累积、真实票据退休，以及在途关闭和逐阶段初始化失败的结果。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [画质与成本基准](../../../../Docs/Performance/OpenGLQualityCostBaseline.md)
+[D17-T04](../../../../Docs/History/Initial.md#d17-t04) 要在持续编辑、原生窗口换代和资源受压的条件下验收 OpenGL 产品。T01 的原生一致性结果、T02 的固定输入采样与 D16 的定向退出回放提供了对照，本轮需要观察多轮累积、真实票据退休，以及在途关闭和逐阶段初始化失败的结果。 [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [画质与成本基准](../../../../Docs/Performance/OpenGLQualityCostBaseline.md)
 
 ## What Changes
 
@@ -21,4 +21,4 @@
 
 ## Impact
 
-Runtime 的正式编辑循环、Host 呈现与关闭、Renderer 的帧槽/图池/View 历史、Shader/Asset 的版本发布，以及 RHI 的 query、上传和原生删除均进入验收。现有能力规格提供行为判据，产物范围是可追溯的阶段验收证据和经复现所需的定向修复。可重建运行包沿 D17-T05 计划，成本优化沿 D17-T03 登记的独立候选推进。 [退休](../../../../Docs/Architecture.md#retirement) · [历史提交](../../../../Docs/Architecture.md#history-commit) · [统计与预算](../../../../Docs/Architecture.md#diagnostics) · [关闭](../../../../Docs/Architecture.md#shutdown) · [D17-T05](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t05)
+Runtime 的正式编辑循环、Host 呈现与关闭、Renderer 的帧槽/图池/View 历史、Shader/Asset 的版本发布，以及 RHI 的 query、上传和原生删除均进入验收。现有能力规格提供行为判据，产物范围是可追溯的阶段验收证据和经复现所需的定向修复。可重建运行包沿 D17-T05 计划，成本优化沿 D17-T03 登记的独立候选推进。 [退休](../../../../Docs/Architecture/Lifetime.md#retirement) · [历史提交](../../../../Docs/Architecture/Lifetime.md#history-commit) · [统计与预算](../../../../Docs/Architecture/Lifetime.md#diagnostics) · [关闭](../../../../Docs/Architecture/Lifetime.md#shutdown) · [D17-T05](../../../../Docs/History/Initial.md#d17-t05)

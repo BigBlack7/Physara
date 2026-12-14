@@ -1,2 +1,38 @@
-/Models/ForwardReference/Reference.gltf text eol=lf
-/Scenes/ForwardReference.scene.json text eol=lf
+# git archive 默认排除素材. 只放行源码文档和实际引用, 包括 glTF 依赖.
+* export-ignore
+/.gitattributes -export-ignore
+/README.md -export-ignore
+/Editor -export-ignore
+/Editor/icon_physara.png -export-ignore
+
+# 运行包的四项参考输入. 文本换行参与固定源的内容身份.
+/Scenes -export-ignore
+/Scenes/ForwardReference.scene.json -export-ignore text eol=lf
+/Environments -export-ignore
+/Environments/ForwardReference.exr -export-ignore
+/Models -export-ignore
+/Models/ForwardReference -export-ignore
+/Models/ForwardReference/Reference.gltf -export-ignore text eol=lf
+/Models/ForwardReference/Geometry.bin -export-ignore
+
+# 初始静态导入验收引用的 Poly Haven 模型.
+/Models/camera -export-ignore
+/Models/camera/Camera.gltf -export-ignore text eol=lf
+/Models/camera/Camera_01.bin -export-ignore
+/Models/camera/textures -export-ignore
+/Models/camera/textures/Camera_01_body_arm_2k.jpg -export-ignore
+/Models/camera/textures/Camera_01_body_diff_2k.jpg -export-ignore
+/Models/camera/textures/Camera_01_body_nor_gl_2k.jpg -export-ignore
+/Models/camera/textures/Camera_01_lens_body_arm_2k.jpg -export-ignore
+/Models/camera/textures/Camera_01_lens_body_diff_2k.jpg -export-ignore
+/Models/camera/textures/Camera_01_lens_body_nor_gl_2k.jpg -export-ignore
+/Models/camera/textures/Camera_01_strap_arm_2k.jpg -export-ignore
+/Models/camera/textures/Camera_01_strap_diff_2k.jpg -export-ignore
+/Models/camera/textures/Camera_01_strap_nor_gl_2k.jpg -export-ignore
+/Models/gallinera_table -export-ignore
+/Models/gallinera_table/gallinera_table.gltf -export-ignore text eol=lf
+/Models/gallinera_table/gallinera_table.bin -export-ignore
+/Models/gallinera_table/textures -export-ignore
+/Models/gallinera_table/textures/gallinera_table_arm_2k.jpg -export-ignore
+/Models/gallinera_table/textures/gallinera_table_diff_2k.jpg -export-ignore
+/Models/gallinera_table/textures/gallinera_table_nor_gl_2k.jpg -export-ignore

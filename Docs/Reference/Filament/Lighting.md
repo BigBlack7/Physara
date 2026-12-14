@@ -1,6 +1,6 @@
 # Filament · 材质响应与光照求值
 
-[Filament 技术目录](../Filament_Rendering_Pipeline_Analysis.md) · [源码索引](SourceIndex.md#fa)
+[Filament 目录](../Filament.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#fa)
 
 <a id="f11"></a>
 ## 11. 光照求值：材质响应、直接光和 IBL 的完整调用链
@@ -302,3 +302,7 @@ dielectricF90 = weight
 **透射与体积。** 固定 Filament 的直接光只把基底漫反射乘 `1-transmission`，透射 Ft 在 IBL/背景函数加入；这不自动提供逐灯 BTDF。KHR transmission 定义包含微表面透射分量，官方 Sample Renderer 的 [逐灯循环](https://github.com/KhronosGroup/glTF-Sample-Renderer/blob/5650e2c8958801445ac0b38937a83984e3a6b278/source/Renderer/shaders/pbr.frag#L353) 也求透射。选择实现完整的直接/间接响应时，应复用同一灯循环并补齐透射分量，不能仅展示背景折射便认为两者等价。厚度的 mesh space、吸收距离的 world space，以及实例变换的处理见第 12.2 节。[F36](SourceIndex.md#f36) [F73](SourceIndex.md#f73) [G06](SourceIndex.md#g06) [G07](SourceIndex.md#g07) [G08](SourceIndex.md#g08)
 
 **薄膜。** KHR iridescenceFactor 乘强度纹理 R；厚度由纹理 G 在 minimum/maximum 间插值，单位 nm，无纹理时取 maximum，且 minimum 允许大于 maximum。原始薄膜 IOR 默认 1.3，不与场景米单位或基底 IOR 混淆。第 11.4 节的有限阶干涉和等效 F0 是具体实时求值近似，不替代这些输入语义。[F38](SourceIndex.md#f38) [G11](SourceIndex.md#g11)
+
+---
+
+[Filament 目录](../Filament.md) · 上篇 [FrameGraph、后端与表面阶段](FrameGraphAndPasses.md) · 下篇 [颜色合成、时域与图像输出](CompositionAndDisplay.md)

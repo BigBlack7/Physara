@@ -1,6 +1,6 @@
 # Tasks
 
-范围为 [D03-T04](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t04), 依据 [design](design.md)、[查询规范](specs/opengl-completion-queries/spec.md) 及 [能力边界 delta](specs/opengl-device-resources/spec.md). 以下分别跟踪 A 实施、独立 B 审查/复核和最终收尾, 规划文档通过不代表实现或独立验收完成.
+范围为 [D03-T04](../../../../Docs/History/Initial.md#d03-t04), 依据 [design](design.md)、[查询规范](specs/opengl-completion-queries/spec.md) 及 [能力边界 delta](specs/opengl-device-resources/spec.md). 以下分别跟踪 A 实施、独立 B 审查/复核和最终收尾, 规划文档通过不代表实现或独立验收完成.
 
 ## 1. 查询对象与原生存储
 

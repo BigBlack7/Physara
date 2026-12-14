@@ -2,7 +2,7 @@
 
 ## Why
 
-D16-T04 与 D16-T05 已交付拾取和截图，运行时也已记录正常场景提交的计时、原生操作与资源开销。D16-T06 要让编辑者在同一工作区查明当前成本、资源压力及实际退路，并控制诊断展示自身的开销。 [D16-T06](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t06) · [D16-T04](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t04) · [D16-T05](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t05)
+D16-T04 与 D16-T05 已交付拾取和截图，运行时也已记录正常场景提交的计时、原生操作与资源开销。D16-T06 要让编辑者在同一工作区查明当前成本、资源压力及实际退路，并控制诊断展示自身的开销。 [D16-T06](../../../../Docs/History/Initial.md#d16-t06) · [D16-T04](../../../../Docs/History/Initial.md#d16-t04) · [D16-T05](../../../../Docs/History/Initial.md#d16-t05)
 
 ## What Changes
 
@@ -25,6 +25,6 @@ D16-T04 与 D16-T05 已交付拾取和截图，运行时也已记录正常场景
 
 ## Impact
 
-- Runtime 编排各统计 owner，Core 提供有限诊断日志，Platform 与 RHI 提供真实等待、原生操作和查询状态，Renderer 提供关联 View 的规划、资源及接受回执。Editor/Diagnostics 读取值快照，Panels 管理布局、可见需求和受限命令。 [面板与动作](../../../../Docs/Architecture.md#editor-input) · [统计快照](../../../../Docs/Architecture.md#diagnostics)
-- Preview Pass、实际纹理读取和 UI 合成使用同一渲染图和提交退休链。新增程序沿现有 Shader 接口、打包和候选发布流程，结果适用于经过验证的 OpenGL 基线。 [编辑输出](../../../../Docs/Architecture.md#editor-output) · [退休](../../../../Docs/Architecture.md#retirement)
-- 本包验收诊断功能、工作量边界及面板对照测量。编辑流程和关闭完整性由 D16-T07 验收，可复用的统一运行时采样流程由 D17-T02 交付。 [测量合同](../../../../Docs/Architecture.md#benchmark) · [D16-T07](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t07) · [D17-T02](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t02)
+- Runtime 编排各统计 owner，Core 提供有限诊断日志，Platform 与 RHI 提供真实等待、原生操作和查询状态，Renderer 提供关联 View 的规划、资源及接受回执。Editor/Diagnostics 读取值快照，Panels 管理布局、可见需求和受限命令。 [面板与动作](../../../../Docs/Architecture/Scene.md#editor-input) · [统计快照](../../../../Docs/Architecture/Lifetime.md#diagnostics)
+- Preview Pass、实际纹理读取和 UI 合成使用同一渲染图和提交退休链。新增程序沿现有 Shader 接口、打包和候选发布流程，结果适用于经过验证的 OpenGL 基线。 [编辑输出](../../../../Docs/Architecture/Output.md#editor-output) · [退休](../../../../Docs/Architecture/Lifetime.md#retirement)
+- 本包验收诊断功能、工作量边界及面板对照测量。编辑流程和关闭完整性由 D16-T07 验收，可复用的统一运行时采样流程由 D17-T02 交付。 [测量合同](../../../../Docs/Architecture/Lifetime.md#benchmark) · [D16-T07](../../../../Docs/History/Initial.md#d16-t07) · [D17-T02](../../../../Docs/History/Initial.md#d17-t02)

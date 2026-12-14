@@ -2,7 +2,7 @@
 
 ## Why
 
-D02 已完成资源、上传与原生一致性基线, 但项目尚无权威 Shader 接口、canonical IR 或可重建的 Shader 编译入口. [D03-T01](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t01) 必须先消除 CPU/Shader 布局和编译输入的歧义, 才能为后续 GL Pipeline 与首次 Draw 提供可信输入.
+D02 已完成资源、上传与原生一致性基线, 但项目尚无权威 Shader 接口、canonical IR 或可重建的 Shader 编译入口. [D03-T01](../../../../Docs/History/Initial.md#d03-t01) 必须先消除 CPU/Shader 布局和编译输入的歧义, 才能为后续 GL Pipeline 与首次 Draw 提供可信输入.
 
 ## What Changes
 
@@ -29,4 +29,4 @@ D02 已完成资源、上传与原生一致性基线, 但项目尚无权威 Shad
 - 新增依赖范围: 固定源版本的 glslang、SPIRV-Tools、SPIRV-Headers、SPIRV-Cross core 反射库的最小源码/传递头/许可, 由项目 CMake 直接组织; 复用现有 JSON 依赖. 必需表和版本信息采用可追溯的固定生成源码快照, 普通配置/构建不需要 Python、Vulkan SDK 或原生 Vulkan backend, 不下载或安装工具/依赖.
 - Shader 模块可依赖 Core/RHI 与编译库, RHI/OpenGL 不依赖 Engine 的包类型. 生成器不链接消费其生成物的 Renderer, 不新增独立 Tools 模块、测试框架或第二个产品入口.
 - 非目标: D03-T02 的 GLSL 460 lowering、native Shader/Bindings/Pipeline, D03-T03 的 Draw/坐标验收, D03-T04 的在途寿命, D03-T05 的 GPU 图案读回, D04 的产品呈现, 以及 D08 的热重载、通用变体缓存和 compute/UAV 执行.
-- 维持 [Architecture 1.3](../../../../Docs/Architecture.md#shader-build) 与 [8.1](../../../../Docs/Architecture.md#shader-runtime) 已采纳方案. 2026-11-04 按维护者要求明确开发测试只存放 build、移除正式测试接入并限制防御/测试规模; 此整理不改变 Shader ABI/编译合同, 不声明 GPU 行为已经实现或验证.
+- 维持 [Architecture 1.3](../../../../Docs/Architecture/Runtime.md#shader-build) 与 [8.1](../../../../Docs/Architecture/Shading.md#shader-runtime) 已采纳方案. 2026-11-04 按维护者要求明确开发测试只存放 build、移除正式测试接入并限制防御/测试规模; 此整理不改变 Shader ABI/编译合同, 不声明 GPU 行为已经实现或验证.

@@ -15,7 +15,7 @@
 ## 3. 帧消费、旧代与退出
 
 - [x] 3.1 在 Runtime 构图前冻结就绪代和各 View 计划，并沿正常图或安全 UI 保留可用画面。用已有双 View 和池压力入口核对 Pending 时的选择、匹配正常图接受后才确认有效输出，以及未被接受的出口和安全 UI 保留上一 View 结果。 [帧规范](specs/editor-frame-graph/spec.md) · [受保留资源规范](../../../specs/render-graph-resource-pool/spec.md)
-- [x] 3.2 将旧代及其布局、绑定、Pipeline 传递到帧槽和既有录制依赖的实际寿命。让上一代在本次准备时仍有受控 Pending 工作，验证发布新代后保护旧对象和正常退休。关闭时补验仍有候选或待完成包的路径，保留真实完成观测及 context 清理顺序。 [退休合同](../../../../Docs/Architecture.md#retirement) · [关闭合同](../../../../Docs/Architecture.md#shutdown)
+- [x] 3.2 将旧代及其布局、绑定、Pipeline 传递到帧槽和既有录制依赖的实际寿命。让上一代在本次准备时仍有受控 Pending 工作，验证发布新代后保护旧对象和正常退休。关闭时补验仍有候选或待完成包的路径，保留真实完成观测及 context 清理顺序。 [退休合同](../../../../Docs/Architecture/Lifetime.md#retirement) · [关闭合同](../../../../Docs/Architecture/Lifetime.md#shutdown)
 
 ## 4. 文件通知、后台构建与错误恢复
 
@@ -172,4 +172,4 @@ B 确认 CR-001 至 CR-013 全部关闭，代码与注释可读性通过。注�
 <a id="archive-closeout"></a>
 ### 归档收尾
 
-OpenSpec 1.13.2 完成归档，20 项任务全部完成。归档后的活跃 change 列表为空，40 份主规范再次通过严格校验。核对 9 个归档工件及两份开发计划的引用，五份增量规范逐字节保留。开发计划的当前工作包已更新为 D08-T08。B 签收原件已留存，当前问题单已按模板复原。 [归档回执](../../../../build/d08-t07/final/archive.json) · [归档后校验](../../../../build/d08-t07/final/post-archive-validation.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [签收原件](../../../../build/d08-t07/final/review-signed.md)
+OpenSpec 1.13.2 完成归档，20 项任务全部完成。归档后的活跃 change 列表为空，40 份主规范再次通过严格校验。核对 9 个归档工件及两份开发计划的引用，五份增量规范逐字节保留。开发计划的当前工作包已更新为 D08-T08。B 签收原件已留存，当前问题单已按模板复原。 [归档回执](../../../../build/d08-t07/final/archive.json) · [归档后校验](../../../../build/d08-t07/final/post-archive-validation.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [签收原件](../../../../build/d08-t07/final/review-signed.md)

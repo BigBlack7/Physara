@@ -29,9 +29,9 @@
 
 ## 6. 最终验证、同步与归档
 
-- [x] 6.1 A 在 B 签收后执行最终 verify。核对审查输入、正式源码与包、原生执行及场景身份，确认三类灯的查询、边界和预算退路满足 D09-T03。记录实际原生检查、匹配的复用证据及覆盖范围。 [最终验证](#final-verification) · [工作包完成条件](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t03)
+- [x] 6.1 A 在 B 签收后执行最终 verify。核对审查输入、正式源码与包、原生执行及场景身份，确认三类灯的查询、边界和预算退路满足 D09-T03。记录实际原生检查、匹配的复用证据及覆盖范围。 [最终验证](#final-verification) · [工作包完成条件](../../../../Docs/History/Initial.md#d09-t03)
 - [x] 6.2 A 在 change 留存签收问题单及验收证据，将增量合并到主规范，核对原有场景及本轮新增场景，并执行 OpenSpec 严格校验。 [规范同步](#spec-sync)
-- [x] 6.3 A 执行 OpenSpec 归档，复核归档、文档链接和工作包状态。更新 D09-T03 验收链接，确认 D09-T04 前置，完成留存后按项目流程复位当前问题单。 [归档验收](#archive-closeout) [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 6.3 A 执行 OpenSpec 归档，复核归档、文档链接和工作包状态。更新 D09-T03 验收链接，确认 D09-T04 前置，完成留存后按项目流程复位当前问题单。 [归档验收](#archive-closeout) [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 ## 验证口径与停止条件
 
@@ -113,4 +113,4 @@
 <a id="archive-closeout"></a>
 ## 归档验收
 
-D09-T03 已按 OpenSpec 1.13.2 归档，全部 15 项任务完成。签收记录保留于本 change 的任务与证据，原问题单留存后按项目模板复位。D09-T04 前置已满足，待立项。 [归档回执](../../../../build/d09-t03/final/archive.json) · [归档核对](../../../../build/d09-t03/final/archive-audit.json) · [D09-T04](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t04)
+D09-T03 已按 OpenSpec 1.13.2 归档，全部 15 项任务完成。签收记录保留于本 change 的任务与证据，原问题单留存后按项目模板复位。D09-T04 前置已满足，待立项。 [归档回执](../../../../build/d09-t03/final/archive.json) · [归档核对](../../../../build/d09-t03/final/archive-audit.json) · [D09-T04](../../../../Docs/History/Initial.md#d09-t04)

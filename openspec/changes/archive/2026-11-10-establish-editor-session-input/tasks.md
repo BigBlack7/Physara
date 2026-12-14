@@ -15,7 +15,7 @@
 
 - [x] 3.1 在 `Runtime/Main.cpp` 装配真实 Session，先判断 close/poll limit，继续运行时区分正常 UI 帧和暂停清理，再应用宿主请求和有限等待。用连续发布、暂停和恢复核对终止轮次的 UI 帧计数、下一份 DrawData 的逻辑/像素单位和借用边界，以及无新帧时的结果。
 - [x] 3.2 从 `build/d04-t01/` 下的新构建目录构建正式 Debug/Release `Physara`。用 `--help`、一项非法参数、`--hidden --poll-limit=1` 和 `--hidden --poll-limit=3` 核对参数早退、终止轮次及正常 CPU 帧路径。用一条真实可见窗口序列核对暂停恢复、正常关闭和再启动。以实际可触发的创建拒绝和已接入会话的失败退出核对有界首错、退出码与逆序释放。
-- [x] 3.3 同步 Runtime 用法文本和运行说明，明确可见与隐藏路径均有 CPU 编辑器会话。以正式 `--help` 输出、实际命令和文档链接核对说明与实现。 [运行说明](../../../../Docs/Build.md#运行)
+- [x] 3.3 同步 Runtime 用法文本和运行说明，明确可见与隐藏路径均有 CPU 编辑器会话。以正式 `--help` 输出、实际命令和文档链接核对说明与实现。 [运行说明](../../../../Docs/Build.md#run-options)
 
 ## 4. 独立 A/B 审查与注释闭环
 
@@ -28,13 +28,13 @@
 
 - [x] 5.1 B 接受后执行最终 OpenSpec verify，对照两份 delta 的场景、实际实现及匹配版本的构建与原生输入证据。仅在输入变化或存在具体缺口时补跑检查，并记录实际执行、复用及未覆盖范围。
 - [x] 5.2 最终 verify 通过后同步两份 delta。同步时核对 `runtime-lifecycle` 的三条修订保留全部原场景，并更新该主规范的 Purpose 以描述当前编辑器生命周期。对同步后的规格执行严格校验。
-- [x] 5.3 留存 B 验收、注释覆盖和最终验证证据，按原生流程归档，更新开发计划状态与引用。核对归档入口、change 状态和本地链接后重置当前问题单。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 5.3 留存 B 验收、注释覆盖和最终验证证据，按原生流程归档，更新开发计划状态与引用。核对归档入口、change 状态和本地链接后重置当前问题单。 [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 ## 验证范围与停止条件
 
 优先使用已存在的消费入口。第一组以真实回调和接合寿命为证，第二组用 CPU 消费者核对路由、状态和布局，第三组以正式程序验证启动、暂停、退出和数据借用。新检查材料只放在 `build/d04-t01/`，由交接提供实际源码、构建和可执行文件身份、原生命令、观察结果及限制。正式构建无需依赖这些材料。
 
-满足两份 delta、D04-T01 完成条件以及独立审查后即停止。缺少真实宿主证据时保留对应验收项。原生 UI 像素、窗口呈现、GPU 在途寿命和阶段总出口各自按 D04 后续工作包验收。 [验证技能](../../../../.agents/skills/physara-verification/SKILL.md) · [工作包完成条件](../../../../Docs/Developments/D03-D05-FramePipeline.md#d04-t01)
+满足两份 delta、D04-T01 完成条件以及独立审查后即停止。缺少真实宿主证据时保留对应验收项。原生 UI 像素、窗口呈现、GPU 在途寿命和阶段总出口各自按 D04 后续工作包验收。 [验证技能](../../../../.agents/skills/physara-verification/SKILL.md) · [工作包完成条件](../../../../Docs/History/Initial.md#d04-t01)
 
 <a id="a-local-evidence"></a>
 ## A 实施和本地验证
@@ -114,7 +114,7 @@ B 更新恢复适配和会话注释，复算确认 13 个 C++/CMake 输入的非
 
 A 从 `v2.0` 基准 `1db3c475f5b0eba3b958da152a2c1adbada3e775` 的实际未暂存输入继续，修改前 13 个 C++/CMake 文件的聚合摘要匹配 B 复核注释版。CR-001 再整改版聚合摘要为 `a99aaca3ceabe64cb1d84970ad77b345a398694c56a953cc60a832d0f20a2933`。 [B 复核留存](#b-acceptance)
 
-窗口已经恢复且宿主尚在相对模式时，输入保持关闭。Runtime 应用归还请求，确认成功后在等待事件前通知会话。可交互会话的私有 GLFW 适配读取当前逻辑位置并先于新按钮入队，暂停或失焦会话等待有效发布。已有恢复场景补充同批零像素边沿后的静止首击。 [设计决策 4](design.md#4-失焦和暂停先结束交互再进入下一帧) · [恢复场景](specs/editor-session-input/spec.md#scenario-restore-a-stationary-pointer-after-deferred-cursor-release)
+窗口已经恢复且宿主尚在相对模式时，输入保持关闭。Runtime 应用归还请求，确认成功后在等待事件前通知会话。可交互会话的私有 GLFW 适配读取当前逻辑位置并先于新按钮入队，暂停或失焦会话等待有效发布。已有恢复场景补充同批零像素边沿后的静止首击。 [设计决策 4](design.md#focus-loss) · [恢复场景](specs/editor-session-input/spec.md#scenario-restore-a-stationary-pointer-after-deferred-cursor-release)
 
 下列命令从仓库根执行。检查复用首轮回归入口，增加 B 的同批边沿序列，链接本轮 Debug 和 Release 正式库。原生检查通过 Win32 输入桌面读取真实位置，测试窗口对齐菜单后用受控发布复现零像素往返。
 
@@ -209,6 +209,6 @@ foreach ($configuration in @('Debug', 'Release')) {
 
 OpenSpec 1.13.2 执行 `openspec archive establish-editor-session-input --yes --skip-specs --json`，退出 0，实际目录为 `openspec/changes/archive/2026-11-10-establish-editor-session-input/`。`--skip-specs` 用于保留已同步并通过严格校验的规范。执行归档时为 14/15，第 5.3 项涵盖移动后的核对及问题单重置。
 
-移动后核对六份归档文件与十三份主规范的字节摘要，再按归档层级更新文档链接。开发计划已记录 D04-T01 完成并将当前工作包推进至 D04-T02 待立项。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+移动后核对六份归档文件与十三份主规范的字节摘要，再按归档层级更新文档链接。开发计划已记录 D04-T01 完成并将当前工作包推进至 D04-T02 待立项。 [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 归档后 `openspec list --json` 无活动 change，`openspec validate --all --strict --json` 为 13/13 valid，本地路径和锚点核对通过。问题单随后按模板重置，字节摘要与模板一致，SHA-256 为 `a26066c0106ba8d1991974974acf06ddc62ed5d24e2878a42eda8f6fbec847fc`。第 5.3 项在实际重置后勾选，最终 15/15。 [问题单模板](../../../../Docs/CodeReview.md.tpl)

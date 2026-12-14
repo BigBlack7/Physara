@@ -1,6 +1,6 @@
 # Tasks
 
-[D15-T03](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t03) 在 D15-T01 的 per-View 历史和 D15-T02 的雾后 HDR 之上实施。以 [技术设计](design.md) 和 [增量规格](specs/display-post-processing/spec.md) 为入口。在实际任务证据处登记命令、输入身份、结果、复用与缺口。临时程序、样例、回放和 GPU 读回只放 `build/d15-t03/`。 [验证约定](../../../../.agents/skills/physara-verification/SKILL.md)
+[D15-T03](../../../../Docs/History/Initial.md#d15-t03) 在 D15-T01 的 per-View 历史和 D15-T02 的雾后 HDR 之上实施。以 [技术设计](design.md) 和 [增量规格](specs/display-post-processing/spec.md) 为入口。在实际任务证据处登记命令、输入身份、结果、复用与缺口。临时程序、样例、回放和 GPU 读回只放 `build/d15-t03/`。 [验证约定](../../../../.agents/skills/physara-verification/SKILL.md)
 
 ## 1. AA 请求与每 View 采样准备
 
@@ -17,18 +17,18 @@
 
 - [x] 3.1 在共用后段从雾后采样对声明 TAA，接续现有 ColorGrading 和缩放。对照编译图的有效读取、写入、保留出口和上传所用 ABI，确认三路径共用解析且有序。分别验证 FXAA 的现有入口，以及 TAA 图使用稳定显示输入和正确的独立 D32 视图。按实际画布和活跃读者核算 TAA 附件与上传，一次真实容量拒绝可区分本路待选、对端成功与恢复后有效选择。 [显示出口要求](specs/display-post-processing/spec.md) · [View 准入要求](specs/view-preparation/spec.md)
 - [x] 3.2 在本轮最终选中的上游生产配方上检查 TAA 前驱。沿用 T01 阴影实际采样兼容及 T02 雾合同，验证静态内容、cut、路径／栅格、有效雾或解析代变更先重建再积累。纯相机移动导致的一组透明绘制进出可见集、曝光和未参与的后段设置各自按仍相容的配方接续。在 TAA 开关及 TAA 专用程序变更时独立检查可接续的 SSR 前驱。验证完整 Shader 代就绪切换、拒绝不兼容 ABI 时原有效代仍可使用，并以包及实际绑定身份区分。 [时域资格](specs/view-preparation/spec.md)
-- [x] 3.3 在现有 Runtime 接受路径核对 `TaaHdr`、代表性 raw D32 和覆盖／失效标记的准确出口，原子发布 per-View 历史及样本进度。用一条有主／离屏不同矩形与相机的回放核对同票据双路、错配导出拒绝、只成功一路及一次未接受工作；已保留的旧输出继续按其票据解释。检查正常接受关闭回收后续取样资格；被合规裁去的合成或诊断结果仅确认自己的出口。 [提交合同](../../../../Docs/Architecture.md#history-commit)
+- [x] 3.3 在现有 Runtime 接受路径核对 `TaaHdr`、代表性 raw D32 和覆盖／失效标记的准确出口，原子发布 per-View 历史及样本进度。用一条有主／离屏不同矩形与相机的回放核对同票据双路、错配导出拒绝、只成功一路及一次未接受工作；已保留的旧输出继续按其票据解释。检查正常接受关闭回收后续取样资格；被合规裁去的合成或诊断结果仅确认自己的出口。 [提交合同](../../../../Docs/Architecture/Lifetime.md#history-commit)
 
 <a id="local-verification"></a>
 ## 4. A 的本地综合验证
 
 - [x] 4.1 构建受影响的正式 Physara 目标及 Shader 包，在支持的 Windows x64/MSVC 和 OpenGL 后端完成 Debug、Release 隐藏启动。记录设备、驱动、构建配置以及用于回放的源码和包身份，按最小覆盖复用前节通过且输入匹配的证据。以严格 OpenSpec 校验、修改范围 diff 和本地链接核对确认交付文档。 [构建说明](../../../../Docs/Build.md)
-- [x] 4.2 在原生后端回放固定细节和相机运动序列。按设计登记 ROI、两轮 16 样本、当前重建和独立空间参考，确认像素时域亮度标准差 RMS 和空间误差门槛。合用有深度显露、折射／BLEND、前次透明退出、曝光跨一档、留边和有限远面覆盖的工作输入，量化与独立参考或同相位当前重建的 FP16 误差。以 Shader 版本、pass 生产点和 HDR／D32 读回核对三路径、有效高度雾和有限透视、无限远透视与正交的共同合同。三路径间轮换原生标样和路径切换，不复制整套数值矩阵。 [误差门槛](design.md#risks--trade-offs)
+- [x] 4.2 在原生后端回放固定细节和相机运动序列。按设计登记 ROI、两轮 16 样本、当前重建和独立空间参考，确认像素时域亮度标准差 RMS 和空间误差门槛。合用有深度显露、折射／BLEND、前次透明退出、曝光跨一档、留边和有限远面覆盖的工作输入，量化与独立参考或同相位当前重建的 FP16 误差。以 Shader 版本、pass 生产点和 HDR／D32 读回核对三路径、有效高度雾和有限透视、无限远透视与正交的共同合同。三路径间轮换原生标样和路径切换，不复制整套数值矩阵。 [误差门槛](design.md#temporal-risks)
 - [x] 4.3 回放有历史的相机连续移动、明确 cut、静态内容修改、路径切换、退出／恢复 TAA 和双 View 异步接受。联合检查实际路径、有效 AA、渲染矩形、前驱／当前票据、样本序号、反射与透明后的两个导出点和失败后的恢复。复用匹配的遮挡、超限、仅诊断、隐藏或安全 UI 证据。只在像素错误、生产身份变化或独立风险缺口扩充原生回放，记录实际未覆盖的设备与交互范围。 [接受要求](specs/view-preparation/spec.md)
 
 ## 5. 独立 A/B 交接
 
-- [x] 5.1 A 完成实现与本地验收后填写当前问题单，登记基准提交、完整待审实际输入、可定位的构建及读回产物、回放入口和边界。按当时风险给出 B 的 X/Y/Z 档位建议及模型。重点交付 stable／sample 坐标、实际透明拒绝和跨票据成对引用证据，交由维护者调度 B。 [问题单](review-signed.md) · [档位规则](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 5.1 A 完成实现与本地验收后填写当前问题单，登记基准提交、完整待审实际输入、可定位的构建及读回产物、回放入口和边界。按当时风险给出 B 的 X/Y/Z 档位建议及模型。重点交付 stable／sample 坐标、实际透明拒绝和跨票据成对引用证据，交由维护者调度 B。 [问题单](review-signed.md) · [档位规则](../../../../Docs/Iteration/AgentModels.md#review-tier)
 - [x] 5.2 B 完成首审并补充第一方文件注释。2026-12-04 在 A 交接的 `0c9fde5` 工作区输入上登记 CR-001 至 CR-007（2 项 P1、5 项 P2），待 A 整改。NVIDIA 原生回放、Shader 包对照、注释覆盖及调度字段见[本轮问题单](review-signed.md)。 [独立审查约定](../../../../.agents/skills/physara-review/SKILL.md)
 - [x] 5.3 A 完成 CR-001 至 CR-007 的首轮整改与自检，并完成 CR-002 二轮整改与自检。保留 B 的审查记录及注释，按修订版重建并回放，登记实际输入、检查和证据。 [首轮整改](#a-correction-1) · [二轮整改](#a-correction-2) · [待复核的问题单](review-signed.md)
 - [x] 5.4 B 已复核修订版实现、原生回放及最终注释。首轮关闭 CR-001、CR-003 至 CR-007，二轮关闭 CR-002 并签收 D15-T03。 [首轮记录](#b-recheck-1) · [签收记录](#b-recheck-2)
@@ -38,7 +38,7 @@
 
 - [x] 6.1 A 在 B 签收后核对签收的实际交付输入，最终 OpenSpec verify 和签收产物原生复验通过。按实现、直接消费者和实际证据核对工作包目标与验证范围。 [签收后最终验证](#signed-verification)
 - [x] 6.2 A 同步五份增量规格，确认既有场景和新合同在主规格完整保留。严格校验和本地链接核对通过，已保存 B 签收原件并准备可阅读的归档记录。 [规格同步记录](#archive-closeout)
-- [x] 6.3 A 归档已验收 change，更新 D15 当前工作包和引用。归档、任务状态、主规格、开发计划和已保留问题单核对通过，当前问题单已按模板恢复。 [归档记录](#archive-closeout) · [开发状态规范](../../../../Docs/Developments/Developments.md#22-change-的准备与追踪)
+- [x] 6.3 A 归档已验收 change，更新 D15 当前工作包和引用。归档、任务状态、主规格、开发计划和已保留问题单核对通过，当前问题单已按模板恢复。 [归档记录](#archive-closeout) · [开发状态规范](../../../../Docs/Iteration/Workflow.md#change-scope)
 
 <a id="a-local-evidence"></a>
 ## A 本地验证记录
@@ -120,5 +120,5 @@ B 核对 CPU 标志到 Shader 的传递、双配置生成 ABI，以及正交与�
 
 - 五份主规格合入 3 项新增需求、8 项修改需求和 10 个新增场景。原有 40 个场景全部保留，其中 4 个按增量更新。活动 change、49 份主规格和归档前本地链接均通过检查。 [显示处理](../../../specs/display-post-processing/spec.md) · [视口](../../../specs/editor-viewport-output/spec.md) · [场景文档](../../../specs/scene-document-persistence/spec.md) · [共享渲染](../../../specs/static-forward-rendering/spec.md) · [View 准备](../../../specs/view-preparation/spec.md) · [合并核对](../../../../build/d15-t03/final-verify/sync-audit.json) · [主规格校验](../../../../build/d15-t03/final-verify/openspec-prearchive-validation.json) · [链接核对](../../../../build/d15-t03/final-verify/prearchive-link-audit.json)
 - OpenSpec 1.13.2 于 2026-12-04 归档本 change。归档时沿用已核对的同步结果，归档后五份主规格与增量再次匹配，全部 49 份主规格通过严格校验。B 签收记录随归档保留，可阅读副本更新了链接，签收原件按 SHA-256 留存。 [归档回执](../../../../build/d15-t03/final-verify/openspec-archive.json) · [归档后规格校验](../../../../build/d15-t03/final-verify/openspec-post-archive-validation.json) · [签收记录](review-signed.md) · [签收原件](../../../../build/d15-t03/final-verify/review-signed.original.md)
-- D15-T03 已验收，开发计划已指向具备前置的 D15-T04，物理景深 DoF 待规划。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D15-T04](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t04)
+- D15-T03 已验收，开发计划已指向具备前置的 D15-T04，物理景深 DoF 待规划。 [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D15-T04](../../../../Docs/History/Initial.md#d15-t04)
 - 归档与计划链接核对通过后，`Docs/CodeReview.md` 已按模板逐字节复位。归档内 18 项任务全部完成，OpenSpec 无活动 change。 [复位前归档核对](../../../../build/d15-t03/final-verify/archive-audit-before-reset.json) · [OpenSpec 活动清单](../../../../build/d15-t03/final-verify/openspec-final-list.json)

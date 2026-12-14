@@ -13,14 +13,14 @@
 
 ### 后续工作包
 
-- D10-T02 以相同 ABI 接续预算退路、图内上传及统计。D10-T03 使用共同着色入口消费候选，D10-T04 管理活动计划与历史，D10-T05 完成路径 HDR 和成本验收。 [开发计划](../../../../Docs/Developments/D08-D11-RenderPaths.md#d10-t02)
+- D10-T02 以相同 ABI 接续预算退路、图内上传及统计。D10-T03 使用共同着色入口消费候选，D10-T04 管理活动计划与历史，D10-T05 完成路径 HDR 和成本验收。 [开发计划](../../../../Docs/History/Initial.md#d10-t02)
 
 ## Decisions
 
 <a id="view-inputs"></a>
 ### 使用同轮 View 工作集
 
-`Renderer/Prepare` 沿 `ViewWork` 的正式入口提供相机、可见灯、`layouts.render.rect` 和已求值的稳定侧面范围。`Renderer/Lighting` 从只读输入构造每 View 结果，借用只覆盖所属 `FrameSlot` 的当次使用。分箱在显式需要候选时调用，普通 Forward 从同一准备值取得完整灯表。同轮多个 View 只提取一次场景，候选随各自相机、矩形和采样范围生成。首包按正确性重新生成需要的工作集，静态资产、场景记录和阴影保留各自的现有 owner。 [帧槽合同](../../../../Docs/Architecture.md#frame-state) · [场景快照合同](../../../specs/scene-frame-preparation/spec.md)
+`Renderer/Prepare` 沿 `ViewWork` 的正式入口提供相机、可见灯、`layouts.render.rect` 和已求值的稳定侧面范围。`Renderer/Lighting` 从只读输入构造每 View 结果，借用只覆盖所属 `FrameSlot` 的当次使用。分箱在显式需要候选时调用，普通 Forward 从同一准备值取得完整灯表。同轮多个 View 只提取一次场景，候选随各自相机、矩形和采样范围生成。首包按正确性重新生成需要的工作集，静态资产、场景记录和阴影保留各自的现有 owner。 [帧槽合同](../../../../Docs/Architecture/Frame.md#frame-state) · [场景快照合同](../../../specs/scene-frame-preparation/spec.md)
 
 <a id="stable-grid"></a>
 ### 让 CPU 和 GLSL 查询读取同一份边界
@@ -28,7 +28,7 @@
 - 网格由有效渲染矩形的左上起算，XY 按像素 tile 划分，余数归最后一列或行。CPU 用稳定投影的 X/Y 尺度生成 tile 侧面。最外侧 cell 延伸到已有采样 profile 的 guard band。查询用 `renderPixel - renderRect.origin - jitterPixels` 得到稳定像素。下界为零时，先用 FP32 位型的顺序比较去原点后的坐标与抖动量，零原点直接取画布输入位型。这样能在设备将次正规数清零之前判定零外缘。有留边时，覆盖内的负稳定坐标可归入边缘 cell。超出扩展范围返回无有效 cell。
 - Z 使用米制正向视深 `d = -viewZ`。深度端点取相机的 `nearPlane` 和 `cullingFar`。透视以两端的对数值插值求各层边界，正交直接对深度插值，零近面沿线性分支处理。边界先用高精度计算，再发布为严格递增的 FP32 值。端点的舍入须保守覆盖源区间。CPU 分箱使用已发布边界并计入表示误差。转换后出现非有限、端点无法保守表示或边界重合时，返回本轮网格不可用原因。
 - GLSL 对已发布深度边界作有界查找。区间内部为 `[edge[i], edge[i+1])`，最后一层包含有效远面。CPU 对光体相交使用 cell 闭包，使按查询规则选中的任一相邻 cell 都保留必要候选。cell 按 X 最快、其次 Y、最后 Z 顺序展开，线性下标为 `(z * tileCountY + y) * tileCountX + x`。
-- 查询的深度输入为线性视深，后续颜色消费者从自身当前投影取得该值。CPU 和 GLSL 先按 FP32 位型拒绝负的非零视深，使设备在浮点比较中将次正规数当作零时也保持相同边界。正交零近面接受正负零。有效性先于取整和数组访问。T01 的验证消费者使用明确的渲染像素与视深输入，T02/T03 验证真实片元位置与投影输入接入。 [坐标约定](../../../../Docs/Architecture.md#conventions) · [稳定相机](../../../../Docs/Architecture.md#view-preparation)
+- 查询的深度输入为线性视深，后续颜色消费者从自身当前投影取得该值。CPU 和 GLSL 先按 FP32 位型拒绝负的非零视深，使设备在浮点比较中将次正规数当作零时也保持相同边界。正交零近面接受正负零。有效性先于取整和数组访问。T01 的验证消费者使用明确的渲染像素与视深输入，T02/T03 验证真实片元位置与投影输入接入。 [坐标约定](../../../../Docs/Architecture/Runtime.md#conventions) · [稳定相机](../../../../Docs/Architecture/Frame.md#view-preparation)
 
 共享边界表让 CPU 与 Shader 在高速变化的视深区间也比较同一批表示值。深度表随 View 参数一并生成，查询成本计入后续同画质对比。Filament 的固定版本提供 CPU 候选构造与记录压紧参考。 [Filament Froxelizer](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/filament/src/Froxelizer.cpp#L731)
 
@@ -53,7 +53,7 @@
 
 先核算 cell 乘积与 header 字节范围，再累计各 cell 的成员数和索引前缀。用宽于 ABI 字段的算术核对配置上限、已有完整灯表行数、各段编码宽度及缓冲字节预算，通过后再生成完整压紧段。计数、前缀、填写次序支持按有界容量分配暂存。不确定时按保守候选计数。以每条 header 12 B 估算，1080p 的 16×16 tile、24 层需要 2,350,080 B，超过单个定长记录数组的 1 MiB 上限。32×32 tile、24 层的同输入为 587,520 B，可作为容量参考，实际可表示尺寸由生成容量与所选网格共同确定。
 
-T01 的成功结果交付正常 header，`overflow` 为 0。不可表示或容量、分配失败返回原因，发布边界以完整结果为单位，完整可见灯仍可读取。T02 用 `overflow` 表达单 cell 回退，并为没有可用网格的 View 提供整段回退。两种回退均以当前完整局部灯段为来源，对方向灯保持一次求值。 [Shader 声明](../../../../Engine/Shader/Interface/README.md) · [记录数组上限](../../../../Engine/Shader/ShaderSchema.cpp#L398) · [统一光照查询](../../../../Docs/Architecture.md#lighting)
+T01 的成功结果交付正常 header，`overflow` 为 0。不可表示或容量、分配失败返回原因，发布边界以完整结果为单位，完整可见灯仍可读取。T02 用 `overflow` 表达单 cell 回退，并为没有可用网格的 View 提供整段回退。两种回退均以当前完整局部灯段为来源，对方向灯保持一次求值。 [Shader 声明](../../../../Engine/Shader/Interface/README.md) · [记录数组上限](../../../../Engine/Shader/ShaderSchema.cpp#L398) · [统一光照查询](../../../../Docs/Architecture/Shading.md#lighting)
 
 ## Risks / Trade-offs
 

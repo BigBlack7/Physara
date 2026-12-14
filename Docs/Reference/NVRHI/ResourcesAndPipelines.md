@@ -1,6 +1,6 @@
 # NVRHI · 资源、绑定与 Pipeline
 
-[NVRHI 技术目录](../NVRHI_RHI_Vulkan_Analysis.md) · [源码索引](SourceIndex.md#na)
+[NVRHI 目录](../NVRHI.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#na)
 
 <a id="n3"></a>
 ## 3. 资源实现：从描述到内存、视图和状态元数据
@@ -291,3 +291,7 @@ beginRenderPass(fb) {
 ### 5.4 Pipeline 切换不等于每次 Draw 重建 Pipeline
 
 资源、Shader、Layout 和 Pipeline 由 Device 创建后复用。CommandList 缓存当前绑定，setGraphicsState 比较相关对象/状态，按实现条件发出必要 vkCmdBind*。PSO 创建成本与每 Draw 的绑定成本因此处在不同时间点。接下来需要一个记录上下文，容纳这些状态变化和上传命令。[N06](SourceIndex.md#n06) [N10](SourceIndex.md#n10)
+
+---
+
+[NVRHI 目录](../NVRHI.md) · 上篇 [公共接口与 Vulkan 设备](InterfacesAndDevice.md) · 下篇 [命令记录、上传与资源状态](RecordingAndBarriers.md)

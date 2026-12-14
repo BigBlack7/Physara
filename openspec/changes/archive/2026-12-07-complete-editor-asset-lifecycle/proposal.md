@@ -2,7 +2,7 @@
 
 ## Why
 
-[D16-T01 · 完成资产浏览、重导入与卸载](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t01) 以 D15 已验收的正常渲染入口为基础。现在可以按路径导入模型并固定实例版本，编辑器还缺少浏览项目资产、确认采用新源及释放目录持有资源的完整流程。源文件变化后，用户需要知道正在编辑哪个版本，以及怎样恢复可保存、可重开的场景。
+[D16-T01 · 完成资产浏览、重导入与卸载](../../../../Docs/History/Initial.md#d16-t01) 以 D15 已验收的正常渲染入口为基础。现在可以按路径导入模型并固定实例版本，编辑器还缺少浏览项目资产、确认采用新源及释放目录持有资源的完整流程。源文件变化后，用户需要知道正在编辑哪个版本，以及怎样恢复可保存、可重开的场景。
 
 ## What Changes
 
@@ -31,4 +31,4 @@
 - `Engine/Asset` 与 `Engine/Core` 提供受控目录和只读版本状态。导入继续沿用设备无关的 CPU 作业。
 - `Engine/Scene` 提供类型化源绑定事务。EditorSession 连接现有文档与编辑历史、选择和浏览动作，面板消费快照并提交意图。
 - `Engine/Renderer` 与 Runtime 在正式 RenderGraph 中准备并确认精确的候选驻留范围，复用 UI token 及实际提交后的资源保活。
-- 采用 [资产](../../../../Docs/Architecture.md#asset-types)、[持久化](../../../../Docs/Architecture.md#asset-persistence)、[GPU 驻留](../../../../Docs/Architecture.md#gpu-residency) 和 [编辑输出](../../../../Docs/Architecture.md#editor-output) 合同。现有 OpenGL profile 与公开 RHI 为实现边界。
+- 采用 [资产](../../../../Docs/Architecture/Scene.md#asset-types)、[持久化](../../../../Docs/Architecture/Scene.md#asset-persistence)、[GPU 驻留](../../../../Docs/Architecture/Frame.md#gpu-residency) 和 [编辑输出](../../../../Docs/Architecture/Output.md#editor-output) 合同。现有 OpenGL profile 与公开 RHI 为实现边界。

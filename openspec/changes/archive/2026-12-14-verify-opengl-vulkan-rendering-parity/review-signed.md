@@ -8,10 +8,10 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | 2026-12-14，**B2 已签收 A2**。3 项 P1、4 项 P2 全部关闭，代码正确性与注释可读性均通过。[签收版本与限制](#b2) |
-| 模式 / 关联范围 | [D18-T07](../../../../Docs/Developments/D18-Vulkan.md#d18-t07) · [verify-opengl-vulkan-rendering-parity](proposal.md) · [A1 交接](tasks.md#a1-handoff) · [A2 交接](tasks.md#a2-handoff) |
+| 模式 / 关联范围 | [D18-T07](../../../../Docs/History/Initial.md#d18-t07) · [verify-opengl-vulkan-rendering-parity](proposal.md) · [A1 交接](tasks.md#a1-handoff) · [A2 交接](tasks.md#a2-handoff) |
 | Agent-A / Agent-B 会话 | A1 实施 → B1 首审与注释 → A2 整改与自检 → B2 独立复核。交维护者调度 A 执行第 8 组收尾 |
 | 待审版本 | `v2.0@afbb0961a4a2a98be49d89e60396c7bc9d0a3d0a`，无暂存，10 个已跟踪文件差异含本单，另有 change 的 6 个未跟踪文件。[A2 清单](../../../../build/d18-t07/A2/A2.json) SHA-256 `88a096587cceb620c4bda525cdfef13aa1435222f069bacb44b7f1245cab4b19`。本单及 tasks 进度另读当前内容。[首审原件](../../../../build/d18-t07/A2/before/Docs/CodeReview.md)保留 A1 和 B1 输入 |
-| A 建议的审查档位 | [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，[GPT-6.3 Astra，max](../../../../Docs/Developments/AgentModels.md#model-mapping)。B2 重点核对半码舍入、色板两档曝光、双历史前驱与透明前附件版本、设备诊断、限额和程序证据归属 |
+| A 建议的审查档位 | [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，[GPT-6.3 Astra，max](../../../../Docs/Iteration/AgentModels.md#model-mapping)。B2 重点核对半码舍入、色板两档曝光、双历史前驱与透明前附件版本、设备诊断、限额和程序证据归属 |
 | B 实际审查配置 | 首审、复核均由维护者调度。两轮实际档位、模型及推理级别均待维护者确认，上行仅为 A 的建议 |
 | 审查覆盖 / 排除项 | 完整核对 [窗口](../../../../Platform/VulkanDeviceHost.cpp)、[接口生成](../../../../Engine/Shader/Interface.cpp)、[Deferred](../../../../Shaders/Passes/Deferred/Lighting.glsl)、[G0](../../../../Shaders/Passes/GBuffer/Core.frag)，及对应说明、计划和增量。对照实际消费者和设备记录。维护者确认优先合格独显，允许合格核显，没有合格设备则禁用 Vulkan。本轮按 RTX 4080 Laptop 实机及能力门槛验收，不外推其他硬件。成本和部署归 T08 |
 | 检查入口、结果与限制 | B 在注释前执行 `python -B build/d18-t07/Evidence.py`，6263 份文件和 95 份报告清单匹配。按 [A1 索引](tasks.md#a1-handoff)复算[原九组](../../../../build/d18-t07/a1-matrix.json)及[路径对照](../../../../build/d18-t07/a1-quality.json)，另在两端实跑 5 对 Release 观察帧。[B1 证据及限制](#b1) |
@@ -140,7 +140,7 @@
 
 #### B 独立核对与实跑
 
-- **版本**　清单按注释前的 A1 工作树核对，暂存为空，逐项阅读 6 个未跟踪 change 文件和实时交接内容。核对 [T06 前置](../../../../Docs/Developments/D18-Vulkan.md#d18-t06)、[架构约定](../../../../Docs/Architecture.md#conventions)、[Vulkan 边界](../../../../Docs/Architecture.md#vulkan)、[三路径受光](../../../../Docs/Architecture.md#opaque-shading)和[验收规则](../../../../Docs/Architecture.md#tests)。B 未重新构建 A1。
+- **版本**　清单按注释前的 A1 工作树核对，暂存为空，逐项阅读 6 个未跟踪 change 文件和实时交接内容。核对 [T06 前置](../../../../Docs/History/Initial.md#d18-t06)、[架构约定](../../../../Docs/Architecture/Runtime.md#conventions)、[Vulkan 边界](../../../../Docs/Architecture/RHI.md#vulkan)、[三路径受光](../../../../Docs/Architecture/Shading.md#opaque-shading)和[验收规则](../../../../Docs/Architecture/Lifetime.md#tests)。B 未重新构建 A1。
 - **包和接口**　按 [A1Product](../../../../build/d18-t07/A1Product.json) 独立解析两配置各 381 个包的 SPIR-V 入口和源依赖摘要，每套 108 份实际 Shader 源匹配。每套 18 个 DeferredLighting 变体均无用户片元输入，活动片元输出只在 0。StaticCoreGBuffer 保留 13 对插值量和 4 个输出。与 [Vulkan 管线匹配](../../../../RHI/Vulkan/Pipeline.cpp)、[全屏角色检查](../../../../Engine/Renderer/Paths/ForwardShaderPreparation.cpp)和[资源绑定](../../../../Engine/Renderer/Materials/StaticGpu.cpp)一致。
 - **主帧复算**　核对 18 份最终报告与实际 PASS、资源版本、读回和呈现票据。独立复算 9 组同路径跨端和 12 组同端跨路径，每组 1061 点。D32 最大差 0，HDR 和稳定 TAA 最大差均为 0.00054931640625，视口与窗口各 1 码，登记点越界 0。补查绿色标记 (497,68)、红色标记 (474,279) 和发光片。原程序 [A1Pair](../../../../build/d18-t07/A1Pair.py) 的错相位及单点对照通过，[A1Quality](../../../../build/d18-t07/A1Quality.py) 在内存复算与已登记结果一致，未重写 A1 回执。独立调色参考最大线性差约 0.00365，GL 末端复制全幅差 0。
 - **B 原生追加**　[本轮输入及回执](../../../../build/d18-t07/native/B1/B1.json) SHA-256 `3205401259024bfc26d515e8f43f7aebd9c6f3ab423724fa0c541e59923acf28`。B 在 Intel 32.0.101.6129 OpenGL 和 RTX 4080 Laptop 621.01 Vulkan 各运行 A1 Release Probe 五次，均实际呈现、正常关闭，执行文件摘要 `d892efcd21653b41d69d35c81b98f766cf9721d69084bbbc69a55de722c8ce71`。两端的有效场景、角色内容、配置及相位按组核对。结果见 CR-001、CR-002 和下项。

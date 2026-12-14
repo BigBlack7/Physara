@@ -2,7 +2,7 @@
 
 ## Why
 
-[D18-T01](../../../../Docs/Developments/D18-Vulkan.md#d18-t01) 已验证真实设备创建和单队列提交，尚未取得、归还或退休过窗口图像。[D18-T02](../../../../Docs/Developments/D18-Vulkan.md#d18-t02) 要在接入渲染资源和整帧之前，明确当窗口变化、帧取消或原生操作失败时，谁仍持有图像和同步对象，何时可以再次使用或销毁。
+[D18-T01](../../../../Docs/History/Initial.md#d18-t01) 已验证真实设备创建和单队列提交，尚未取得、归还或退休过窗口图像。[D18-T02](../../../../Docs/History/Initial.md#d18-t02) 要在接入渲染资源和整帧之前，明确当窗口变化、帧取消或原生操作失败时，谁仍持有图像和同步对象，何时可以再次使用或销毁。
 
 ## What Changes
 
@@ -23,5 +23,5 @@
 
 ## Impact
 
-- 依据[架构 7.8](../../../../Docs/Architecture.md#vulkan)、[10.3](../../../../Docs/Architecture.md#present) 和 [11.5](../../../../Docs/Architecture.md#shutdown)。主要落点为 `Platform/VulkanDeviceHost.cpp`、[DeviceHost](../../../../Platform/DeviceHost.cpp)、[GLFW 窗口](../../../../Platform/GlfwWindow.cpp)、[呈现合同](../../../../Platform/Presentation.hpp)、[Vulkan 设备请求](../../../../RHI/Vulkan.hpp)及相关私有构建依赖。按实际支持范围更新[构建说明](../../../../Docs/Build.md)和[来源及能力说明](../../../../RHI/README.md#vulkan-profile)。
+- 依据[架构 7.8](../../../../Docs/Architecture/RHI.md#vulkan)、[10.3](../../../../Docs/Architecture/Output.md#present) 和 [11.5](../../../../Docs/Architecture/Lifetime.md#shutdown)。主要落点为 `Platform/VulkanDeviceHost.cpp`、[DeviceHost](../../../../Platform/DeviceHost.cpp)、[GLFW 窗口](../../../../Platform/GlfwWindow.cpp)、[呈现合同](../../../../Platform/Presentation.hpp)、[Vulkan 设备请求](../../../../RHI/Vulkan.hpp)及相关私有构建依赖。按实际支持范围更新[构建说明](../../../../Docs/Build.md)和[来源及能力说明](../../../../RHI/README.md#vulkan-profile)。
 - 验收截至宿主真实取得、最小提交与呈现、取消、重建和退出。T03 包装图像与视图，T04 接入管线，T05 接入通用队列与命令，T06 才将目标导入同一 Graph 并选择产品后端。此次不新增产品参数、不向 Engine 暴露 token 或原生类型，不验收渲染画质或成本。

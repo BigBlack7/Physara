@@ -14,12 +14,12 @@
 ## 3. A · 正常确认、视口与历史
 
 - [x] 3.1 在现有正常图回执中核对本轮选用计划、View/Scene、请求身份和采样或导出。复用 2.2 的持续双 View 场景，快速提交 Deferred、另一策略及新的 Deferred 请求，使第一轮准备的完成或错误晚于新请求。用一次未获正常确认的就绪尝试及一次正常提交核对公开的请求/有效路径、实际 AA、生产身份、颜色与配对深度和票据。确认旧图安全显示、诊断或部分执行的保活票据没有路径确认资格。统计及延迟 GPU 结果与原 View/Scene/票据对应。 [事务规格](specs/view-preparation/spec.md#requirement-prepare-and-confirm-an-opaque-strategy-per-view) · [视口规格](specs/editor-viewport-output/spec.md#requirement-confirm-effective-viewport-settings-from-accepted-output)
-- [x] 3.2 按已接受生产身份结算各 View 的兼容性。沿同一等待序列移动相机并改变渲染/显示尺寸，让原路径先在新栅格交付，再切换 Deferred。核对兼容位姿的前驱、resize 与路径各自的失效帧、失败候选保持的旧记录、另一 View 的兼容前驱及视口图像映射。保留一次旧输出或未完成提交，核对旧颜色仍对应自己的生产票据，兼容几何/材质继续供两路使用，存储按实际引用与完成条件回收。核对调用链沿帧槽完成协议推进。 [历史规格](specs/view-preparation/spec.md#requirement-invalidate-view-history-from-the-accepted-plan-compatibility) · [提交与保活](../../../../Docs/Architecture.md#history-commit)
+- [x] 3.2 按已接受生产身份结算各 View 的兼容性。沿同一等待序列移动相机并改变渲染/显示尺寸，让原路径先在新栅格交付，再切换 Deferred。核对兼容位姿的前驱、resize 与路径各自的失效帧、失败候选保持的旧记录、另一 View 的兼容前驱及视口图像映射。保留一次旧输出或未完成提交，核对旧颜色仍对应自己的生产票据，兼容几何/材质继续供两路使用，存储按实际引用与完成条件回收。核对调用链沿帧槽完成协议推进。 [历史规格](specs/view-preparation/spec.md#requirement-invalidate-view-history-from-the-accepted-plan-compatibility) · [提交与保活](../../../../Docs/Architecture/Lifetime.md#history-commit)
 
 ## 4. A · 集成检查与独立审查交接
 
 - [x] 4.1 在 Windows x64 上构建受影响的 Debug、Release 产品配置并检查真实 OpenGL 启动。用同一组正常入口回放汇总上述实现验证，核对输入、设备、配置库、可执行程序、包、日志和读回身份。以 D10-T04、D11-T03 签收证据为基线，登记复用的检查及对应输入，运行本次更改所需的检查，记录限制。OpenSpec 严格校验和本次变更的验证条件均通过后结束本地检查。开发夹具归入 `build/d11-t04/`。 [构建入口](../../../../Docs/Build.md) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [双路径证据](../2026-11-26-switch-opaque-paths-atomically/tasks.md#final-verification) · [Deferred 证据](../2026-11-27-add-deferred-lighting-subgraph/tasks.md#final-verification)
-- [x] 4.2 在当前问题单登记真实待审版本、直接消费者、验证入口及限制，给出 B 审查档位建议与理由。说明候选和有效计划的隔离、实际生产身份、跨 View 预算和在途存储的复核风险。记录交接后由维护者调度 B，审查和复核项保持待办。 [当前问题单](../../../../build/d11-t04/final/review-signed.md) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.2 在当前问题单登记真实待审版本、直接消费者、验证入口及限制，给出 B 审查档位建议与理由。说明候选和有效计划的隔离、实际生产身份、跨 View 预算和在途存储的复核风险。记录交接后由维护者调度 B，审查和复核项保持待办。 [当前问题单](../../../../build/d11-t04/final/review-signed.md) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. B 审查、A 整改与 B 复核
 
@@ -49,7 +49,7 @@ B 签收 `v2.0@24ab273f0a8e20d8e7cb626ecb11ed573200aa33` 加第二次整改清�
 ## 6. A · 最终验证、同步与归档
 
 - [x] 6.1 对 B 签收的实际输入执行最终 verify，核对规格场景、决策和原生证据身份，复用匹配的检查并补齐签收版的三路径、v1 和独立表面回放。 [最终验证](#final-verification)
-- [x] 6.2 四份增量已同步并通过严格校验，Change 已归档。开发计划记录 D11-T04 验收与 D11-T05 前置状态，签收证据留存后已恢复当前问题单模板。 [规格同步与归档](#archive-closeout) · [计划工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t04)
+- [x] 6.2 四份增量已同步并通过严格校验，Change 已归档。开发计划记录 D11-T04 验收与 D11-T05 前置状态，签收证据留存后已恢复当前问题单模板。 [规格同步与归档](#archive-closeout) · [计划工作包](../../../../Docs/History/Initial.md#d11-t04)
 
 <a id="a-local-verification"></a>
 ## A 实现与本地验证 · 2026-11-27
@@ -84,7 +84,7 @@ Windows x64、MSVC 19.44.35228、SDK 10.0.26100.0。Debug 和 Release 产品构�
 <a id="a-correction-2"></a>
 ## A 整改与验证 · CR-004 · 2026-11-27
 
-首次和待选不透明策略在创建私有 GPU 缓冲前，合计自身的分配需求及另一仍在准备的有效策略所需的驻留余量。按设备的字节和条目两项核对。有效策略已物化或被撤回后，候选根据实际已占用的容量准入。槽内屏幕缓冲可复用时保留原设备条目，需更新的字节仍按原上传预算结算。 [驻留设计](design.md#在现有预算内分别准备有效与待选计划) · [路径准入](../../../../Engine/Renderer/Paths/Forward.cpp)
+首次和待选不透明策略在创建私有 GPU 缓冲前，合计自身的分配需求及另一仍在准备的有效策略所需的驻留余量。按设备的字节和条目两项核对。有效策略已物化或被撤回后，候选根据实际已占用的容量准入。槽内屏幕缓冲可复用时保留原设备条目，需更新的字节仍按原上传预算结算。 [驻留设计](design.md#candidate-plans) · [路径准入](../../../../Engine/Renderer/Paths/Forward.cpp)
 
 使用 B 的 Release 复现条件，两路有效 Forward+ 只剩两个设备条目时仍可提交。两路同时请求 Deferred 后，暖缓存主路在原容量内切换，冷缓存离屏沿用 Forward+ 并报告驻留等待，两路各交付新票据与四块 Froxel。解除压力后离屏也接受 Deferred。只剩两份 Froxel 所需的字节时，得到同样的交付结果。在新帧槽的对照中，夹具让主路先收尾，离屏有效 Deferred 仍取得自己需要的屏幕缓冲和 Froxel。 [B 首次复核](#b-recheck-1) · [Release 驻留回放](../../../../build/d11-t04/a-correction-2/simultaneous-residency-Release.log) · [Debug 驻留回放](../../../../build/d11-t04/a-correction-2/simultaneous-residency-Debug.log)
 
@@ -108,6 +108,6 @@ Debug 与 Release 产品重新构建并隐藏启动，两配置各通过 6 项�
 
 将三路配置和子图要求并入 `view-preparation`，同步该规格的路径事务与历史要求，以及编辑、视口接受和 v1 保存恢复三条要求。合计新增 2 条、修改 5 条，各主规格已有场景均有对应的保留或更新。45 份主规格和本 change 均通过 OpenSpec 1.13.2 严格校验。 [同步清单](../../../../build/d11-t04/final/spec-sync.json) · [主规格校验](../../../../build/d11-t04/final/validate-main-specs.json) · [归档前 Change 校验](../../../../build/d11-t04/final/validate-synced-change.json)
 
-B 签收问题单按原字节留存，原件内部相对链接以签收时的 `Docs` 目录为基准。 [签收原件](../../../../build/d11-t04/final/review-signed.md) · [D11-T05 工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t05)
+B 签收问题单按原字节留存，原件内部相对链接以签收时的 `Docs` 目录为基准。 [签收原件](../../../../build/d11-t04/final/review-signed.md) · [D11-T05 工作包](../../../../Docs/History/Initial.md#d11-t05)
 
 D11-T04 已验收归档，D11-T05 的前置已满足。归档引用核对通过，当前问题单已按模板恢复。 [归档核对](../../../../build/d11-t04/final/archive-audit.json)

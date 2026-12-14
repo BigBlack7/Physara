@@ -19,7 +19,7 @@
 ## 4. A 验证正式产品和 D04 阶段出口证据
 
 - [x] 4.1 构建正式 Debug、Release 和同配置 EditorUi 包。在默认可见入口操作比例拖拽、Undo/Redo、视口关闭及恢复，核对比例状态、诊断图、独立窗口设置和关闭结果。用两配置的 `--hidden --poll-limit=N` 核对同一路径的有界退出。更新并核对构建说明中的真实操作和状态。 [构建说明](../../../../Docs/Build.md)
-- [x] 4.2 对照 D04 阶段出口，列明本次实际覆盖的输入、窗口和视口尺寸、颜色、字体、末端复制和在途退出证据。先核对 D04-T01、T03、T04 的对应验收及实际输入，复用可匹配的证据，只补本次修改影响的路径。说明实际 DPI 及不同 framebuffer 比例的验证范围，区分同显示器读回与原生跨显示器验证。 [阶段出口](../../../../Docs/Developments/D03-D05-FramePipeline.md#dev-d04) · [窗口验收](../2026-11-11-establish-opengl-window-presentation/tasks.md#final-verification) · [帧槽验收](../2026-11-11-establish-frame-slots-and-viewport-output/tasks.md#final-verification)
+- [x] 4.2 对照 D04 阶段出口，列明本次实际覆盖的输入、窗口和视口尺寸、颜色、字体、末端复制和在途退出证据。先核对 D04-T01、T03、T04 的对应验收及实际输入，复用可匹配的证据，只补本次修改影响的路径。说明实际 DPI 及不同 framebuffer 比例的验证范围，区分同显示器读回与原生跨显示器验证。 [阶段出口](../../../../Docs/History/Initial.md#dev-d04) · [窗口验收](../2026-11-11-establish-opengl-window-presentation/tasks.md#final-verification) · [帧槽验收](../2026-11-11-establish-frame-slots-and-viewport-output/tasks.md#final-verification)
 
 检查材料仅放在 `build/d04-t05/`，优先复用实际可取得的现有消费者和夹具。记录独立的缺口及可区分回归的预期后再新增定向检查。已经删除的历史夹具按原交接范围处理，正式构建保持可独立重建。通过已列验收且输入身份一致后停止扩展检查。 [验证约定](../../../../.agents/skills/physara-verification/SKILL.md)
 
@@ -49,7 +49,7 @@
 | 2.1 | `edits` 调用实际 `MeasureViewport`，非等比输入得到 `118 × 76`，零面积无尺寸请求。`viewport` 中比例改变时窗口仍为 `640 × 480`，离屏输出从 `624 × 409` 变为 `468 × 306`，原生窗口 resize 后为 `700 × 520`。源码确认关闭后停止视口请求，纹理 token 在会话创建时注册一次。正式窗口关闭与撤销重开恢复同一停靠面板。 |
 | 2.2 | Release `viewport` 在实际 GL 帧中受控收紧诊断额度，读回洋红占位并保留原有效值。匹配新比例的诊断图提交后发布，旧纹理在真实 fence 尚未被观察时保留，恢复完成观察后退休。取整同尺寸时复用纹理并确认比例。超设备尺寸时读回占位，恢复后再次发布。实际索引绘制后的受控错误获得前缀票据 9，最后有效比例保持在前一输出。 [视口日志](../../../../build/d04-t05/a-local-04/viewport.log) |
 | 3.1–3.2 | Release `window` 读回实际 Unicode 标题和 WGL 区间 0、1，核对非法标题、旧窗口身份、错误线程及停止宿主的拒绝。Win32 `WM_SETTEXT` 受控拒绝后保留上次确认标题，同轮 VSync 仍成功。随后应用 0.75x 的 View 编辑，读回诊断颜色并观察到实际交换的票据 2。正式窗口中标题草稿在 Enter 后才改变标题栏，VSync 的有效区间为 0。 [窗口日志](../../../../build/d04-t05/a-local-04/window.log) |
-| 4.1 | 正式 Debug 可见窗口显示 Docking、字体和四色诊断图。拖拽从 1.00x 改到 0.75x，Ctrl+Z 恢复 1.00x，Ctrl+Y 再次请求 0.75x。恢复可见布局后确认 0.75x 及 `948 × 486`。关闭视口后 Undo 恢复同一面板。第一次可见交互记录中的进程退出码为空。以相同 Debug exe 和 UI 包再次默认启动并通过 Alt+F4 关闭，由 Win32 观察到退出码 0。Debug 和 Release 的 `--hidden --poll-limit=9` 均返回 0。 [可见交互观察](../../../../build/d04-t05/a-local-04/handoff.json) · [可见退出码](../../../../build/d04-t05/product-debug-visible-exit.json) · [运行说明](../../../../Docs/Build.md#运行) |
+| 4.1 | 正式 Debug 可见窗口显示 Docking、字体和四色诊断图。拖拽从 1.00x 改到 0.75x，Ctrl+Z 恢复 1.00x，Ctrl+Y 再次请求 0.75x。恢复可见布局后确认 0.75x 及 `948 × 486`。关闭视口后 Undo 恢复同一面板。第一次可见交互记录中的进程退出码为空。以相同 Debug exe 和 UI 包再次默认启动并通过 Alt+F4 关闭，由 Win32 观察到退出码 0。Debug 和 Release 的 `--hidden --poll-limit=9` 均返回 0。 [可见交互观察](../../../../build/d04-t05/a-local-04/handoff.json) · [可见退出码](../../../../build/d04-t05/product-debug-visible-exit.json) · [运行说明](../../../../Docs/Build.md#run-options) |
 
 ### D04 阶段出口核对
 
@@ -128,4 +128,4 @@ B 使用同一构建的 Release 夹具复跑 8 个场景，正式 Debug、Releas
 
 执行 `openspec archive establish-editor-commands-and-render-requests --yes --skip-specs --json`，退出 0，归档到 `openspec/changes/archive/2026-11-12-establish-editor-commands-and-render-requests/`。主规范已在归档前同步并复核。移动时为 15/16，归档和文档收尾对应剩余任务 6.3。8 份文件移动前后摘要一致，随后更新归档目录相对链接，历史审查链接指向签收留存。18 份主规范与同步结果一致，活动 change 清单为空，归档后严格校验通过 18/18。 [CLI 记录](../../../../build/d04-t05/final-verification/archive-cli.json) · [移动前清单](../../../../build/d04-t05/final-verification/archive-inputs.json) · [归档后校验](../../../../build/d04-t05/final-verification/all-after-archive-strict.json)
 
-开发计划记录 D04-T05 及 D04 阶段出口通过，D05-T01 待立项。归档与链接核对通过后，当前问题单按模板重置，SHA256 与模板同为 `a26066c0106ba8d1991974974acf06ddc62ed5d24e2878a42eda8f6fbec847fc`。任务完成 16/16。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [问题单模板](../../../../Docs/CodeReview.md.tpl)
+开发计划记录 D04-T05 及 D04 阶段出口通过，D05-T01 待立项。归档与链接核对通过后，当前问题单按模板重置，SHA256 与模板同为 `a26066c0106ba8d1991974974acf06ddc62ed5d24e2878a42eda8f6fbec847fc`。任务完成 16/16。 [开发计划](../../../../Docs/History/Initial.md#current-stage) · [问题单模板](../../../../Docs/CodeReview.md.tpl)

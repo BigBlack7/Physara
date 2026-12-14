@@ -2,7 +2,7 @@
 
 ## Why
 
-D08-T07 要让现有 Forward 视图在 Shader 编辑和准备期间保持可用。当前程序请求能确定编译包身份，但 Forward 材质和显示路径仍在首次准备时同步读包并创建 Pipeline，源码变化也没有完整代发布入口。 [工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t07) · [准备及发布合同](../../../../Docs/Architecture.md#plan-readiness)
+D08-T07 要让现有 Forward 视图在 Shader 编辑和准备期间保持可用。当前程序请求能确定编译包身份，但 Forward 材质和显示路径仍在首次准备时同步读包并创建 Pipeline，源码变化也没有完整代发布入口。 [工作包](../../../../Docs/History/Initial.md#d08-t07) · [准备及发布合同](../../../../Docs/Architecture/Frame.md#plan-readiness)
 
 ## What Changes
 
@@ -26,5 +26,5 @@ D08-T07 要让现有 Forward 视图在 Shader 编辑和准备期间保持可用�
 
 ## Impact
 
-- 直接边界为 Engine/Shader、现有静态 Forward/Display 准备、OpenGL Pipeline、View 和 Runtime 帧边界。Editor 通过现有统计及诊断快照消费状态，安全 UI 由已打包的 EditorUi 程序保障。现有场景、材质数值、静态资产、帧槽和图池按各自合同工作。 [Shader 构建](../../../../Docs/Architecture.md#shader-build) · [GLSL 职责](../../../../Docs/Architecture.md#shader-runtime) · [预算和诊断](../../../../Docs/Architecture.md#diagnostics)
-- D08-T02 与 D08-T04 是工作包前置，既有 D08-T06 归档提供图池、View 输出与受保留资源接续。D08-T08 负责扩展执行链及同口径成本验收，后续路径与 AA 事务沿各自工作包推进。 [D08-T02](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t02) · [D08-T04](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t04) · [D08-T06](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t06) · [D08-T08](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t08)
+- 直接边界为 Engine/Shader、现有静态 Forward/Display 准备、OpenGL Pipeline、View 和 Runtime 帧边界。Editor 通过现有统计及诊断快照消费状态，安全 UI 由已打包的 EditorUi 程序保障。现有场景、材质数值、静态资产、帧槽和图池按各自合同工作。 [Shader 构建](../../../../Docs/Architecture/Runtime.md#shader-build) · [GLSL 职责](../../../../Docs/Architecture/Shading.md#shader-runtime) · [预算和诊断](../../../../Docs/Architecture/Lifetime.md#diagnostics)
+- D08-T02 与 D08-T04 是工作包前置，既有 D08-T06 归档提供图池、View 输出与受保留资源接续。D08-T08 负责扩展执行链及同口径成本验收，后续路径与 AA 事务沿各自工作包推进。 [D08-T02](../../../../Docs/History/Initial.md#d08-t02) · [D08-T04](../../../../Docs/History/Initial.md#d08-t04) · [D08-T06](../../../../Docs/History/Initial.md#d08-t06) · [D08-T08](../../../../Docs/History/Initial.md#d08-t08)

@@ -8,15 +8,15 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | B 第 1 轮复核已签收，待 A 最终验证 |
-| 模式 / 关联范围 | 单个 Change，D15-T07。 [工作包](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t07) · [verify-temporal-lens-and-display-pipeline](proposal.md) |
+| 模式 / 关联范围 | 单个 Change，D15-T07。 [工作包](../../../../Docs/History/Initial.md#d15-t07) · [verify-temporal-lens-and-display-pipeline](proposal.md) |
 | Agent-A / Agent-B 会话 | Agent A 为本轮实施会话。Agent B 为维护者本次指定的独立审查会话。 |
 | 待审版本 | v2.0 基准 a1d44150bf938c2b63558f3423007f3e6585d366。第 1 轮整改更新开发回放、成本复算、运行说明和 Change 证据，保留 B 对四个第一方文件的注释。清单登记暂存及未暂存差异、未跟踪项、原始样本、修正探针、链接库、Shader 包和各自回执。 [整改清单](../../../../build/d15-t07/a-fix-1/handoff.json) · [首审输入](../../../../build/d15-t07/native/handoff.json) |
-| A 建议的审查档位 | X，GPT-6.2 Astra，xhigh。双 View 共用提交票据时须按 generation 区分历史、采集工作和迟到时长。原生在途 resize、换代及交换失败要联合核对已接受图、GPU 完成与资源退休。组合画质门槛及成本样本需要按同相位、实际档位复算。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | X，GPT-6.2 Astra，xhigh。双 View 共用提交票据时须按 generation 区分历史、采集工作和迟到时长。原生在途 resize、换代及交换失败要联合核对已接受图、GPU 完成与资源退休。组合画质门槛及成本样本需要按同相位、实际档位复算。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 维护者已指定本会话承担 B。实际档位、模型与推理级别未提供，保留待确认。 |
 | 审查覆盖 / 排除项 | 通读 Forward.hpp、Forward.cpp 和 ScreenTiming.hpp、ScreenTiming.cpp。在 Frame 接受、GraphExecutor 及原生查询已有合同中核对直接消费者、错误分支、分项作用域和注释。按 Change 引用核对开发回放的结果与复算。 [执行与归属设计](design.md#attribution) |
 | 检查入口、结果与限制 | 第 1 轮重新构建开发探针，11 项原生回放退出 0。两份分析覆盖最后一笔关闭查询和八组配置匹配的 768 笔原始成本样本。复用身份一致的正式 Debug／Release 构建及原生启动。验证范围为 Intel RaptorLake-S Mobile Graphics Controller、OpenGL 4.6.0 Build 32.0.101.6129 和 SDR sRGB。 [运行入口](../../../../build/d15-t07/a-fix-1/Run.ps1) · [A 整改自检](tasks.md#a-correction-1) · [首轮正式产品回执](../../../../build/d15-t07/native/product-smoke.json) |
 
-## 问题与整改
+## 问题与整改<a id="review-findings"></a>
 
 B 首审提出 8 项。A 已逐项整改并自检，B 在第 1 轮复核关闭全部 8 项。CR-001 至 CR-006 涉及阶段验收回放能够证明的行为，CR-007 和 CR-008 涉及成本统计与运行说明。已核实的计时数值及正向检查见文末。
 
@@ -99,14 +99,14 @@ B 首审提出 8 项。A 已逐项整改并自检，B 在第 1 轮复核关闭�
 
 ### CR-008 [P2] 运行说明中的 HDR 读点和镜头计时范围与实际图不一致
 
-- 位置：[Docs/Build.md](../../../../Docs/Build.md#运行) 的显示前读回与 `post-work` 说明，[计时归属设计](design.md#attribution)；实现见 [DeclareView](../../../../Engine/Renderer/Paths/Forward.cpp)、[DoF 声明](../../../../Engine/Renderer/PostProcess/DepthOfField.cpp)、[Bloom 声明](../../../../Engine/Renderer/PostProcess/Bloom.cpp) 及 [AddBufferUpload](../../../../Engine/Renderer/FrameGraph.cpp)。
+- 位置：[Docs/Build.md](../../../../Docs/Build.md#run-options) 的显示前读回与 `post-work` 说明，[计时归属设计](design.md#attribution)；实现见 [DeclareView](../../../../Engine/Renderer/Paths/Forward.cpp)、[DoF 声明](../../../../Engine/Renderer/PostProcess/DepthOfField.cpp)、[Bloom 声明](../../../../Engine/Renderer/PostProcess/Bloom.cpp) 及 [AddBufferUpload](../../../../Engine/Renderer/FrameGraph.cpp)。
 - 依据：显示变换读取最后生效的 HDR 生产版本；分项按实际执行且归属该组的 Pass 计算，消费说明应能由相同票据复算。 [显示源规格](../../../specs/display-post-processing/spec.md#requirement-preserve-the-matching-pre-display-hdr-comparison-source) · [计时增量规格](specs/render-frame-statistics/spec.md)
 - 问题：运行说明仍指示显示前比较读取 `composite.hdrColor`。它位于雾、TAA 和镜头之前，显示实际读取 `displayHdr`。说明还把 DoF/Bloom 控制上传描述成计入整图的合批。当前图为 DoF 声明 1 个独占上传加 6 个渲染 Pass，为五层 Bloom 声明 5 个独占上传加 10 个渲染 Pass，全部在各自 `timedPasses` 内。原始分项数正是 7 和 15。组求和也需写明完整性条件；压力票据 851 的主路 DoF 执行 7 个 Pass、只取得 2 个查询，两个 ready 秒数只能作为单 Pass 记录。 [正常样本](../../../../build/d15-t07/native/stage-cost.log) · [部分采样](../../../../build/d15-t07/native/stage-query-pressure.log)
 - 整改与验证要求：将运行文档和设计中的生产位置、独占上传范围、完整分项求和条件与已采用的实现对齐。用一笔正常票据和上述部分采样票据核对说明及统计单位。
 - [x] A 已整改并自检
-- A 修正与证据：运行说明给出实际 displayHdr 及同采样栅格的 preTemporalHdr/D32 配对，设计和说明包含 DoF 的 1 次专属上传及 6 个渲染 Pass，与五层 Bloom 的 5 次上传及 10 个渲染 Pass。原票据 841 的主 View 完整结算 DoF 7 项和 Bloom 15 项。压力票据 851 的主 View DoF 执行 7 项，只有 2 笔 ready，保留单 Pass 秒数，分项总时长留空。 [运行说明](../../../../Docs/Build.md#运行) · [计时归属设计](design.md#attribution) · [两票据复算](../../../../build/d15-t07/a-fix-1/timing-scope.json)
+- A 修正与证据：运行说明给出实际 displayHdr 及同采样栅格的 preTemporalHdr/D32 配对，设计和说明包含 DoF 的 1 次专属上传及 6 个渲染 Pass，与五层 Bloom 的 5 次上传及 10 个渲染 Pass。原票据 841 的主 View 完整结算 DoF 7 项和 Bloom 15 项。压力票据 851 的主 View DoF 执行 7 项，只有 2 笔 ready，保留单 Pass 秒数，分项总时长留空。 [运行说明](../../../../Docs/Build.md#run-options) · [计时归属设计](design.md#attribution) · [两票据复算](../../../../build/d15-t07/a-fix-1/timing-scope.json)
 - [x] B 已复核通过
-- B 复核与证据：通过。B 对照 DeclareView 的最后有效 HDR、实际上传声明与 ScreenTiming 的执行计数核实两处文档。完整票据 841 的主路 DoF 为 7/7、Bloom 为 15/15；压力票据 851 的主路 DoF 为 7 个执行、2 个 ready，整组时长留空。 [运行说明](../../../../Docs/Build.md#运行) · [归属设计](design.md#attribution) · [票据与秒数](../../../../build/d15-t07/a-fix-1/timing-scope.json)
+- B 复核与证据：通过。B 对照 DeclareView 的最后有效 HDR、实际上传声明与 ScreenTiming 的执行计数核实两处文档。完整票据 841 的主路 DoF 为 7/7、Bloom 为 15/15；压力票据 851 的主路 DoF 为 7 个执行、2 个 ready，整组时长留空。 [运行说明](../../../../Docs/Build.md#run-options) · [归属设计](design.md#attribution) · [票据与秒数](../../../../build/d15-t07/a-fix-1/timing-scope.json)
 
 ## B 的注释覆盖
 

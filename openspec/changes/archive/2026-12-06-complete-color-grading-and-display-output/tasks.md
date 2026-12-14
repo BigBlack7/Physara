@@ -9,7 +9,7 @@
 
 - [x] 2.1 A 扩展现有 CPU LUT 求值，将固定快照的白平衡、对比度、饱和度接在 ACES 之前，沿用 D07 的成对原色转换、单位倍率、gamut mapping 和 atlas。涉及上游代码时同步更新实际来源、裁切和许可记录。执行 V1 的 CPU 参考与查表精度检查。 [颜色设计](design.md#lut-transform) · [显示规格](specs/display-post-processing/spec.md)
 - [x] 2.2 A 以完整设置选择有界、不可变的 LUT 代，调整准备预留、取消重算、图存储估计及每路导入和声明。用 V2 的实际存活写入和图版本检查同值一份、异值两份、热表零写，并以只容纳一份冷表的有效边界区分去重与漏计。 [驻留与预算](design.md#lut-residency)
-- [x] 2.3 A 接通逐表确认及安全退休。用 V2 确认被裁剪或未接受的表可重新上传、另一合法 View 可独立交付，仍在途的图能读取自己的旧表。沿实际显示包的绑定和原生取样执行 V1 的输出码值检查。 [资源确认](design.md#lut-residency) · [提交资源合同](../../../../Docs/Architecture.md#history-commit)
+- [x] 2.3 A 接通逐表确认及安全退休。用 V2 确认被裁剪或未接受的表可重新上传、另一合法 View 可独立交付，仍在途的图能读取自己的旧表。沿实际显示包的绑定和原生取样执行 V1 的输出码值检查。 [资源确认](design.md#lut-residency) · [提交资源合同](../../../../Docs/Architecture/Lifetime.md#history-commit)
 
 ## 3. 组装显示链并确认三路径 AA
 
@@ -24,7 +24,7 @@
 ## 5. A 本地集成与交接
 
 - [x] 5.1 A 检查本工作包三项计划与增量规格、任务及证据的对应关系。通过正式构建验证受影响产品和 Shader 包，按本清单记录 V1–V5 各自执行、按输入匹配复用及缺口。执行 OpenSpec 严格校验和链接检查。记录基准与工作树、实际包及链接输入、夹具、可执行文件、设备、驱动、命令与结论。 [验收表](#verification-scope) · [开发验证规则](../../../../.agents/skills/physara-verification/SKILL.md)
-- [x] 5.2 A 在当前问题单登记可复核的候选、证据、范围和 B 审查档位建议。先核对 LUT 内容身份、双 View 活跃写入与预算、显示回执及两类历史的独立性，再向维护者交接审查。交接时审查任务保持待确认。 [当前问题单](review-signed.md) · [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 5.2 A 在当前问题单登记可复核的候选、证据、范围和 B 审查档位建议。先核对 LUT 内容身份、双 View 活跃写入与预算、显示回执及两类历史的独立性，再向维护者交接审查。交接时审查任务保持待确认。 [当前问题单](review-signed.md) · [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 6. 独立审查、整改与复核
 
@@ -52,7 +52,7 @@
 | V4 · 接受状态、诊断与历史 | 同尺寸旧图确认新请求，失败回退虚报 AA 或路径，调色打断上游历史 | 用同尺寸切换覆盖旧候选、真实准备/容量拒绝、可执行的原路径及正常恢复。逐帧核对同时可见的面板实际文字、UI 读版本和 View 回执，执行一次真实上传准入拒绝引发的安全 UI，核对原票据以及有效诊断的调色旁路。在 TAA 和 SSR 已形成前驱的同一 View 固定上游设置，只改调色，核对 HDR/D32 及实际前驱。投影、透明等已有行为引用对应签收输入的验证。 [TAA 历史证据](../2026-12-04-add-hdr-taa/tasks.md#final-verification) · [既有视口证据](../2026-11-19-add-forward-display-profile/tasks.md#final-verification) |
 | V5 · v1 与编辑事务 | 非法值局部生效、误存有效值、旧 v1 外观变化或上溢定位丢失 | 从正式 Open/Save/Save As 和操作面板进入。用一个旧 v1、一次待确认的非默认设置与恢复中性验证保存快照及省略规则。以最小无效形态组覆盖对象校验及 DOM 前上溢，检查具体路径和活动文档。用数值后缀和随后合法确认验证 UI 的完整解析。 |
 
-V2、V3 及 V4 的实际 GPU 语义需要当前产品的原生 backend、可辨认的成功提交和对应读回。先复用已有工具、参考标样和匹配输入的运行，新增的开发夹具只保存在 `build/d15-t06/`。同一图与夹具尽量共用证据，按实际依赖顺序执行各组检查。九项路径与 AA 组合全部具备匹配的正常产物、新风险有对应证据且覆盖范围已登记后停止扩大验证。D15-T07 负责阶段序列和独立 CPU/GPU 性能门槛。 [原生与回归合同](../../../../Docs/Architecture.md#tests)
+V2、V3 及 V4 的实际 GPU 语义需要当前产品的原生 backend、可辨认的成功提交和对应读回。先复用已有工具、参考标样和匹配输入的运行，新增的开发夹具只保存在 `build/d15-t06/`。同一图与夹具尽量共用证据，按实际依赖顺序执行各组检查。九项路径与 AA 组合全部具备匹配的正常产物、新风险有对应证据且覆盖范围已登记后停止扩大验证。D15-T07 负责阶段序列和独立 CPU/GPU 性能门槛。 [原生与回归合同](../../../../Docs/Architecture/Lifetime.md#tests)
 
 <a id="a-local-evidence"></a>
 ## A 实施与本地验证
@@ -90,7 +90,7 @@ OpenSpec 1.13.2 严格校验通过本 Change 和 49 份主规格，实施文档�
 <a id="a-correction-2"></a>
 ## A 第二轮整改与自检
 
-2026-12-06，基准仍为 `v2.0@7903a0a13d807fd5bfbb2192841defb0ee12d0d6`。本轮针对 CR-001 的未标记单元和固定色域阈值。用半精度 atlas 比较中心及六个面中心的计算误差，标记高误差单元的全部角点。白平衡和创作调整在 CPU 以双精度计算至固定 ACES 的输入边界。Shader 用 `precise` 约束色域映射前的计算。在 GPU 浮点收窄时保留合法正饱和度的正值，使零端点的亮度投影与烘焙一致。 [实现](../../../../Engine/Renderer/PostProcess/ColorLut.cpp) · [设计](design.md#lut-transform) · [问题单](review-signed.md#cr-001-p1-非中性-lut-在蓝色色样上超过显示精度门槛)
+2026-12-06，基准仍为 `v2.0@7903a0a13d807fd5bfbb2192841defb0ee12d0d6`。本轮针对 CR-001 的未标记单元和固定色域阈值。用半精度 atlas 比较中心及六个面中心的计算误差，标记高误差单元的全部角点。白平衡和创作调整在 CPU 以双精度计算至固定 ACES 的输入边界。Shader 用 `precise` 约束色域映射前的计算。在 GPU 浮点收窄时保留合法正饱和度的正值，使零端点的亮度投影与烘焙一致。 [实现](../../../../Engine/Renderer/PostProcess/ColorLut.cpp) · [设计](design.md#lut-transform) · [问题单](review-signed.md#review-lut-precision)
 
 | 检查 | 实际证据 |
 | --- | --- |
@@ -136,4 +136,4 @@ Debug 和 Release 构建及隐藏启动通过。正式结果来自重新链接�
 
 - 四份主规格已同步，新增 4 项要求，修改 3 项并保留 11 个既有场景，另有 72 项既有要求保持原文。归档后四份主规格与增量仍一致，49 份主规格均通过 OpenSpec 1.13.2 严格校验。 [显示后处理](../../../specs/display-post-processing/spec.md) · [View 准备](../../../specs/view-preparation/spec.md) · [主视口输出](../../../specs/editor-viewport-output/spec.md) · [场景 v1](../../../specs/scene-document-persistence/spec.md) · [同步复查](../../../../build/d15-t06/final-verify/spec-post-archive.json) · [归档后校验](../../../../build/d15-t06/final-verify/openspec-post-archive-validation.json)
 - B 签收留存 CR-001 至 CR-004、三次整改复核及注释验收。A 建议 X 档，对应 GPT-6.2 Astra、`xhigh`。B 由维护者调度独立会话，实际档位、模型及推理级别未获确认。可读副本按归档位置重定位链接，签收问题单和 tasks 的原件保留字节指纹。 [签收问题单](review-signed.md) · [问题单原件](../../../../build/d15-t06/final-verify/signed-snapshot/CodeReview.md) · [签收任务原件](../../../../build/d15-t06/final-verify/signed-snapshot/tasks.md) · [签收清单](../../../../build/d15-t06/final-verify/signed-snapshot/signed-inputs.json)
-- 2026-12-06 已归档本 Change，活动 Change 列表为空。每 View 的固定调色、共用显示链与颜色阶段、三路径九项 AA 和独立栅格均达到本工作包判据。开发计划推进至 D15-T07 的阶段序列、镜头和颜色门槛。 [归档回执](../../../../build/d15-t06/final-verify/openspec-archive.json) · [活动 Change 列表](../../../../build/d15-t06/final-verify/openspec-list-after.json) · [工作包验收](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t06) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+- 2026-12-06 已归档本 Change，活动 Change 列表为空。每 View 的固定调色、共用显示链与颜色阶段、三路径九项 AA 和独立栅格均达到本工作包判据。开发计划推进至 D15-T07 的阶段序列、镜头和颜色门槛。 [归档回执](../../../../build/d15-t06/final-verify/openspec-archive.json) · [活动 Change 列表](../../../../build/d15-t06/final-verify/openspec-list-after.json) · [工作包验收](../../../../Docs/History/Initial.md#d15-t06) · [当前阶段](../../../../Docs/History/Initial.md#current-stage)

@@ -10,10 +10,10 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | 2026-12-04，B 二轮整改复核通过并签收 D15-T03。CR-001 至 CR-007 全部关闭，待 A 最终验证、规格同步与归档。 |
-| 模式 / 关联范围 | 单 change。D15-T03 HDR TAA。 [工作包](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t03) · [add-hdr-taa](proposal.md) |
+| 模式 / 关联范围 | 单 change。D15-T03 HDR TAA。 [工作包](../../../../Docs/History/Initial.md#d15-t03) · [add-hdr-taa](proposal.md) |
 | Agent-A / Agent-B 会话 | A 原实施会话 / 本次维护者指派的独立 B 审查会话 |
 | 待审版本 | `v2.0`，基准 `0c9fde525ab006c4fbb2d32c08e93989d83bf5a6`。二轮整改以 `a-correction-2/handoff.json` 的 `sourceAndChange` 和 `correctedSinceB` 为准，登记实际源码、change、构建、包和回放身份。 [二轮证据目录](../../../../build/d15-t03/a-correction-2) · [首轮整改](../../../../build/d15-t03/a-correction-1/handoff.json) · [原始交接](../../../../build/d15-t03/a/handoff.json) |
-| A 建议的审查档位 | X，GPT-6.2 Astra `xhigh`。同时核对两种栅格的重投影、透明的历史拒绝、旧 GPU 资源的读取寿命，以及双 View 安全接受和 Shader 整代切换。高后果边界需结合图和原生回放。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | X，GPT-6.2 Astra `xhigh`。同时核对两种栅格的重投影、透明的历史拒绝、旧 GPU 资源的读取寿命，以及双 View 安全接受和 Shader 整代切换。高后果边界需结合图和原生回放。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | B 独立会话已执行审查。实际调度档位、具体模型和推理级别未由维护者确认；保留上行 A 的 X 档建议。 |
 | 审查覆盖 / 排除项 | 核对 View 请求、文档与 Workspace、稳定裁剪与采样光栅、三路径共享合成和整数标记、生成接口与体积折射反射、HDR 重投影、Runtime 成对接受及失败隔离。按 [注释标准](../../../../.agents/skills/physara-cpp/SKILL.md#annotation) 读实际改动的完整第一方文件和直接消费者。build 中只按需查登记的回放证据。 |
 | 检查入口、结果与限制 | B 在注释前执行 `python build/d15-t03/a/Handoff.py --check` 通过。以下为 A 的登记证据，B 实跑见本页末段。`Run.py` 的 `sampling`、`paths`、`delivery`、`slope`、`motion`、`hdr-limit`、`quality`、`history`、`document` 与双配置隐藏启动记录在任务单。整代候选来自正式编译器，测试从 Runtime 候选交付入口观察原生切换。目录监听至完整冷编译的首轮回放达到时限。设备覆盖为 Intel OpenGL 4.6 自动回放。 [本地验证记录](tasks.md#a-local-evidence) |
@@ -38,7 +38,7 @@
 ### CR-002 [P1] 固定 raw 深度容差让已显露的远表面读到前景历史
 
 - 位置　`ReadHistory` 第 147 行给所有 Reverse-Z 比较加上 `4e-7` 的绝对底限。 [解析 Shader](../../../../Shaders/PostProcess/Taa.frag)
-- 依据　实际深度显露应回退当帧重建；本 change 为该对照登记了逐通道 2 个 FP16 ULP 的误差门槛。 [积累要求](specs/display-post-processing/spec.md#requirement-reproject-only-reliable-history-and-accumulate-in-the-current-exposure) · [数值门槛](design.md#risks--trade-offs)
+- 依据　实际深度显露应回退当帧重建；本 change 为该对照登记了逐通道 2 个 FP16 ULP 的误差门槛。 [积累要求](specs/display-post-processing/spec.md#requirement-reproject-only-reliable-history-and-accumulate-in-the-current-exposure) · [数值门槛](design.md#temporal-risks)
 - 问题　固定 5 米前景、12 米条纹背景，平移无限远透视相机。选取前次深度足迹完全在前景、当次中心位于背景的 1,560 点。近平面 0.1 米时全部符合当前重建；仅将近平面改为合法的 0.000002 米，有 1,430 点超差。画布 (116, 54) 的前后 D32 分别为 `4e-7` 和 `1.66667e-7`，相距 7 米的两表面通过深度门槛，稳定 R 为 0.0843506，当前重建应为 0.057607。 [普通近平面对照](../../../../build/d15-t03/b/depth-control.log) · [失败读回](../../../../build/d15-t03/b/depth-small.log)
 - 整改与验证要求　为实际投影与 D32 数值误差确定有依据的比较范围。保留斜面所需容差，同时拒绝本例清晰分离的平面。复核两种近平面的相同显露像素，再复用已有斜面和有限远面零深度用例。
 - [x] A 已整改并自检
@@ -75,7 +75,7 @@
 ### CR-005 [P2] 恒定高亮区域在有效历史累积后超过 FP16 误差门槛
 
 - 位置　`CompressHdr` 第 39 行与 `main` 第 228 行的逆变换。接近 1 的压缩值在 FP32 舍入，逆变换中的 `1 - maxRGB` 放大误差。 [解析 Shader](../../../../Shaders/PostProcess/Taa.frag)
-- 依据　可表示的恒定 HDR 应在所登记的 2 个 FP16 ULP 内保持。 [重建规格](specs/display-post-processing/spec.md#requirement-reconstruct-one-stable-hdr-image-at-the-scene-render-resolution) · [精度约定](design.md#risks--trade-offs)
+- 依据　可表示的恒定 HDR 应在所登记的 2 个 FP16 ULP 内保持。 [重建规格](specs/display-post-processing/spec.md#requirement-reconstruct-one-stable-hdr-image-at-the-scene-render-resolution) · [精度约定](design.md#temporal-risks)
 - 问题　同一均匀发光面、固定相机和曝光，前驱已确认。采样 R 为精确可表示的 65,152，累积后的稳定 R 为 65,024，相差 128，即 4 个 FP16 ULP。A 的接近上限回放断言绝对误差小于 256，可以通过这个失真。 [恒定色读回](../../../../build/d15-t03/b/hdr-limit.log)
 - 整改与验证要求　在工作域往返时保住可表示恒定色，核对本标样的三个通道均在 2 ULP 内。继续验证有纹理的亮部能实际混合历史、一次曝光换算和逆变换的有限性。
 - [x] A 已整改并自检
@@ -86,7 +86,7 @@
 ### CR-006 [P2] 不同 TAA 程序写出相同的包内容身份
 
 - 位置　`Compiler::Build` 第 330 行添加结构宏，第 533 行生成 `contentHash` 时使用原始清单摘要，未纳入派生后的程序身份和 defines。 [编译器](../../../../Engine/Shader/Compiler.cpp) · [包字段合同](../../../../Engine/Shader/Types.hpp)
-- 依据　`ShaderPackage::contentHash` 表示完整构建输入。TAA 的有无历史、有无标记是不同结构配方。 [Shader 构建合同](../../../../Docs/Architecture.md#shader-build) · [包复用规格](../../../specs/shader-build/spec.md#requirement-reuse-cpu-shader-packages-only-for-verified-build-inputs)
+- 依据　`ShaderPackage::contentHash` 表示完整构建输入。TAA 的有无历史、有无标记是不同结构配方。 [Shader 构建合同](../../../../Docs/Architecture/Runtime.md#shader-build) · [包复用规格](../../../specs/shader-build/spec.md#requirement-reuse-cpu-shader-packages-only-for-verified-build-inputs)
 - 问题　在 A 的 4 个正式 Release 包中，4 份 SPIR-V 载荷摘要两两不同，而 `contentHash` 同为 `087f040e…`。普通 `StaticForwardPhysical` 与其标记版也同为 `74033b98…`。按角色加载仍可选对包，但构建 stamp 和接受记录中的程序摘要不能区分实际生产程序。B 以同一正式编译器重建也得到同样的角色间碰撞。 [逐角色对照](../../../../build/d15-t03/b/shader-identity.json)
 - 整改与验证要求　使用实际送入编译器的规范化角色和结构字段生成完整内容身份。验证相同输入的重复编译得到相同摘要，四个解析角色各得不同摘要，普通与带标记的同一材质包可区分；保留同一生成 ABI。
 - [x] A 已整改并自检

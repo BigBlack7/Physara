@@ -2,7 +2,7 @@
 
 ## Why
 
-D09-T01 已交付局部灯的保守阴影计划和成组区域，D09-T02 已在正式 Forward 帧中验证方向光的 D32 生产与查询。D09-T03 将聚光和点光接到同一帧链，使三类灯的阴影可查询，并让灯、投射物编辑和预算降级都能在正式视口核对。 [D09-T03 工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t03) · [D09-T01 验收](../2026-11-24-prepare-shadow-plans/tasks.md#final-verification) · [D09-T02 验收](../2026-11-24-add-stable-directional-csm/tasks.md#final-verification)
+D09-T01 已交付局部灯的保守阴影计划和成组区域，D09-T02 已在正式 Forward 帧中验证方向光的 D32 生产与查询。D09-T03 将聚光和点光接到同一帧链，使三类灯的阴影可查询，并让灯、投射物编辑和预算降级都能在正式视口核对。 [D09-T03 工作包](../../../../Docs/History/Initial.md#d09-t03) · [D09-T01 验收](../2026-11-24-prepare-shadow-plans/tasks.md#final-verification) · [D09-T02 验收](../2026-11-24-add-stable-directional-csm/tasks.md#final-verification)
 
 ## What Changes
 
@@ -24,5 +24,5 @@ D09-T01 已交付局部灯的保守阴影计划和成组区域，D09-T02 已在�
 
 ## Impact
 
-- Renderer/Lighting 持有投影和区域计划，Draw、Forward 与 RenderGraph 负责生产和消费实际层，View 持有请求与被接受的层组，Runtime 确认提交，Editor 只提交请求并显示状态。Shader 继续通过生成接口和现有完整代交付。 [灯与阴影准备](../../../../Docs/Architecture.md#light-preparation) · [阴影生成与查询](../../../../Docs/Architecture.md#shadows) · [共享光照](../../../../Docs/Architecture.md#lighting)
-- 沿用现有场景 v1、D32 二维数组及逐层二维采样能力。当前变更交付单点诊断查询。统一 `EvaluateLighting`、接收偏移和完整 Hard/PCF 质量配置由 D09-T04 接续，阴影压力和画质成本门槛由 D09-T05 接续。 [D09-T04](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t04) · [D09-T05](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t05)
+- Renderer/Lighting 持有投影和区域计划，Draw、Forward 与 RenderGraph 负责生产和消费实际层，View 持有请求与被接受的层组，Runtime 确认提交，Editor 只提交请求并显示状态。Shader 继续通过生成接口和现有完整代交付。 [灯与阴影准备](../../../../Docs/Architecture/Frame.md#light-preparation) · [阴影生成与查询](../../../../Docs/Architecture/Shading.md#shadows) · [共享光照](../../../../Docs/Architecture/Shading.md#lighting)
+- 沿用现有场景 v1、D32 二维数组及逐层二维采样能力。当前变更交付单点诊断查询。统一 `EvaluateLighting`、接收偏移和完整 Hard/PCF 质量配置由 D09-T04 接续，阴影压力和画质成本门槛由 D09-T05 接续。 [D09-T04](../../../../Docs/History/Initial.md#d09-t04) · [D09-T05](../../../../Docs/History/Initial.md#d09-t05)

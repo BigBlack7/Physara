@@ -136,7 +136,7 @@ ContextState 本包只缓存实际消费的 GL_PIXEL_UNPACK_BUFFER 及 GL_UNPACK
 
 **备选:** 每次上传 snapshot/restore 会隐含热路径查询并遮蔽 context 所有权; 假设默认 unpack 状态会在有 padding/互操作时写错. 使用有真实消费关系的窄 cache.
 
-### 8. 复用 Common tracker, 限定 transfer 状态
+### 8. 复用 Common tracker, 限定 transfer 状态<a id="transfer-tracking"></a>
 
 Open 分配失败验收发现当前 MSVC Debug 的默认空 vector 构造为 noexcept, 调试 proxy 分配失败会直接 terminate. tracker 的四个 vector 和新工作包的两个 vector 使用 count=0 的可抛构造, 让既有 owner 的 bad_alloc 边界捕获失败. 这是构造失败协议修正, 不修改通用状态/永久状态算法; generic 与 native 的 Debug/Release OOM 回归同时验证.
 
@@ -231,7 +231,7 @@ ShutdownDevice 的旧“开始清理后一律 Stopped”说明须更新: GPU dra
 
 检查构建保留真实 GL 调用观测与受控结果 hook, 不改生产 API 结果. GPU 太快不能保证自然观测 Pending, 故正常完整上传/完成/读回为真 native 证据, Pending/WAIT_FAILED/零 fence/flush error/预算边界的注入逐项标明. 分别覆盖零 destination update、已取得真实 chunk 后失败、部分已发前缀、worker 零分配/零 GL、外部/内部引用组合、shutdown timeout/retry、loss 与 exit-only finish. 辅助 foreign Device/context 复用 T03 已明确的入口地址比对和 current 恢复协议, 不重载全局 GLAD.
 
-工厂在 T03 必需入口上新增检查 glNamedBufferSubData、glCopyNamedBufferSubData、glMapNamedBufferRange、glUnmapNamedBuffer、glBindBuffer、glPixelStorei、glTextureSubImage1D、glTextureSubImage2D、glTextureSubImage3D、glFenceSync、glClientWaitSync、glDeleteSync、glIsSync、glFlush、glFinish, 同时查询 mapping alignment. glIsSync 用于带错 native fence 的合法性确认, 不从一个非空句柄推断其有效. 读回专用入口只由 fixture 检查. fixed glad 声明必须逐项核对, 不从头中存在即声称实际支持. 来源依据还包括 [NVRHI 分析的上传与在途记录](../../../../Docs/Reference/NVRHI_RHI_Vulkan_Analysis.md#n6) 和 [固定来源的 Vulkan 上传实现](../../../../ThirdParty/nvrhi/src/vulkan/vulkan-upload.cpp), 其 64 KiB/Vulkan memory-coherency 细节不直接移植为 GL 约束.
+工厂在 T03 必需入口上新增检查 glNamedBufferSubData、glCopyNamedBufferSubData、glMapNamedBufferRange、glUnmapNamedBuffer、glBindBuffer、glPixelStorei、glTextureSubImage1D、glTextureSubImage2D、glTextureSubImage3D、glFenceSync、glClientWaitSync、glDeleteSync、glIsSync、glFlush、glFinish, 同时查询 mapping alignment. glIsSync 用于带错 native fence 的合法性确认, 不从一个非空句柄推断其有效. 读回专用入口只由 fixture 检查. fixed glad 声明必须逐项核对, 不从头中存在即声称实际支持. 来源依据还包括 [NVRHI 分析的上传与在途记录](../../../../Docs/Reference/NVRHI/RecordingAndBarriers.md#n6) 和 [固定来源的 Vulkan 上传实现](../../../../ThirdParty/nvrhi/src/vulkan/vulkan-upload.cpp), 其 64 KiB/Vulkan memory-coherency 细节不直接移植为 GL 约束.
 
 Debug/Release 均执行正式 native 路径和相关 generic CPU/负例、Core/输入/Host/Runtime 回归、独立消费者、61/68 方法闭包、来源/许可/风格/依赖核对. 按任务记录实际命令、配置、环境、源标识与原始输出到 ignored build/artifacts/establish-opengl-resource-uploads/, 尚未运行的 C++/GPU 项保持未完成. 不增加 CI、测试框架、格式门槛或性能报告.
 

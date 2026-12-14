@@ -7,11 +7,11 @@
 ## 2. 拥有型上传及图内读取
 
 - [x] 2.1 A 将当前 View 的参数和三张表纳入现有帧上传包，在封存前完成范围与额度检查，准备齐整后交付。用 V2 核对生成 stride、固定块范围、空逻辑表和初始来源借用结束后的载荷。 [交付设计](design.md#graph-delivery)
-- [x] 2.2 A 声明各表的 `CopyDestination` 写版本和实际后继访问，沿现有图编译、上传准入及接受协议执行。完成 V2 的两路读回、消费活性和失败前缀恢复，核对两路版本与真正执行的上传。 [图交付规格](specs/froxel-light-preparation/spec.md) · [上传架构](../../../../Docs/Architecture.md#uploads)
+- [x] 2.2 A 声明各表的 `CopyDestination` 写版本和实际后继访问，沿现有图编译、上传准入及接受协议执行。完成 V2 的两路读回、消费活性和失败前缀恢复，核对两路版本与真正执行的上传。 [图交付规格](specs/froxel-light-preparation/spec.md) · [上传架构](../../../../Docs/Architecture/RHI.md#uploads)
 
 ## 3. 共享光照退路和诊断
 
-- [x] 3.1 A 接通显式 Froxel 消费者的共享候选选择和全灯求值。用正式工具生成实际活动包并完成 V3，以原生 HDR 读回证明强制 overflow 及覆盖外查询与全灯结果等价，空正常格仍能读到全局灯。 [光照规格](specs/froxel-light-preparation/spec.md) · [光照聚合](../../../../Docs/Architecture.md#lighting)
+- [x] 3.1 A 接通显式 Froxel 消费者的共享候选选择和全灯求值。用正式工具生成实际活动包并完成 V3，以原生 HDR 读回证明强制 overflow 及覆盖外查询与全灯结果等价，空正常格仍能读到全局灯。 [光照规格](specs/froxel-light-preparation/spec.md) · [光照聚合](../../../../Docs/Architecture/Shading.md#lighting)
 - [x] 3.2 A 通过现有帧统计和诊断面板提供所属 View 的预算、overflow、有效索引和单次退路遍历量。用 V4 核对诊断来源、计量单位以及单路失败时的正常接受身份。 [诊断规格](specs/render-frame-statistics/spec.md)
 
 ## 4. A 集成自检与交接
@@ -29,7 +29,7 @@
 
 - [x] 6.1 A 在 B 签收后对照实现、预期规格和输入身份完成最终 verify。用匹配签收版本的构建及原生结果核对 D10-T02 完成条件，在本文件留存实际执行和复用证据。 [最终验证](#final-verification)
 - [x] 6.2 A 留存签收证据，将两份增量同步至已有主规格，核对被修改的完整要求及新增场景，并严格校验同步结果。 [同步记录](#spec-sync)
-- [x] 6.3 A 归档 change，校验归档链接、状态和计划，登记 D10-T02 完成及 D10-T03 前置。签收证据留存后按模板复位当前问题单。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 6.3 A 归档 change，校验归档链接、状态和计划，登记 D10-T02 完成及 D10-T03 前置。签收证据留存后按模板复位当前问题单。 [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="verification-scope"></a>
 ## 验证口径与停止条件
@@ -121,4 +121,4 @@ B 的签收清单与工作区的 16 个实现输入、6 个合同文件、2 个�
 <a id="archive-closeout"></a>
 ## 归档与阶段推进
 
-D10-T02 已验收并归档，开发计划推进至 D10-T03。签收问题单按原始字节留存，链接以原 Docs/CodeReview.md 所在目录为基准。 [签收问题单](../../../../build/d10-t02/final/review-signed.md) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+D10-T02 已验收并归档，开发计划推进至 D10-T03。签收问题单按原始字节留存，链接以原 Docs/CodeReview.md 所在目录为基准。 [签收问题单](../../../../build/d10-t02/final/review-signed.md) · [当前阶段](../../../../Docs/History/Initial.md#current-stage)

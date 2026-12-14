@@ -2,7 +2,7 @@
 
 ## Context
 
-[D18-T04](../../../../Docs/Developments/D18-Vulkan.md#d18-t04) 的前置已满足，动机见[提案](proposal.md)。规划基线为 `aa15efb`。以下事实决定[增量规格](specs/vulkan-shader-pipelines/spec.md)的实现位置。
+[D18-T04](../../../../Docs/History/Initial.md#d18-t04) 的前置已满足，动机见[提案](proposal.md)。规划基线为 `aa15efb`。以下事实决定[增量规格](specs/vulkan-shader-pipelines/spec.md)的实现位置。
 
 | 现状 | 对本次移植的约束 |
 |---|---|
@@ -13,7 +13,7 @@
 
 ## Goals / Non-Goals
 
-- **目标**　保持[架构 1.3](../../../../Docs/Architecture.md#shader-build) 的包边界和 [7.2](../../../../Docs/Architecture.md#rhi-objects) 的对象关系，按 [7.8](../../../../Docs/Architecture.md#vulkan) 给 T05 留下彼此可匹配的管线接口、集合实参、预期资源用途、动态偏移顺序和强引用。把能在准备时确定的错误拦在对应原生工作之前。
+- **目标**　保持[架构 1.3](../../../../Docs/Architecture/Runtime.md#shader-build) 的包边界和 [7.2](../../../../Docs/Architecture/RHI.md#rhi-objects) 的对象关系，按 [7.8](../../../../Docs/Architecture/RHI.md#vulkan) 给 T05 留下彼此可匹配的管线接口、集合实参、预期资源用途、动态偏移顺序和强引用。把能在准备时确定的错误拦在对应原生工作之前。
 - **范围外**　保留未支持接口的拒绝语义。首个 profile 不含 ShaderLibrary、specialization、bindless、descriptor indexing、可变描述符表、RT、Mesh、多队列、MSAA 或持久化驱动缓存。命令录制、写入与选择 volatile 版本、实际 push、barrier、提交保活和退休归 T05。后续整帧接入和产品热重载不在此处实施。
 
 ## Decisions
@@ -41,7 +41,7 @@
 
 对照 [Engine 的 IR 检查](../../../../Engine/Shader/Spirv.cpp)与 [OpenGL 原生消费](../../../../RHI/OpenGL/Shader.cpp)，从原 GL 实现提取[仅供后端共享的反射](../../../../RHI/Spirv/Reflection.cpp)，由 PhysaraRHISpirv 私用 spirv-cross-core。两个后端都按静态使用筛选描述符。Vulkan 顶点输出与片元输入按 [OpEntryPoint 的用户接口](https://docs.vulkan.org/spec/latest/chapters/interfaces.html#interfaces-iointerfaces-matching)匹配，包含函数体没有读取的声明。Vulkan 片元入口的[用户输出位置](https://docs.vulkan.org/spec/latest/chapters/interfaces.html#interfaces-fragmentoutput)受 maxFragmentOutputAttachments 限制。预检和管线工厂都检查最高声明位置。仅静态使用的输出要求对应颜色附件，未写入的声明不扩大所需附件数。GL 继续取活动 IO，只在消费处转换数值类别，通用层无需 GLenum 或业务 schema。按阶段保存位置、类型、插值、块 extent、成员 offset、数组和矩阵 stride、布局方向、图像维度、数值类别及访问意图。相同位置跨阶段必须相容。保留 VertexIndex、InstanceIndex 和 FragCoord 原义，不修改 SPIR-V。
 
-[Shader 构建规格](../../../specs/shader-build/spec.md)中 texture-only fetch 提及的 dummy 组合由[架构 7.3](../../../../Docs/Architecture.md#opengl)和 [GL 规格](../../../specs/opengl-shader-pipelines/spec.md)定义。Vulkan 已有独立图像描述符，不增加逻辑或原生 sampler。图形浮点 2D、cube、2DArray 与片元无符号 2D fetch 保留类别，后者拒绝逻辑采样配对。依据模块中的真实使用识别一图多 sampler 与跨 set 配对，设备限额按 Vulkan 描述符计量。
+[Shader 构建规格](../../../specs/shader-build/spec.md)中 texture-only fetch 提及的 dummy 组合由[架构 7.3](../../../../Docs/Architecture/RHI.md#opengl)和 [GL 规格](../../../specs/opengl-shader-pipelines/spec.md)定义。Vulkan 已有独立图像描述符，不增加逻辑或原生 sampler。图形浮点 2D、cube、2DArray 与片元无符号 2D fetch 保留类别，后者拒绝逻辑采样配对。依据模块中的真实使用识别一图多 sampler 与跨 set 配对，设备限额按 Vulkan 描述符计量。
 
 ### 3. 先解析有效 set，再核对整条管线
 
@@ -67,7 +67,7 @@
 
 - InputLayout 依描述顺序展开 arraySize，核对位置累加、元素偏移、流号、步长、频率与格式解释。使用 CheckDraw 的顶点部分，查询真实 bufferFeatures。允许无属性的全屏三角形。当前设备采用静态顶点输入，按当前 VS 入口声明的全部用户输入检查[属性位置](https://docs.vulkan.org/refpages/latest/refpages/source/VkGraphicsPipelineCreateInfo.html#VUID-VkGraphicsPipelineCreateInfo-Input-07904)与[数值类型](https://docs.vulkan.org/refpages/latest/refpages/source/VkGraphicsPipelineCreateInfo.html#VUID-VkGraphicsPipelineCreateInfo-Input-08733)。未读取的属性仍须匹配，可复用布局允许额外属性。归一化顶点颜色映射浮点，拾取的 RG32_UINT 实例流保持整数。
 - 两个 Graphics 入口都核对同设备对象，传入帧缓冲时先确认归属后取公开 FramebufferInfo。保留颜色格式顺序、深度、sampleCount=1、sampleQuality=0。按实际附件和混合需求检查能力。使用 [VkPipelineRenderingCreateInfo](https://docs.vulkan.org/refpages/latest/refpages/source/VkGraphicsPipelineCreateInfo.html) 与空 render pass，不持有具体帧缓冲。深度只读约束须在实际目标与状态结合时落实。
-- 覆盖现有三角形列表、实心光栅、剔除、正反面、深度比较和写入、逐附件混合与颜色写掩码。按[公共目标空间绕序](../../../../Docs/Architecture.md#conventions)和[负高度视口](https://docs.vulkan.org/refpages/latest/refpages/source/VkViewport.html)约定，在后端将 frontCounterClockwise=false 映为 VK_FRONT_FACE_COUNTER_CLOCKWISE，true 映为 VK_FRONT_FACE_CLOCKWISE。[正面判定](https://docs.vulkan.org/spec/latest/chapters/primsrast.html#primsrast-polygons)用视口变换后的有向面积，上层镜像处理保持原样，T05 设置视口时不再翻转绕序。
+- 覆盖现有三角形列表、实心光栅、剔除、正反面、深度比较和写入、逐附件混合与颜色写掩码。按[公共目标空间绕序](../../../../Docs/Architecture/Runtime.md#conventions)和[负高度视口](https://docs.vulkan.org/refpages/latest/refpages/source/VkViewport.html)约定，在后端将 frontCounterClockwise=false 映为 VK_FRONT_FACE_COUNTER_CLOCKWISE，true 映为 VK_FRONT_FACE_CLOCKWISE。[正面判定](https://docs.vulkan.org/spec/latest/chapters/primsrast.html#primsrast-polygons)用视口变换后的有向面积，上层镜像处理保持原样，T05 设置视口时不再翻转绕序。
 - 使用动态 viewport、scissor 和实际依赖的 blend constants，保留裁剪开关供命令设置值。既有 RasterState 默认 depthClipEnable=false，[GL 执行端](../../../../RHI/OpenGL/ContextGraphics.cpp)开启深度 clamp。按需在原生 Requirements 申请核心 depthClamp，分别核对支持、请求和实际启用，默认不申请。上游可选 EXT_depth_clip_enable 路径不能直接代替该合同。未启用的非实心、深度 clamp、非零偏移 clamp、扩展状态和无适用格式的 stencil 显式拒绝。
 - 固定上游仅看 depthBias 常量启用偏移。[当前阴影](../../../../Engine/Renderer/Materials/StaticGpu.cpp)把常量移入投影，只传 slopeScaledDepthBias=1。须在常量或斜率非零时开启[原生深度偏移](https://docs.vulkan.org/refpages/latest/refpages/source/VkPipelineRasterizationStateCreateInfo.html)，分别保存因子。[四目标 GBuffer](../../../../Engine/Renderer/Paths/Forward.hpp) 按 G0–G3 存储。按[实际附件映射](../../../../Engine/Renderer/Paths/ForwardShaderKeys.hpp)将 G0、G3、G2、G1 绑定到 location 0–3，对应 SRGBA8_UNORM、R16_UINT、R11G11B10_FLOAT、RGBA16_FLOAT，另配 D32。透明路径首附件混合且保留目标 alpha，[R8_UINT 标记](../../../../Engine/Renderer/PostProcess/Taa.hpp)独立写入，核实 independentBlend。
 - Compute 仅接受 CS 和匹配的布局。复用 CheckDispatch 的 local size 各轴及乘积校验，实际 group count 留给调度入口。另在布局准备前独立核对 [maxComputeSharedMemorySize](https://docs.vulkan.org/refpages/latest/refpages/source/RuntimeSpirv.html#VUID-RuntimeSpirv-Workgroup-06530)。按 [StorageFormat](../../../../RHI/Vulkan/Device.hpp) 和真实能力检查显式图像格式，区分 t 只读块、u 存储块和 u 图像。图形、计算均在创建成功后才发布，不跨类型复用。

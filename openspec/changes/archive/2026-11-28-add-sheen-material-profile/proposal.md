@@ -2,7 +2,7 @@
 
 ## Why
 
-[D12-T03](../../../../Docs/Developments/D12-D13-Materials.md#d12-t03) 要交付标准 glTF 布料绒光的完整链路。当前导入和受光实现已支持 IOR/specular 与 clearcoat，环境 DFG 已生成 cloth 通道，材质采样、层合成、环境预滤波和实际颜色交付仍缺少 sheen 消费者。 [材质合同](../../../../Docs/Architecture.md#materials) · [光照合同](../../../../Docs/Architecture.md#lighting)
+[D12-T03](../../../../Docs/History/Initial.md#d12-t03) 要交付标准 glTF 布料绒光的完整链路。当前导入和受光实现已支持 IOR/specular 与 clearcoat，环境 DFG 已生成 cloth 通道，材质采样、层合成、环境预滤波和实际颜色交付仍缺少 sheen 消费者。 [材质合同](../../../../Docs/Architecture/Shading.md#materials) · [光照合同](../../../../Docs/Architecture/Shading.md#lighting)
 
 ## What Changes
 
@@ -28,4 +28,4 @@
 ## Impact
 
 - 影响 Asset、Scene、EditorSession、Inspector、Renderer 材质/环境准备与图绑定、共享 Shader 和生成 ABI。复用 T01 和 T02 的静态几何、alpha、阴影和路由合同。 [T01 验收](../2026-11-28-add-ior-specular-material-profile/tasks.md#final-verification) · [T02 验收](../2026-11-28-add-clearcoat-material-profile/tasks.md#final-verification)
-- 交付范围限于已支持的不透明静态几何和定向布料反射。D12-T04/T05 负责后续波瓣，D12-T06 负责跨波瓣组合与阶段能力回归，D13 负责透明和透射。 [开发计划](../../../../Docs/Developments/D12-D13-Materials.md#dev-d12)
+- 交付范围限于已支持的不透明静态几何和定向布料反射。D12-T04/T05 负责后续波瓣，D12-T06 负责跨波瓣组合与阶段能力回归，D13 负责透明和透射。 [开发计划](../../../../Docs/History/Initial.md#dev-d12)

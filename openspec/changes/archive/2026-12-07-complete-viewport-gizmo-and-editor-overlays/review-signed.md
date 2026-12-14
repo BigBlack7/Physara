@@ -8,10 +8,10 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | D16-T03 第二次整改复核已通过，B 已签收全部 7 项。待 A 最终 verify、规格同步及归档。 |
-| 模式 / 关联范围 | 单个 change `complete-viewport-gizmo-and-editor-overlays`。 [开发计划](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t03) · [提案、设计、规格和任务](.) |
+| 模式 / 关联范围 | 单个 change `complete-viewport-gizmo-and-editor-overlays`。 [开发计划](../../../../Docs/History/Initial.md#d16-t03) · [提案、设计、规格和任务](.) |
 | Agent-A / Agent-B 会话 | A 为本轮开发会话；B 为维护者调度的独立审查会话 CR16-T03。 |
 | 待审版本 | `v2.0` 基准 `737bd2739e9efa43b18a0b9b0b46163a62973288` 加当前未暂存变更和新增文件。清单记录工作树各文件、原生链接输入、固定夹具、正式程序、Shader 包、回执和配对像素的 SHA-256。 [第二次整改输入](../../../../build/d16-t03/a-fix-2/review-inputs.json) · [B 第一次复核活页快照](../../../../build/d16-t03/a-fix-2/b-first-recheck-ledger.md) |
-| A 建议的审查档位 | **X**，映射 **GPT-6.2 Astra · xhigh**。独立回放需同时核对镜像及非均匀父级下的字段约束、原生控件与相机捕获、同帧透明后深度与选中覆盖，以及正常和安全图对各自纹理版本的持有及发布。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) · [模型映射](../../../../Docs/Developments/AgentModels.md#model-mapping) |
+| A 建议的审查档位 | **X**，映射 **GPT-6.2 Astra · xhigh**。独立回放需同时核对镜像及非均匀父级下的字段约束、原生控件与相机捕获、同帧透明后深度与选中覆盖，以及正常和安全图对各自纹理版本的持有及发布。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) · [模型映射](../../../../Docs/Iteration/AgentModels.md#model-mapping) |
 | B 实际审查配置 | X，GPT-6.2 Astra · xhigh。已核对本次独立会话配置，与 A 建议一致。 |
 | 审查覆盖 / 排除项 | 核对 Scene 仿射换算、Editor 视口/输入/UI、静态覆盖重画、Runtime 图与 Shader 包及直接消费者。检查底层导出、设备绑定和首次缺包退路对正常帧的影响。拾取和截图分别归后续工作包。 [设计](design.md) |
 | 检查入口、结果与限制 | 当前 Windows x64 Debug/Release 产品构建及隐藏启动通过。Release 以 Intel Raptor Lake-S OpenGL 4.6 回放 CR-004 的字节和笔数边界、8 MiB 手柄边界、正常和安全图及配对像素。额外的小额写入只用于设备准入计费。 [回放入口](../../../../build/d16-t03/a-fix-2/RunReplay.ps1) · [退出状态](../../../../build/d16-t03/a-fix-2/RunReplay.log) · [验证范围](tasks.md#a-second-correction-evidence) |

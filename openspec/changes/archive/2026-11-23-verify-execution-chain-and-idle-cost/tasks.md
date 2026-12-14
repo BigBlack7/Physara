@@ -33,7 +33,7 @@
 <a id="final-verification"></a>
 ## 6. 最终验证与阶段出口
 
-- [x] 6.1 B 签收后核对最终源码、构建、固定输入与实际产物。对发生变化或存在证据缺口的项目执行原生 verify，引用身份匹配的已运行结果。逐项确认 V1–V6、性能对照和 [D08 阶段出口](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t08)，留存设备、驱动、构建及已支持 profile 和限制。[最终实机证据](#a-final-results)
+- [x] 6.1 B 签收后核对最终源码、构建、固定输入与实际产物。对发生变化或存在证据缺口的项目执行原生 verify，引用身份匹配的已运行结果。逐项确认 V1–V6、性能对照和 [D08 阶段出口](../../../../Docs/History/Initial.md#d08-t08)，留存设备、驱动、构建及已支持 profile 和限制。[最终实机证据](#a-final-results)
 - [x] 6.2 留存 B 签收、正式问题处理、A 自检与最终验证。执行 OpenSpec change 及主规格的 strict 校验，核对 `.openspec.yaml` 的规格范围；`skip_specs: true` 时使用无增量归档流程，有获准的增量时按其范围同步。复核文档与证据引用。[规格处理与留存](#review-closeout)
 - [x] 6.3 归档并复核实际目录和状态。依据结果更新 D08-T08、D08 出口及 D09 的前置状态和 change 链接，在归档与签收证据留存后按模板复位问题单。
 
@@ -159,4 +159,4 @@ CR-001 至 CR-007 的 A 整改、B 审查、两轮复核及注释验收已留在
 <a id="archive-closeout"></a>
 ## 归档与阶段推进
 
-OpenSpec 1.13.2 已按 `spec-driven` 归档，18 项任务全部完成。归档前确认 `skip_specs: true` 及空增量路径。归档后 40 份主规范均通过严格校验且哈希一致，当前活跃 change 列表为空。D08-T08 与 D08 阶段出口已登记验收，D09 的入口已满足，当前工作包为 D09-T01，待立项。B 的签收原件按当时 `Docs/CodeReview.md` 路径逐字节留存，实时问题单已按模板复位。 [归档回执](../../../../build/d08-t08/final/archive.json) · [归档校验](../../../../build/d08-t08/final/archive-audit.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [签收原件](../../../../build/d08-t08/final/review-signed.md)
+OpenSpec 1.13.2 已按 `spec-driven` 归档，18 项任务全部完成。归档前确认 `skip_specs: true` 及空增量路径。归档后 40 份主规范均通过严格校验且哈希一致，当前活跃 change 列表为空。D08-T08 与 D08 阶段出口已登记验收，D09 的入口已满足，当前工作包为 D09-T01，待立项。B 的签收原件按当时 `Docs/CodeReview.md` 路径逐字节留存，实时问题单已按模板复位。 [归档回执](../../../../build/d08-t08/final/archive.json) · [归档校验](../../../../build/d08-t08/final/archive-audit.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [签收原件](../../../../build/d08-t08/final/review-signed.md)

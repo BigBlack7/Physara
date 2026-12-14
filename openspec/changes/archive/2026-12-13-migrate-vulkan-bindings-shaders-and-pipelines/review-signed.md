@@ -8,10 +8,10 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | **B3 复核签收通过**。2026-12-13，CR-001 至 CR-006 全部关闭，待 A 最终验证、同步与归档 |
-| 模式 / 关联范围 | [D18-T04 · 迁移 Vulkan 绑定、Shader 与 Pipeline](../../../../Docs/Developments/D18-Vulkan.md#d18-t04) · [migrate-vulkan-bindings-shaders-and-pipelines](proposal.md) · 普通 change 整改复核与注释 |
+| 模式 / 关联范围 | [D18-T04 · 迁移 Vulkan 绑定、Shader 与 Pipeline](../../../../Docs/History/Initial.md#d18-t04) · [migrate-vulkan-bindings-shaders-and-pipelines](proposal.md) · 普通 change 整改复核与注释 |
 | Agent-A / Agent-B 会话 | A 为 D18-T04 实施会话，B 为维护者调度的独立首审与复核会话。B 已完成本轮复核，交维护者调度 A 收尾 |
 | 待审版本 | `v2.0` 基准 `aa15efb9cc9b473ee06e348d37fe8da1220bd81d`，无暂存。核对 [A3 清单](../../../../build/d18-t04/a3/handoff.json)，SHA-256 `b2f72434918bf115386aea97ef9802c3af18d811a8f3c81f5d85e94f417ff10d`。含未暂存和未跟踪的实际源码及构建输入，changedFromB2 标明相对 B2 补注版的变化。计划、问题单及任务另查实时差异 |
-| A 建议的审查档位 | [X 档，GPT-6.3 Astra / max](../../../../Docs/Developments/AgentModels.md#model-mapping)。本轮重点是 Vulkan 入口声明和 GL 活动接口在共享反射中的分界，复查静态顶点属性、片元位置上限、实际附件需求、原生创建次数及相关注释 |
+| A 建议的审查档位 | [X 档，GPT-6.3 Astra / max](../../../../Docs/Iteration/AgentModels.md#model-mapping)。本轮重点是 Vulkan 入口声明和 GL 活动接口在共享反射中的分界，复查静态顶点属性、片元位置上限、实际附件需求、原生创建次数及相关注释 |
 | B 实际审查配置 | B1 首审、B2 和 B3 复核的实际档位、模型及推理级别均待维护者确认。 |
 | 审查覆盖 / 排除项 | [增量规格](specs/vulkan-shader-pipelines/spec.md)、[设计](design.md)、[来源](../../../../RHI/README.md#vulkan-pipelines)。覆盖全部第一方改动、直接消费者和必要验证。关注按需 depthClamp、仅斜率偏移、普通与动态 UBO、按 G0/G3/G2/G1 绑定。T05 命令与在途退休、T06 整帧、T07/T08 对照与交付留后续 |
 | 检查入口、结果与限制 | 已在补注前核对 A3 清单。签收输入及独立重放见 [B3 证据](#b3-evidence)，补注后使用 `python -B build/d18-t04/b3/Verify.py`。见 [A3 自检与重放](tasks.md#a3-evidence)、[Debug](../../../../build/d18-t04/a3/trial-Edges-Debug.log) 与 [Release](../../../../build/d18-t04/a3/trial-Edges-Release.log) 的原生创建计数。两卡真实上限为 8，4 为受控对照。GL 实测限 Intel 隐藏上下文。保留 [B2 复核与反例](#b2-evidence)、[A2 自检](tasks.md#a2-evidence) 及 [B1 记录](#b1-evidence) |
@@ -23,7 +23,7 @@ CR-001 至 CR-005 的原问题及行号保留 [B1 现场](#b1-evidence)，B2 已
 ### CR-001 [P1] 负高度视口下普通模型的正面被剔除
 
 - **位置**　[Graphics.cpp](../../../../RHI/Vulkan/Graphics.cpp) `Raster` 第 136 行。[StaticGpu.cpp](../../../../Engine/Renderer/Materials/StaticGpu.cpp) 第 1675–1677 行是直接消费者。[A1 Native.cpp](../../../../build/d18-t04/Native.cpp) 第 235 行只检查枚举值。
-- **依据**　[目标空间约定](../../../../Docs/Architecture.md#conventions)、设计 §5 和增量规格的绕序场景。Vulkan 按[视口变换](https://docs.vulkan.org/refpages/latest/refpages/source/VkViewport.html)后的[帧缓冲面积符号](https://docs.vulkan.org/spec/latest/chapters/primsrast.html#primsrast-polygons)判定正面。
+- **依据**　[目标空间约定](../../../../Docs/Architecture/Runtime.md#conventions)、设计 §5 和增量规格的绕序场景。Vulkan 按[视口变换](https://docs.vulkan.org/refpages/latest/refpages/source/VkViewport.html)后的[帧缓冲面积符号](https://docs.vulkan.org/spec/latest/chapters/primsrast.html#primsrast-polygons)判定正面。
 - **问题**　未镜像的 glTF 正面在 NDC 中为逆时针，渲染器按左上目标空间传 `frontCounterClockwise=false`。`Raster` 直接选 `VK_FRONT_FACE_CLOCKWISE`。B 用 A1 管线绘制裁剪空间顶点 `(-0.8,-0.8)`、`(0.8,-0.8)`、`(0,0.8)`，固定 `w=1`、视口 `(0,32,32,-32)`、关闭深度测试。两卡的遮挡查询均得到 `Back/false=0`、`Back/true=1`、`None=1`，数字表示是否存在通过样本。正常单面几何丢失，双面材质的正反面判断也会颠倒。
 - **整改与验证要求**　在 Vulkan 光栅状态映射处落实公共目标空间绕序，保留负高度视口和上层镜像处理。同步纠正 A1 的枚举预期。用原三角形和反序三角形验证 `Back/false` 仅保留前者、`Back/true` 仅保留后者，关闭剔除时两者均可见。确认两个绕序的缓存键仍分开。
 - [x] A 已整改并自检

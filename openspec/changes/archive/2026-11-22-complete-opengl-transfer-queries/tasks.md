@@ -148,4 +148,4 @@ Agent B 对最终签收版本确认五项问题通过，核对第一方职责、
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-OpenSpec 1.13.2 已在六份主规范同步后归档本 change，21 项任务全部完成。D08-T05 已验收并归档，开发计划指向 D08-T06。B 签收原件已留存，当前问题单已按模板复原，归档工件和开发计划的本地引用已复核。 [归档回执](../../../../build/d08-t05/final/archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [B 签收原件](../../../../build/d08-t05/final/review-signed.md)
+OpenSpec 1.13.2 已在六份主规范同步后归档本 change，21 项任务全部完成。D08-T05 已验收并归档，开发计划指向 D08-T06。B 签收原件已留存，当前问题单已按模板复原，归档工件和开发计划的本地引用已复核。 [归档回执](../../../../build/d08-t05/final/archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [B 签收原件](../../../../build/d08-t05/final/review-signed.md)

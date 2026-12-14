@@ -20,7 +20,7 @@
 ## 4. A 本地集成与交审
 
 - [x] 4.1 以当前输入构建正式 Windows x64 Debug、Release `Physara`，验证 Shader 生成与实际加载、隐藏启动及受控退出。用正式主视口完成从层级选择、操纵、撤销到显示的使用链。三种正常渲染路径各确认一份配对输出，复用第 3 组的实际回执，补齐未覆盖的生产分支即可。记录实际驱动、配置、源码及产物身份、运行和复用证据、未覆盖范围。开发检查和夹具位于 `build/d16-t03/`。严格校验 OpenSpec、文档链接及差异后，所有变更风险有对应证据即结束本地验证。 [构建说明](../../../../Docs/Build.md) · [验收范围](../../../../.agents/skills/physara-verification/SKILL.md)
-- [x] 4.2 A 登记当前基准及待审工作区、复核所需的源码/夹具/二进制身份、实际配对像素和票据证据。在当前问题单根据父级仿射、捕获竞争、覆盖重画和合成输出寿命的实际风险给出 B 审查档位建议及理由，实际调度由维护者确定。完成可追溯交接后将独立审查项交给 B。 [当前问题单](review-signed.md) · [B 档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.2 A 登记当前基准及待审工作区、复核所需的源码/夹具/二进制身份、实际配对像素和票据证据。在当前问题单根据父级仿射、捕获竞争、覆盖重画和合成输出寿命的实际风险给出 B 审查档位建议及理由，实际调度由维护者确定。完成可追溯交接后将独立审查项交给 B。 [当前问题单](review-signed.md) · [B 档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 <a id="a-evidence"></a>
 ### A 本地验证记录
@@ -38,7 +38,7 @@
 
 ### A 交审
 
-建议 B 档位 **X**，当前映射为 **GPT-6.2 Astra · xhigh**。首审核对方向包括父级仿射与字段事务、实际指针竞争、透明后 D32 与覆盖重画、正常合成和安全回退的版本寿命。实际审查配置由维护者调度后由 B 登记。 [当前问题单](review-signed.md) · [档位映射](../../../../Docs/Developments/AgentModels.md#model-mapping)
+建议 B 档位 **X**，当前映射为 **GPT-6.2 Astra · xhigh**。首审核对方向包括父级仿射与字段事务、实际指针竞争、透明后 D32 与覆盖重画、正常合成和安全回退的版本寿命。实际审查配置由维护者调度后由 B 登记。 [当前问题单](review-signed.md) · [档位映射](../../../../Docs/Iteration/AgentModels.md#model-mapping)
 
 ## 5. 独立审查、整改与复核
 
@@ -81,7 +81,7 @@ B 已复核 A 首轮整改版本，七项原回归均通过。CR-001、002、003
 ## 6. A 最终验证、同步与归档
 
 - [x] 6.1 B 签收后，A 校对签收源码、编译/程序包、夹具和实际运行产物，在最终版本完成原生主视口变换与叠加的联合回放。核对一次正常票据的物理及编辑读者、另一次终止/恢复，复用与当前身份一致的其余覆盖。记录实际结果、限制、签收配置和验收证据。 [关闭前验证](../../../../.agents/skills/openspec-verify-change/SKILL.md)
-- [x] 6.2 最终验证通过后，A 同步四份已验收增量、严格校验主规格和 change 并归档。保留签收问题单及建议和实际审查配置的记录、验证证据和限制。更新 D16-T03 状态及下一工作包引用，按归档位置核对相对链接后依模板重置活页。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [归档流程](../../../../.agents/skills/openspec-archive-change/SKILL.md)
+- [x] 6.2 最终验证通过后，A 同步四份已验收增量、严格校验主规格和 change 并归档。保留签收问题单及建议和实际审查配置的记录、验证证据和限制。更新 D16-T03 状态及下一工作包引用，按归档位置核对相对链接后依模板重置活页。 [开发计划](../../../../Docs/History/Initial.md#current-stage) · [归档流程](../../../../.agents/skills/openspec-archive-change/SKILL.md)
 
 ### A 最终验证记录
 
@@ -107,4 +107,4 @@ Debug 与 Release 均以 `--hidden --poll-limit=32` 在独立工作目录正常�
 
 2026-12-07，同步 `editor-domain-edits`、`editor-session-input`、`editor-viewport-output` 和 `editor-frame-graph` 的增量，新增 5 条需求，修改 3 条需求。逐条确认增量中的 31 个场景已并入主规格，保留其余需求和原有场景。OpenSpec 1.13.2 严格校验本 change 与 50 份主规格。 [同步逐条核对](../../../../build/d16-t03/final-verify/spec-sync-verify.json) · [主规格校验](../../../../build/d16-t03/final-verify/openspec-validate-specs.json) · [Change 校验](../../../../build/d16-t03/final-verify/openspec-validate-change.json)
 
-B 签收问题单原件 SHA-256 为 `35cb6135e5a3c3c7074334c184e56d7d3330c4956a9ffe40419390a9adde7c0a`。按归档位置更新阅读副本的相对链接，保留签收正文。归档核验后按模板重置活页，开发计划登记 D16-T03 完成，并进入待提案的 D16-T04。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t03/final-verify/review-signed-original.md) · [归档回执](../../../../build/d16-t03/final-verify/openspec-archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+B 签收问题单原件 SHA-256 为 `35cb6135e5a3c3c7074334c184e56d7d3330c4956a9ffe40419390a9adde7c0a`。按归档位置更新阅读副本的相对链接，保留签收正文。归档核验后按模板重置活页，开发计划登记 D16-T03 完成，并进入待提案的 D16-T04。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t03/final-verify/review-signed-original.md) · [归档回执](../../../../build/d16-t03/final-verify/openspec-archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage)

@@ -2,7 +2,7 @@
 
 ## Why
 
-D04-T03 已让 Docking 编辑器经真实 OpenGL 窗口呈现。当前宿主只有一个呈现槽，视口也只有等待文本。D04-T04 需要让 CPU 帧数据、窗口目标和视口输出按实际提交有界复用，为后续整帧 RenderGraph 提供可观察的输入与寿命合同。 [D04-T04 工作包](../../../../Docs/Developments/D03-D05-FramePipeline.md#d04-t04) · [D04-T03 验收](../2026-11-11-establish-opengl-window-presentation/tasks.md#final-verification)
+D04-T03 已让 Docking 编辑器经真实 OpenGL 窗口呈现。当前宿主只有一个呈现槽，视口也只有等待文本。D04-T04 需要让 CPU 帧数据、窗口目标和视口输出按实际提交有界复用，为后续整帧 RenderGraph 提供可观察的输入与寿命合同。 [D04-T04 工作包](../../../../Docs/History/Initial.md#d04-t04) · [D04-T03 验收](../2026-11-11-establish-opengl-window-presentation/tasks.md#final-verification)
 
 ## What Changes
 
@@ -25,5 +25,5 @@ D04-T03 已让 Docking 编辑器经真实 OpenGL 窗口呈现。当前宿主只�
 
 ## Impact
 
-- Runtime 编排帧槽、输入、提交和退出。Engine/Core 提供短期 CPU 分配，Engine/Renderer 管理最小 View 输出。Editor/Viewport 发布布局请求，Editor/ImGui 解析本帧纹理。Platform/DeviceHost 按帧槽持有 PresentColor，使用现有 RHI 设备完成观察和提交保活。 [帧槽合同](../../../../Docs/Architecture.md#frame-state) · [视口纹理合同](../../../../Docs/Architecture.md#editor-output) · [历史与退休](../../../../Docs/Architecture.md#history-commit)
-- DeviceHost 的 C++ 取得入口接收槽索引，Runtime 和受影响的开发夹具随接口更新。领域编辑命令与渲染配置请求归 D04-T05，RenderGraph 接入归 D05，场景数据与物理输出归 D06 及后续工作包。 [D04-T05](../../../../Docs/Developments/D03-D05-FramePipeline.md#d04-t05) · [D05](../../../../Docs/Developments/D03-D05-FramePipeline.md#dev-d05) · [D06](../../../../Docs/Developments/D06-D07-SceneAndForward.md#dev-d06)
+- Runtime 编排帧槽、输入、提交和退出。Engine/Core 提供短期 CPU 分配，Engine/Renderer 管理最小 View 输出。Editor/Viewport 发布布局请求，Editor/ImGui 解析本帧纹理。Platform/DeviceHost 按帧槽持有 PresentColor，使用现有 RHI 设备完成观察和提交保活。 [帧槽合同](../../../../Docs/Architecture/Frame.md#frame-state) · [视口纹理合同](../../../../Docs/Architecture/Output.md#editor-output) · [历史与退休](../../../../Docs/Architecture/Lifetime.md#history-commit)
+- DeviceHost 的 C++ 取得入口接收槽索引，Runtime 和受影响的开发夹具随接口更新。领域编辑命令与渲染配置请求归 D04-T05，RenderGraph 接入归 D05，场景数据与物理输出归 D06 及后续工作包。 [D04-T05](../../../../Docs/History/Initial.md#d04-t05) · [D05](../../../../Docs/History/Initial.md#dev-d05) · [D06](../../../../Docs/History/Initial.md#dev-d06)

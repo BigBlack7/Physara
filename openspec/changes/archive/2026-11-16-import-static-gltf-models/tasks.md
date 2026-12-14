@@ -52,7 +52,7 @@
 <a id="a-local-verification"></a>
 ## A 本地验证与交接
 
-在 Windows x64、MSVC 19.44.35228、Windows SDK 10.0.26100.0 上构建 Debug 和 Release 的正式 `Physara`。从独立目录配置 Ninja Multi-Config 并编译 `PhysaraAsset`，使用仓库内固定源码构建 `tinygltf` 和 `mikktspace`。两种配置均从另一工作目录运行正式 `Physara.exe --hidden --poll-limit=6`，退出码为 0。CPU 消费者链接对应配置的正式静态库，模型数据检查通过 `RequestModel`、`PublishCompleted` 和 `StatusModel` 执行。 [构建与运行](../../../../Docs/Build.md#cpu-资产导入)
+在 Windows x64、MSVC 19.44.35228、Windows SDK 10.0.26100.0 上构建 Debug 和 Release 的正式 `Physara`。从独立目录配置 Ninja Multi-Config 并编译 `PhysaraAsset`，使用仓库内固定源码构建 `tinygltf` 和 `mikktspace`。两种配置均从另一工作目录运行正式 `Physara.exe --hidden --poll-limit=6`，退出码为 0。CPU 消费者链接对应配置的正式静态库，模型数据检查通过 `RequestModel`、`PublishCompleted` 和 `StatusModel` 执行。 [构建与运行](../../../../Docs/Architecture/Scene.md#asset-types)
 
 | 风险组 | 实际结果 |
 |---|---|
@@ -150,6 +150,6 @@ Windows x64／MSVC 19.44.35228／SDK 10.0.26100.0 上重建 Debug、Release 的�
 
 ### 归档及计划收尾
 
-OpenSpec CLI 将 change 归档为 `2026-11-16-import-static-gltf-models`，保留 `.openspec.yaml`。主规范在 6.2 已完成同步和校验。归档后校正 proposal、design 和 tasks 的相对引用，保留 CR-001 整改、B 签收及 A 最终验证记录。开发计划登记 D06-T02 三项完成，当前工作包推进至 D06-T03。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+OpenSpec CLI 将 change 归档为 `2026-11-16-import-static-gltf-models`，保留 `.openspec.yaml`。主规范在 6.2 已完成同步和校验。归档后校正 proposal、design 和 tasks 的相对引用，保留 CR-001 整改、B 签收及 A 最终验证记录。开发计划登记 D06-T02 三项完成，当前工作包推进至 D06-T03。 [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 归档链接核对通过后，将 `Docs/CodeReview.md` 恢复为模板并逐字节核对。最终检查通过 10 份文档的 213 个本地链接，180 项既有架构、主规范及归档文件和 1084 项源码输入与基准相符。OpenSpec 无活动 change，24 项主规范严格校验通过。归档任务最终为 15/15。

@@ -2,8 +2,8 @@
 
 ## 1. 冻结验收输入与读回入口
 
-- [x] 1.1 A 核对 D11-T01 至 T04 已采纳合同、当前构建输入和 D09/D10 场景许可。在 `build/d11-t05/` 登记可重建输入、原生运行条件、资源哈希、拟复用的签收检查和组别判据。先登记同口径的覆盖、D32、HDR 和误差来源，用已知字段及解析深度确认样点可以区分正确结果与取错表面。 [画质协议](design.md#quality-protocol) · [固定阴影输入](../../../../Docs/Performance/ForwardShadowReference.md#fixture) · [固定多灯输入](../../../../Docs/Performance/ForwardPlusReference.md#many-lights-fixture)
-- [x] 1.2 A 沿正常 Runtime 接受链接入开发期图读回。对一组明确有覆盖的样点核对真实策略、Shader/Pass、天空后工作色和配对 D32、有效矩形、提交后完成、格式和行距。保留一次请求与接受的路径身份不同的对照，证明采集端能拒绝把旧路径计入新路径。停在可用的正式逐帧读回及身份清单。 [策略回执](specs/view-preparation/spec.md) · [读回合同](../../../../Docs/Architecture.md#readbacks)
+- [x] 1.1 A 核对 D11-T01 至 T04 已采纳合同、当前构建输入和 D09/D10 场景许可。在 `build/d11-t05/` 登记可重建输入、原生运行条件、资源哈希、拟复用的签收检查和组别判据。先登记同口径的覆盖、D32、HDR 和误差来源，用已知字段及解析深度确认样点可以区分正确结果与取错表面。 [画质协议](design.md#quality-protocol) · [固定阴影输入](../../../../Docs/Performance/PathComparisons.md#shadow-fixture) · [固定多灯输入](../../../../Docs/Performance/PathComparisons.md#many-lights-fixture)
+- [x] 1.2 A 沿正常 Runtime 接受链接入开发期图读回。对一组明确有覆盖的样点核对真实策略、Shader/Pass、天空后工作色和配对 D32、有效矩形、提交后完成、格式和行距。保留一次请求与接受的路径身份不同的对照，证明采集端能拒绝把旧路径计入新路径。停在可用的正式逐帧读回及身份清单。 [策略回执](specs/view-preparation/spec.md) · [读回合同](../../../../Docs/Architecture/Lifetime.md#readbacks)
 
 **基线记录**　以 `78cb8e8` 的产品库和正式包派生 D10-T05 的 Runtime 观察回放。`reference` 在 Intel RaptorLake-S Mobile OpenGL 4.6.0 驱动 `32.0.101.6129`、VSync 0 上接受三条路径的 640×480 Physical Lighting / None 帧。RGBA16F staging 行距为 5,120 B，三路 D32 一致，地板见证为 `0.6827309132`，匹配解析深度且 alpha 为 1。隐藏视口时 Forward+ 请求等待，原 Forward 票据被采集端拒绝。 [冻结输入](../../../../build/d11-t05/inputs.json) · [原生回执](../../../../build/d11-t05/reference-baseline.log) · [样点与身份](../../../../build/d11-t05/reference-baseline.json)
 
@@ -11,7 +11,7 @@
 
 - [x] 2.1 A 交付 D32 和混合 GBuffer 的预览配方、产品 Shader 准备与图颜色输出。用同一混合表面原生读回核对 G0 线性值、G1 解码、G2 工作域转换、G3 整数类别和 D32，覆盖辅助遮挡、D32 为零的远面、留边、主次栅格及核心无效区域。lit 扩展类别用独立的整数标样通过同一转换配方验证。达到既定通道和格式精度后复用该夹具。 [转换与格式](design.md#preview-flow) · [预览字段规格](specs/editor-viewport-output/spec.md#requirement-inspect-typed-opaque-surface-previews-for-the-current-view)
 - [x] 2.2 A 将会话选择和稳定的预览角色接到真实 UI Image 与当前帧的图颜色绑定。用一条包含有效 Deferred、待选路径、新尺寸、Forward 生效及 Deferred 恢复的序列核对来源、占位、显示、普通颜色回执与在途保护。对照同一输入的预览开关，核对普通 HDR/D32 及实际配置，确认无预览消费者时新增 Pass、存储和上传消失。用主视口隐藏对照确认诊断自身无法推进路径或历史。 [会话与寿命](specs/editor-viewport-output/spec.md#requirement-bind-surface-previews-only-to-a-live-matching-frame)
-- [x] 2.3 A 在正式包准入中核对活动资源和颜色输出配方。以整数资源类型不符的热重载候选证明拒绝并保留旧代。以冷态缺预览角色与预览专属额度受限各取一个可达对照，确认带原因占位、普通颜色及另一可用 View 继续，合法输入恢复后才交付新预览。检查范围止于本次新增角色和可触发的准入失败。 [Shader 准备](../../../../Docs/Architecture.md#shader-runtime) · [预览准入](design.md#preview-flow)
+- [x] 2.3 A 在正式包准入中核对活动资源和颜色输出配方。以整数资源类型不符的热重载候选证明拒绝并保留旧代。以冷态缺预览角色与预览专属额度受限各取一个可达对照，确认带原因占位、普通颜色及另一可用 View 继续，合法输入恢复后才交付新预览。检查范围止于本次新增角色和可触发的准入失败。 [Shader 准备](../../../../Docs/Architecture/Shading.md#shader-runtime) · [预览准入](design.md#preview-flow)
 
 **预览记录**　正式 GPU 输出核对八种通道，展示字节与独立计算的误差最多 1。混合标样包含非均匀缩放的着色法线、非单位 AO、超过 1 的预曝光自发光及有覆盖的零深度。lit 扩展色来自同一片元转换配方和本图独立的 `R16_UINT = 4` 标样。活动 G3 误标为浮点的候选被准入拒绝，原代继续交付。冷包缺失和 1900×1700 的单 View 附件上限均保留普通主 View 与离屏接受，恢复 592×448 后重新交付预览。 [Release 预览](../../../../build/d11-t05/preview-Release.log) · [颜色和深度复算](../../../../build/d11-t05/native/preview-proof.json) · [冷包缺失](../../../../build/d11-t05/preview-missing-Release.log)
 
@@ -20,7 +20,7 @@
 ## 3. 三路径同输入 HDR 等价
 
 - [x] 3.1 A 用第 2 组的冻结混合场景验证当前正式三策略。核对核心/Unlit、MASK 阈值、穿孔处后方实例覆盖、前后遮挡、正交远面、留边的 RGBA16F、几何覆盖和 D32。以全画布差分和独立样点完成验收，区分编码及重建可解释误差和实际回归。 [混合表面场景](specs/view-preparation/spec.md#scenario-compare-mixed-static-surfaces-with-the-matching-accepted-outputs)
-- [x] 3.2 A 重建阴影及 IBL 参考场景，三策略以有效 PCF 512、3 组 11 层、相同灯和环境实际交付。对账正式阴影消费、主深度和影图，比较受光、遮挡、MASK 和天空的原生输出。用一个关闭阴影和一个移除环境的匹配对照核对贡献，按登记范围记录边界差异与未覆盖配置。 [阴影参考](../../../../Docs/Performance/ForwardShadowReference.md#quality) · [阴影场景](specs/view-preparation/spec.md#scenario-compare-shadowed-and-unshadowed-lighting-under-one-effective-profile)
+- [x] 3.2 A 重建阴影及 IBL 参考场景，三策略以有效 PCF 512、3 组 11 层、相同灯和环境实际交付。对账正式阴影消费、主深度和影图，比较受光、遮挡、MASK 和天空的原生输出。用一个关闭阴影和一个移除环境的匹配对照核对贡献，按登记范围记录边界差异与未覆盖配置。 [阴影参考](../../../../Docs/Performance/PathComparisons.md#shadow-quality) · [阴影场景](specs/view-preparation/spec.md#scenario-compare-shadowed-and-unshadowed-lighting-under-one-effective-profile)
 - [x] 3.3 A 在一个有效光照工作集内核对方向灯、无范围局部灯、紧凑格及实际溢出退路。用匹配的独立原生观察证实 Forward+ 和 Deferred 真实查询分支、该 View 读到的范围及灯行，和 Forward 完整表的正式 HDR/D32 比较。选一个可辨认贡献做负对照。现有无限远透视、正交近端和边界证据按输入与共享消费者核对复用。 [候选与退路场景](specs/view-preparation/spec.md#scenario-preserve-global-local-lights-through-compact-and-fallback-traversal)
 
 **画质记录**　混合场景有 79,824 个覆盖像素，三路 D32 和覆盖一致，Forward 与 Forward+ 的工作色数值一致，Deferred 通过冻结的连续材质误差界。三路参考场景的 11 层原生 PCF 影图逐字节相等，亮区、遮挡、MASK 和关闭环境的对照通过。连续区阈值外的两个蓝通道像素均在同深度 PCF 边缘，报告保留坐标、Off 对照与一像素邻域的实际衰减范围。局部灯组的紧凑、溢出、仅全局行及无有效格见证在两条 Froxel 策略分别读到 3、4、2、4 行。关闭红灯和将无范围聚光强度归零都在有覆盖接收面产生可检测差分。本次局部灯覆盖正交零近平面，沿用 D10 与 D11-T03 对无限远、投影及大坐标的签收证据。 [混合原始差分](../../../../build/d11-t05/native/mixed-proof.json) · [阴影及环境](../../../../build/d11-t05/native/reference-three-path-proof.json) · [局部灯见证](../../../../build/d11-t05/native/local-three-path-proof.json) · [D11-T03 复用证据](../2026-11-27-add-deferred-lighting-subgraph/tasks.md#final-verification)
@@ -38,7 +38,7 @@
 ## 5. A 本地集成检查与交接
 
 - [x] 5.1 A 构建受影响的 Debug、Release 产品和正式 Shader 包，检查真实 OpenGL 隐藏启动及正常退出。Release 形成上述阶段原生证据，Debug 跑影响图权限、预览角色及生命周期的代表场景。对实际更改的共享入口核对 T04 的 None/FXAA、Direct 和独立表面消费者，复用身份仍匹配的检查。登记本轮实跑、复用及未覆盖范围，严格校验 change。 [构建入口](../../../../Docs/Build.md) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md) · [T04 复用入口](../2026-11-27-enable-deferred-path-switching/tasks.md#final-verification)
-- [x] 5.2 A 完成本地检查后更新当前问题单。登记基准及待审文件、可重放命令与最新输入/程序/包/证据摘要，按现行档位给出 B 的建议，写明确需独立核对的图版本及寿命、候选/验收身份和 HDR/计时复算风险。维护者决定实际调度。提交 A 交接时保留后续审查任务待办。 [当前问题单](../../../../build/d11-t05/final/review-signed.md) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 5.2 A 完成本地检查后更新当前问题单。登记基准及待审文件、可重放命令与最新输入/程序/包/证据摘要，按现行档位给出 B 的建议，写明确需独立核对的图版本及寿命、候选/验收身份和 HDR/计时复算风险。维护者决定实际调度。提交 A 交接时保留后续审查任务待办。 [当前问题单](../../../../build/d11-t05/final/review-signed.md) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 **A 集成记录**　Debug 和 Release 正式构建、隐藏窗口启动与正常退出均通过。Debug 原生回放重复八通道、真实 UI 绑定、裁剪、跨路径尺寸、额度降级和活动 G3 类型拒绝。基于当前产品库独立重建 T04 夹具，`routes` 和 `surface-missing-color` 覆盖 None/FXAA、Direct Lighting 与单独表面读取。验证范围为 Windows x64、Intel RaptorLake-S Mobile Graphics Controller、OpenGL 4.6.0 驱动 `32.0.101.6129`。性能证据只采用 Release 的单样本 Physical Lighting / None、VSync 0。lit 前向扩展的实测计数为零，类别转换采用整数标样。 [Debug 原生回放](../../../../build/d11-t05/preview-Debug.log) · [T04 路径回归](../../../../build/d11-t05/compat/routes.log) · [独立表面回归](../../../../build/d11-t05/compat/surface-missing-color.log)
 
@@ -104,8 +104,8 @@
 <a id="final-verification"></a>
 ## 7. 最终验证、同步与阶段出口
 
-- [x] 7.1 A 在 B 通过后核对签收源码、构建/包、读回夹具和设备身份，完成最终原生 verify。用一条签收的混合预览序列及受影响的读回或计时复算验证当前输入，登记其余可复用证据、各规格场景和测量边界。确认 D11-T05 及 D11 阶段出口的画质、遮挡、诊断、原子切换和同口径成本均有对应证据。 [D11 阶段出口](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t05)
-- [x] 7.2 A 保存签收问题单和复现依据，整理阶段比较参考。同步三份 delta、严格校验主规格和 change，归档并核对文档链接与归档记录，再重置当前问题单。开发计划登记 D11 出口和下一阶段前置，按当前档位规则在下一阶段入口给出 A 开发档位建议。 [比较参考归属](design.md#delivery) · [下一阶段开发档位](../../../../Docs/Developments/AgentModels.md#development-tier)
+- [x] 7.1 A 在 B 通过后核对签收源码、构建/包、读回夹具和设备身份，完成最终原生 verify。用一条签收的混合预览序列及受影响的读回或计时复算验证当前输入，登记其余可复用证据、各规格场景和测量边界。确认 D11-T05 及 D11 阶段出口的画质、遮挡、诊断、原子切换和同口径成本均有对应证据。 [D11 阶段出口](../../../../Docs/History/Initial.md#d11-t05)
+- [x] 7.2 A 保存签收问题单和复现依据，整理阶段比较参考。同步三份 delta、严格校验主规格和 change，归档并核对文档链接与归档记录，再重置当前问题单。开发计划登记 D11 出口和下一阶段前置，按当前档位规则在下一阶段入口给出 A 开发档位建议。 [比较参考归属](design.md#delivery) · [下一阶段开发档位](../../../../Docs/Iteration/AgentModels.md#development-tier)
 
 **A 最终原生验证**　核对 B 的基准及全部 47 项签收输入、第四次交接产物、夹具与复用证据。签收源码的 Debug/Release 产品重建和隐藏启动通过，66 份着色包与 24 份生成接口摘要保持一致。Release 重放 `mixed`、`preview` 和 `safe-reason`。12 份配对 HDR/D32 与 13 份预览输出逐字节匹配已复核读回。预览标签在余 740 B 时省略，主视口保留旧色，票据 261 的离屏回执和安全 UI 原因均有效。恢复尺寸后，两路在 266 同票交付当前预览。 [B 签收问题单](../../../../build/d11-t05/final/review-signed.md) · [签收 SHA-256](../../../../build/d11-t05/final/signed-inputs.json) · [最终程序、包、夹具与结果](../../../../build/d11-t05/final/verification-manifest.json)
 
@@ -115,7 +115,7 @@
 | 预览只绑定匹配且实际可见的帧 | 当前覆盖关闭、裁剪、改尺寸和安全 UI 独立离屏回执。沿用 B 验收的冷包、几何拒绝、长原因和调度证据，复用在途改尺寸和路径切换的实际回放。 [本轮预览](../../../../build/d11-t05/final/preview-Release.log) · [在途证据](../../../../build/d11-t05/lifetime-Release.log) · [B 签收复验](../../../../build/d11-t05/b-recheck-4/correction-replay.log) |
 | 同输入的三路径不透明画质 | 当前混合表面通过，复用已核对的阴影及 IBL、紧凑和整表局部灯证据。D11-T02 的辅助表面遮挡和 D11-T04 的事务切换覆盖阶段出口的对应前置。 [混合差分](../../../../build/d11-t05/final/native/mixed-proof.json) · [阴影及环境](../../../../build/d11-t05/native/reference-three-path-proof.json) · [局部灯](../../../../build/d11-t05/native/local-three-path-proof.json) · [T04 原子切换](../2026-11-27-enable-deferred-path-switching/tasks.md#final-verification) |
 | 接受 View 的附件与路由统计 | 当前预览统计与实际图读取配对，离屏与仅 UI 的来源沿用已签收对照。11 组槽数和字节按各自补采提交和等价画质复算。 [统计发布](../../../../Runtime/Frame.cpp) · [离屏/仅 UI 对照](../../../../build/d11-t05/preview-missing-Release.log) · [图槽原始补采](../../../../build/d11-t05/a-correction-1/native/graph-slots.csv) |
-| 等质且同票据的成本样本 | 复算 11 组 792 个原始暖帧和 2,002 条查询终态，分布与 B 已复核记录一致。缺失终态、重复票据及溢出误标均被拒绝。成本范围为同一 Windows x64 Intel OpenGL 设备、Release、单 View、单样本 Physical Lighting / None、640×480、VSync 0。 [原始运行复算](../../../../build/d11-t05/final/timing-proof.json) · [三路径参考](../../../../Docs/Performance/ThreePathReference.md) |
+| 等质且同票据的成本样本 | 复算 11 组 792 个原始暖帧和 2,002 条查询终态，分布与 B 已复核记录一致。缺失终态、重复票据及溢出误标均被拒绝。成本范围为同一 Windows x64 Intel OpenGL 设备、Release、单 View、单样本 Physical Lighting / None、640×480、VSync 0。 [原始运行复算](../../../../build/d11-t05/final/timing-proof.json) · [三路径参考](../../../../Docs/Performance/PathComparisons.md#three) |
 
 规格场景与图内版本、接受票据及既有模块职责一致。Debug 的诊断边界、独立 View 验证及早期画质组沿用签收证据，本轮原生复验以 Release 为准。
 
@@ -124,6 +124,6 @@
 ### 归档与阶段出口
 
 - D11-T05 的三份增量已同步至主规格，新增五条需求。45 份主规格及当前 change 均通过严格校验。 [主规格校验](../../../../build/d11-t05/final/openspec-main-validation.json) · [change 校验](../../../../build/d11-t05/final/openspec-change-validation.json) · [同步文件与摘要](../../../../build/d11-t05/final/spec-sync.json)
-- 签收问题单及最终验证资料随工作包留存，三路径输入、判据和同口径成本汇入[三路径比较参考](../../../../Docs/Performance/ThreePathReference.md)。D11 阶段出口已通过，D12 入口登记建议 M 档。 [签收问题单](../../../../build/d11-t05/final/review-signed.md) · [OpenSpec 归档回执](../../../../build/d11-t05/final/openspec-archive.json)
+- 签收问题单及最终验证资料随工作包留存，三路径输入、判据和同口径成本汇入[三路径比较参考](../../../../Docs/Performance/PathComparisons.md#three)。D11 阶段出口已通过，D12 入口登记建议 M 档。 [签收问题单](../../../../build/d11-t05/final/review-signed.md) · [OpenSpec 归档回执](../../../../build/d11-t05/final/openspec-archive.json)
 
 - 验证归档和文档链接后已按模板重置当前问题单。 [归档校验与交付记录](../../../../build/d11-t05/final/archive-audit.json)

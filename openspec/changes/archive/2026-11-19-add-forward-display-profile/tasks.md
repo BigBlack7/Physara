@@ -18,7 +18,7 @@
 ## 4. 接通编辑器与最终颜色出口
 
 - [x] 4.1 A 在 View Settings 提供请求和有效 AA、profile、实际大小及失败原因，通过既有正常帧确认和安全 UI 保留旧代。用 V5 检查同尺寸切换、实际准备拒绝、恢复和诊断预览。更新 v1 选项与 View 设置入口的使用说明。 [帧确认](design.md#accepted-settings)
-- [x] 4.2 A 用正式 Forward、UI 和 Platform 链完成 V2/V4 的颜色纹理、线性数据、自发光、高亮、UI 色块和窗口编码读回，记录显示与 HDR 比较入口及实际生成包。 [颜色合同](../../../../Docs/Architecture.md#conventions)
+- [x] 4.2 A 用正式 Forward、UI 和 Platform 链完成 V2/V4 的颜色纹理、线性数据、自发光、高亮、UI 色块和窗口编码读回，记录显示与 HDR 比较入口及实际生成包。 [颜色合同](../../../../Docs/Architecture/Runtime.md#conventions)
 
 ## 5. A 本地集成检查与交接
 
@@ -162,4 +162,4 @@ CR-007 的同尺寸 None → FXAA 和 CR-004 的同显示宽双栅格对照仍�
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-2026-11-19，五份增量完成同步后由 OpenSpec 原生归档 `add-forward-display-profile`。归档保留 schema 元数据及五份增量，已核对归档文档与开发计划的引用。D07-T05 三项工作包任务已标为验收完成，下一工作包为 D07-T06。保留签收原件和最终验证证据后，当前问题单逐字节恢复为模板。 [归档结果](../../../../build/d07-t05/final/archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [当前问题单](../../../../Docs/CodeReview.md)
+2026-11-19，五份增量完成同步后由 OpenSpec 原生归档 `add-forward-display-profile`。归档保留 schema 元数据及五份增量，已核对归档文档与开发计划的引用。D07-T05 三项工作包任务已标为验收完成，下一工作包为 D07-T06。保留签收原件和最终验证证据后，当前问题单逐字节恢复为模板。 [归档结果](../../../../build/d07-t05/final/archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [当前问题单](../../../../Docs/CodeReview.md)

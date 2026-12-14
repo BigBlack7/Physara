@@ -4,7 +4,7 @@
 
 基准为 `v2.0@b6c8876`。D12-T01 至 T04 的已验收能力构成本次输入。Asset 已有可达材质校验与固定依赖，Scene 合成源 Primitive 和稀疏实例覆盖，Renderer 通过材质用途及色家族分别准备颜色、辅助表面和覆盖。T03 已有单独 sheen 与 sheen 加清漆两个家族，T04 已验证新增色角色的冷包及完整候选准入。 [提案](proposal.md) · [T04 验收](../2026-11-28-add-anisotropy-material-profile/tasks.md#final-verification)
 
-薄膜字段及两界面模型取架构 K23 锁定的 Khronos 文档与 schema。现有物理库使用固定 Filament 的 GGX、DFG 及能量模型。保持参数派生、直接灯聚合和环境资源各自的所有权。 [物理输入](../../../../Docs/Architecture.md#physical-inputs) · [材质模型](../../../../Docs/Architecture.md#materials) · [统一光照](../../../../Docs/Architecture.md#lighting) · [Khronos 扩展](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_iridescence/README.md) · [Khronos schema](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_iridescence/schema/material.KHR_materials_iridescence.schema.json)
+薄膜字段及两界面模型取架构 K23 锁定的 Khronos 文档与 schema。现有物理库使用固定 Filament 的 GGX、DFG 及能量模型。保持参数派生、直接灯聚合和环境资源各自的所有权。 [物理输入](../../../../Docs/Architecture/Scene.md#physical-inputs) · [材质模型](../../../../Docs/Architecture/Shading.md#materials) · [统一光照](../../../../Docs/Architecture/Shading.md#lighting) · [Khronos 扩展](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_iridescence/README.md) · [Khronos schema](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_iridescence/schema/material.KHR_materials_iridescence.schema.json)
 
 ## Goals / Non-Goals
 
@@ -50,7 +50,7 @@ FP32 求值在入射折射率比 `η = 1/nFilm` 接近 1 时，将 Snell 的膜�
 
 间接的完整薄膜分支以 `E × C` 分色缩放对应镜面，介质漫反射按 `max(0, 1 − maxRGB(E_diel × C_diel))` 分配。按 metallic 混合完整薄膜的端点，基底间接光再以 k 混合对应已有无膜贡献与完整薄膜贡献。既有核心无膜采用原核心 DFG、漫反射和 AO，已有 IOR/specular 无膜采用原介质/金属补偿与间接 AO。完整薄膜用未乘 metallic 的介质 baseColor 做漫反射 AO，最后计入介质份额。这样薄膜从零开始过渡，避免在开启薄膜时改变无膜端点的中间金属度及 AO 含义。用原着色法线的等向反射、dominant direction、`p × (2−p) × maxMip` 和 SH 查询供整个基底复用。清漆继续有自己的 NoV、DFG、法线和反射方向。 [现有环境求值](../../../../Shaders/Lighting/Environment.glsl) · [Filament 等效 F0](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/shaders/src/surface_brdf.fs#L268) · [环境规格](specs/environment-lighting/spec.md)
 
-该方向响应将角度相关的薄膜函数近似为一个 Schlick 端点。掠射处的有界反推和高粗糙度的预滤波会限制等效响应精度。以独立 DFG 及白炉积分记录所选近似的范围。环境产品、照明模式、AO、曝光及既有等向基底的屏幕入射权重沿已有合同。完整角分布的光谱卷积会需要额外环境资源和算法，留在上述 profile 之外。 [环境与屏幕输入](../../../../Docs/Architecture.md#lighting)
+该方向响应将角度相关的薄膜函数近似为一个 Schlick 端点。掠射处的有界反推和高粗糙度的预滤波会限制等效响应精度。以独立 DFG 及白炉积分记录所选近似的范围。环境产品、照明模式、AO、曝光及既有等向基底的屏幕入射权重沿已有合同。完整角分布的光谱卷积会需要额外环境资源和算法，留在上述 profile 之外。 [环境与屏幕输入](../../../../Docs/Architecture/Shading.md#lighting)
 
 <a id="abi-and-admission"></a>
 ### 4. 扩展唯一生成 ABI 并保持有限色角色
@@ -63,7 +63,7 @@ FP32 求值在入射折射率比 `η = 1/nFilm` 接近 1 时，将 Snell 的膜�
 <a id="routing-and-authoring"></a>
 ### 5. 按可见用途准备并交付实例状态
 
-`StaticDraw` 用冻结有效材质决定颜色角色与 SurfaceAux 路由。仅颜色取用薄膜槽所需 UV 和图像，保留基础 normal 或清漆 normal 原有的几何需求。Depth 与 Shadow 按 MASK 使用实际基色 alpha。SurfaceAux 沿 `OpaqueAuxiliary` 与 MASK 配方取得基底表面，确保 OPAQUE 的覆盖占位与仅颜色纹理均不增加真实 SurfaceAux 上传或依赖。Depth、Shadow、SurfaceAux 及扩展等深色沿用现有的覆盖、实例手性、排序和同深度胜出合同。三路径共用材质和光照，Deferred 的 G1、G3 与 D32 足以给核心资格与后续表面消费者。 [静态几何合同](../../../../Docs/Architecture.md#geometry) · [材质用途计划](../../../../Engine/Renderer/Draw/StaticDraw.cpp) · [三路径交付规格](specs/static-forward-rendering/spec.md)
+`StaticDraw` 用冻结有效材质决定颜色角色与 SurfaceAux 路由。仅颜色取用薄膜槽所需 UV 和图像，保留基础 normal 或清漆 normal 原有的几何需求。Depth 与 Shadow 按 MASK 使用实际基色 alpha。SurfaceAux 沿 `OpaqueAuxiliary` 与 MASK 配方取得基底表面，确保 OPAQUE 的覆盖占位与仅颜色纹理均不增加真实 SurfaceAux 上传或依赖。Depth、Shadow、SurfaceAux 及扩展等深色沿用现有的覆盖、实例手性、排序和同深度胜出合同。三路径共用材质和光照，Deferred 的 G1、G3 与 D32 足以给核心资格与后续表面消费者。 [静态几何合同](../../../../Docs/Architecture/Shading.md#geometry) · [材质用途计划](../../../../Engine/Renderer/Draw/StaticDraw.cpp) · [三路径交付规格](specs/static-forward-rendering/spec.md)
 
 OPAQUE 共用颜色材质页时，预深度绑定共享白图，辅助表面把覆盖槽指向自身已读取的表面图。独立阴影 caster 仅在槽已经是白图时复用 OPAQUE 颜色行，MASK 按实际覆盖复用。批次随消费它的 Pass 和实际绑定差异划分，纯颜色批次按各实例材质行解释 alpha，图从对应 Pass 的绑定登记图像身份。路径切换共用同一有序实例块，候选的辅助绑定及间接参数在选路前一同准备。候选成功后才发布，参数字节相同时复用已接受的间接存储。候选失败时，有效计划继续提交本轮 View。 [批次与绑定](../../../../Engine/Renderer/Draw/StaticDraw.cpp) · [图读取](../../../../Engine/Renderer/Paths/Forward.cpp)
 
@@ -85,4 +85,4 @@ Scene 继续维护类型化覆盖、目标 Primitive 及更新版本。Inspector
 
 ## Migration Plan
 
-同一正式构建生成 CPU 消费者和完整 Shader 包，运行时继续由匹配 ABI 和兼容代决定能否发布。既有 v1 直接读取，新增覆盖按相同文档版本的可省略字段写出。读取已带薄膜覆盖的文档需使用认识相应字段的产品。使用 worktree 内冻结的实际验收输入完成 A/B、最终 verify、增量同步和归档。 [独立审查闭环](../../../../AGENTS.md#review-loop) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+同一正式构建生成 CPU 消费者和完整 Shader 包，运行时继续由匹配 ABI 和兼容代决定能否发布。既有 v1 直接读取，新增覆盖按相同文档版本的可省略字段写出。读取已带薄膜覆盖的文档需使用认识相应字段的产品。使用 worktree 内冻结的实际验收输入完成 A/B、最终 verify、增量同步和归档。 [独立审查闭环](../../../../AGENTS.md#review-loop) · [开发计划](../../../../Docs/History/Initial.md#current-stage)

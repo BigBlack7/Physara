@@ -1,6 +1,6 @@
 # Tasks
 
-本 change 的业务目标仅覆盖 [D03-T01](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t01), 按 [spec](specs/shader-build/spec.md) 与 [design](design.md) 实施; 本轮兼做维护者授权的全工程开发测试清理, 见 7.3. 复选框记录实际实施与验收状态, 规划产物齐备不代表实现或验收通过. 开发测试代码/脚本/样例/临时工程只放在 build 下归类目录, 不纳入正式源码或默认构建; 命令、结果与限制保存在本文件, 不新增统一测试框架或逐变更验证文档.
+本 change 的业务目标仅覆盖 [D03-T01](../../../../Docs/History/Initial.md#d03-t01), 按 [spec](specs/shader-build/spec.md) 与 [design](design.md) 实施; 本轮兼做维护者授权的全工程开发测试清理, 见 7.3. 复选框记录实际实施与验收状态, 规划产物齐备不代表实现或验收通过. 开发测试代码/脚本/样例/临时工程只放在 build 下归类目录, 不纳入正式源码或默认构建; 命令、结果与限制保存在本文件, 不新增统一测试框架或逐变更验证文档.
 
 验证遵循 [与风险相称的验证](../../../../.agents/skills/physara-verification/SKILL.md). 先使用已有检查与独立预期, 新用例只补足能捕获不同缺陷的场景. 以下检查类别可在同一入口合并运行, spec 中已承诺的场景仍须有证据覆盖.
 
@@ -65,7 +65,7 @@
 ## 9. 最终 verify、同步与归档
 
 - [x] 9.1 在 B 验收后的匹配最终输入上执行原生 openspec-verify-change 流程, 核对完整性/正确性/设计一致性并运行 `openspec validate establish-shader-interface-build --strict --json`, 必要时重跑受影响检查. 验证: 实际证据覆盖本 spec 全部场景, 无未关闭正式问题, 变更后失效的 B 验收已重新复核; 结构校验不替代行为证据.
-- [x] 9.2 将审查范围、最终版本、B 结论、CR 编号及修正/复核摘要、注释覆盖和证据位置写入本 tasks, 仅在 [D03-T01](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t01) 记录完成状态与 change 引用. 验证: CodeReview 清空前审查信息已完整留存, 其余 D03 工作包仍按真实状态保留; 无长期设计变化时 Architecture 不变, 不新增平行验证报告.
+- [x] 9.2 将审查范围、最终版本、B 结论、CR 编号及修正/复核摘要、注释覆盖和证据位置写入本 tasks, 仅在 [D03-T01](../../../../Docs/History/Initial.md#d03-t01) 记录完成状态与 change 引用. 验证: CodeReview 清空前审查信息已完整留存, 其余 D03 工作包仍按真实状态保留; 无长期设计变化时 Architecture 不变, 不新增平行验证报告.
 - [x] 9.3 按原生流程同步 shader-build delta 并归档, 归档成功后恢复 Docs/CodeReview.md 未启动模板. 验证: 新主 spec 保留 Purpose 和全部要求/场景, archive 完整保留产物与证据且活动 change 已移除; 归档或同步失败时保留本轮问题单与实际状态, 不提前清空或写成已交付.
 
 实施证据当前状态: D03-T01 已完成并归档, 27/27 项完成. B 已验收 v2.3, CR-001 至 CR-009 全部关闭; 最终 verify、审查留存、主 spec 同步与问题单重置均完成.
@@ -163,7 +163,7 @@ ShaderToolchain/CMakeLists.txt 现只显式创建 glslang、glslang-default-reso
 当前 363 项源清单 SHA-256: `2cfc78ed5aad015bf062137e286f04065da8820f785d25b04d975d90c1cdd1c8`, 记录在 source-manifest.json. 为避免自引用排除 tasks、CodeReview 与两份 Developments 状态文件; 它们及所有实际未提交/新增/删除内容另由 full-change-manifest.json 与 actual-change.diff 记录. 本轮 15 份第一方 Markdown 的 313 个本地链接/锚点通过, diff 空白检查通过; A 的 `openspec validate establish-shader-interface-build --strict --json` 为 1 change / 0 issues, 仅证明结构正确, 不代替 B 验收后的 9.1.
 
 
-<a id="a-首轮审核整改-2026-11-05"></a>
+
 ### A 首轮审核整改 (2026-11-05)
 
 维护者交回 B 初审后, A 按 CR-001 至 CR-009 修正并保留 B 的全部注释/结论/复核字段. 九项 A 整改项与任务 8.2 已完成, 仍由 B 逐项复核. 当前 v2.1 基准 commit 仍为 cb5660942c5f0f02a8afb38cc6dca7e0691c6e8b, 无暂存改动. 逐项原因与结果见 [CodeReview](../../../../Docs/CodeReview.md); 设计取舍及三处 glslang 私有适配见 design 决策 14. 本轮没有修改长期 Architecture 技术合同或扩大 D03-T01 范围.
@@ -189,7 +189,7 @@ MSVC 在若干主构建/隔离构建中出现 C1001, 位置涉及不同 STL 模�
 
 收尾文档核对: 11 份相关 Markdown 的 206 处本地链接/锚点通过, Shader 内 B 输入已有的 77 行独立注释均保留, 问题单的 B 字段逐行不变; docs-audit.json 记录 23 项完成、8.3/9.1/9.2/9.3 待办. `git -c core.safecrlf=false diff --check` 通过. `openspec validate establish-shader-interface-build --strict --json` 返回 valid=true、issues=[]; 这只是当前规划产物的结构检查, 不代替 B 验收或任务 9.1 的最终 verify.
 
-<a id="b-首轮整改复核-2026-11-05"></a>
+
 ### B 首轮整改复核 (2026-11-05)
 
 B 按维护者调度复核 v2.1。实际基准 commit 为 `cb5660942c5f0f02a8afb38cc6dca7e0691c6e8b`，363 项输入摘要 `69bee9376adba3b311db7dee1892f45b9351aa9fb679c151d0c3b9db58467ddf` 与当前工作区逐项匹配。相对 B 初审注释版的 19 份改动已核对，其余输入保持清单一致。Debug/Release 驱动摘要分别为 `7352d351f391606c4cd749df5edb6b936ca93d843fdd2f8944b3fb1dbdae331f`、`c179eee3ad8032b6f0a923146bf43e4b8aa79ace87883e0ef525b3973cfccddb`。
@@ -201,7 +201,7 @@ B 按维护者调度复核 v2.1。实际基准 commit 为 `cb5660942c5f0f02a8afb
 
 本次结论为待 A 补充整改及 B 复核。A 的首轮自检记录保留，B 对 CR-001 的复核框及任务 8.3 待办。最终 verify、同步和归档在最终版本通过 B 验收后继续。
 
-<a id="a-补充整改-2026-11-05"></a>
+
 ### A 补充整改 (2026-11-05)
 
 针对 B 保留的 CR-001, v2.2 只补最终发布失败后的完成标记清理: WritePackage 返回 Failure 时先删除已刷新的 stamp, 再传播失败. 删除自身失败同样由已有错误边界报告, 不加重试、默认成功或备份/回滚框架. 原 depfile/stamp 先写、包最后发布顺序保留, 辅助输出写失败不会覆盖旧包. 已解决的 B TODO 改为说明真实清理行为的中文注释, 其余 B 注释与复核字段保留.
@@ -218,7 +218,7 @@ B 按维护者调度复核 v2.1。实际基准 commit 为 `cb5660942c5f0f02a8afb
 
 文档自检通过: 11 份 Markdown、207 处本地链接/锚点均有效; B 的逐项证据、8 项已通过和 1 项待复核字段与本轮接收输入逐行一致, 任务仍为 23/27. `git -c core.safecrlf=false diff --check` 通过. 官方 CLI 的 `openspec validate establish-shader-interface-build --strict --json` 返回 valid=true、issues=[], 记录在本轮 openspec-validate.json; 沙箱对全局 npm 包的读取限制通过受审的沙箱外调用解决, 未重装或变更 CLI. 这只是规划结构检查, 不是任务 9.1 的最终 verify.
 
-<a id="b-补充整改复核-v22-2026-11-05"></a>
+
 ### B 补充整改复核 v2.2 (2026-11-05)
 
 B 核对 v2.2 的全部 363 项输入及 Debug/Release 驱动，与 A 交接逐字节匹配。源码/合同摘要为 `569e22745c52be8e009ab74fcbc75b195e2e677a0571be39219f2023a3be621f`，相对前次 B 注释版只有 BuildDriver 与四份对应合同说明变化。当前 Debug/Release exe SHA-256 分别为 `5a5ac2fb618e3632c4df3a643126ade737891a1ea77d5adc4c69566a367b1301`、`9b467b0fcc81183d657cc07d3ea1346f9bc7eeaf5a50a7ccb228145ec287fe4f`。
@@ -231,7 +231,7 @@ B 核对 v2.2 的全部 363 项输入及 Debug/Release 驱动，与 A 交接逐�
 
 B 本次结论为待 A 继续整改。任务 8.3 及第 9 节的条件仍待满足，正式问题单继续保留完整往返记录。
 
-<a id="a-完成时间整改-v23-2026-11-05"></a>
+
 ### A 完成时间整改 v2.3 (2026-11-05)
 
 CR-001 的根因是提前写入的辅助输出时间能掩盖失败的旧包. 本轮先试验统一包为 CMake 首输出与 depfile 目标, 但 VS 仍跟踪三份输出, 占用恢复检查返回零次编译, 该尝试未通过. 对应源码/检查脚本在 failed-package-only.zip, 早期 commands.json 与日志保留. 最终修正不依赖事后清理: depfile/stamp 的可见时间不越过上一成功包, 原子写入口先关闭临时流、设置时间再替换; 相同字节的辅助输出也校正时间. 首次缺少包时仍缺失必要输出. 包最后发布, 内容未变且核对成功时只刷新包的求值时间, 保持字节/内容身份不变并收敛增量规则. stamp 清理失败仍会报错. 私有时间参数默认不指定, 其余现有消费者沿用原行为.
@@ -249,7 +249,7 @@ CR-001 的根因是提前写入的辅助输出时间能掩盖失败的旧包. �
 
 文档自检: 11 份 Markdown 的 208 处本地链接/锚点通过, CodeReview 的全部 B 字段与本轮接收版本逐行一致, 8 项通过/1 项待复核及 23/27 任务状态未由 A 改为验收. `git -c core.safecrlf=false diff --check` 通过; `openspec validate establish-shader-interface-build --strict --json` 返回 valid=true、issues=[], 仅作为结构校验. 证据在 docs-audit.json、diff-check.log、openspec-validate.json. 本轮按 design 决策 12 已声明的 VS2022/MSVC x64 multi-config 入口验证, 未扩大生成器支持范围.
 
-<a id="b-最终复核-v23-2026-11-05"></a>
+
 ### B 最终复核 v2.3 (2026-11-05)
 
 B 验收通过 v2.3 的 D03-T01 CPU Shader 构建链。CR-001 至 CR-009 全部经 B 确认关闭，任务 8.3 完成。验收基准 commit 为 `cb5660942c5f0f02a8afb38cc6dca7e0691c6e8b`，全部工作区修改、新增与删除已核对。363 项源码/合同摘要为 `12e3991c28c7bc71bf431ab30313eaab6c60f3cbd047cf06e11f9186e3ff2b03`，与 A 的 v2.3 交接相同。Debug/Release 驱动 SHA-256 分别为 `fc0b64a217f2f85ca3998b3eae26060f9c84f1d656953d75240fd61c465fa98e`、`790b10621a7de100dc74bea93745689d17a6e6315d7e4484e55b481393891ca5`。

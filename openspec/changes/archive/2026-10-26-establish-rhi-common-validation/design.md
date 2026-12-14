@@ -4,7 +4,7 @@
 
 动机、工作包和外部影响见 [proposal](proposal.md), 可观察合同见 [spec](specs/rhi-common-validation/spec.md). 设计起点为五个公共头和 PhysaraRHI INTERFACE target, 当时 Common 外部定义尚未交付. 当前 Common/Validation 交付归属见 [来源说明](../../../../RHI/README.md), 实际检查见 [tasks](tasks.md). 当前没有 RHI backend Device 或生产消费者, Runtime 仅消费既有 Core/Platform. 以下记录选定方案和实施中已核实的适配, 不以设计文本代替运行证据.
 
-已核对 [Architecture 7.1](../../../../Docs/Architecture.md#rhi)、[7.2](../../../../Docs/Architecture.md#rhi-objects)、[7.5](../../../../Docs/Architecture.md#barriers)、[7.7](../../../../Docs/Architecture.md#capabilities)、[11.1](../../../../Docs/Architecture.md#retirement), D02-T02/T03/T05 和三个当前主规格. 参考分析的 [状态跟踪](../../../../Docs/Reference/NVRHI_RHI_Vulkan_Analysis.md#n7) 用于理解来源, 不覆盖项目架构或实际源码.
+已核对 [Architecture 7.1](../../../../Docs/Architecture/RHI.md#rhi)、[7.2](../../../../Docs/Architecture/RHI.md#rhi-objects)、[7.5](../../../../Docs/Architecture/RHI.md#barriers)、[7.7](../../../../Docs/Architecture/RHI.md#capabilities)、[11.1](../../../../Docs/Architecture/Lifetime.md#retirement), D02-T02/T03/T05 和三个当前主规格. 参考分析的 [状态跟踪](../../../../Docs/Reference/NVRHI/RecordingAndBarriers.md#n7) 用于理解来源, 不覆盖项目架构或实际源码.
 
 源码中已观察到的实施风险:
 

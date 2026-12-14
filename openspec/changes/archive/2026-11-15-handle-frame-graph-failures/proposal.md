@@ -2,7 +2,7 @@
 
 ## Why
 
-[D05-T04](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t04) 已把编辑器帧接入统一 RenderGraph, 当前产品仍在普通图错误后结束运行, 尚无编译失败后的安全 UI 图。本 change 覆盖 [D05-T05](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t05) 的完整目标: 可恢复错误保留编辑器和最后有效输出, 无法继续的工作按真实提交与关闭协议收拢, 为 D05 阶段出口补齐失败退路。
+[D05-T04](../../../../Docs/History/Initial.md#d05-t04) 已把编辑器帧接入统一 RenderGraph, 当前产品仍在普通图错误后结束运行, 尚无编译失败后的安全 UI 图。本 change 覆盖 [D05-T05](../../../../Docs/History/Initial.md#d05-t05) 的完整目标: 可恢复错误保留编辑器和最后有效输出, 无法继续的工作按真实提交与关闭协议收拢, 为 D05 阶段出口补齐失败退路。
 
 ## What Changes
 
@@ -13,7 +13,7 @@
 - 保持 UI 更新可重试及帧槽、取得 token、已有输出和在途引用的明确 owner。补齐准备期 Fatal 的即时门控, 不通过重新捕获错误计数把失败候选改记成功。
 - 用受影响的现有消费者与有限故障注入检查正常帧、独立 fallback、普通取消、前缀退休及致命退出; 保留 A/B 独立审查、最终 verify 与 D05 出口核对任务。
 
-本次继续采用现有单窗口、三个帧槽、单 Graphics 即时列表及诊断 View profile。真实 Scene、TAA/SSR 历史、产品截图/拾取、通用资源池、设备透明恢复和 Vulkan 实现仍按后续工作包推进。读回准备失败在临时图消费者中验证当前编排边界, 不提前引入产品读回系统。 [主循环](../../../../Docs/Architecture.md#frame-flow) · [图编译失败](../../../../Docs/Architecture.md#graph-compile) · [取消与关闭](../../../../Docs/Architecture.md#shutdown)
+本次继续采用现有单窗口、三个帧槽、单 Graphics 即时列表及诊断 View profile。真实 Scene、TAA/SSR 历史、产品截图/拾取、通用资源池、设备透明恢复和 Vulkan 实现仍按后续工作包推进。读回准备失败在临时图消费者中验证当前编排边界, 不提前引入产品读回系统。 [主循环](../../../../Docs/Architecture/Runtime.md#frame-flow) · [图编译失败](../../../../Docs/Architecture/Frame.md#graph-compile) · [取消与关闭](../../../../Docs/Architecture/Lifetime.md#shutdown)
 
 ## Capabilities
 

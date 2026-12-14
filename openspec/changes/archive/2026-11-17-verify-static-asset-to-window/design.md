@@ -2,7 +2,7 @@
 
 ## Context
 
-[提案](proposal.md) 对应 [D06-T07 与阶段出口](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t07)。规划基线为 `81b7beed292707d848245a04f10fe5fb05b7f3f4`（D06-T06），开始规划时工作区干净。证据应覆盖各所有者交界，沿 [按合同验证行为](../../../../Docs/Architecture.md#tests)、[能力闭环](../../../../Docs/Architecture.md#feature-closure) 和 [取消与关闭](../../../../Docs/Architecture.md#shutdown) 追到接受结果与退出。
+[提案](proposal.md) 对应 [D06-T07 与阶段出口](../../../../Docs/History/Initial.md#d06-t07)。规划基线为 `81b7beed292707d848245a04f10fe5fb05b7f3f4`（D06-T06），开始规划时工作区干净。证据应覆盖各所有者交界，沿 [按合同验证行为](../../../../Docs/Architecture/Lifetime.md#tests)、[能力闭环](../../../../Docs/Architecture/Lifetime.md#feature-closure) 和 [取消与关闭](../../../../Docs/Architecture/Lifetime.md#shutdown) 追到接受结果与退出。
 
 | 已有边界 | 本次验证的交接结果 |
 |---|---|
@@ -26,7 +26,7 @@
 
 ### 2. 实际编辑输入、接受的图和窗口结果使用同一条链
 
-按 [构建与运行说明](../../../../Docs/Build.md#运行) 准备与可执行文件同级的资源根和实际 Shader 包。主回放经过真实 EditorSession 的 File、Hierarchy、Inspector、Edit 与 View 面板动作，使用正式 Runtime 帧编排和 GL 宿主。开发探针可以链接本配置的正式对象和库并驱动会话输入，产品短运行另外核对唯一入口的装配和退出。选择实体相机及非默认渲染比例后保存，切到不同请求再用正式 Open 读取实际 JSON。核对稳定实体、TRS、资源引用、主 View 相机及请求比例各自恢复和生效，再执行一笔可见编辑。
+按 [构建与运行说明](../../../../Docs/Build.md#run-options) 准备与可执行文件同级的资源根和实际 Shader 包。主回放经过真实 EditorSession 的 File、Hierarchy、Inspector、Edit 与 View 面板动作，使用正式 Runtime 帧编排和 GL 宿主。开发探针可以链接本配置的正式对象和库并驱动会话输入，产品短运行另外核对唯一入口的装配和退出。选择实体相机及非默认渲染比例后保存，切到不同请求再用正式 Open 读取实际 JSON。核对稳定实体、TRS、资源引用、主 View 相机及请求比例各自恢复和生效，再执行一笔可见编辑。
 
 场景像素从已接受的 View 图像取得，窗口像素从相同提交的原生默认后缓冲取得。可沿 D04-T03 的本地窗口观测边界，在复制完成至真实 SwapBuffers 之间读取有限标样，保留实际交换结果。将 View 代、同一帧实际使用的 UI binding 与颜色接受、提交票据、交换结果和样本对应起来。单独的 CPU Ready、`FrameStatus::Rendered` 或非零票据分别只证明各自的阶段。像素读回与 Pending 寿命场景使用独立时序，避免同步读回使寿命检查提前完成。 [窗口观测先例](../2026-11-11-establish-opengl-window-presentation/tasks.md#final-verification) · [帧结果合同](../../../../Runtime/Frame.hpp)
 
@@ -54,7 +54,7 @@
 | 静态输入 | `Assets/Models` 下只读 glTF/GLB、受控外部或容器内数据、合法三角拓扑、标准 PNG/JPEG。CPU 可解码本阶段四个已采纳扩展的标准描述，未知 required 或选定实例实际使用的 Skin/Morph 由 Asset 拒绝，动画数据仅报告。V1 使用外置依赖的 glTF 与明确的 UV/切线/稀疏输入。 [导入与报告合同](../../../specs/static-gltf-import/spec.md) |
 | 预览与呈现 | 正交、透视和导航相机；单样本 Reverse-Z Forward；OPAQUE/MASK、Unlit 及 Base Color、World Normal、Material Channels、Emissive 预览；SDR 窗口。V2 验收 Base Color 与 World Normal 的代表性图像，材质通道、自发光及透明不支持诊断沿用 T05 已有覆盖。灯源描述保留在 CPU，物理求值按 D07。 [T05 原生验收](../2026-11-16-render-static-scenes-forward/tasks.md#final-verification) |
 | 编辑和文件 | 活动文档中的场景层级、TRS、删除与历史；`Assets/Scenes/*.scene.json` v1 保存及原子打开。模型正文仍由模型文件提供；场景文档保存引用、领域状态与主 View 支持的请求。 [场景持久化](../../../specs/scene-document-persistence/spec.md) |
-| 设备与运行 | Windows x64、MSVC Debug/Release，实际窗口系统与 OpenGL 4.6 Core。证据范围记录实际设备、驱动、窗口属性、观测精度及未覆盖环境。 [产品入口](../../../../Docs/Build.md#运行) |
+| 设备与运行 | Windows x64、MSVC Debug/Release，实际窗口系统与 OpenGL 4.6 Core。证据范围记录实际设备、驱动、窗口属性、观测精度及未覆盖环境。 [产品入口](../../../../Docs/Build.md#run-options) |
 
 ## Risks / Trade-offs
 
@@ -66,5 +66,5 @@
 ## Migration Plan
 
 1. 在工作包临时目录组织当前输入和最小回放，按 V1–V4 验证阶段出口。已采纳合同出现偏差时保留失败复现，在本设计记录最小修复及定向回归。
-2. A 本地检查后交接 B。B 签收实际输入后完成最终 verify，记录支持范围、验收与关闭证据。按 [工作包状态规则](../../../../Docs/Developments/Developments.md#current-stage) 更新进度并归档；保持 `skip_specs: true` 时直接沿原生无 delta 流程关闭。
+2. A 本地检查后交接 B。B 签收实际输入后完成最终 verify，记录支持范围、验收与关闭证据。按 [工作包状态规则](../../../../Docs/History/Initial.md#current-stage) 更新进度并归档；保持 `skip_specs: true` 时直接沿原生无 delta 流程关闭。
 3. 本地开发材料可随 build 清理。复现用留存的输入清单和回放步骤，并按交接提供所需本地文件。已归档的前置证据继续用于其原覆盖范围。

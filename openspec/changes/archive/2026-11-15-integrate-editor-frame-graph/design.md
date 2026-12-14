@@ -10,15 +10,15 @@
 
 ## Goals / Non-Goals
 
-本次设计闭合一个产品帧的资源声明、执行、确认和退休。沿用现有 Graphics/传输 profile、诊断图像算法、单窗口和固定帧槽。上层调用通过当前图的值传递资源，持久 owner 通过接受回执接收实际句柄。 [D05-T04](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t04)
+本次设计闭合一个产品帧的资源声明、执行、确认和退休。沿用现有 Graphics/传输 profile、诊断图像算法、单窗口和固定帧槽。上层调用通过当前图的值传递资源，持久 owner 通过接受回执接收实际句柄。 [D05-T04](../../../../Docs/History/Initial.md#d05-t04)
 
-后续能力按开发计划推进。D05-T05 交付编译失败后的安全 UI-only 图、完整取消和错误帧恢复验证。D06 接入真实场景输出，D08-T06 接入跨帧资源池，D16 扩展预览及读回消费者。这里的上传压力占位属于 D04 已有的正常准备结果，其依赖在开放列表前确定。 [帧流程](../../../../Docs/Architecture.md#frame-flow) · [诊断与有效设置](../../../specs/editor-viewport-output/spec.md)
+后续能力按开发计划推进。D05-T05 交付编译失败后的安全 UI-only 图、完整取消和错误帧恢复验证。D06 接入真实场景输出，D08-T06 接入跨帧资源池，D16 扩展预览及读回消费者。这里的上传压力占位属于 D04 已有的正常准备结果，其依赖在开放列表前确定。 [帧流程](../../../../Docs/Architecture/Runtime.md#frame-flow) · [诊断与有效设置](../../../specs/editor-viewport-output/spec.md)
 
 ## Decisions
 
 ### 1. 沿既有模块组装产品图
 
-Runtime 拆取宿主目标值，建立当前图并汇合 Renderer 与 Editor 的声明。Renderer 生成诊断输出的图值，Editor 追加上传与 UI，Runtime 封存、编译、准入并执行。`PhysaraRenderer`、`PhysaraEditor` 和产品目标按实际公开头与实现依赖链接既有 `PhysaraRenderGraph`，Engine 接口使用公共 RHI/Graph 值。 [架构依赖](../../../../Docs/Architecture.md#overview) · [帧入口合同](specs/editor-frame-graph/spec.md#requirement-compose-the-product-frame-through-one-compiled-graph)
+Runtime 拆取宿主目标值，建立当前图并汇合 Renderer 与 Editor 的声明。Renderer 生成诊断输出的图值，Editor 追加上传与 UI，Runtime 封存、编译、准入并执行。`PhysaraRenderer`、`PhysaraEditor` 和产品目标按实际公开头与实现依赖链接既有 `PhysaraRenderGraph`，Engine 接口使用公共 RHI/Graph 值。 [架构依赖](../../../../Docs/Architecture/Runtime.md#overview) · [帧入口合同](specs/editor-frame-graph/spec.md#requirement-compose-the-product-frame-through-one-compiled-graph)
 
 | 数据 | owner 与寿命 | 消费与发布 |
 |---|---|---|
@@ -32,7 +32,7 @@ Runtime 拆取宿主目标值，建立当前图并汇合 Renderer 与 Editor 的
 
 准备好的 draw 保留数值裁剪、索引参数、reset 类型和帧内纹理索引。执行函数使用无捕获回调及已封存数据，避免借用 setup 局部对象。与 ImGui 请求元数据的关联留在本次确认 owner 中，执行回调消费复制的载荷和有限的执行记录。沿既有 Filament 参考中的 setup/实际资源分离落实项目自己的版本与权限合同。 [参考分析](../../../../Docs/Reference/Filament/FrameGraphAndPasses.md#f7)
 
-### 2. 帧槽分别提供载荷与图对象存储
+### 2. 帧槽分别提供载荷与图对象存储<a id="frame-storage"></a>
 
 FrameSlot 保留现有几何和像素 arena，增加供 RenderGraph 独占的 arena，并持有 `FrameSlotUiFrameBindings`。两者按实际测量的字节及对齐预留，继续使用已有容量上限。图对象销毁和其游标回退先于相应存储复用，载荷借用在本次 CPU 消费结束前有效。独立 arena 使图的 `Rewind` 无法覆盖后来追加的 UI 像素，同时允许准入阶段重新组装候选图。
 
@@ -79,7 +79,7 @@ Runtime 在 owner/context 有效时取得本产品所用格式的 `QueryFormatSu
 
 `PresentTarget` 增加公共 RHI 的 entry/final 值，由 Platform 在取得目标时按该目标代的真实使用状态给出。新代及从未执行的取消仍以 `Common` 接入，已被接受且正常交接的同代以 `ShaderResource` 接入。此事实与目标一起维护，按实际使用和接受提交推进。为避免把已发失败前缀错误标记为新资源，沿现有提交记录保留该代是否已实际使用的事实，失败无法证明状态时进入现有受控退出。
 
-Runtime 用这些值导入原纹理，当前帧保守声明窗口输入内容无效并显式 Clear，最后导出合成版本的 `Presentation` 用途。呈现 token 保留在 Runtime/宿主。执行器返回的原对象、导出版本和 final 是颜色交接依据，随后沿现有 `Close → PrepareSubmission → SubmitPresentation → Present` 顺序执行，末端复制仍发生在跟踪 fence 前。 [呈现增量规范](specs/opengl-window-presentation/spec.md) · [架构呈现合同](../../../../Docs/Architecture.md#present)
+Runtime 用这些值导入原纹理，当前帧保守声明窗口输入内容无效并显式 Clear，最后导出合成版本的 `Presentation` 用途。呈现 token 保留在 Runtime/宿主。执行器返回的原对象、导出版本和 final 是颜色交接依据，随后沿现有 `Close → PrepareSubmission → SubmitPresentation → Present` 顺序执行，末端复制仍发生在跟踪 fence 前。 [呈现增量规范](specs/opengl-window-presentation/spec.md) · [架构呈现合同](../../../../Docs/Architecture/Output.md#present)
 
 驻留和已接受 View 纹理的 entry/final 由各自 owner 维护并匹配 Close 行为。现有 UI 管理纹理使用 `Common` 的保持初态，已接受诊断使用 `ShaderResource`。状态信息和内容是否已定义分别记录。外部注册提供缺失的状态合同，图按已采纳规则核对重复导入与一致性。
 

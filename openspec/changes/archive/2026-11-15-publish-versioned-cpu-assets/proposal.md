@@ -2,7 +2,7 @@
 
 ## Why
 
-D05 已交付可呈现的编辑器帧图。进入 D06 后，[D06-T01](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t01) 需要先交付一个 CPU 资产入口，让后续模型导入和 Scene 能取得完整、可固定版本的标准数据，并在取消、失败或源变化时保留最后有效的内容。
+D05 已交付可呈现的编辑器帧图。进入 D06 后，[D06-T01](../../../../Docs/History/Initial.md#d06-t01) 需要先交付一个 CPU 资产入口，让后续模型导入和 Scene 能取得完整、可固定版本的标准数据，并在取消、失败或源变化时保留最后有效的内容。
 
 ## What Changes
 
@@ -10,7 +10,7 @@ D05 已交付可呈现的编辑器帧图。进入 D06 后，[D06-T01](../../../.
 - 从受控资源根异步读取文件，对实际解码字节计算内容指纹。用仓库现有 stb 导入 PNG/JPEG，给调用者返回拥有型、不可变像素及有界诊断。
 - 对排队、执行和待取结果统一做有界准入。相同来源、同代的重复请求共享工作。继续的 CPU 输入轮次接收完成结果，只有仍匹配并通过校验的请求才能发布。关闭时停止接单和发布、取消并收拢作业。
 - 用途决定像素解释。CPU 记录区分 sRGB 颜色、线性数据、覆盖率 alpha 和线性 HDR 辐亮度，允许同一图片版本供不同用途共享存储。HDR/EXR 在本包交付元数据合同。
-- [D06-T02](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t02) 接入 glTF/GLB 容器、外部依赖读取及静态语义校验。[D06-T03](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t03) 消费确定的 CPU 版本建立 Scene 和场景文件。[D06-T05](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t05) 通过 Renderer 引入 GPU 驻留与首个 Forward 子图。环境像素解码和 IBL 由 [D07-T04](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d07-t04) 接入。
+- [D06-T02](../../../../Docs/History/Initial.md#d06-t02) 接入 glTF/GLB 容器、外部依赖读取及静态语义校验。[D06-T03](../../../../Docs/History/Initial.md#d06-t03) 消费确定的 CPU 版本建立 Scene 和场景文件。[D06-T05](../../../../Docs/History/Initial.md#d06-t05) 通过 Renderer 引入 GPU 驻留与首个 Forward 子图。环境像素解码和 IBL 由 [D07-T04](../../../../Docs/History/Initial.md#d07-t04) 接入。
 
 ## Capabilities
 

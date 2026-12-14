@@ -8,12 +8,12 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | **D18-T02 · B2 独立复核通过，已签收。** CR-001 至 CR-005 全部关闭。[签收版本和证据](#b2-evidence)供 A 执行第 7 节。 |
-| 模式 / 关联范围 | [工作包](../../../../Docs/Developments/D18-Vulkan.md#d18-t02) · [implement-vulkan-window-presentation](proposal.md) · [增量规格](specs/vulkan-window-presentation/spec.md) · [设计](design.md) |
+| 模式 / 关联范围 | [工作包](../../../../Docs/History/Initial.md#d18-t02) · [implement-vulkan-window-presentation](proposal.md) · [增量规格](specs/vulkan-window-presentation/spec.md) · [设计](design.md) |
 | Agent-A / Agent-B 会话 | 2026-12-12，A 交接 A1，维护者调度本独立会话执行 B1 首审，A 完成 6.2 并交接 A2。2026-12-13，本会话完成 [B2 复核 6.3](tasks.md#review-loop)。 |
 | 待审版本 | `v2.0@9f564748ee0238544a5f20f75a438fe418bd9039`，无暂存。请合看 `git diff HEAD` 与 `git status --short -uall`。已跟踪变更为 Core/Error、Platform 的 CMake 与 DeviceHost、内部状态、GlfwWindow，RHI 的 Vulkan.hpp、Profile.cpp、README，构建说明、两份开发入口和本单。新增 Platform 的 HostOperation.hpp、VulkanDeviceHost.hpp/.cpp、VulkanHostInternal.hpp、VulkanPresentation.cpp、VulkanSwapchain.cpp 及当前 change 五份文件。 |
-| A 建议的审查档位 | [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，当前映射 GPT-6.3 Astra，`max`。请联合核对分发和实际启用、取消与退出时的图像归属、呈现错误是否已入队、同批信号与呈现两种 fence 的复用证明，以及共用窗口代码对 GL 生命周期的影响。 |
-| B 实际审查配置 | B1 首审和 B2 复核均由维护者调度本独立 B 会话。两轮实际档位、模型和推理级别待维护者确认。[调度表](../../../../Docs/Developments/AgentModels.md#review-tier)中的建议未计作实配。 |
-| 审查覆盖 / 排除项 | 按[架构 7.8](../../../../Docs/Architecture.md#vulkan)、[10.3](../../../../Docs/Architecture.md#present)、[11.5](../../../../Docs/Architecture.md#shutdown)及 [T01 主规格](../../../specs/vulkan-device-profile/spec.md)核对窗口与设备所有权、单次交接、同步、暂停、重建、回滚和关闭。核对 [GL 交换](../../../../Platform/Presentation.cpp)及 [Runtime 直接消费者](../../../../Runtime/Frame.cpp)保持原合同。排除 T03–T08 的资源、管线、通用提交、产品选择、画面和交付。 |
+| A 建议的审查档位 | [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，当前映射 GPT-6.3 Astra，`max`。请联合核对分发和实际启用、取消与退出时的图像归属、呈现错误是否已入队、同批信号与呈现两种 fence 的复用证明，以及共用窗口代码对 GL 生命周期的影响。 |
+| B 实际审查配置 | B1 首审和 B2 复核均由维护者调度本独立 B 会话。两轮实际档位、模型和推理级别待维护者确认。[调度表](../../../../Docs/Iteration/AgentModels.md#review-tier)中的建议未计作实配。 |
+| 审查覆盖 / 排除项 | 按[架构 7.8](../../../../Docs/Architecture/RHI.md#vulkan)、[10.3](../../../../Docs/Architecture/Output.md#present)、[11.5](../../../../Docs/Architecture/Lifetime.md#shutdown)及 [T01 主规格](../../../specs/vulkan-device-profile/spec.md)核对窗口与设备所有权、单次交接、同步、暂停、重建、回滚和关闭。核对 [GL 交换](../../../../Platform/Presentation.cpp)及 [Runtime 直接消费者](../../../../Runtime/Frame.cpp)保持原合同。排除 T03–T08 的资源、管线、通用提交、产品选择、画面和交付。 |
 | 检查入口、结果与限制 | [A1 命令与结果](tasks.md#a1-checks) · [清单](../../../../build/d18-t02/handoff.json) SHA-256 `4c93d6f005b5946f3304d5e5a1e02064e2eacd438f67dff3d225f8f4226461a8`。B 在补注释前运行 `python build/d18-t02/Verify.py` 通过。后续见 [B1 首审](#b1-evidence)、[A2 整改](#a2-evidence)与 [B2 独立复核](#b2-evidence)。 |
 
 ## 问题与整改
@@ -24,7 +24,7 @@
 ### CR-001 [P1] 设备丢失后直接销毁仍有在途记录的命令池和同步对象
 
 - **位置**　[VulkanDeviceHost.cpp](../../../../Platform/VulkanDeviceHost.cpp) `VulkanFailure`、`Shutdown` 444–453、`ReleaseDevice`，以及 [VulkanSwapchain.cpp](../../../../Platform/VulkanSwapchain.cpp) `DestroyChain` 156–187。
-- **依据**　[增量规格](specs/vulkan-window-presentation/spec.md)第 6、7 条和[架构 11.5](../../../../Docs/Architecture.md#shutdown)。[Vulkan 设备失效规则](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device)按**返回失效的那次调用**判断 pending 和 in-use。下一次取得返回失效，不能证明上一批命令已经结束。[命令池销毁条件 00041](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyCommandPool.html)和[信号量销毁条件 05149](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroySemaphore.html)仍适用。
+- **依据**　[增量规格](specs/vulkan-window-presentation/spec.md)第 6、7 条和[架构 11.5](../../../../Docs/Architecture/Lifetime.md#shutdown)。[Vulkan 设备失效规则](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device)按**返回失效的那次调用**判断 pending 和 in-use。下一次取得返回失效，不能证明上一批命令已经结束。[命令池销毁条件 00041](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyCommandPool.html)和[信号量销毁条件 05149](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroySemaphore.html)仍适用。
 - **问题**　已有 `lost` 时跳过整个 `DrainWindow`，收拢途中才失效也会直接执行 `ReleaseDevice`。B1 在槽 0 真实提交并呈现，延后完成观察，在槽 1 取得处模拟 `DEVICE_LOST`。槽 0 仍为 `Presented`，已接受 1、已观察 0，宿主即调用 `destroyPool`，期间没有检查旧槽。A1 的失效对照发生在首笔工作之前。B1 在销毁入口独立等齐三只真实 fence 后才转发，证明的是缺少销毁前提，未制造真实驱动故障。
 - **整改与验证要求**　锁存失效后停止新工作。退出时单独确认仍可能被使用的取得、提交、呈现对象满足销毁条件，覆盖失效发生在收拢期间的情况。区分原生清理依据与业务完成，不等待失败票据，不推进正常完成值。复测上面的跨槽次序，记录最后一次收拢与首个销毁的顺序，同时保留无在途工作的失效对照。
 - [x] A 已整改并自检

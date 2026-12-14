@@ -2,7 +2,7 @@
 
 ## Why
 
-[D17 与 M4](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-exit) 已交付 OpenGL 基线，现有公共 RHI 和 Shader 包保留了 Vulkan 接口与绑定语义，但还没有可供宿主采用的 Vulkan 设备准入依据。[D18-T01](../../../../Docs/Developments/D18-Vulkan.md#d18-t01) 要在移植资源和命令前，确定哪一台设备、哪一族队列及哪些实际启用的能力能承接现有渲染器，并让不满足条件的原因可复查。
+[D17 与 M4](../../../../Docs/History/Initial.md#d17-exit) 已交付 OpenGL 基线，现有公共 RHI 和 Shader 包保留了 Vulkan 接口与绑定语义，但还没有可供宿主采用的 Vulkan 设备准入依据。[D18-T01](../../../../Docs/History/Initial.md#d18-t01) 要在移植资源和命令前，确定哪一台设备、哪一族队列及哪些实际启用的能力能承接现有渲染器，并让不满足条件的原因可复查。
 
 ## What Changes
 
@@ -23,5 +23,5 @@
 
 ## Impact
 
-- 涉及 `RHI/Vulkan.hpp`、`RHI/Vulkan/`、[RHI 来源记录](../../../../RHI/README.md)、Platform 私有接入边界、根与相关模块 CMake、[第三方清单](../../../../ThirdParty/README.md) 和[构建说明](../../../../Docs/Build.md)。遵循[架构 7.1](../../../../Docs/Architecture.md#rhi)、[7.7](../../../../Docs/Architecture.md#capabilities)、[7.8](../../../../Docs/Architecture.md#vulkan)。参考快照不进入正式构建。
+- 涉及 `RHI/Vulkan.hpp`、`RHI/Vulkan/`、[RHI 来源记录](../../../../RHI/README.md)、Platform 私有接入边界、根与相关模块 CMake、[第三方清单](../../../../ThirdParty/README.md) 和[构建说明](../../../../Docs/Build.md)。遵循[架构 7.1](../../../../Docs/Architecture/RHI.md#rhi)、[7.7](../../../../Docs/Architecture/RHI.md#capabilities)、[7.8](../../../../Docs/Architecture/RHI.md#vulkan)。参考快照不进入正式构建。
 - 本包验收到真实候选的能力判定和最小原生创建、提交前提验证。产品宿主及呈现寿命由 T02 接手，资源、绑定、命令由 T03–T05 接手，产品选择、画面一致性和最终部署由 T06–T08 验收。保持现有 Scene、Renderer、RenderGraph、Editor 和 Shader ABI，无新增产品开关或上层后端分支。

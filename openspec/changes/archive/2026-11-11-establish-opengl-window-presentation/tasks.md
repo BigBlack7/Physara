@@ -7,7 +7,7 @@
 
 ## 2. A 实现 OpenGL 末端复制与缓存协作
 
-- [x] 2.1 接通 Validation 私有列表借用和 OpenGL 专用入口，核对同一 context、闭合包、源 FBO 和导出状态。在原生访问前将源及附件依赖登记到现有包。用一组合法闭合包与仍开放的代表性拒绝输入核对前置及保活。更新实际启用的互操作边界。 [复制设计](design.md#window-copy) · [RHI 说明](../../../../RHI/README.md#opengl-原生消费边界)
+- [x] 2.1 接通 Validation 私有列表借用和 OpenGL 专用入口，核对同一 context、闭合包、源 FBO 和导出状态。在原生访问前将源及附件依赖登记到现有包。用一组合法闭合包与仍开放的代表性拒绝输入核对前置及保活。更新实际启用的互操作边界。 [复制设计](design.md#window-copy) · [RHI 说明](../../../../RHI/README.md#gl)
 - [x] 2.2 按实际后缓冲编码执行同尺寸颜色复制和一次行序适配，维护唯一 `ContextState`。在交换前读回真实、未遮挡窗口的后缓冲，比较非对称四角、裁剪边缘、已知底色和半透明 UI 叠加区。按实际 RGB 位数定义容差，期望值独立于复制实现。下一个列表复用带 scissor 的绘制设置，核对目标、裁剪和编码。另一种实际后缓冲编码可得时复用同一图案，只有一种可得时用另一编码的等尺寸原生附件核对转换，并单列缺少的窗口证据。同步检查原生观察 helper 恢复其触及的状态。 [颜色及行序合同](specs/opengl-window-presentation/spec.md#requirement-deliver-one-sdr-display-encoding-and-correct-row-order)
 
 ## 3. A 闭合提交、取消、完成和交换
@@ -31,8 +31,8 @@
 ## 6. A 最终验证与归档
 
 - [x] 6.1 B 签收后执行最终 OpenSpec verify，将两份 delta 的场景逐项对应到实现与签收版本的原生证据。仅按输入变化、失败或具体缺口补查，留存实际运行、复用和未覆盖范围。 [最终验证](#final-verification)
-- [x] 6.2 验证通过后同步 `opengl-window-presentation` 和 `runtime-lifecycle`，复核新增能力的 Purpose 和全部需求，合并产品入口的完整替换块，核对其余启动、事件及关闭合同。严格校验主规范和 change。 [主规范同步](#主规范同步)
-- [x] 6.3 在 change 留存 B 签收与最终证据，执行原生归档。更新开发计划状态和归档链接，核对归档入口与状态后按模板重置当前问题单。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 6.2 验证通过后同步 `opengl-window-presentation` 和 `runtime-lifecycle`，复核新增能力的 Purpose 和全部需求，合并产品入口的完整替换块，核对其余启动、事件及关闭合同。严格校验主规范和 change。 [主规范同步](#main-spec-sync)
+- [x] 6.3 在 change 留存 B 签收与最终证据，执行原生归档。更新开发计划状态和归档链接，核对归档入口与状态后按模板重置当前问题单。 [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="a-local-evidence"></a>
 ## A 实现与本地验证
@@ -127,7 +127,7 @@ Platform、RHI/OpenGL、Validation、Runtime、Editor 直接消费接口和相�
 
 7 条需求和 17 个场景均完成实现对应。实际后缓冲读回来自 Intel RaptorLake-S Mobile、OpenGL 4.6.0 Build 32.0.101.6129 的 8 位 sRGB 窗口，线性分支为附件代理。完成超时、零 fence、查询和交换失败来自定点控制，实际 GPU 挂起未覆盖。设计的单槽取得、同配置 UI 装配、末端复制、同包保活、Event 退休、显式收拢和独立交换计时均可在对应入口核对。模块边界与注释以 B 签收版本为准。OpenSpec 严格校验通过 15/15，最终 verify 通过。 [设计决定](design.md#decisions) · [呈现 delta](specs/opengl-window-presentation/spec.md) · [产品 delta](specs/runtime-lifecycle/spec.md)
 
-### 主规范同步
+### 主规范同步<a id="main-spec-sync"></a>
 
 按 `openspec instructions specs --json` 取得本次同步输入。`opengl-window-presentation` 的 Purpose、6 条需求及 14 个场景与 delta 一致。`runtime-lifecycle` 完整替换产品入口需求，保留同一需求的原有两个场景并加入缺包场景。逐字节核对了其余启动、事件和关闭合同以及其余主规范。同步后 `openspec validate --specs --strict --json` 通过 15/15，含活动 change 的 `openspec validate --all --strict --json` 通过 16/16。 [窗口呈现主规范](../../../specs/opengl-window-presentation/spec.md) · [产品入口主规范](../../../specs/runtime-lifecycle/spec.md#requirement-provide-one-real-product-entry)
 
@@ -135,6 +135,6 @@ Platform、RHI/OpenGL、Validation、Runtime、Editor 直接消费接口和相�
 
 执行 `openspec archive establish-opengl-window-presentation --yes --skip-specs --json`，退出 0，归档至 `openspec/changes/archive/2026-11-11-establish-opengl-window-presentation/`。主规范已在上一步同步并校验。归档时为 15/16，第 6.3 项包含移动后的核对、开发计划更新和问题单重置。
 
-移动后复算 6 份归档文件和 15 份主规范的摘要，再调整归档层级的相对链接。归档及开发计划的本地链接和锚点均通过核对。OpenSpec 无活动 change，归档后 `openspec validate --all --strict --json` 为 15/15 通过。开发计划记录 D04-T03 完成，当前工作包推进到 D04-T04 待立项。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+移动后复算 6 份归档文件和 15 份主规范的摘要，再调整归档层级的相对链接。归档及开发计划的本地链接和锚点均通过核对。OpenSpec 无活动 change，归档后 `openspec validate --all --strict --json` 为 15/15 通过。开发计划记录 D04-T03 完成，当前工作包推进到 D04-T04 待立项。 [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 问题单在归档核对后恢复为空模板，SHA-256 与模板一致，为 `a26066c0106ba8d1991974974acf06ddc62ed5d24e2878a42eda8f6fbec847fc`。实际重置后勾选 6.3，任务最终为 16/16。 [问题单模板](../../../../Docs/CodeReview.md.tpl)

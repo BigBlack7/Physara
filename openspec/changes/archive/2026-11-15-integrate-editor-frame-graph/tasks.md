@@ -3,7 +3,7 @@
 ## 1. 外部交接与帧内所有权
 
 - [x] 1.1 由 Platform 为取得的 PresentColor 提供真实 entry/final 状态，驻留纹理注册提供明确的导入事实，同步公开合同及直接消费者。用一个新目标执行前取消、重新取得、正常图交接并提交、真实完成后再次取得的序列核对 `Common → ShaderResource`，确认取得和取消不会提前推进状态。复用现有 token/槽范围拒绝检查，迁移后的 Release 入口仍有明确拒绝。 [目标状态](specs/opengl-window-presentation/spec.md#requirement-acquire-a-bounded-window-presentation-target)
-- [x] 1.2 建立当前帧图输出值、`FrameSlotUiFrameBindings`、请求确认数据及专用 graph arena，按实际公开依赖接通 `PhysaraRenderGraph`。接口注释说明图代、载荷借用及结束顺序，构建受影响目标核对依赖单向。用一个 setup 返回后输入变化、销毁候选图后载荷仍有效、后继图拒绝旧绑定的组合检查证明独立存储与图代边界。 [所有权设计](design.md#2-帧槽分别提供载荷与图对象存储)
+- [x] 1.2 建立当前帧图输出值、`FrameSlotUiFrameBindings`、请求确认数据及专用 graph arena，按实际公开依赖接通 `PhysaraRenderGraph`。接口注释说明图代、载荷借用及结束顺序，构建受影响目标核对依赖单向。用一个 setup 返回后输入变化、销毁候选图后载荷仍有效、后继图拒绝旧绑定的组合检查证明独立存储与图代边界。 [所有权设计](design.md#frame-storage)
 
 ## 2. View 和 UI 的图生产消费
 
@@ -18,7 +18,7 @@
 
 ## 4. A 产品集成验证
 
-- [x] 4.1 构建受影响正式模块与 `Physara`，Debug 和 Release 均经同一产品入口运行。Release 以实际 OpenGL 完成票据和原生像素验证诊断四象限、字体/透明 UI、窗口底色、sRGB 单次编码与方向，并观测末端复制、提交和交换顺序。Debug 运行代表性成功及拒绝路径。记录源码和产物身份、命令、退出码、GL 设备、像素预期与结果，关联前面已经通过的图和 UI 检查。 [产品运行入口](../../../../Docs/Build.md#运行)
+- [x] 4.1 构建受影响正式模块与 `Physara`，Debug 和 Release 均经同一产品入口运行。Release 以实际 OpenGL 完成票据和原生像素验证诊断四象限、字体/透明 UI、窗口底色、sRGB 单次编码与方向，并观测末端复制、提交和交换顺序。Debug 运行代表性成功及拒绝路径。记录源码和产物身份、命令、退出码、GL 设备、像素预期与结果，关联前面已经通过的图和 UI 检查。 [产品运行入口](../../../../Docs/Build.md#run-options)
 - [x] 4.2 在同一产品生命周期序列中验证隐藏/恢复面板、窗口与视口独立 resize、请求比例变化、在途旧绑定、槽背压、暂停恢复和最后一帧退出。核对稳定 token、新颜色代及匹配请求的有效设置，原代在真实完成前继续保活，安全复用时旧绑定失效。引用匹配的已有输入语义与宿主证据，仅对接线实际改变的边界补验。 [帧槽与换代](specs/editor-frame-graph/spec.md#requirement-retain-frame-bindings-and-resource-generations-until-safe-reuse)
 - [x] 4.3 对照三份 delta 的每条场景填写本地证据映射，核对 UI 坐标/索引/reset/颜色合同及 View、帧槽、呈现的既有行为。记录实际运行、复用与未覆盖项，检查正式目标和注释、文档链接，运行本 change 的 OpenSpec 严格校验。已识别风险均有匹配证据后结束 A 本地验证。 [验证对应](#verification-map)
 
@@ -33,7 +33,7 @@
 
 - [x] 6.1 B 签收后按 OpenSpec verify 将全部需求和场景对应到签收输入及原生结果，复用身份一致的证据并补实际缺口。在本 tasks 留存最终版本、A/B 结论、CR 摘要、注释覆盖、命令和限制。
 - [x] 6.2 最终验证通过后同步新 `editor-frame-graph` 主规范，以及 `editor-ui-rendering`、`opengl-window-presentation` 的修改需求，核对已有场景完整保留并运行锁定版本的严格校验。
-- [x] 6.3 留存验收结论后归档，核对任务、产物与链接，更新 D05-T04 完成状态及 D05-T05 前置。归档成功后按模板重置当前问题单。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 6.3 留存验收结论后归档，核对任务、产物与链接，更新 D05-T04 完成状态及 D05-T05 前置。归档成功后按模板重置当前问题单。 [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="verification-map"></a>
 ## 验证对应与停止条件

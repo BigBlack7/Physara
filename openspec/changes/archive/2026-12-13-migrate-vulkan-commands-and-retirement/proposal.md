@@ -2,7 +2,7 @@
 
 ## Why
 
-[D18-T05 · 迁移命令、上传、barrier 与完成退休](../../../../Docs/Developments/D18-Vulkan.md#d18-t05)承接已验收的 [T03 资源与视图](../../../specs/vulkan-device-resources/spec.md)和 [T04 绑定、Shader 与管线](../../../specs/vulkan-shader-pipelines/spec.md)。现有设备能准备对象，但[命令、提交、staging 和查询](../../../../RHI/Vulkan/Unsupported.cpp)尚不能把这些对象用于实际工作，调用方也无法凭真实完成值安全地复用上传区段、读取 GPU 结果或释放在途引用。
+[D18-T05 · 迁移命令、上传、barrier 与完成退休](../../../../Docs/History/Initial.md#d18-t05)承接已验收的 [T03 资源与视图](../../../specs/vulkan-device-resources/spec.md)和 [T04 绑定、Shader 与管线](../../../specs/vulkan-shader-pipelines/spec.md)。现有设备能准备对象，但[命令、提交、staging 和查询](../../../../RHI/Vulkan/Unsupported.cpp)尚不能把这些对象用于实际工作，调用方也无法凭真实完成值安全地复用上传区段、读取 GPU 结果或释放在途引用。
 
 ## What Changes
 
@@ -25,5 +25,5 @@
 ## Impact
 
 - 主要改动在 [RHI/Vulkan](../../../../RHI/Vulkan/Device.hpp)，复用 [Common tracker](../../../../RHI/Common/StateTracking.hpp)、[图录制接口](../../../../RHI/ImmediateGraphics.hpp)及 Validation。按[冻结来源](../../../../RHI/README.md#vulkan-profile)登记实际移植和差异。只在需要时补齐通用校验、构建清单和 Platform 停机衔接，保持公共 ABI 和原有 GL 入口。
-- 依据[架构 7.8](../../../../Docs/Architecture.md#vulkan)、[7.4](../../../../Docs/Architecture.md#uploads)、[7.5](../../../../Docs/Architecture.md#barriers)、[11.1](../../../../Docs/Architecture.md#retirement)和[11.3](../../../../Docs/Architecture.md#readbacks)。以 Debug、Release 的真实 Vulkan 提交、可核对的字节或像素、查询结果及释放顺序验收。受控限额、故障与未覆盖硬件单列。
-- [T06](../../../../Docs/Developments/D18-Vulkan.md#d18-t06)负责产品选择、取得与呈现信号接入、完整帧图和 UI。跨后端画质与支持矩阵、部署留后续。首发不增加并行录制、多队列、MSAA、bindless、RT 或新的渲染主循环。
+- 依据[架构 7.8](../../../../Docs/Architecture/RHI.md#vulkan)、[7.4](../../../../Docs/Architecture/RHI.md#uploads)、[7.5](../../../../Docs/Architecture/RHI.md#barriers)、[11.1](../../../../Docs/Architecture/Lifetime.md#retirement)和[11.3](../../../../Docs/Architecture/Lifetime.md#readbacks)。以 Debug、Release 的真实 Vulkan 提交、可核对的字节或像素、查询结果及释放顺序验收。受控限额、故障与未覆盖硬件单列。
+- [T06](../../../../Docs/History/Initial.md#d18-t06)负责产品选择、取得与呈现信号接入、完整帧图和 UI。跨后端画质与支持矩阵、部署留后续。首发不增加并行录制、多队列、MSAA、bindless、RT 或新的渲染主循环。

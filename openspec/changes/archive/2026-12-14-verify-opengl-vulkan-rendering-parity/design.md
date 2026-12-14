@@ -9,7 +9,7 @@
 ## Goals / Non-Goals
 
 - **目标**　让每个通过结论能回答用户选择了什么、实际产生了什么、哪笔工作完成以及误差来自哪里。把共同可见行为与各自的能力边界分开判定。
-- **约束**　保留 [7.8](../../../../Docs/Architecture.md#vulkan) 的单 Graphics 队列、同一公共 RHI 和 canonical SPIR-V。遵守[坐标和颜色](../../../../Docs/Architecture.md#conventions)及[统一着色](../../../../Docs/Architecture.md#opaque-shading)。无独立渲染循环、后端专用材质公式、全局翻转、设备名单或静默降档。
+- **约束**　保留 [7.8](../../../../Docs/Architecture/RHI.md#vulkan) 的单 Graphics 队列、同一公共 RHI 和 canonical SPIR-V。遵守[坐标和颜色](../../../../Docs/Architecture/Runtime.md#conventions)及[统一着色](../../../../Docs/Architecture/Shading.md#opaque-shading)。无独立渲染循环、后端专用材质公式、全局翻转、设备名单或静默降档。
 - **范围外**　不重做全套 M4 压力或资产导入测试，不提高硬件下限，不引入多样本产品模式、新扩展、性能目标或安装改动。
 
 ## Decisions
@@ -17,14 +17,14 @@
 <a id="devices"></a>
 ### 1. 先判定每项工作的设备条件
 
-按[能力合同](../../../../Docs/Architecture.md#capabilities)建立一份按实际消费角色索引的表。每行记录所需值、实得值、启用值、实际操作、结果与拒因。单一 API 版本或扩展字符串不能说明窗口、组合用途及 Shader 都可用。
+按[能力合同](../../../../Docs/Architecture/RHI.md#capabilities)建立一份按实际消费角色索引的表。每行记录所需值、实得值、启用值、实际操作、结果与拒因。单一 API 版本或扩展字符串不能说明窗口、组合用途及 Shader 都可用。
 
 | 角色 | 最低条件与实测方法 |
 |---|---|
 | 产品入口 | Windows x64，真实桌面。OpenGL 4.6 Core 记录 renderer、驱动、上下文、交换条件与末端复制。Vulkan 核对 [1.3 基线](../../../specs/vulkan-device-profile/spec.md)、单族 Graphics/Compute/传输及同 surface 呈现、timeline、dynamic rendering、同步 2、multiDrawIndirect、drawIndirectFirstInstance、independentBlend 和产品 depthClamp 的支持与启用。 |
 | Vulkan 窗口 | 按[宿主](../../../../Platform/VulkanDeviceHost.cpp)与[交换链](../../../../Platform/VulkanSwapchain.cpp)核实 Win32 surface、get_surface_capabilities2、交换链与成对 KHR 或 EXT maintenance1、呈现 fence 和未用图像释放入口。实测 FIFO、R8G8B8A8_SRGB / SRGB_NONLINEAR、颜色附件及双向传输组合。不把离屏资格或假定的 WGL 间隔写成呈现支持。 |
 | 实际图资源 | [路径准入](../../../../Engine/Renderer/Paths/Forward.cpp)逐角色取单样本组合。核对 [GBuffer 四附件](../../../../Engine/Renderer/Paths/Forward.hpp)与 D32、只读深度取样、阴影数组、IBL cube、HDR 混合和 mip 过滤、R32_UINT 拾取、截图复制及对应范围。记录实际尺寸、层级和用途，不按单个格式位推断全部操作。 |
-| Shader 与绘制 | GL 核对活动纹理采样对、各阶段及合计绑定与输出，Vulkan 分开核对布局可见性、set 位置、活动接口、片元合计、范围对齐和实际绘制规模。用[T01 已验边界](../2026-12-12-establish-vulkan-device-profile/tasks.md#a-最终验证)的 4 个 set 位置、19/18 采样器、片元 8/7 作反查线索，以本候选实际包和角色重算，GL 按[原生限制](../2026-12-11-verify-opengl-baseline-conformance/coverage.md#coverage-caps)独立判定。 |
+| Shader 与绘制 | GL 核对活动纹理采样对、各阶段及合计绑定与输出，Vulkan 分开核对布局可见性、set 位置、活动接口、片元合计、范围对齐和实际绘制规模。用[T01 已验边界](../2026-12-12-establish-vulkan-device-profile/tasks.md#delivery-verification)的 4 个 set 位置、19/18 采样器、片元 8/7 作反查线索，以本候选实际包和角色重算，GL 按[原生限制](../2026-12-11-verify-opengl-baseline-conformance/coverage.md#coverage-caps)独立判定。 |
 
 2026-12-14 维护者确认 Vulkan 以 RTX 4080 Laptop 的实际编辑器工作、能力门槛及缺项拒绝验收，取消另找贴近理论下限设备的要求。分别登记设备实际值和产品最低需求，受控减一只证明拒绝。不能按这台机器的峰值抬高门槛，或把未实际验证的型号写成已支持。
 
@@ -61,7 +61,7 @@
 <a id="quality"></a>
 ### 4. 在读回前冻结判据
 
-下列数值沿用[三路径参考](../../../../Docs/Performance/ThreePathReference.md#quality)、[OpenGL 复测配方](../../../../Docs/Performance/OpenGLQualityCostBaseline.md)与[时域及显示判据](../2026-12-06-verify-temporal-lens-and-display-pipeline/design.md#quality)中对应标样的精度。跨 API 的同路径比较取 GL 为数值参照 R，各端内部跨路径取本端 Forward 为 R。两端各自还须符合独立预期。共享错误不会因差值为零通过。
+下列数值沿用[三路径参考](../../../../Docs/Performance/PathComparisons.md#quality)、[OpenGL 复测配方](../../../../Docs/Performance/OpenGLQualityCostBaseline.md)与[时域及显示判据](../2026-12-06-verify-temporal-lens-and-display-pipeline/design.md#quality)中对应标样的精度。跨 API 的同路径比较取 GL 为数值参照 R，各端内部跨路径取本端 Forward 为 R。两端各自还须符合独立预期。共享错误不会因差值为零通过。
 
 | 量 | 判定 |
 |---|---|

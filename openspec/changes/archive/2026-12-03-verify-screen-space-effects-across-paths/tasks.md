@@ -19,7 +19,7 @@
 ## 4. 测量画质与成本并形成 A 交接
 
 - [x] 4.1 通过画质门槛后按冻结组在真实 Release/OpenGL 上采集三路径同档全开与全关、Forward 单开及各质量档。报告 CPU 工作、FrameSlot/Present 等待、整图及四类分项 GPU 的有效数与 median/p95，附原生分配或池新建量、操作量、逻辑字节、质量读回及缺样原因。按原票据复算样本，实际退路、冷帧或不完整区间独立列示。 [采样组与停止条件](design.md#sampling)
-- [x] 4.2 A 核对受影响正式构建与消费者，记录实际命令、环境、签收候选的改动/新增输入、产品、夹具及原始结果摘要。在本清单给出阶段判据对应的实跑、复用与限制。具备对应证据后按风险在当前问题单建议 B 审查档位并交给维护者调度。 [问题单](review-signed.md) · [档位依据](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.2 A 核对受影响正式构建与消费者，记录实际命令、环境、签收候选的改动/新增输入、产品、夹具及原始结果摘要。在本清单给出阶段判据对应的实跑、复用与限制。具备对应证据后按风险在当前问题单建议 B 审查档位并交给维护者调度。 [问题单](review-signed.md) · [档位依据](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. 独立审查、整改与复核
 
@@ -29,8 +29,8 @@
 
 ## 6. 最终验证、归档与阶段交接
 
-- [x] 6.1 B 签收后，A 核对签收源码、产品、夹具与采样身份，执行最终原生 verify。记录三路径质量、双 View 压力及分项分布的复核依据，补测已变化的输入或证据缺口。判据全部满足后才确认 D14 出口。 [阶段出口](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d14-t05)
-- [x] 6.2 A 在本清单保存 CR、双方结论、注释覆盖、建议和实际 B 配置、可复建输入与关键实测结果。同步统计 delta、执行严格校验并归档，核对归档链接与签收记录后重置当前问题单。D14 出口归档后，在开发计划更新 D15 入口和 D15-T01 状态，并按下一阶段工作与风险给出 A 的 M/N 档建议及对应模型，由维护者调度。 [阶段交接](../../../../Docs/Developments/AgentModels.md#development-tier) · [D15 入口](../../../../Docs/Developments/D14-D15-ImagePipeline.md#dev-d15)
+- [x] 6.1 B 签收后，A 核对签收源码、产品、夹具与采样身份，执行最终原生 verify。记录三路径质量、双 View 压力及分项分布的复核依据，补测已变化的输入或证据缺口。判据全部满足后才确认 D14 出口。 [阶段出口](../../../../Docs/History/Initial.md#d14-t05)
+- [x] 6.2 A 在本清单保存 CR、双方结论、注释覆盖、建议和实际 B 配置、可复建输入与关键实测结果。同步统计 delta、执行严格校验并归档，核对归档链接与签收记录后重置当前问题单。D14 出口归档后，在开发计划更新 D15 入口和 D15-T01 状态，并按下一阶段工作与风险给出 A 的 M/N 档建议及对应模型，由维护者调度。 [阶段交接](../../../../Docs/Iteration/AgentModels.md#development-tier) · [D15 入口](../../../../Docs/History/Initial.md#dev-d15)
 
 <a id="a-local-evidence"></a>
 ## A 实施与本地验收记录
@@ -166,4 +166,4 @@ Renderer 声明每路工作范围，图执行器只包围存活 Pass，Runtime �
 
 2026-12-03，A 将两条需求、四个场景同步至统计主规格，保留原有 13 条需求、20 个场景。同步后 change 严格校验通过，全库 49 份主规格通过。OpenSpec 已归档本变更，活动列表为空。 [主规格](../../../specs/render-frame-statistics/spec.md) · [同步清单](../../../../build/d14-t05/final-verify/spec-merge.json) · [严格校验](../../../../build/d14-t05/final-verify/validate-specs.json) · [归档回执](../../../../build/d14-t05/final-verify/openspec-archive.json)
 
-六项 CR 的整改、B 的复核和注释覆盖已随归档留存。阅读副本只调整相对链接，逐字节原件的 SHA-256 为 `3db3317b592fb61f563bb500ee0f84c4c573707580d297809fefbb60514c625d`。D14 阶段出口已通过，D15-T01 进入待规划，建议 D15 的 A 按 M 档调度。 [签收问题单](review-signed.md) · [问题单原件](../../../../build/d14-t05/final-verify/review-signed-original.md) · [D15 入口及档位依据](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-development-tier)
+六项 CR 的整改、B 的复核和注释覆盖已随归档留存。阅读副本只调整相对链接，逐字节原件的 SHA-256 为 `3db3317b592fb61f563bb500ee0f84c4c573707580d297809fefbb60514c625d`。D14 阶段出口已通过，D15-T01 进入待规划，建议 D15 的 A 按 M 档调度。 [签收问题单](review-signed.md) · [问题单原件](../../../../build/d14-t05/final-verify/review-signed-original.md) · [D15 入口及档位依据](../../../../Docs/History/Initial.md#d15-development-tier)

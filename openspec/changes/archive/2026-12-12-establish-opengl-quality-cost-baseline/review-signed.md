@@ -13,8 +13,8 @@
 | 模式 / 关联范围 | D17-T03 联合变更审查，覆盖 [画质与成本基准](tasks.md#a-quality-gate) 及其 [Deferred HDR 精度子 Change](../2026-12-12-correct-deferred-hdr-precision/tasks.md#a-precision-evidence) |
 | Agent-A / Agent-B 会话 | A 为原开发会话，B 为维护者调度的本次独立审查会话 |
 | 待审版本 | `v2.0@9cf9d4b1e3b87896def522c43dbb0a6e78d6cffe` 加当前工作树，含 B 补齐注释的 [Core.frag](../../../../Shaders/Passes/GBuffer/Core.frag) 与本轮基准记录。见 [整改候选清单](../../../../build/artifacts/d17-t03/a-correction-1/handoff.json) 及 [重建包身份](../../../../build/artifacts/d17-t03/a-correction-1/candidate.json)。[首轮计时身份](../../../../build/artifacts/d17-t03/precision-final/candidate.json) 保持原登记。 |
-| A 建议的审查档位 | **Y，GPT-6.2 Astra，`high`**。重点独立核对法线原值、原生附件舍入、全表退路下的窄高光，以及画质、计时与实际图工作跨样本配对。生产修改集中在一处，关键判断可逐项重放。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
-| B 实际审查配置 | 维护者已调度 B。实际档位、模型与推理级别待维护者确认，沿用 [调度记录规则](../../../../Docs/Developments/AgentModels.md#review-tier)。 |
+| A 建议的审查档位 | **Y，GPT-6.2 Astra，`high`**。重点独立核对法线原值、原生附件舍入、全表退路下的窄高光，以及画质、计时与实际图工作跨样本配对。生产修改集中在一处，关键判断可逐项重放。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
+| B 实际审查配置 | 维护者已调度 B。实际档位、模型与推理级别待维护者确认，沿用 [调度记录规则](../../../../Docs/Iteration/AgentModels.md#review-tier)。 |
 | 审查覆盖 / 排除项 | 核心 G1 的最近 binary16 舍入、原门槛及直接消费者，七类基准的比较资格、分布与 Froxel 归因。覆盖一台 Windows x64 / Intel RaptorLake-S Mobile / OpenGL 4.6 驱动 `32.0.101.6129`，含实际 `2560×1600` 屏的高分辨率对照。其它设备、后端和长时压力按对应工作包验收。 |
 | 检查入口、结果与限制 | 下列 A 和 B 记录包含正式计时、开发捕获和被复用的原始样本。A 整改的 Native 短跑用于复核交付、分支范围和画质。 |
 
@@ -25,7 +25,7 @@
 - 基准 20 组和两组 Froxel 定向复测共 5,280 个合格样本，其中 6 组实跑复采，16 组按身份复用。修后追加 240 个 32 灯样本。另有 480 个原版 32 灯同画质成本控制，交错配对方向不一致。首轮 83 灯原始读数及画质资格随各自回执留存。 [基准报告](../../../../Docs/Performance/OpenGLQualityCostBaseline.md) · [原始证据复算](../../../../build/artifacts/d17-t03/precision-final/cost-audit.json)
 - A 按脚本中的正式 Runtime 参数、开发捕获及原判据运行。B 可核对封存证据，用独立暂存及证据目录复跑原始和修复候选。原夹具及判据由父 Change 登记。 [正式复测入口](../../../../build/d17-t03/PrecisionFinal.py) · [复算入口](../../../../build/d17-t03/PrecisionAudit.py) · [公开复测配方](../../../../Docs/Performance/OpenGLQualityCostBaseline.md#replay)
 
-### B 首审记录
+### B 首审记录<a id="initial-review"></a>
 
 - 审查基线为表中 HEAD，无暂存改动。编辑前按 [A 清单](../../../../build/artifacts/d17-t03/precision-final/handoff.json) 核对 4 份已跟踪修改、12 份未跟踪输入、251 项已登记证据，按候选清单核对正式 exe、捕获程序、381 个包、43 个资产文件和夹具清单。四组三路径场景去掉 `opaquePath` 后分别一致。审查范围限于本轮生产差分、直接消费者和登记的验收依据。
 - 核对 [核心批次选择](../../../../Engine/Renderer/Draw/StaticDraw.cpp)、[输出位置](../../../../Engine/Shader/Interface/StaticForward.json)、[附件映射](../../../../Engine/Renderer/Paths/ForwardShaderKeys.hpp) 及 [图写入](../../../../Engine/Renderer/Paths/Forward.cpp)。位置 3 对应逻辑 G1。沿 [八面体编码](../../../../Shaders/Material/OctNormal.glsl)、[核心解码](../../../../Shaders/Material/CoreGBuffer.glsl)、[Deferred 光照](../../../../Shaders/Passes/Deferred/Lighting.glsl)、[SAO](../../../../Shaders/ScreenSpace/AmbientOcclusion.glsl)、[SSR](../../../../Shaders/ScreenSpace/ReflectionTrace.glsl) 和 [GBuffer 预览](../../../../Shaders/Passes/SurfacePreview/GBuffer.frag) 检查。修正限定于核心 G1.xy，辅助路由、G1.zw、深度重建和受光公式未改。用独立 binary16 转换核对 6 个实测点及 6 个边界输入，均与[原生 G1](../../../../build/artifacts/d17-t03/precision-final/surface-witness/audit.json)一致。复查位置、基色、粗糙度和 XY 的单项对照，只有 XY 修正消除 5 点超差。
@@ -63,7 +63,7 @@
 ### CR-002 [P2] 公开配方会改变透明条纹颜色和 32 灯相机位置
 
 - 位置：[复测步骤 2 和表中 Lights32、Transparency 行，第 67、74、77 行](../../../../Docs/Performance/OpenGLQualityCostBaseline.md#replay)。
-- 依据：[冻结负载](design.md#workloads)、[D10 相机和接收面](../../../../Docs/Performance/ForwardPlusReference.md#many-lights-fixture)。
+- 依据：[冻结负载](design.md#workloads)、[D10 相机和接收面](../../../../Docs/Performance/PathComparisons.md#many-lights-fixture)。
 - 问题：按 `i=0..11` 计算中心时，配方写作奇数蓝、偶数橙。实际 GLB 和三路[透明前背景](../../../../build/artifacts/d17-t03/precision-final/capture/transparency-deferred/witness.json)均为偶数蓝、奇数橙。在世界坐标 `(1.03,0.1)` 命中第 7 号橙条纹，红通道约 `0.64990`，最终为 `0.67090`。照文字重建会换成蓝底。另按默认相机 `z=8` 和 32 灯行只改近远面，接收面视深为 13.1 m，D32 为 `0.345`。实际[相机](../../../../build/artifacts/d17-t03/precision-final/runs/lights32-deferred/report.json)在原点，视深 5.1 m，D32 为 `0.745`，会选取不同的 Froxel 层。
 - 整改与验证要求：明确零基偶蓝奇橙，写清 32 灯对默认相机的覆盖。按修订配方核对条纹 0、1、7 和双层混合点，以及 32 灯相机、接收面深度和有限列表样点。保持现有夹具和比较域。
 - [x] A 已整改并自检

@@ -2,15 +2,15 @@
 
 ## Context
 
-`EditorSession` 已通过 `SetAcceptedViewport` 和 `ViewportRegion::ImageUv` 验证实际接受的主视口图像与本轮输入。它也拥有 `Select` 和层级树入口。`View::PreparePreview` 即使在同一取景下也会给每张新颜色分配一代，因此显示产物的代与等待拾取期间的映射有效期有不同寿命。 [提案](proposal.md) · [输入合同](../../../../Docs/Architecture.md#viewport-input)
+`EditorSession` 已通过 `SetAcceptedViewport` 和 `ViewportRegion::ImageUv` 验证实际接受的主视口图像与本轮输入。它也拥有 `Select` 和层级树入口。`View::PreparePreview` 即使在同一取景下也会给每张新颜色分配一代，因此显示产物的代与等待拾取期间的映射有效期有不同寿命。 [提案](proposal.md) · [输入合同](../../../../Docs/Architecture/Scene.md#viewport-input)
 
-`ForwardFrame` 已按实际不透明路径、静态实例和透明后段准备 `DrawRecord`、材质及 `DrawBatch`。选中轮廓已经用相同的静态顶点程序和覆盖重画。`ViewportOverlay` 用稳定投影生成图标，随后按同 View 的透明后 `CompositeOutput.depth` 测试锚点。`RenderGraph` 支持带精确 `CopySource` 的 `MarkReadback`，OpenGL 已提供整数纹理、staging 拷贝及 EventQuery，第一条产品级拾取链可以沿这三处接入。 [几何合同](../../../../Docs/Architecture.md#geometry) · [编辑叠加](../../../../Docs/Architecture.md#editor-output) · [图读回](../../../specs/render-graph-execution/spec.md) · [OpenGL 传输](../../../specs/opengl-immediate-transfer/spec.md)
+`ForwardFrame` 已按实际不透明路径、静态实例和透明后段准备 `DrawRecord`、材质及 `DrawBatch`。选中轮廓已经用相同的静态顶点程序和覆盖重画。`ViewportOverlay` 用稳定投影生成图标，随后按同 View 的透明后 `CompositeOutput.depth` 测试锚点。`RenderGraph` 支持带精确 `CopySource` 的 `MarkReadback`，OpenGL 已提供整数纹理、staging 拷贝及 EventQuery，第一条产品级拾取链可以沿这三处接入。 [几何合同](../../../../Docs/Architecture/Shading.md#geometry) · [编辑叠加](../../../../Docs/Architecture/Output.md#editor-output) · [图读回](../../../specs/render-graph-execution/spec.md) · [OpenGL 传输](../../../specs/opengl-immediate-transfer/spec.md)
 
 ## Goals / Non-Goals
 
 **Goals** 将已呈现的点击意图、实际录制与提交、后续可应用的实体身份连成一条可核对的链。相同取景的点击跨正常帧继续，改变选择资格的事件在会话边界统一生效。
 
-**Non-Goals** 本设计限于主视口单选及其读回。跨 View 截图出口、图像编码和通用读回事务归 D16-T05。编辑器统计面板扩展归 D16-T06。 [工作包边界](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t05)
+**Non-Goals** 本设计限于主视口单选及其读回。跨 View 截图出口、图像编码和通用读回事务归 D16-T05。编辑器统计面板扩展归 D16-T06。 [工作包边界](../../../../Docs/History/Initial.md#d16-t05)
 
 ## Decisions
 
@@ -36,9 +36,9 @@
 <a id="pick-readback"></a>
 ### 用真正接受复制的票据管理读回与退休
 
-- Runtime 在正常图中声明 ID 的确切 `CopySource` 读取并用 `MarkReadback` 保活复制 Pass。Copy 将请求 texel 写入对应的 `1×1 R32_UINT` staging 子资源，位置与 extent 按现有 RHI `TextureSlice` 校验。拾取的图附件、上传与 Pass 只在请求存活时进入实用预算。完整 render extent 的 ID 与专用深度各占 4 字节/像素，按实际分配描述和图预算准入，在 `Open` 前处理仅拾取导致的准备或超限拒绝。现有正常候选仍可交付合格的主 View、UI、叠加与离屏输出。 [图编排增量](specs/editor-frame-graph/spec.md) · [资源池合同](../../../../Docs/Architecture.md#graph-resources)
-- 使用独立于帧槽重置的小型轮转记录，容量以现有在途帧槽数为上界。每项持有本次捕获表、staging、EventQuery 和录制/提交身份。首次有需求才创建，忙时只保留一份最新合法未提交意图。单项循环顺序为记录复制、成功结束图录制并 Close、收到含该复制的接受票据、在下一次提交前 SetEventQuery、后续轮 Poll、ready 后 Map/Unmap。Map 用返回的 pitch 读取本次四字节值。图实际失败、候选未接受或 Event 设置失败的工作仍由其真实提交或既有退出路径收拢。 [读回合同](../../../../Docs/Architecture.md#readbacks) · [查询合同](../../../specs/opengl-completion-queries/spec.md)
-- Runtime 可在下一轮帧准备前轮询，完成数据只在 EditorSession 已处理本轮文档和选择输入后消费。可先丢弃已失效负载，同时保持其在途资源直到真实退休。合法 `0`、可用实体、越界、过期和失败各沿规格返回，Fail 使用既有拥有诊断。选择通过会话入口更新，Inspector、层级树、Gizmo 和轮廓沿已建立的选择读者刷新。异步取消只撤销结果资格，后端原生资源及活动映射沿既有退出顺序收拢。异步轮询借用已验证的 `RHI::EventQuery`，共享完成权威及退休路径。 [选择增量](specs/editor-domain-edits/spec.md) · [退休合同](../../../../Docs/Architecture.md#retirement)
+- Runtime 在正常图中声明 ID 的确切 `CopySource` 读取并用 `MarkReadback` 保活复制 Pass。Copy 将请求 texel 写入对应的 `1×1 R32_UINT` staging 子资源，位置与 extent 按现有 RHI `TextureSlice` 校验。拾取的图附件、上传与 Pass 只在请求存活时进入实用预算。完整 render extent 的 ID 与专用深度各占 4 字节/像素，按实际分配描述和图预算准入，在 `Open` 前处理仅拾取导致的准备或超限拒绝。现有正常候选仍可交付合格的主 View、UI、叠加与离屏输出。 [图编排增量](specs/editor-frame-graph/spec.md) · [资源池合同](../../../../Docs/Architecture/Frame.md#graph-resources)
+- 使用独立于帧槽重置的小型轮转记录，容量以现有在途帧槽数为上界。每项持有本次捕获表、staging、EventQuery 和录制/提交身份。首次有需求才创建，忙时只保留一份最新合法未提交意图。单项循环顺序为记录复制、成功结束图录制并 Close、收到含该复制的接受票据、在下一次提交前 SetEventQuery、后续轮 Poll、ready 后 Map/Unmap。Map 用返回的 pitch 读取本次四字节值。图实际失败、候选未接受或 Event 设置失败的工作仍由其真实提交或既有退出路径收拢。 [读回合同](../../../../Docs/Architecture/Lifetime.md#readbacks) · [查询合同](../../../specs/opengl-completion-queries/spec.md)
+- Runtime 可在下一轮帧准备前轮询，完成数据只在 EditorSession 已处理本轮文档和选择输入后消费。可先丢弃已失效负载，同时保持其在途资源直到真实退休。合法 `0`、可用实体、越界、过期和失败各沿规格返回，Fail 使用既有拥有诊断。选择通过会话入口更新，Inspector、层级树、Gizmo 和轮廓沿已建立的选择读者刷新。异步取消只撤销结果资格，后端原生资源及活动映射沿既有退出顺序收拢。异步轮询借用已验证的 `RHI::EventQuery`，共享完成权威及退休路径。 [选择增量](specs/editor-domain-edits/spec.md) · [退休合同](../../../../Docs/Architecture/Lifetime.md#retirement)
 
 ## Risks / Trade-offs
 

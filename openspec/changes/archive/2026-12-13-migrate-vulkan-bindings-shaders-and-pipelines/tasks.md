@@ -1,12 +1,12 @@
 # Tasks
 
-[D18-T04](../../../../Docs/Developments/D18-Vulkan.md#d18-t04) · [设计与边界](design.md) · [可观察合同](specs/vulkan-shader-pipelines/spec.md)
+[D18-T04](../../../../Docs/History/Initial.md#d18-t04) · [设计与边界](design.md) · [可观察合同](specs/vulkan-shader-pipelines/spec.md)
 
 按[验证范围](../../../../.agents/skills/physara-verification/SKILL.md)执行。各项在实现时完成相应检查，允许一次真实准备覆盖多项。先核对 T01 的布局限额与 T03 的资源消费者能否复用。仅为现有检查不能辨别的错误补最小对照，所有临时工程、样例、捕获和脚本留在 `build/d18-t04/`。有匹配输入和足够证据即停止，仅在失败、输入变化或具体缺口时扩验。必要设备缺失则相应项保持待验收。只由责任会话在达标后勾选。
 
 ## 1. A · 设备分发、来源与依赖
 
-- [x] 1.1 启动实施时更新[当前入口](../../../../Docs/Developments/Developments.md#current-stage)与 T 状态。按[来源清单](../../../../RHI/README.md#vulkan-profile)核对冻结提交、所用绑定、Shader、图形、计算、常量及私有头摘要。登记目标、命名、许可和差异，确保无来源漂移或参考源码参与构建。
+- [x] 1.1 启动实施时更新[当前入口](../../../../Docs/History/Initial.md#current-stage)与 T 状态。按[来源清单](../../../../RHI/README.md#vulkan-profile)核对冻结提交、所用绑定、Shader、图形、计算、常量及私有头摘要。登记目标、命名、许可和差异，确保无来源漂移或参考源码参与构建。
 - [x] 1.2 扩展现有设备分发与停机检查，随各工厂落地移除相应拒绝实现。用一次缺失必需入口对照验证装配失败且不接管宿主。保留 bindless、未支持阶段和命令拒绝，不生成虚假能力或票据。
 - [x] 1.3 在 PhysaraRHIVulkan 私有接入验证与反射依赖，同步[构建说明](../../../../Docs/Build.md#developer-build)。按正式配置构建实际链接消费者，核对通用 PhysaraRHI 可独立使用，未引入 SDK、原版 NVRHI、GL lowering、业务模块或测试目标。
 
@@ -45,7 +45,7 @@
 - [x] 6.2 核对自有对象和借用身份的释放顺序。提前释放设备、资源、Shader、输入和布局的调用方引用，观察最后持有解除时池、视图、模块、PSO 与布局各释放一次。检查失效缓存不保活设备，原生宿主仍拥有设备。
 - [x] 6.3 沿用首错、回滚与 Fatal 协议。选取真实可达的部分构造失败和设备丢失受控对照，检查旧有效对象、普通失败后重试、失效后停止准备和清理顺序。不可将受控失败写成真实硬件丢失。
 - [x] 6.4 汇总同一批 Debug、Release 直接及 Validation 证据。至少在真实合格 Vulkan 设备上核对模块、描述符写入、两类 PSO 及销毁，记录设备与驱动、实际启用项、验证层是否加载及诊断。用受影响的既有 GL 消费者核对共享校验变更，检查产品仍保持原启动前提。执行 `openspec validate migrate-vulkan-bindings-shaders-and-pipelines --strict` 和差异检查。
-- [x] 6.5 按[独立审查规范](../../../../.agents/skills/physara-review/SKILL.md)在[问题单](review-signed.md)登记候选 commit、暂存及未暂存差异、相关新增文件、构建与包输入、二进制和回执身份、复测入口及限制。按[当前映射](../../../../Docs/Developments/AgentModels.md#review-tier)给出 B 审查档位建议与具体风险，更新 T 与执行入口到待首审，交维护者调度。后续项保持未勾选。
+- [x] 6.5 按[独立审查规范](../../../../.agents/skills/physara-review/SKILL.md)在[问题单](review-signed.md)登记候选 commit、暂存及未暂存差异、相关新增文件、构建与包输入、二进制和回执身份、复测入口及限制。按[当前映射](../../../../Docs/Iteration/AgentModels.md#review-tier)给出 B 审查档位建议与具体风险，更新 T 与执行入口到待首审，交维护者调度。后续项保持未勾选。
 
 ## 7. 独立审查、整改与复核
 
@@ -168,7 +168,7 @@
 <a id="signed-intake"></a>
 ## B3 签收与 A 接收
 
-2026-12-13，B3 已签收 D18-T04 的实现和注释。交接建议为 [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，当时映射为 GPT-6.3 Astra / `max`。B1、B2、B3 的实际档位、模型和推理级别均待维护者确认。审查范围和限制按[签收记录](review-signed.md#b3-evidence)保留。
+2026-12-13，B3 已签收 D18-T04 的实现和注释。交接建议为 [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，当时映射为 GPT-6.3 Astra / `max`。B1、B2、B3 的实际档位、模型和推理级别均待维护者确认。审查范围和限制按[签收记录](review-signed.md#b3-evidence)保留。
 
 - B1 审查与补注覆盖 CMake、共享反射、GL、Validation 和 Vulkan。B2 复核通过 CR-001 至 CR-005，分别涉及目标空间绕序、深度视图布局、工作组存储、跨阶段接口及首错诊断。B3 通过 CR-006 的顶点输入与片元输出声明检查，复核相关注释和前五项回归。六项 A 整改、六项 B 复核均已勾选。
 - A 在 `v2.0`、`aa15efb9cc9b473ee06e348d37fe8da1220bd81d` 上执行 `python -B build/d18-t04/b3/Verify.py`，确认 [B3 清单](../../../../build/d18-t04/b3/B3.json)及 11 项证据匹配。A3 的 30 份源码与构建记录、5 项引用、62 项输入、48 项产物及 15 份回执已核对。B3 对 Reflection.hpp/.cpp 和 Graphics.cpp 的补注没有改变代码、指令或宏续行。两个配置各有五份有效运行回执。B3 首次传参失败的运行未计入。
@@ -194,7 +194,7 @@
 
 ### 本轮实跑及复用
 
-- 执行 `python -B build/d18-t04/CheckSource.py`，核对[七项上游摘要与许可](../../../../build/d18-t04/final-verify/sources.log)。复查[架构 1.3](../../../../Docs/Architecture.md#shader-build)、[7.2](../../../../Docs/Architecture.md#rhi-objects)和[7.8](../../../../Docs/Architecture.md#vulkan)。公共层保持独立 Texture/Sampler、逻辑槽和资源引用。两后端使用共享数值反射，GL 组合单元和 Vulkan 原生布局各归后端。准备阶段未引入命令录制或虚假完成语义。
+- 执行 `python -B build/d18-t04/CheckSource.py`，核对[七项上游摘要与许可](../../../../build/d18-t04/final-verify/sources.log)。复查[架构 1.3](../../../../Docs/Architecture/Runtime.md#shader-build)、[7.2](../../../../Docs/Architecture/RHI.md#rhi-objects)和[7.8](../../../../Docs/Architecture/RHI.md#vulkan)。公共层保持独立 Texture/Sampler、逻辑槽和资源引用。两后端使用共享数值反射，GL 组合单元和 Vulkan 原生布局各归后端。准备阶段未引入命令录制或虚假完成语义。
 - 完整产品此前仅有 A1 启动记录。先按 A1 清单保存 [9 项旧 Release 产物](../../../../build/d18-t04/final-verify/a1/)，再执行 `cmake --build build --config Release --parallel 8 --target Physara PhysaraRHIVulkan`。签收版[正式构建](../../../../build/d18-t04/final-verify/product-build.log)通过，`build/bin/Release/Physara.exe --hidden --poll-limit=3` [退出 0](../../../../build/d18-t04/final-verify/product-hidden.log)，仅覆盖原 GL 启动与退出。
 - 从根目录执行 `cmake -S build/d18-t04/final-verify -B build/d18-t04/final-verify/out -G "Visual Studio 17 2022" -A x64`，再执行 `cmake --build build/d18-t04/final-verify/out --config Release --parallel 8 --target Native Edges`。用[原消费者和正式库](../../../../build/d18-t04/final-verify/CMakeLists.txt)重链，检查新对象、库、链接映射与实际程序。仅[临时消费者构建](../../../../build/d18-t04/final-verify/check-build.log)出现 C4996 旧重载和 C4389 无符号位置与常量比较警告，未修改已签收输入。
 - `build/d18-t04/final-verify/out/Release/Native.exe build/d18-t04/a2/out/product/Shaders/Release` [A2 包实跑](../../../../build/d18-t04/final-verify/Native-Release.log)通过。整包核对发现根工程与 A2 的编译器输入摘要不同。按包结构分别验证整包摘要，六个包的元数据差异仅为 compilerFingerprint 和 contentHash。ABI、模块载荷及八份生成头逐字节相同。五个正式图形包来自 build/Shaders/Release，开发用 Storage 由正式 PhysaraShaderBuild 按 [A2 配方](../../../../build/d18-t04/a2/Checks.ps1)在临时目录[单独生成](../../../../build/d18-t04/final-verify/storage.log)。将参数换为 `build/d18-t04/final-verify/packages` 后[再次实跑](../../../../build/d18-t04/final-verify/Native-product.log)通过。
@@ -213,6 +213,6 @@
 
 [归档前严格校验](../../../../build/d18-t04/final-verify/pre-archive-validate.json) 57/57 通过。主规格已在 8.3 单独同步。随后使用 OpenSpec 1.13.2 执行 `openspec archive migrate-vulkan-bindings-shaders-and-pipelines --skip-specs --yes --json`。[归档回执](../../../../build/d18-t04/final-verify/archive.json) 中的 specsUpdated 为 false，表示移动时未再次写入主规格。[移动对账](../../../../build/d18-t04/final-verify/archive-move.json)确认元数据、提案、设计、任务、增量和签收阅读副本共六份文件在移动时逐字节一致。随后按新位置调整相对链接，审查历史固定到[本次签收记录](review-signed.md#b3-evidence)。
 
-[活动列表](../../../../build/d18-t04/final-verify/active.json)为空。[初始开发总表](../../../../Docs/Developments/Developments.md#current-stage)和 [D18 分卷](../../../../Docs/Developments/D18-Vulkan.md#d18-t04)已更新。[D18-T05](../../../../Docs/Developments/D18-Vulkan.md#d18-t05) 待维护者调度，D18 尚未整体验收。
+[活动列表](../../../../build/d18-t04/final-verify/active.json)为空。[初始开发总表](../../../../Docs/History/Initial.md#current-stage)和 [D18 分卷](../../../../Docs/History/Initial.md#d18-t04)已更新。[D18-T05](../../../../Docs/History/Initial.md#d18-t05) 待维护者调度，D18 尚未整体验收。
 
 归档后[严格校验](../../../../build/d18-t04/final-verify/post-archive-validate.json) 56/56 通过。复核签收源码、原始回执、主规格摘要、计划与链接后，已按[空模板](../../../../Docs/CodeReview.md.tpl)恢复[实时问题单](../../../../Docs/CodeReview.md)。两者 SHA-256 均为 `50827035bf49b2a7aa7e993062906d3073985200e0f790d84b26f2462288f6e9`。

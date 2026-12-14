@@ -49,7 +49,7 @@
 | R6 致命与不可证明完成 | 晚期准备 Fatal 被忽略、零票据/观察失败被当作 Pending、失效 context 再调用; Fatal/presentation/runtime | 覆盖 UI 准备、临时读回消费者准备、fallback 准备的 Fatal 门控; 在实际原生调用边界注入一次 fence 失败及一次已获 ticket 后 Event 失败, 观察停止新工作与保活。复用/补齐原环境可用与失效退出的必要证据 | Fatal 不等于自然 device loss; 记录注入方式和环境。Close/invalid 拒绝、末端复制错误及失效退出可复用输入匹配的既有证据, 不因每种错误都重跑全部产品矩阵 |
 | R7 正常消费者与 D05 出口 | 修改恢复后损害普通图、编辑输入、背压、退出; 四份 delta 与既有合同 | 正式 Debug/Release 产品和受影响临时原生消费者; 一个组合序列包含恢复后的 resize/比例、暂停恢复、槽复用和关闭, 保留正常像素、接受/交换次序及退出结果。D05 编译非法图门槛引用 T01/T02 验收并核对受影响点 | 不重新跑未改 Shader ABI/多显示器/全部历史矩阵。只有输入变化、失败或具体覆盖缺口才扩大; 本 change 不作性能结论 |
 
-R6 的临时 Readback 消费者必须经过本次真实构图/准备诊断边界, 参见 [design 决策 7](design.md#7-在当前消费者上验证阶段出口)。当前没有产品截图/拾取或真实 Scene 时域历史, 最终记录这一范围, 不把临时消费者称作产品读回实现。不能提供必要公共边界证据的项保持未验收。
+R6 的临时 Readback 消费者必须经过本次真实构图/准备诊断边界, 参见 [design 决策 7](design.md#consumer-verification)。当前没有产品截图/拾取或真实 Scene 时域历史, 最终记录这一范围, 不把临时消费者称作产品读回实现。不能提供必要公共边界证据的项保持未验收。
 
 既有材料已确认本机存在于 `build/d05-t04/verify/`、`build/d05-t04/cr-001/`; 历史验收见 [T04 最终记录](../2026-11-15-integrate-editor-frame-graph/tasks.md#final-verification)。fixture/脚本/临时 CMake/故障注入只写入 `build/d05-t05/`, 不纳入正式构建; build 被清理后不自动恢复。测试环境不可用时说明缺口并保持对应任务未勾选。
 

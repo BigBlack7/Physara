@@ -2,7 +2,7 @@
 
 ## Why
 
-[D12-T01 · 实现 IOR 与 specular profile](../../../../Docs/Developments/D12-D13-Materials.md#d12-t01) 为标准不透明扩展建立首条从 glTF 到受光输出的链。D11 已验收三路径与辅助表面合成，实际受光的 `ForwardExtension` 材质仍待接入。 [D11 三路径基准](../../../../Docs/Performance/ThreePathReference.md#quality)
+[D12-T01 · 实现 IOR 与 specular profile](../../../../Docs/History/Initial.md#d12-t01) 为标准不透明扩展建立首条从 glTF 到受光输出的链。D11 已验收三路径与辅助表面合成，实际受光的 `ForwardExtension` 材质仍待接入。 [D11 三路径基准](../../../../Docs/Performance/PathComparisons.md#quality)
 
 ## What Changes
 
@@ -28,5 +28,5 @@
 ## Impact
 
 - Asset 负责源材质与图像语义，Scene 和 Editor 负责实例覆盖与文档事务。Renderer 负责驻留、路由、批次与图消费，Shader 构建负责生成接口、有限产品包和活动资源准入。
-- 已交付的四附件核心 GBuffer、D32 和辅助颜色合成提供本包的表面合同。D12-T02 至 T06 在各自工作包交付其它不透明波瓣及阶段组合验收，D13 负责透明与透射。 [图与覆盖合同](../../../../Docs/Architecture.md#geometry) · [后续工作包](../../../../Docs/Developments/D12-D13-Materials.md#d12-t02)
+- 已交付的四附件核心 GBuffer、D32 和辅助颜色合成提供本包的表面合同。D12-T02 至 T06 在各自工作包交付其它不透明波瓣及阶段组合验收，D13 负责透明与透射。 [图与覆盖合同](../../../../Docs/Architecture/Shading.md#geometry) · [后续工作包](../../../../Docs/History/Initial.md#d12-t02)
 

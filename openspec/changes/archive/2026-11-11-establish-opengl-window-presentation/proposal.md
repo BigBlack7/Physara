@@ -2,7 +2,7 @@
 
 ## Why
 
-D04-T02 已能通过公共 RHI 合成离屏 UI，唯一产品入口仍只推进 CPU 编辑器帧。D04-T03 要让同一编辑器出现在实际窗口中，并让末端颜色复制、提交接受和资源退休沿同一帧的身份推进。 [D04-T03 工作包](../../../../Docs/Developments/D03-D05-FramePipeline.md#d04-t03) · [D04-T02 验收](../2026-11-10-establish-imgui-rhi-renderer/tasks.md#final-verification)
+D04-T02 已能通过公共 RHI 合成离屏 UI，唯一产品入口仍只推进 CPU 编辑器帧。D04-T03 要让同一编辑器出现在实际窗口中，并让末端颜色复制、提交接受和资源退休沿同一帧的身份推进。 [D04-T03 工作包](../../../../Docs/History/Initial.md#d04-t03) · [D04-T02 验收](../2026-11-10-establish-imgui-rhi-renderer/tasks.md#final-verification)
 
 ## What Changes
 
@@ -22,5 +22,5 @@ D04-T02 已能通过公共 RHI 合成离屏 UI，唯一产品入口仍只推进 
 
 ## Impact
 
-- Platform 持有呈现目标、取得身份和交换结果。RHI/OpenGL 增加窄互操作，复用原生状态缓存及在途包。Runtime 装配同配置的 UI 包、Editor 和验证设备，并组织帧内顺序。 [呈现合同](../../../../Docs/Architecture.md#present) · [主循环合同](../../../../Docs/Architecture.md#frame-flow)
-- 本包的窗口帧由底色和已交付的 Docking UI 组成。通用 FrameSlot、连续 resize/DPI 的阶段验收及 ViewOutput 身份归 D04-T04，图编译和执行归 D05。 [后续工作包](../../../../Docs/Developments/D03-D05-FramePipeline.md#d04-t04) · [图执行](../../../../Docs/Developments/D03-D05-FramePipeline.md#dev-d05)
+- Platform 持有呈现目标、取得身份和交换结果。RHI/OpenGL 增加窄互操作，复用原生状态缓存及在途包。Runtime 装配同配置的 UI 包、Editor 和验证设备，并组织帧内顺序。 [呈现合同](../../../../Docs/Architecture/Output.md#present) · [主循环合同](../../../../Docs/Architecture/Runtime.md#frame-flow)
+- 本包的窗口帧由底色和已交付的 Docking UI 组成。通用 FrameSlot、连续 resize/DPI 的阶段验收及 ViewOutput 身份归 D04-T04，图编译和执行归 D05。 [后续工作包](../../../../Docs/History/Initial.md#d04-t04) · [图执行](../../../../Docs/History/Initial.md#dev-d05)

@@ -30,7 +30,7 @@
 <a id="verification"></a>
 ## 验证范围与停止条件
 
-开发探针、输入和临时工程放在 `build/d07-t01/`，使用现有 ShaderBuild 和正式 RHI。优先取得 D06 已有标样；当前工作区的 `build/` 未包含其归档引用的探针目录。材料缺失时，只针对本包的变化组装下面所需的最小场景。凡复用结果，核对对应的源码、包、消费者、标样与环境。 [D06-T05 定向用例](../2026-11-16-render-static-scenes-forward/tasks.md#final-verification) · [构建说明](../../../../Docs/Build.md#shader-构建) · [验证规则](../../../../.agents/skills/physara-verification/SKILL.md)
+开发探针、输入和临时工程放在 `build/d07-t01/`，使用现有 ShaderBuild 和正式 RHI。优先取得 D06 已有标样；当前工作区的 `build/` 未包含其归档引用的探针目录。材料缺失时，只针对本包的变化组装下面所需的最小场景。凡复用结果，核对对应的源码、包、消费者、标样与环境。 [D06-T05 定向用例](../2026-11-16-render-static-scenes-forward/tasks.md#final-verification) · [构建说明](../../../../Docs/Build.md#shader-build) · [验证规则](../../../../.agents/skills/physara-verification/SKILL.md)
 
 | 检查 | 实际观察与预期 | 停止条件 |
 |---|---|---|
@@ -111,6 +111,6 @@ B 已自行勾选 4.1 和 4.3，A 的 4.2 保持原状态。本次签收允许 A
 
 ### 归档
 
-2026-11-17，OpenSpec 按 `spec-driven` 将 `add-core-surface-brdf` 移入 `2026-11-17-add-core-surface-brdf`。保留 `.openspec.yaml` 和规范增量的原始字节。核对归档链接、同步结果、B 签收和最终运行证据后，开发计划登记 D07-T01 已验收，并推进到 D07-T02。归档后 31 份主规范严格校验通过，活动 change 为 0。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+2026-11-17，OpenSpec 按 `spec-driven` 将 `add-core-surface-brdf` 移入 `2026-11-17-add-core-surface-brdf`。保留 `.openspec.yaml` 和规范增量的原始字节。核对归档链接、同步结果、B 签收和最终运行证据后，开发计划登记 D07-T01 已验收，并推进到 D07-T02。归档后 31 份主规范严格校验通过，活动 change 为 0。 [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 留存归档前问题单后按模板逐字节恢复工作区问题单。本 change 完成 12/12。 [归档前问题单快照](../../../../build/d07-t01/final/review-closeout.md) · [问题单模板](../../../../Docs/CodeReview.md.tpl)

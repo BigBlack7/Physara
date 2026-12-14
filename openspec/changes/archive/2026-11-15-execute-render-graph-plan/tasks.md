@@ -18,7 +18,7 @@
 
 ## 4. 正式构建与 A 本地验证
 
-- [x] 4.1 构建受影响的正式模块与 `Physara` 产品，并按 [Build](../../../../Docs/Build.md#运行) 验证当前直接消费者仍能启动。Debug 与 Release 均构建并运行各自受影响的最小合同检查，Release 跑完整的原生执行链，Debug 至少复验代表性的成功及拒绝路径。记录实际命令、退出码、构建输入和产物身份，以及 GL vendor、renderer、version、预期像素/字节、实际状态与完成观察。未变化的 T01/T02 声明、编译和独立 RHI 行为复用匹配的证据，受影响项按缺口补验。
+- [x] 4.1 构建受影响的正式模块与 `Physara` 产品，并按 [Build](../../../../Docs/Build.md#run-options) 验证当前直接消费者仍能启动。Debug 与 Release 均构建并运行各自受影响的最小合同检查，Release 跑完整的原生执行链，Debug 至少复验代表性的成功及拒绝路径。记录实际命令、退出码、构建输入和产物身份，以及 GL vendor、renderer、version、预期像素/字节、实际状态与完成观察。未变化的 T01/T02 声明、编译和独立 RHI 行为复用匹配的证据，受影响项按缺口补验。
 
 开发用消费者、Shader、数据、故障控制和日志放在 `build/d05-t03/`，正式构建使用仓库输入。新检查只针对各项列出的独立风险，可复用同一图、资源和读回结果。CPU 证据用于拒绝、顺序、数量和作用域，OpenGL 数值及完成证据使用真实设备。确认六条需求的代表性证据后停止扩大范围。 [验证入口与预算](../../../../.agents/skills/physara-verification/SKILL.md)
 
@@ -187,7 +187,7 @@ foreach ($configuration in 'Release', 'Debug') {
 |---|---|
 | 完整性 | 实施、独立审查和最终验证已完成 13/15，剩余为主规范同步和归档。六条新增需求都有实现。 |
 | 正确性 | 下表逐项核对六条需求和十三个场景。签收版实跑与 B 的定点复核覆盖本工作包。 |
-| 一致性 | 执行器保持对 Core 与公共 RHI 的依赖，设备和原生同步归属 RHI。图声明、编译和执行分别沿已有入口，宿主保留窗口生命周期。正式构建只使用仓库输入。 [设计决定](design.md#decisions) · [图构建边界](../../../../Engine/Renderer/RenderGraph/CMakeLists.txt) · [架构合同](../../../../Docs/Architecture.md#barriers) |
+| 一致性 | 执行器保持对 Core 与公共 RHI 的依赖，设备和原生同步归属 RHI。图声明、编译和执行分别沿已有入口，宿主保留窗口生命周期。正式构建只使用仓库输入。 [设计决定](design.md#decisions) · [图构建边界](../../../../Engine/Renderer/RenderGraph/CMakeLists.txt) · [架构合同](../../../../Docs/Architecture/RHI.md#barriers) |
 
 | 需求与场景 | 签收实现、直接消费者和结果 |
 |---|---|
@@ -210,4 +210,4 @@ foreach ($configuration in 'Release', 'Debug') {
 
 `openspec archive execute-render-graph-plan --yes --skip-specs --json` 退出 0，归档目录为 `2026-11-15-execute-render-graph-plan`。移动时 14/15，剩余 6.3 为归档收尾。移动前后五份产物的 SHA-256 均匹配。随后按归档位置修正相对链接，保留 B 签收问题单原件的引用。归档后活动 change 清单为空，全部 21 份主规范严格校验通过。 [CLI 记录](../../../../build/d05-t03/final-verification/archive-cli.json) · [移动前清单](../../../../build/d05-t03/final-verification/archive-inputs.json) · [归档后严格校验](../../../../build/d05-t03/final-verification/openspec-strict-after-archive.json)
 
-开发计划记录 D05-T03 已验收归档，D05-T04 的前置满足并待立项。完成归档与链接检查后，审查问题单按模板恢复，SHA-256 与模板一致。任务完成 15/15。 [重置前的身份和链接核对](../../../../build/d05-t03/final-verification/archive-check-before-reset.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [审查模板](../../../../Docs/CodeReview.md.tpl) · [重置记录](../../../../build/d05-t03/final-verification/ledger-reset.json)
+开发计划记录 D05-T03 已验收归档，D05-T04 的前置满足并待立项。完成归档与链接检查后，审查问题单按模板恢复，SHA-256 与模板一致。任务完成 15/15。 [重置前的身份和链接核对](../../../../build/d05-t03/final-verification/archive-check-before-reset.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [审查模板](../../../../Docs/CodeReview.md.tpl) · [重置记录](../../../../build/d05-t03/final-verification/ledger-reset.json)

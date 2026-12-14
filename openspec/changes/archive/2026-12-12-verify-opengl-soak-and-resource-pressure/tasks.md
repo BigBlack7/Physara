@@ -2,7 +2,7 @@
 
 ## 1. A 固定候选、回放输入和验收口径
 
-- [x] 1.1 构建并启动正式 Release 编辑器，核对实际装载的 Shader 与资产。记录源及未提交的有效输入、构建/链接产物、场景/模型/Shader 内容、OS、GPU/驱动、GL、窗口与诊断开关。准备两个可区分的第一方派生场景、独立可卸载的模型路径及可恢复的 Shader 副本，核对其内容身份和正式加载入口。 [候选与证据](design.md#evidence) · [第一方参考资产](../../../../Assets/README.md#forward-参考场景) · [构建说明](../../../../Docs/Build.md#构建)
+- [x] 1.1 构建并启动正式 Release 编辑器，核对实际装载的 Shader 与资产。记录源及未提交的有效输入、构建/链接产物、场景/模型/Shader 内容、OS、GPU/驱动、GL、窗口与诊断开关。准备两个可区分的第一方派生场景、独立可卸载的模型路径及可恢复的 Shader 副本，核对其内容身份和正式加载入口。 [候选与证据](design.md#evidence) · [第一方参考资产](../../../../Assets/README.md#forward-参考场景) · [构建说明](../../../../Docs/Build.md#developer-build)
 - [x] 1.2 预登记每轮操作、接受条件、有效尺寸、上限和释放时机，建立用例到证据的对应表。核对 T01 的能力和 DPI 回放、T02 的统计口径、T03 的固定输入、D16-T07 的退出回放的适用范围。复用时同时核对有效源码、产物、实际输入和环境，原始证据无法核实时为该边界安排补验。 [循环方案](design.md#replay) · [T01 覆盖表](../2026-12-11-verify-opengl-baseline-conformance/coverage.md) · [T02 最终验证](../2026-12-11-complete-runtime-performance-sampling/tasks.md#a-final-verify) · [T03 基准](../../../../Docs/Performance/OpenGLQualityCostBaseline.md) · [D16-T07 最终验证](../2026-12-11-verify-editor-workflow-and-shutdown/tasks.md#a-final-verify)
 
 ## 2. A 核对资源观测、环回和预算耗尽
@@ -29,16 +29,16 @@
 
 ## 6. A 完成本地交付并进入独立审查
 
-- [x] 6.1 在直接 owner 修复已复现的缺口，复验该缺陷及受影响消费者。核对本地候选的四条需求、临时证据摘要、可重建输入、实跑/复用/欠缺清单和受影响正式配置。验证 OpenSpec 与链接。完成实现和本地检查后在当前问题单登记候选、证据和建议 B 档位，按跨 owner 的 GPU 寿命、View 发布与启动/退出证据配对说明实际风险，由维护者调度 B。 [问题单](review-signed.md) · [模型档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 6.1 在直接 owner 修复已复现的缺口，复验该缺陷及受影响消费者。核对本地候选的四条需求、临时证据摘要、可重建输入、实跑/复用/欠缺清单和受影响正式配置。验证 OpenSpec 与链接。完成实现和本地检查后在当前问题单登记候选、证据和建议 B 档位，按跨 owner 的 GPU 寿命、View 发布与启动/退出证据配对说明实际风险，由维护者调度 B。 [问题单](review-signed.md) · [模型档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 - [x] 6.2 B 在独立会话复核登记候选，抽查关键证据能否复算或实际复现，审查运行寿命和关闭排序，按约定完善涉及文件注释，在当前问题单登记其实际配置、结论和待整改项。 [独立审查约定](../../../../AGENTS.md#review-loop)
 - [x] 6.3 A 按问题单整改并定向复测受影响合同，登记新候选及与原证据的关系，确认自己的整改项。 [首轮整改](#a1-correction) · [首轮交接](#a1-soak) · [第二轮整改](#a2-correction) · [第二轮交接](#a2-soak)
 - [x] 6.4 B 独立复核修正、注释与受影响证据，记录覆盖限制并签收明确的最终版本。A、B 各在对应会话确认自己的项。 [第一次复核](#b1-recheck) · [第二次复核与签收](#b2-recheck)
 
 ## 7. A 进行最终验证、同步和归档
 
-- [x] 7.1 验证签收源码与实际构建、Shader、资产及回放证据相符，执行最终 OpenSpec verify，并对变化或缺证的原生边界做定向复验。核对每项交付要求、长时及资源判据、实际支持环境和未覆盖内容，记录最终结论与停止条件。 [验收规格](specs/project-baseline/spec.md) · [D17-T04 完成条件](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t04) · [最终验证](#a-final-verify)
+- [x] 7.1 验证签收源码与实际构建、Shader、资产及回放证据相符，执行最终 OpenSpec verify，并对变化或缺证的原生边界做定向复验。核对每项交付要求、长时及资源判据、实际支持环境和未覆盖内容，记录最终结论与停止条件。 [验收规格](specs/project-baseline/spec.md) · [D17-T04 完成条件](../../../../Docs/History/Initial.md#d17-t04) · [最终验证](#a-final-verify)
 - [x] 7.2 签收且最终验证通过后，同步该增量到 `project-baseline` 主规格，核对原 Requirement 和新增场景均保留在应有位置并严格校验。 [同步结果](#spec-sync)
-- [x] 7.3 留存签收问题单原件与可查副本、B 档位建议及实际配置、验收摘要及复测入口。归档 Change 后核对归档链接和任务，更新工作包与开发计划并按模板复原实时问题单。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [当前问题单模板](../../../../Docs/CodeReview.md.tpl) · [归档收尾](#archive-closeout)
+- [x] 7.3 留存签收问题单原件与可查副本、B 档位建议及实际配置、验收摘要及复测入口。归档 Change 后核对归档链接和任务，更新工作包与开发计划并按模板复原实时问题单。 [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [当前问题单模板](../../../../Docs/CodeReview.md.tpl) · [归档收尾](#archive-closeout)
 
 <a id="a-intake"></a>
 ## A 实施记录
@@ -111,7 +111,7 @@ Release 短回放只核对观测，未计入持续时长。以正式链接输入
 
 全部命令以仓库根目录为当前目录。临时脚本、探针、测试程序和日志只存在本机 build 下。复测前另存当前证据，使用独立工作包目录或新运行名，避免覆盖交接件。清理 build 后正式工程只依赖版本库输入。未在生产程序增加测试开关。
 
-1. 按[构建说明](../../../../Docs/Build.md#构建)配置。对 Debug 和 Release 各执行一次 `cmake --build build --config <配置> --target Physara --parallel 1 -- /nr:false`。测试副本由 [compile.py](../../../../build/d17-t04/compile.py) 按当前 Runtime 链接输入和本机 VS2022 工具生成，核对 vcvars64 路径。 [Release 构建](../../../../build/d17-t04/product-release.log) · [Debug 构建](../../../../build/d17-t04/product-debug.log) · [正式产品对照](../../../../build/d17-t04/official.py)
+1. 按[构建说明](../../../../Docs/Build.md#developer-build)配置。对 Debug 和 Release 各执行一次 `cmake --build build --config <配置> --target Physara --parallel 1 -- /nr:false`。测试副本由 [compile.py](../../../../build/d17-t04/compile.py) 按当前 Runtime 链接输入和本机 VS2022 工具生成，核对 vcvars64 路径。 [Release 构建](../../../../build/d17-t04/product-release.log) · [Debug 构建](../../../../build/d17-t04/product-debug.log) · [正式产品对照](../../../../build/d17-t04/official.py)
 2. 按上文还原两个文档和独立模型。可见长测用 `python build/d17-t04/compile.py Soak`，再用 `python build/d17-t04/stage.py <新运行名> Soak --width=880 --height=600 --shader-source-root=<本机绝对路径>/build/d17-t04/source`。进程使用独立 LOCALAPPDATA，不开分项采集。以原 Main.obj、Frame.obj、统计与读回对象、正式 Renderer 和配置包链接。EditorSession.cpp 副本在 Advance 开头增加[驱动及数值快照](../../../../build/d17-t04/Driver.hpp)，调用文档、编辑、模型导入和 AssetBrowser 的真实意图入口，未模拟鼠标点击面板。Submission.cpp 的[观测副本](../../../../build/d17-t04/SubmissionObserver.cpp)记实发号和真实完成号，唯独暂停对照短时推迟完成观察。显式读回只核对画面。不能用该观察程序的时长推断正式程序的帧成本。
 3. 一轮按 A、导入、B、卸载、FXAA、TAA 加低档 SSR/Bloom、关闭效果、恢复 Forward、着色调整及恢复、移至 144 DPI、960×660、暂停和恢复、返回 96 DPI、880×600、重开 A 推进。热身同路径，缩短各状态的连续合格帧数。正式轮次按相同次序检查新接受、实际交换和输出。着色变化取 DisplayColorGrading 角色，输出 FNV-1a 64 只用于同机同输入判等。每次打开和修改只在测试副本进行。导入使用新登记代，解除后检查失效和弱引用到期。RELEASE 第一个值为卸载前保守覆盖旧场景最后使用的队列界，包含文档回切期间可能已发的新工作。实际旧行及页区间另由逐帧切换对照核对。
 4. 独立回放以对应脚本构建后，经 stage.py 的新运行名和程序名启动。Views 用 B、880×600、隐藏窗口；Row、Recovery 和 Lifecycle 分别使用独立的 bin 同级子目录和各自所需 Assets。Recovery 的 --shader-source-root 单独指向 fault-source。Lifecycle 由主入口顺序跑各组及同进程合法对照。实际命令、exe 摘要和退出状态见同名 .exit.json。 [图与多 View](../../../../build/artifacts/d17-t04/fixed-dual.exit.json) · [行退休](../../../../build/artifacts/d17-t04/row-owner.exit.json) · [版本失败恢复](../../../../build/artifacts/d17-t04/replacement.exit.json) · [容量](../../../../build/artifacts/d17-t04/uploadRing.exit.json)
@@ -282,6 +282,6 @@ A 交接时尚未执行独立审查、整改与复核、签收后的最终 verif
 
 2026-12-12，A 首审建议 X 档（当时映射为 GPT-6.2 Astra，`xhigh`），维护者确认 B 使用 X 档（GPT-6.3 Astra，`xhigh`）。独立首审及两次复核分别覆盖完整文件职责、接口、流程和整改差异。B 已确认 CR-001 实体代、CR-002 外置纹理、CR-003 局部基点三项 P1 全部关闭，代码正确性和注释可读性均通过。[签收阅读副本](review-signed.md) · [签收原件](../../../../build/artifacts/d17-t04/final-verify/signed/review-signed-original.md) · [B 签收时任务原件](../../../../build/artifacts/d17-t04/final-verify/signed/tasks-signed-original.md)
 
-主规格已在 7.2 同步。归档前 53 项严格校验通过，唯一未完成项是包含归档后核对的 7.3。使用 OpenSpec 1.13.2 归档时跳过重复写入主规格。六份工件在移动前后逐字节相同。随后把相对链接调整到归档目录，历史问题单链接指向签收阅读副本。开发计划进入 [D17-T05](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t05)，D17 阶段出口仍待完成。[归档前校验](../../../../build/artifacts/d17-t04/final-verify/pre-archive-validate.json) · [归档回执](../../../../build/artifacts/d17-t04/final-verify/openspec-archive.json) · [工件对账](../../../../build/artifacts/d17-t04/final-verify/archive-move.json) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+主规格已在 7.2 同步。归档前 53 项严格校验通过，唯一未完成项是包含归档后核对的 7.3。使用 OpenSpec 1.13.2 归档时跳过重复写入主规格。六份工件在移动前后逐字节相同。随后把相对链接调整到归档目录，历史问题单链接指向签收阅读副本。开发计划进入 [D17-T05](../../../../Docs/History/Initial.md#d17-t05)，D17 阶段出口仍待完成。[归档前校验](../../../../build/artifacts/d17-t04/final-verify/pre-archive-validate.json) · [归档回执](../../../../build/artifacts/d17-t04/final-verify/openspec-archive.json) · [工件对账](../../../../build/artifacts/d17-t04/final-verify/archive-move.json) · [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 问题单已在归档、签收留存和链接核对后按模板逐字节恢复。19/19 项完成，活动列表为空，归档后 52 份主规格严格校验通过。 [模板对账](../../../../build/artifacts/d17-t04/final-verify/ledger-reset.json) · [活动列表](../../../../build/artifacts/d17-t04/final-verify/active.json) · [归档后校验](../../../../build/artifacts/d17-t04/final-verify/post-archive-validate.json)

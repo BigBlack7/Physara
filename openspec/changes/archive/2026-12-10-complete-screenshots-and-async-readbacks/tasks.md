@@ -21,28 +21,28 @@
 - [x] 4.1 接入已固定 TinyEXR 的内存编码，保存 scene-linear FLOAT RGB、Rec.709/D65 色度和来源曝光元数据。沿 2.1 的夹具比较两个实际生产曝光下的同一个超白标样，允许第一笔读回跨曝光延后。用独立期望对比解码 RGB、有效矩形范围与两个输入曝光，开启一个可辨别的下游效果来区分 SceneHDR 与显示输入。 [编码设计](design.md#encode-and-publish) · [EXR 规格](specs/editor-screenshot-capture/spec.md#requirement-export-the-main-scene-composite-as-scene-linear-exr)
 - [x] 4.2 接入 stb PNG 内存编码及 sRGB 标记。用同一夹具核对干净视口的完整画布与留边、窗口客户区与实际 UI、两张文件的四角和内部中间色。以原生产版本的已知存储码及独立的一次 sRGB 编码预期判定，包含能发现二次编码的中间值，复用 3.1 的非紧密行取证。 [PNG 规格](specs/editor-screenshot-capture/spec.md#requirement-export-viewport-and-composed-window-png-in-display-encoding)
 - [x] 4.3 作业仅接收已 Unmap 的独立拥有数据，使用通过提交裁决的无覆盖文件发布。用一次受控慢编码验证期间普通帧仍提交且状态可见，以提交资格两侧的取消以及一次真实写入拒绝核对终态、同目录临时文件清理、已存在文件保留及成功路径。编译产品实际使用的 codec 路径。 [文件发布设计](design.md#encode-and-publish) · [文件交付规格](specs/editor-screenshot-capture/spec.md#requirement-publish-only-a-completed-independently-owned-screenshot-file)
-- [x] 4.4 在输入循环停止后撤销待处理截图、取消并 join CPU 作业，释放外部端点并沿宿主合同收拢设备。同一次真实关闭同时保留一笔 GPU 在途和一笔 CPU 作业，检查收拢顺序、文件提交资格对应的结果及无重复发布。异常退出用同一所有权路径，沿与当前输入相符的宿主合同证据核对。 [截图关闭设计](design.md#capture-shutdown) · [宿主关闭](../../../../Docs/Architecture.md#shutdown)
+- [x] 4.4 在输入循环停止后撤销待处理截图、取消并 join CPU 作业，释放外部端点并沿宿主合同收拢设备。同一次真实关闭同时保留一笔 GPU 在途和一笔 CPU 作业，检查收拢顺序、文件提交资格对应的结果及无重复发布。异常退出用同一所有权路径，沿与当前输入相符的宿主合同证据核对。 [截图关闭设计](design.md#capture-shutdown) · [宿主关闭](../../../../Docs/Architecture/Lifetime.md#shutdown)
 
 ## 5. A 集成检查与交审
 
 - [x] 5.1 构建实际受影响的 Windows x64 OpenGL 产品，运行既有启动检查和产品截图联测。复用以上夹具串联 3 个文件的解码、普通窗口交接、有界连续请求及同时发生的拾取或计时。把开发探针、临时工程、截图和脚本留在 `build/d16-t05/`，记录实际命令、配置、设备、源码/产物身份、运行与复用证据及未覆盖范围。已有匹配证据覆盖所有独立风险便停止。 [本地证据](#a-local-evidence) · [验证约定](../../../../.agents/skills/physara-verification/SKILL.md)
-- [x] 5.2 A 本地通过后交独立 B。在本清单及当前问题单关联源、产物、资源、夹具与可复验结果，按分级记录建议档位和具体风险，覆盖实际源版本和色域、提交与 staging 寿命、取消/写盘裁决。交接时独立审查与签收项由其责任会话推进。 [问题单](review-signed.md) · [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 5.2 A 本地通过后交独立 B。在本清单及当前问题单关联源、产物、资源、夹具与可复验结果，按分级记录建议档位和具体风险，覆盖实际源版本和色域、提交与 staging 寿命、取消/写盘裁决。交接时独立审查与签收项由其责任会话推进。 [问题单](review-signed.md) · [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 6. 独立审查、整改与复核
 
 - [x] 6.1 B 核对 A 交接输入，独立检查三个真实生产者、GPU 可用性与行跨度、编码和文件发布边界及退出。补齐本轮第一方注释，在活页登记发现和可复核证据，并在清单登记实际调度配置。 [审查约定](../../../../AGENTS.md#review-loop) · [当前问题单](review-signed.md)
-  - 2026-12-09 B 首审使用 X（GPT-6.2 Astra，`xhigh`）。已核对交审输入，CR-001 至 CR-006 待 A 整改。阴影诊断误导出、空场景请求占槽及拾取池压力误归因经独立 Release/OpenGL 回放确认，另外三项依据源码。逐项依据、检查边界及注释覆盖见[首审问题单](review-signed.md#问题与整改)。
+  - 2026-12-09 B 首审使用 X（GPT-6.2 Astra，`xhigh`）。已核对交审输入，CR-001 至 CR-006 待 A 整改。阴影诊断误导出、空场景请求占槽及拾取池压力误归因经独立 Release/OpenGL 回放确认，另外三项依据源码。逐项依据、检查边界及注释覆盖见[首审问题单](review-signed.md#review-findings)。
 - [x] 6.2 A 按问题单完成整改和本地复验，逐项记录实际产物、证据及需 B 复核的风险。 [首轮整改证据](#a-corrections) · [第二轮整改证据](#a-correction-2) · [第三轮整改证据](#a-correction-3)
 - [x] 6.3 B 在匹配整改产物上逐项复核行为和注释，记录通过的范围并签收同一最终输入。 [当前问题单](review-signed.md)
-  - 2026-12-10 B 第一次复核沿用 X（GPT-6.2 Astra，`xhigh`）。整改清单哈希匹配，独立复跑八项 Release/OpenGL 回放通过，确认 CR-001、003、004、005、006。追加回放确认主路附件硬拒绝仍让请求排队，CR-002 保持开放。纯 UI 图撤回超预算截图时发生访问冲突，新增 CR-007。待 A 整改后继续复核。[问题单及复现条件](review-signed.md#问题与整改) · [冷启动占位](../../../../build/d16-t05/b-recheck-1/native-cold-limit.log) · [空文档窗口截图](../../../../build/d16-t05/b-recheck-1/native-oversized.log)
-  - 2026-12-10 B 第二次复核沿用 X（GPT-6.2 Astra，`xhigh`）。第二轮清单哈希匹配，九项交审场景、阴影诊断、四条原始反例和三个重链的回归场景通过。CR-002、007 复核通过，前七项已关闭。新增 CR-008，主路持续硬拒绝且安全 UI 显示旧图时，窗口截图无来源反馈，三次请求占满队列。普通 UI 占位同尺寸可保存。待 A 整改后复核。[当前问题单](review-signed.md#问题与整改) · [旧图回退](../../../../build/d16-t05/b-recheck-2/native-window-retained.log) · [普通 UI 对照](../../../../build/d16-t05/b-recheck-2/native-window-cold.log)
-  - 2026-12-10 B 第三次复核通过。签收 `v2.0` 基准 `6b486e8b77cbf5507fb4a1d374dd91528fe6f370` 加第三轮整改及 B 注释与记录。A 建议 X，B 实际 X（GPT-6.2 Astra，`xhigh`）。CR-008 关闭，CR-001 至 CR-007 继续通过。已核对注释、签收输入及 Release 原生回放。 [签收输入](../../../../build/d16-t05/b-recheck-3/signed-inputs.json) · [B 验收记录](review-signed.md#本轮验收与留存)
+  - 2026-12-10 B 第一次复核沿用 X（GPT-6.2 Astra，`xhigh`）。整改清单哈希匹配，独立复跑八项 Release/OpenGL 回放通过，确认 CR-001、003、004、005、006。追加回放确认主路附件硬拒绝仍让请求排队，CR-002 保持开放。纯 UI 图撤回超预算截图时发生访问冲突，新增 CR-007。待 A 整改后继续复核。[问题单及复现条件](review-signed.md#review-findings) · [冷启动占位](../../../../build/d16-t05/b-recheck-1/native-cold-limit.log) · [空文档窗口截图](../../../../build/d16-t05/b-recheck-1/native-oversized.log)
+  - 2026-12-10 B 第二次复核沿用 X（GPT-6.2 Astra，`xhigh`）。第二轮清单哈希匹配，九项交审场景、阴影诊断、四条原始反例和三个重链的回归场景通过。CR-002、007 复核通过，前七项已关闭。新增 CR-008，主路持续硬拒绝且安全 UI 显示旧图时，窗口截图无来源反馈，三次请求占满队列。普通 UI 占位同尺寸可保存。待 A 整改后复核。[当前问题单](review-signed.md#review-findings) · [旧图回退](../../../../build/d16-t05/b-recheck-2/native-window-retained.log) · [普通 UI 对照](../../../../build/d16-t05/b-recheck-2/native-window-cold.log)
+  - 2026-12-10 B 第三次复核通过。签收 `v2.0` 基准 `6b486e8b77cbf5507fb4a1d374dd91528fe6f370` 加第三轮整改及 B 注释与记录。A 建议 X，B 实际 X（GPT-6.2 Astra，`xhigh`）。CR-008 关闭，CR-001 至 CR-007 继续通过。已核对注释、签收输入及 Release 原生回放。 [签收输入](../../../../build/d16-t05/b-recheck-3/signed-inputs.json) · [B 验收记录](review-signed.md#review-acceptance)
   - B 在 Intel OpenGL 4.6（32.0.101.6129）上完成 19 项回放。旧图硬回退时连续三次窗口请求均报告实际原因并释放槽位，恢复后 #4 保存。同尺寸普通 UI 占位可截图。暂时池预留保留请求，硬上限按原因结束，已获票据 30、40 的两笔图像继续保存。复用 A 的产品构建与启停记录，环境、驻留和上传等待按实现核对。 [原始反例](../../../../build/d16-t05/b-recheck-3/native-original-window-retained.log) · [连续操作与恢复](../../../../build/d16-t05/b-recheck-3/native-current-window-retained.log) · [普通 UI](../../../../build/d16-t05/b-recheck-3/native-current-window-cold.log) · [图池](../../../../build/d16-t05/b-recheck-3/native-current-window-pool.log) · [在途作业](../../../../build/d16-t05/b-recheck-3/native-current-window-inflight.log)
 
 ## 7. A 最终验证、同步与归档
 
 - [x] 7.1 A 核对 B 签收版本与实际产品、源码、资源、夹具一致，在相符输入上完成归档前原生验证，确认三个出口、非紧密行、异步进展与退出的实际证据，注明复用以及设备覆盖边界。 [最终验证](#a-final-verify)
-- [x] 7.2 同步三份规格增量并校验变更和主规格。保留签收问题单、实际审查配置和验收证据，归档后核对引用、更新开发计划当前入口并按模板复原活页。 [工作包](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t05) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [问题单模板](../../../../Docs/CodeReview.md.tpl)
+- [x] 7.2 同步三份规格增量并校验变更和主规格。保留签收问题单、实际审查配置和验收证据，归档后核对引用、更新开发计划当前入口并按模板复原活页。 [工作包](../../../../Docs/History/Initial.md#d16-t05) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [问题单模板](../../../../Docs/CodeReview.md.tpl)
 
 <a id="a-local-evidence"></a>
 ### A 本地验证与交审输入
@@ -82,7 +82,7 @@
 <a id="a-final-verify"></a>
 ### A 最终验证
 
-2026-12-10，已核对 B 签收的 `v2.0` 基准 `6b486e8b77cbf5507fb4a1d374dd91528fe6f370` 和空暂存区。回放前后 991 项签收路径摘要均一致，包含 35 个工作区文件、7 个产品及探针、39 个链接输入、30 个生成接口、756 个 Shader 包和 31 个回放输入。CR-001 至 CR-008 以及注释由 B 签收，建议与实际审查档位均为 X，B 使用 GPT-6.2 Astra、`xhigh`。 [签收清单](../../../../build/d16-t05/b-recheck-3/signed-inputs.json) · [回放后身份核对](../../../../build/d16-t05/final-verify/signed-inputs-after-replay.log) · [签收问题单](review-signed.md#本轮验收与留存)
+2026-12-10，已核对 B 签收的 `v2.0` 基准 `6b486e8b77cbf5507fb4a1d374dd91528fe6f370` 和空暂存区。回放前后 991 项签收路径摘要均一致，包含 35 个工作区文件、7 个产品及探针、39 个链接输入、30 个生成接口、756 个 Shader 包和 31 个回放输入。CR-001 至 CR-008 以及注释由 B 签收，建议与实际审查档位均为 X，B 使用 GPT-6.2 Astra、`xhigh`。 [签收清单](../../../../build/d16-t05/b-recheck-3/signed-inputs.json) · [回放后身份核对](../../../../build/d16-t05/final-verify/signed-inputs-after-replay.log) · [签收问题单](review-signed.md#review-acceptance)
 
 | 验证维度 | 结果 |
 | --- | --- |
@@ -103,6 +103,6 @@
 
 2026-12-10，新增 `editor-screenshot-capture` 主规格，合并 `editor-frame-graph` 和 `render-frame-statistics` 增量。共新增 8 条需求，修改 1 条需求，核对 21 个场景。OpenSpec 1.13.2 严格校验本 Change 与全部 51 份主规格通过。 [合并核对](../../../../build/d16-t05/final-verify/spec-sync-verify.json) · [主规格校验](../../../../build/d16-t05/final-verify/openspec-validate-specs.json) · [Change 校验](../../../../build/d16-t05/final-verify/openspec-validate-change.json)
 
-B 签收问题单原件 SHA-256 为 `02d6f6fcdb0406c071f2490ca4197939307c3ddeeac2f13a7e7d77f0281bbbc0`。归档阅读副本按新位置调整相对链接，保留八项问题、复核结论和注释覆盖。OpenSpec 活动 Change 列表为空，开发计划进入待提案的 D16-T06。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t05/final-verify/review-signed-original.md) · [归档回执](../../../../build/d16-t05/final-verify/openspec-archive.json) · [活动列表](../../../../build/d16-t05/final-verify/post-archive-list.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+B 签收问题单原件 SHA-256 为 `02d6f6fcdb0406c071f2490ca4197939307c3ddeeac2f13a7e7d77f0281bbbc0`。归档阅读副本按新位置调整相对链接，保留八项问题、复核结论和注释覆盖。OpenSpec 活动 Change 列表为空，开发计划进入待提案的 D16-T06。 [签收问题单](review-signed.md) · [签收原件](../../../../build/d16-t05/final-verify/review-signed-original.md) · [归档回执](../../../../build/d16-t05/final-verify/openspec-archive.json) · [活动列表](../../../../build/d16-t05/final-verify/post-archive-list.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 核对归档和工作包链接后，`Docs/CodeReview.md` 已按模板逐字节复原，归档任务完成 18/18。 [归档链接核对](../../../../build/d16-t05/final-verify/archive-links-before-reset.log)

@@ -2,7 +2,7 @@
 
 ## 1. A · 设备装配与录制边界
 
-- [x] 1.1 启动 D18-T05 实施时更新[总表](../../../../Docs/Developments/Developments.md#current-stage)及[分卷](../../../../Docs/Developments/D18-Vulkan.md#d18-t05)。核对 T03、T04 已采纳合同和[冻结映射](../../../../RHI/README.md#vulkan-profile)中本次实际采用的源文件、LF 摘要与许可，按[设计](design.md)登记差异及排除项。开发检查只放在 `build/d18-t05/`，先记录能复用的输入和缺失的观察点。
+- [x] 1.1 启动 D18-T05 实施时更新[总表](../../../../Docs/History/Initial.md#current-stage)及[分卷](../../../../Docs/History/Initial.md#d18-t05)。核对 T03、T04 已采纳合同和[冻结映射](../../../../RHI/README.md#vulkan-profile)中本次实际采用的源文件、LF 摘要与许可，按[设计](design.md)登记差异及排除项。开发检查只放在 `build/d18-t05/`，先记录能复用的输入和缺失的观察点。
 - [x] 1.2 在现有 ResourceDevice 接入同次创建的 Graphics 队列、分发和时间线。按正式 CMake 目标构建并链接独立消费者，验证正确的原生队列借用。错误队列身份、缺少必需入口时设备不发布且宿主仍持有原生句柄。确认未链接参考库或新增 SDK 依赖。
 - [x] 1.3 实现逻辑列表与独立物理录制，区分默认即时互斥与串行普通录制。用直接和 Validation 路径对照未打开使用、重入、重复关闭、默认未提交重开、普通列表放弃以及非法队列或外部 tracker。确认占用不泄漏、不隐式提交。同步记录支持的列表参数。
 - [x] 1.4 建立有界命令存储和最短提交路径。用有实际原生命令缓冲的两次提交观察不同 recording、递增票据与真实时间线完成。让第一次仍在途时重开同一逻辑列表，确认不重置前一缓冲。无安全容量时返回可辨结果。
@@ -58,7 +58,7 @@
 
 - [x] 8.1 汇总 [增量规格](specs/vulkan-command-execution/spec.md) 的[最小验证](../../../../.agents/skills/physara-verification/SKILL.md)。在合格 Vulkan 设备上核对 Debug、Release 与直接、Validation 路径，记录 UUID、驱动、族、启用项、验证层与同步验证实际状态、输入和独立预期、数据读回、接受及完成值、原生释放和首错。优先复用同输入回执，仅补有缺口的组合。
 - [x] 8.2 分类记录 coherent 与非 coherent 实测、受控维护、可选计时、真实未完成窗口及受控故障。按实际影响回归原 GL 录制、图接管、查询与产品启动，确认通用头独立和无开发目录依赖。核对 [RHI 来源与能力表](../../../../RHI/README.md#vulkan-profile)和[构建使用说明](../../../../Docs/Build.md#developer-build)，核对命令与链接。
-- [x] 8.3 运行 `openspec validate migrate-vulkan-commands-and-retirement --strict`、全量严格校验与差异检查。按[审查流程](../../../../.agents/skills/physara-review/SKILL.md)在[签收问题单](review-signed.md)交接分支、基准、暂存与未暂存及未跟踪输入、包和库、实际链接、回执及复测限制。按[模型分级](../../../../Docs/Developments/AgentModels.md#review-tier)给出 B 审查建议与具体风险，更新执行入口并保留 B 项待审。
+- [x] 8.3 运行 `openspec validate migrate-vulkan-commands-and-retirement --strict`、全量严格校验与差异检查。按[审查流程](../../../../.agents/skills/physara-review/SKILL.md)在[签收问题单](review-signed.md)交接分支、基准、暂存与未暂存及未跟踪输入、包和库、实际链接、回执及复测限制。按[模型分级](../../../../Docs/Iteration/AgentModels.md#review-tier)给出 B 审查建议与具体风险，更新执行入口并保留 B 项待审。
 
 ## 9. 独立审查、整改与复核
 
@@ -334,12 +334,12 @@ Release 下以 `cmake --build build --config Release --parallel 8 --target Physa
 
 - [签收原件](../../../../build/d18-t05/final-verify/CodeReview-signed.md)逐字节留存，SHA-256 为 `36065dfd132b91b3dc8de5e0b3e4a8ed96e5cc4faa4b84a4c780698fe4366191`。[阅读副本](review-signed.md)只调整相对链接，轮次、勾选和当时的状态原样保留。原件与原生回执位于本机 build 目录，阅读副本随 change 留存。
 - [核对清单](../../../../build/d18-t05/final-verify/signed-inputs.json)的 SHA-256 为 `5679979828edc5c1ea8f65498f8c246fc9c670f62c39c2fa3da3f0c65f20f82c`。按 A5 清单和 B5 注释摘要核对 32 份第一方实现、头文件及构建文件和 RHI/README.md，另核对 5 份参考、38 份检查输入、72 份产物与链接图、19 份回执、B5 的 65 项证据和 9 项补跑输入。仅 CommandGraphics.cpp 相对 A5 有注释变化，有效语句、宏续行及指令不变。重新核对来源表与 14 份 B5 回执的设备、层、链接对象及正反例。
-- A 建议 [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，交接时对应 GPT-6.3 Astra / `max`。B1 首审与 B2 至 B5 复核的实际档位、模型和推理级别待维护者确认。B1 提出 11 项 P1 和 4 项 P2，B2 通过 11 项。B3 通过 CR-005、014，新增 P2 的 CR-016。B4 通过 CR-012、016，B5 通过 CR-008。16 项均有 A 整改与 B 复核记录，B 已分别签收正确性和注释可读性。完整文件覆盖与职责、合同、流程说明见[签收问题单](review-signed.md)。
+- A 建议 [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，交接时对应 GPT-6.3 Astra / `max`。B1 首审与 B2 至 B5 复核的实际档位、模型和推理级别待维护者确认。B1 提出 11 项 P1 和 4 项 P2，B2 通过 11 项。B3 通过 CR-005、014，新增 P2 的 CR-016。B4 通过 CR-012、016，B5 通过 CR-008。16 项均有 A 整改与 B 复核记录，B 已分别签收正确性和注释可读性。完整文件覆盖与职责、合同、流程说明见[签收问题单](review-signed.md)。
 
 <a id="final-verify"></a>
 ## 10.2 · 签收版最终验证
 
-2026-12-13，A 验收 D18-T05 的单队列串行录制、提交、同步、执行、可见性和完成退休。对照 [T05 的计划与架构依据](../../../../Docs/Developments/D18-Vulkan.md#d18-t05)、[提案](proposal.md)与[设计](design.md)，按 `spec-driven` 核对以下三项。
+2026-12-13，A 验收 D18-T05 的单队列串行录制、提交、同步、执行、可见性和完成退休。对照 [T05 的计划与架构依据](../../../../Docs/History/Initial.md#d18-t05)、[提案](proposal.md)与[设计](design.md)，按 `spec-driven` 核对以下三项。
 
 | 维度 | 核对结果 |
 |---|---|
@@ -390,6 +390,6 @@ Release 下以 `cmake --build build --config Release --parallel 8 --target Physa
 
 - **归档前复查**　[工件状态](../../../../build/d18-t05/final-verify/archive-status.json)四项均为 done，[执行清单](../../../../build/d18-t05/final-verify/archive-apply.json)为 42/42，未完成 0。[严格校验](../../../../build/d18-t05/final-verify/before-validate.json)通过 58/58。最终核对完整性、正确性和设计一致性，无未解决的严重问题、警告或建议，无跳过的适用检查。硬件与测试边界见[原生证据](#final-native)。
 - **移动与保留**　确认唯一增量已同步后，用 `openspec archive migrate-vulkan-commands-and-retirement --skip-specs --yes --json` [归档](../../../../build/d18-t05/final-verify/archive.json)。[移动前](../../../../build/d18-t05/final-verify/before-move.json)与[移动后](../../../../build/d18-t05/final-verify/after-move.json)六个文件摘要完全一致，含 .openspec.yaml、提案、设计、任务、增量及签收阅读副本。移动后调整相对链接并追加本段。[B5 阅读副本](review-signed.md#b5-evidence) SHA-256 为 `ae8f72979d5531512fec92c256d3e85f709863abbb69de8b462a8c077a5abdd2`，从[签收原件](#signed-inputs)仅重定位链接可重现。
-- **归档后复查**　[活动列表](../../../../build/d18-t05/final-verify/after-list.json)为空，[全量严格校验](../../../../build/d18-t05/final-verify/after-validate.json)通过 57/57。[主规格](../../../specs/vulkan-command-execution/spec.md)及原有 56 份规格与同步结果一致。复核 [D18 分卷](../../../../Docs/Developments/D18-Vulkan.md#d18-t05)和[总表](../../../../Docs/Developments/Developments.md#current-stage)，仅推进 T05 的三个验收项及后续入口。
+- **归档后复查**　[活动列表](../../../../build/d18-t05/final-verify/after-list.json)为空，[全量严格校验](../../../../build/d18-t05/final-verify/after-validate.json)通过 57/57。[主规格](../../../specs/vulkan-command-execution/spec.md)及原有 56 份规格与同步结果一致。复核 [D18 分卷](../../../../Docs/History/Initial.md#d18-t05)和[总表](../../../../Docs/History/Initial.md#current-stage)，仅推进 T05 的三个验收项及后续入口。
 - **留存检查**　恢复实时问题单前，已复核 33 份签收文件、原生清单、六份归档工件及签收阅读副本。对归档、主规格、计划、构建说明及 RHI 来源表检查 1016 处本地链接和定位，无缺失。任务、需求及场景计数一致，`git diff --check` 与未跟踪文本检查通过。
 - **问题单恢复**　上述检查全部通过后用 [空模板](../../../../Docs/CodeReview.md.tpl) 恢复实时问题单，逐字节比对一致，SHA-256 为 `50827035bf49b2a7aa7e993062906d3073985200e0f790d84b26f2462288f6e9`。归档中的历史结论仍指向签收副本。

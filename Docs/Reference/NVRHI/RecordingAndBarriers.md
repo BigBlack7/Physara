@@ -1,6 +1,6 @@
 # NVRHI · 命令记录、上传与资源状态
 
-[NVRHI 技术目录](../NVRHI_RHI_Vulkan_Analysis.md) · [源码索引](SourceIndex.md#na)
+[NVRHI 目录](../NVRHI.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#na)
 
 <a id="n6"></a>
 ## 6. 记录与上传：CommandList、UploadManager 和常量版本
@@ -357,3 +357,7 @@ cmd.dispatch(...);
 ```
 
 draw/dispatch 的主要职责是原生命令发射和 volatile 偏移更新，不会每次重新运行全部资源推导。若关闭 UAV 自动 barrier 或完全关闭自动状态处理，上层必须按真实依赖显式控制；这是库的可控同步接口的一部分。[N10](SourceIndex.md#n10) [N11](SourceIndex.md#n11) [N26](SourceIndex.md#n26)
+
+---
+
+[NVRHI 目录](../NVRHI.md) · 上篇 [资源、绑定与 Pipeline](ResourcesAndPipelines.md) · 下篇 [执行、提交与回收](ExecutionAndLifetime.md)

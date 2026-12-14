@@ -2,7 +2,7 @@
 
 ## Why
 
-[D18-T08 · 完成 Vulkan 成本、部署与交付](../../../../Docs/Developments/D18-Vulkan.md#d18-t08) 的前置 [D18-T07](../2026-12-14-verify-opengl-vulkan-rendering-parity/tasks.md#archive-close) 已归档，但当时 OpenGL 在 Intel 核显上运行，Vulkan 在 RTX 4080 Laptop 上运行，不能用这组回执比较同卡成本。维护者要求所有渲染入口优先使用高性能独显，本次需让实际选卡、同卡测量和搬移后的交付验收指向同一个产品。
+[D18-T08 · 完成 Vulkan 成本、部署与交付](../../../../Docs/History/Initial.md#d18-t08) 的前置 [D18-T07](../2026-12-14-verify-opengl-vulkan-rendering-parity/tasks.md#archive-close) 已归档，但当时 OpenGL 在 Intel 核显上运行，Vulkan 在 RTX 4080 Laptop 上运行，不能用这组回执比较同卡成本。维护者要求所有渲染入口优先使用高性能独显，本次需让实际选卡、同卡测量和搬移后的交付验收指向同一个产品。
 
 ## What Changes
 

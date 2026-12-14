@@ -31,7 +31,7 @@
 
 ## 7. 最终验证、同步与归档
 
-- [x] 7.1 A 对 B 签收版执行最终 verify，核对当前正式输入、二进制和资源身份，重放受影响的原生双 View 与回执检查，复用匹配的 CPU 或局部证据。核对静态复用、结构追赶、输出及统计达到 D08-T01 完成条件。 [最终验证](#final-verification) · [工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t01)
+- [x] 7.1 A 对 B 签收版执行最终 verify，核对当前正式输入、二进制和资源身份，重放受影响的原生双 View 与回执检查，复用匹配的 CPU 或局部证据。核对静态复用、结构追赶、输出及统计达到 D08-T01 完成条件。 [最终验证](#final-verification) · [工作包](../../../../Docs/History/Initial.md#d08-t01)
 - [x] 7.2 A 在 change 中留存签收版本、CR、注释覆盖、最终证据和限制，使用 OpenSpec 同步六份增量，并核对主规范保留既有要求和场景。 [规范同步](#spec-sync)
 - [x] 7.3 A 使用 OpenSpec 归档，核对归档路径、相对链接和任务状态，更新开发计划的 D08-T01 状态与后继工作包入口。归档成功并留存证据后按模板重置问题单。 [归档收尾](#archive-closeout)
 
@@ -47,7 +47,7 @@
 
 优先使用 D07 的固定资产、回放方法及相同输入的适用证据。大场景 CPU 检查与原生双 View 检查分别对照各自的容量与实际消费者。额外的复制帧或故障注入仅用于识别现有入口无法区分的回归。新增开发脚本、样例和临时工程只存 `build/d08-t01/`。实际检查记录应标识源码与构建、资源身份、设备驱动、使用的 View 和内容版本，说明复用证据及未覆盖路径。 [基线参考场景](../../../../Assets/README.md#forward-参考场景) · [D07 原生记录](../2026-11-19-add-physical-scene-authoring/tasks.md#final-verification)
 
-验证到能证明本 change 的增量计数、输出、寿命和回执合同即停止。发生输入变化、失败或出现具体证据缺口时扩大对应检查。若需报告耗时收益，按架构使用相同场景、相机、画质、设备、预热和采样口径记录 CPU、GPU 和等待，阶段性比较由 D08-T08 收口。 [测量合同](../../../../Docs/Architecture.md#benchmark) · [验证技能](../../../../.agents/skills/physara-verification/SKILL.md)
+验证到能证明本 change 的增量计数、输出、寿命和回执合同即停止。发生输入变化、失败或出现具体证据缺口时扩大对应检查。若需报告耗时收益，按架构使用相同场景、相机、画质、设备、预热和采样口径记录 CPU、GPU 和等待，阶段性比较由 D08-T08 收口。 [测量合同](../../../../Docs/Architecture/Lifetime.md#benchmark) · [验证技能](../../../../.agents/skills/physara-verification/SKILL.md)
 
 <a id="a-local-checks"></a>
 ## A 本地证据
@@ -142,4 +142,4 @@ B 签收工作区的基准为 `252c49bd0e6af25da039b0e657be45cc0298530a`，33 �
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-OpenSpec 1.13.2 已在六份规范完成同步后归档本 change。D08-T01 已验收并归档，下一工作包为 D08-T02。B 签收原件及最终验收证据已留存，当前问题单已按模板重置。 [归档回执](../../../../build/d08-t01/final/archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+OpenSpec 1.13.2 已在六份规范完成同步后归档本 change。D08-T01 已验收并归档，下一工作包为 D08-T02。B 签收原件及最终验收证据已留存，当前问题单已按模板重置。 [归档回执](../../../../build/d08-t01/final/archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage)

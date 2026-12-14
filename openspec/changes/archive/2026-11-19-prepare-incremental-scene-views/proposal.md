@@ -2,7 +2,7 @@
 
 ## Why
 
-D07 已交付可编辑的物理 Forward 场景和原生出图基线。当前安全帧槽能复用未变场景，但一次局部编辑就会触发整槽重提取，正式帧也只编排一个 View。D08-T01 为大场景和同帧多 View 建立可验证的准备成本与寿命合同。 [开发计划](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t01) · [D07 阶段出口](../2026-11-19-add-physical-scene-authoring/tasks.md#final-verification)
+D07 已交付可编辑的物理 Forward 场景和原生出图基线。当前安全帧槽能复用未变场景，但一次局部编辑就会触发整槽重提取，正式帧也只编排一个 View。D08-T01 为大场景和同帧多 View 建立可验证的准备成本与寿命合同。 [开发计划](../../../../Docs/History/Initial.md#d08-t01) · [D07 阶段出口](../2026-11-19-add-physical-scene-authoring/tasks.md#final-verification)
 
 ## What Changes
 
@@ -26,5 +26,5 @@ D07 已交付可编辑的物理 Forward 场景和原生出图基线。当前安�
 
 ## Impact
 
-- Scene、Renderer/Prepare、FrameSlot 与 Runtime 帧边界承担变更发布和槽内追赶。Renderer/Draw、Lighting、Forward 和 Display 复用现有 OpenGL 资源、Shader 接口和帧图生产链。现有主 View 的 v1 场景持久化仍是产品入口，附加离屏 View 使用运行期请求。 [静态内容版本](../../../../Docs/Architecture.md#static-content) · [场景与 View 准备](../../../../Docs/Architecture.md#prepare) · [帧槽复用](../../../../Docs/Architecture.md#history-commit)
-- D08-T02 接续驻留预算、上传区段和范围合并。D08-T03 至 T07 按各自前置承接批次、compute、传输查询、图资源池和热重载，由 T08 验证整阶段退出条件。 [D08 后续工作](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t02)
+- Scene、Renderer/Prepare、FrameSlot 与 Runtime 帧边界承担变更发布和槽内追赶。Renderer/Draw、Lighting、Forward 和 Display 复用现有 OpenGL 资源、Shader 接口和帧图生产链。现有主 View 的 v1 场景持久化仍是产品入口，附加离屏 View 使用运行期请求。 [静态内容版本](../../../../Docs/Architecture/Scene.md#static-content) · [场景与 View 准备](../../../../Docs/Architecture/Frame.md#prepare) · [帧槽复用](../../../../Docs/Architecture/Lifetime.md#history-commit)
+- D08-T02 接续驻留预算、上传区段和范围合并。D08-T03 至 T07 按各自前置承接批次、compute、传输查询、图资源池和热重载，由 T08 验证整阶段退出条件。 [D08 后续工作](../../../../Docs/History/Initial.md#d08-t02)

@@ -4,7 +4,7 @@
 
 D14-T01 为 Forward、Forward+ 与 Deferred 提供按实际最终覆盖配对的 `SurfaceOutput`、采样相机和基础深度。D14-T02 的 SAO 已使用深度前缀和普通颜色接受回执。当前方向光 ShadowPlan 提供获准的主光组，普通光照与阴影诊断共享 `QueryShadow`，可见性分别在表面和适用的透射位置求值。当前统计的 GPU 区间覆盖整次场景与 UI 图提交。 [共同屏幕输入](../../../specs/screen-space-surface-inputs/spec.md) · [光照入口](../../../../Shaders/Lighting/OpaqueLighting.glsl) · [阴影查询](../../../../Shaders/Shadow/Visibility.glsl) · [帧统计](../../../specs/render-frame-statistics/spec.md)
 
-架构规定完整不透明覆盖、按灯直接可见性及单次预曝光。固定 Filament 分析用于参考当前深度短距离查询及可见性合并的思想，以下参数和主方向光范围是 Physara 的首个 profile。 [8.3 阴影](../../../../Docs/Architecture.md#shadows) · [8.4 屏幕效果](../../../../Docs/Architecture.md#surface-effects) · [8.6 光照](../../../../Docs/Architecture.md#lighting) · [固定上游分析](../../../../Docs/Reference/Filament/FrameGraphAndPasses.md#f9)
+架构规定完整不透明覆盖、按灯直接可见性及单次预曝光。固定 Filament 分析用于参考当前深度短距离查询及可见性合并的思想，以下参数和主方向光范围是 Physara 的首个 profile。 [8.3 阴影](../../../../Docs/Architecture/Shading.md#shadows) · [8.4 屏幕效果](../../../../Docs/Architecture/Shading.md#surface-effects) · [8.6 光照](../../../../Docs/Architecture/Shading.md#lighting) · [固定上游分析](../../../../Docs/Reference/Filament/FrameGraphAndPasses.md#f9)
 
 ## Goals / Non-Goals
 
@@ -15,17 +15,17 @@ D14-T01 为 Forward、Forward+ 与 Deferred 提供按实际最终覆盖配对的
 
 **Non-Goals**
 
-- 局部灯与额外方向光的屏幕追踪、透明 BTDF 接收、层级穿越和时域积累需要独立定义的采样和消费合同。前帧反射、跨效果压力矩阵分别归 D14-T04、D14-T05。 [D14 工作包](../../../../Docs/Developments/D14-D15-ImagePipeline.md#dev-d14)
+- 局部灯与额外方向光的屏幕追踪、透明 BTDF 接收、层级穿越和时域积累需要独立定义的采样和消费合同。前帧反射、跨效果压力矩阵分别归 D14-T04、D14-T05。 [D14 工作包](../../../../Docs/History/Initial.md#dev-d14)
 
 ## Decisions
 
-### 1. 从同次表面和主方向光冻结追踪输入
+### 1. 从同次表面和主方向光冻结追踪输入<a id="trace-input"></a>
 
 Renderer 从当前颜色候选的 `ShadowPlan::Directional()` 和实际灯表绑定中确定唯一源灯，保留带 generation 的灯身份及该候选中的阴影组引用。从同一灯行的入射方向构造米制 view-space 单位方向，使用当前采样相机的旋转和投影。组引用用于颜色的匹配，灯身份用于回执和兼容判断。只有正常不透明受光角色能提出需求，阴影关闭、组不可用以及只有诊断、Unlit、透明或独立表面的候选均走各自已有的无接触角色。
 
 追踪在完整不透明覆盖之后读取共同深度的 mip 0。Forward 和 Forward+ 沿用已有屏幕消费者驱动的普通配对表面及只读颜色深度。Deferred 读取核心与辅助覆盖合并后的基础级，核心和 ForwardExtension 消费同一结果。将读者的最高级请求取最大值，单独接触只需基础一级，AO 或预览存活时共用同次前缀。图声明和原生采样范围都只授权本次追踪读取的一级。直接读清除后的主 D32 无法区分覆盖为零深度与同值空白。共同基础级已编码了该区分。 [屏幕输入](../../../../Engine/Renderer/Paths/ScreenInputs.cpp) · [基础级覆盖](../../../../Shaders/Passes/ScreenSpace/DepthBase.glsl) · [阴影计划](../../../../Engine/Renderer/Lighting/ShadowPlan.hpp)
 
-### 2. 以固定米制区间推进并交付二值结果
+### 2. 以固定米制区间推进并交付二值结果<a id="contact-march"></a>
 
 在有效矩形自己的局部像素中心复用现有屏幕重建。沿朝灯方向，在距接收点 0.02 至 0.30 m 的区间推进，Low 与 High 分别用 8 和 16 个等长步的右端点。使用采样投影进行齐次裁剪和投影，有限正交和透视经过同一边界检查。每步离开裁剪体或半开有效矩形即结束。接收像素始终跳过，其余基础级样本先以格中心的米制视深差筛选厚度带内的候选。世界空间偏移与视深厚度由同一 profile 提供。 [坐标与重建](../../../../Shaders/ScreenSpace/Reconstruction.glsl) · [追踪规格](specs/screen-space-contact-shadows/spec.md)
 

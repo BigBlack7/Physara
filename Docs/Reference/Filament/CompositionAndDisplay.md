@@ -1,6 +1,6 @@
 # Filament · 颜色合成、时域与图像输出
 
-[Filament 技术目录](../Filament_Rendering_Pipeline_Analysis.md) · [源码索引](SourceIndex.md#fa)
+[Filament 目录](../Filament.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#fa)
 
 <a id="f12"></a>
 ## 12. 颜色合成：折射、透明、天空、雾与自发光
@@ -178,7 +178,8 @@ HDR 过滤的可逆压缩为 `c/(1+maxRGB(c))`，过滤后用 `c/(1-maxRGB(c))` 
 
 Physara 采用静态场景时，可复用相机-depth 重投影，无需建设对象 motion、Skin/Morph 前态。内容编辑与相机 pose 更新要分开识别：前者保守失效 TAA/SSR，后者保留静态重投影资格；确切失效 key、1:1 profile 和历史提交规则归架构。固定 Filament 的 FrameHistoryEntry 没有保存 preExposure 或在此函数显式重标定历史；Physara 若沿用预曝光变化，需要记录历史曝光并在压缩/混合前乘 `currentPreExposure/previousPreExposure`，这是项目适配，不应写成上游已经执行的行为。[F34](SourceIndex.md#f34) [F79](SourceIndex.md#f79)
 
-### 13.3 景深：Camera 参数先转成 CoC，再调度空间滤波
+<a id="133-景深camera-参数先转成-coc再调度空间滤波"></a>
+### 13.3 景深的弥散圈与空间滤波
 
 Camera 的焦距 f、光圈 N、对焦距离 S 和传感器尺寸进入 CoC 计算。薄透镜近似中，孔径直径 A=f/N，传感器平面的弥散圈直径可写为：
 
@@ -240,3 +241,7 @@ out = applySelectedDitherAndAlphaRules(out);
 这段伪代码说明 CPU 预计算和 GPU 查表的分工，不表示所有色彩操作都能交换顺序。色调映射处理 HDR 到目标范围的映射，OETF 处理输出编码；按所选目标与 LUT 配置保证总链路只做所需次数，不能在最终 Shader 再无条件加一次 pow(1/2.2)。[F34](SourceIndex.md#f34) [F67](SourceIndex.md#f67) [F68](SourceIndex.md#f68)
 
 FXAA 和空间放大随后处理已选定的输出图像。最终 View 可能写入用户 RenderTarget、共享 SwapChain 的一个 viewport 或最终输出；有无最终 blit、混合、缩放和 padding 处理由资源与输出配置决定。[F08](SourceIndex.md#f08)
+
+---
+
+[Filament 目录](../Filament.md) · 上篇 [材质响应与光照求值](Lighting.md) · 下篇 [帧结束与一次 Draw 的执行链](FrameEndAndDraw.md)

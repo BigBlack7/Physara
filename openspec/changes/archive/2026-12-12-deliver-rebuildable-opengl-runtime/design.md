@@ -2,7 +2,7 @@
 
 ## Context
 
-[D17-T05](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t05) 的交付目标见[提案](proposal.md)。本设计遵循 [1.1 构建](../../../../Docs/Architecture.md#build)、[1.4 Runtime](../../../../Docs/Architecture.md#runtime) 和 [12.3 文档归属](../../../../Docs/Architecture.md#project-docs)。以提案时的 `v2.0@a2b6009` 为观察起点，实施和验收另行固定实际输入。
+[D17-T05](../../../../Docs/History/Initial.md#d17-t05) 的交付目标见[提案](proposal.md)。本设计遵循 [1.1 构建](../../../../Docs/Architecture/Runtime.md#build)、[1.4 Runtime](../../../../Docs/Architecture/Runtime.md#runtime) 和 [12.3 文档归属](../../../../Docs/Architecture/Lifetime.md#project-docs)。以提案时的 `v2.0@a2b6009` 为观察起点，实施和验收另行固定实际输入。
 
 - [根工程](../../../../CMakeLists.txt) 组织 Windows x64 静态库和程序，当前没有产品安装规则。[Shader 构建](../../../../Engine/Shader/CMakeLists.txt) 把接口写到 `Generated/Shader/<配置>`，实际包写到 `Shaders/<配置>`。[Runtime](../../../../Runtime/CMakeLists.txt) 已从 Editor 和 Renderer 取得包目标，生成相对 exe 的私有路径头。
 - [LocateResources](../../../../Runtime/Resources.cpp) 使用宽字符主模块路径，exe 的父目录就是项目根。[Main](../../../../Runtime/Main.cpp) 在正式宿主上装配资产、空 Scene、主 View 和编辑器。只有显式采样才请求打开指定文件。普通用户从编辑器打开场景。
@@ -45,7 +45,7 @@ cmake --install build/d17-t05/product --config Release --prefix build/d17-t05/st
 
 交付检查以 [ProductPrograms](../../../../Engine/Shader/ProductVariants.cpp) 的正式角色名集合另加 EditorUi 为预期，逐一比对所选配置构建输出、安装结果和搬移副本的相对名及内容摘要。T01 的 381 份仅作历史对照。验证时可在 `build/d17-t05/` 下与产品构建目录分开的临时工程读取角色目录，记录放在 `build/artifacts/d17-t05/`，不为产品新增清单或启动扫描。包的 [compilerFingerprint](../../../../Engine/Shader/Compiler.cpp) 包含构建配置，现有 [ReadPackage](../../../../Engine/Shader/Package.cpp) 核对完整性、ABI 和反射。仅通过 ABI 或文件数量无法证明来自正确配置。
 
-[Filament 的包与接口](../../../../Docs/Reference/Filament/FrameSetup.md#f1)说明变体和消费者布局需要成对交付，[NVRHI 的字节码入口](../../../../Docs/Reference/NVRHI/ResourcesAndPipelines.md#n4)说明编译与设备消费的职责分离。Physara 沿用[已采纳的 Shader 合同](../../../../Docs/Architecture.md#shader-build)，设备继续在实际需要时准备程序。架构 1.1 提及的 `ShaderCache` 不构成当前磁盘交付目录，安装取已声明的 `.pshader` 输出。旧缓存、原机驱动程序二进制和开发源均不能替代这些包。
+[Filament 的包与接口](../../../../Docs/Reference/Filament/FrameSetup.md#f1)说明变体和消费者布局需要成对交付，[NVRHI 的字节码入口](../../../../Docs/Reference/NVRHI/ResourcesAndPipelines.md#n4)说明编译与设备消费的职责分离。Physara 沿用[已采纳的 Shader 合同](../../../../Docs/Architecture/Runtime.md#shader-build)，设备继续在实际需要时准备程序。架构 1.1 提及的 `ShaderCache` 不构成当前磁盘交付目录，安装取已声明的 `.pshader` 输出。旧缓存、原机驱动程序二进制和开发源均不能替代这些包。
 
 ### 3. 按已知来源组织资产、许可和使用说明
 

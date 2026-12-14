@@ -6,14 +6,14 @@
 
 ## Goals / Non-Goals
 
-- 用现有领域 owner 接通层级、局部创作值、文件动作、模型实例化及主 View 导航。一次操作能追溯到它改变的字段、版本及实际图输出。 [领域命令](../../../../Docs/Architecture.md#edits) · [视口输入](../../../../Docs/Architecture.md#viewport-input) · [视口输出](../../../../Docs/Architecture.md#editor-output)
-- 产品继续在单个原生窗口中提供主 View。额外 View 沿各自的逻辑身份保有会话请求；D16 的编辑叠加、GPU 拾取、资产浏览和再导入沿开发计划接续。 [视图准备](../../../../Docs/Architecture.md#view-preparation) · [D16-T01](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t01) · [D16-T03](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t03) · [D16-T04](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t04)
+- 用现有领域 owner 接通层级、局部创作值、文件动作、模型实例化及主 View 导航。一次操作能追溯到它改变的字段、版本及实际图输出。 [领域命令](../../../../Docs/Architecture/Scene.md#edits) · [视口输入](../../../../Docs/Architecture/Scene.md#viewport-input) · [视口输出](../../../../Docs/Architecture/Output.md#editor-output)
+- 产品继续在单个原生窗口中提供主 View。额外 View 沿各自的逻辑身份保有会话请求；D16 的编辑叠加、GPU 拾取、资产浏览和再导入沿开发计划接续。 [视图准备](../../../../Docs/Architecture/Frame.md#view-preparation) · [D16-T01](../../../../Docs/History/Initial.md#d16-t01) · [D16-T03](../../../../Docs/History/Initial.md#d16-t03) · [D16-T04](../../../../Docs/History/Initial.md#d16-t04)
 
 ## Decisions
 
 ### 面板查询随领域版本刷新，操作通过窄意图提交
 
-Hierarchy 从活动 Scene 的 `VisitEntities` 提取展示所需的身份、父节点和名称。投影键包含 SceneId 和文档 revision，展开与滚动归面板；按可见层级生成行，裁剪长列表，隐藏时跳过展开和行构建。用身份作控件键，重复名称和多实例可以独立选择。列表仅保存展示字段和身份；Inspector 按当前选择读取 `Scene::Get`，相机列表只引用合法的场景相机及其稳定 ID，切换文档即废弃旧投影。 [面板归属](../../../../Docs/Architecture.md#editor-input) · [实体身份](../../../../Docs/Architecture.md#scene)
+Hierarchy 从活动 Scene 的 `VisitEntities` 提取展示所需的身份、父节点和名称。投影键包含 SceneId 和文档 revision，展开与滚动归面板；按可见层级生成行，裁剪长列表，隐藏时跳过展开和行构建。用身份作控件键，重复名称和多实例可以独立选择。列表仅保存展示字段和身份；Inspector 按当前选择读取 `Scene::Get`，相机列表只引用合法的场景相机及其稳定 ID，切换文档即废弃旧投影。 [面板归属](../../../../Docs/Architecture/Scene.md#editor-input) · [实体身份](../../../../Docs/Architecture/Scene.md#scene)
 
 工作区产生选择、字段编辑和 Delete 意图。会话在封存后用实际 Scene/Entity/View 身份解释意图；Delete 调用 `EraseSubtree`，选择退役和主 View 相机回退在现有跨 owner 事务边界完成。撤销根据稳定 ID 恢复领域引用，层级的选择仍以新运行期身份为准。View 面板拥有展示状态，并从 View 读取 requested、effective、等待/拒绝和会话预览。 [历史入口](../../../../Editor/Commands/EditHistory.hpp) · [View 请求](../../../../Engine/Renderer/View.hpp)
 
@@ -27,7 +27,7 @@ Inspector 逐轴读取 ImGui 的激活与失活状态。工作区在同一批次
 
 ### 文件协调器保持单文档，导入采用共享 CPU 资产结果
 
-File 菜单与 Ctrl+N、Ctrl+O、Ctrl+S、Ctrl+Shift+S 共用动作；Delete 和 Undo/Redo 复用同一作用域。用工作区内 UTF-8 路径输入接收 exe 资源根下的相对路径。Open/Save As 复用 `SceneFileRequest`、受控路径解析和实际 I/O 校验。File/Scene status 使用真实文档身份、路径和操作状态。已有路径的 Save 直接请求保存，无路径时收集 Save As 路径。工作区关掉模态后，保存期间保留继续编辑的入口。 [文件入口](../../../../Editor/Session/EditorSession.hpp) · [资源根](../../../../Runtime/Resources.cpp) · [持久化合同](../../../../Docs/Architecture.md#asset-persistence)
+File 菜单与 Ctrl+N、Ctrl+O、Ctrl+S、Ctrl+Shift+S 共用动作；Delete 和 Undo/Redo 复用同一作用域。用工作区内 UTF-8 路径输入接收 exe 资源根下的相对路径。Open/Save As 复用 `SceneFileRequest`、受控路径解析和实际 I/O 校验。File/Scene status 使用真实文档身份、路径和操作状态。已有路径的 Save 直接请求保存，无路径时收集 Save As 路径。工作区关掉模态后，保存期间保留继续编辑的入口。 [文件入口](../../../../Editor/Session/EditorSession.hpp) · [资源根](../../../../Runtime/Resources.cpp) · [持久化合同](../../../../Docs/Architecture/Scene.md#asset-persistence)
 
 New/Open 在确认前先收束相互冲突的编辑，放弃授权绑定确认时的 `SceneDocumentVersion`。选择保存后继续时，会话只保存一份暂缓的替换意图，跟踪本次保存的操作号及所捕获版本；用协调器提供的匹配终态区分实际成功、取消和失败。仅当实际保存成功且目前仍是保存的版本时继续原动作。文件处理仍由既有协调器串行完成，存档开始、路径更新和候选采用都沿原来边界。
 
@@ -41,7 +41,7 @@ Import Model 将 `Assets/Models` 下的 glTF/GLB 路径及可空无符号 scene 
 | Orbit | Alt + 左键 | 优先取有效且在相机前方的选中实体世界 bounds 中心，否则取相机前方固定正距离的点；固定锚点，眼点偏移与相机轴一起旋转 |
 | Pan | 中键 | 沿相机右、上轴平移，按逻辑图像高度和正的观察距离求位移尺度，朝向保持 |
 
-用右手系 `+Y` 与局部 `-Z` 相机约定，给俯仰留出有限余量，并将持续键位移的时间步限制为有限短间隔。鼠标位移取 HostFrameInput 中合格捕获区间的逻辑运动量，每批只应用一次。按下本身保持原位姿，发布的四元数经过归一化；实体相机通过稳定 ID 使用 Scene 解析的世界刚体和投影，导航只在相机实体引用为空时可用。切换相机来源属于可撤销的 View 修改。 [相机轴与投影](../../../../Docs/Architecture.md#camera) · [平台输入](../../../../Platform/Input.hpp)
+用右手系 `+Y` 与局部 `-Z` 相机约定，给俯仰留出有限余量，并将持续键位移的时间步限制为有限短间隔。鼠标位移取 HostFrameInput 中合格捕获区间的逻辑运动量，每批只应用一次。按下本身保持原位姿，发布的四元数经过归一化；实体相机通过稳定 ID 使用 Scene 解析的世界刚体和投影，导航只在相机实体引用为空时可用。切换相机来源属于可撤销的 View 修改。 [相机轴与投影](../../../../Docs/Architecture/Scene.md#camera) · [平台输入](../../../../Platform/Input.hpp)
 
 工作区从当轮 ImGui 的控件、模态、遮挡和焦点取得归属。ActionRouter 为每次触发选一个消费者。宿主在有序发布中记录按钮边沿当时的逻辑位置，以及位置事件在有效模式和基线内的位移。相机由此按真实按下位置命中，并在释放边沿截断位移。捕获请求通过 `SetCursorMode` 交给宿主，相对模式生效并建立新基线后才应用运动。结束、Esc、同批失焦/恢复、暂停、隐藏或布局失效由会话清理并请求归还。Runtime 仅在真实归还成功后使用已有逻辑指针同步。正在捕获时可继续处理当次手势的逻辑运动，新的捕获须再次检查资格。 [当前输入路由](../../../../Editor/Session/ActionRouter.cpp) · [光标恢复](../../../../Editor/ImGui/GlfwPlatform.cpp)
 

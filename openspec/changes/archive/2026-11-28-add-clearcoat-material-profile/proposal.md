@@ -2,7 +2,7 @@
 
 ## Why
 
-D12-T01 已交付 IOR/specular 的有效材质、着色与三路径准入。D12-T02 要让带 `KHR_materials_clearcoat` 的静态不透明材质在同一链路交付清漆高光、底层衰减和正确的可见表面，使清漆的直接光、环境光和实例编辑一起可验收。 [D12-T02](../../../../Docs/Developments/D12-D13-Materials.md#d12-t02) · [D12-T01 验收](../2026-11-28-add-ior-specular-material-profile/tasks.md#final-verification)
+D12-T01 已交付 IOR/specular 的有效材质、着色与三路径准入。D12-T02 要让带 `KHR_materials_clearcoat` 的静态不透明材质在同一链路交付清漆高光、底层衰减和正确的可见表面，使清漆的直接光、环境光和实例编辑一起可验收。 [D12-T02](../../../../Docs/History/Initial.md#d12-t02) · [D12-T01 验收](../2026-11-28-add-ior-specular-material-profile/tasks.md#final-verification)
 
 ## What Changes
 
@@ -28,6 +28,6 @@ D12-T01 已交付 IOR/specular 的有效材质、着色与三路径准入。D12-
 
 ## Impact
 
-- Asset、Scene 和 Editor 消费新增标准字段及实例覆盖。Renderer Draw/Materials、StaticForward 生成接口、Shader 目录和 Runtime 装配消费同一材质身份及绑定配方。 [材质与能量合同](../../../../Docs/Architecture.md#materials) · [Shader 就绪合同](../../../../Docs/Architecture.md#plan-readiness)
-- 静态几何、共享 BRDF、逐灯和环境光消费者使用独立的 coat frame 及匹配的 DFG。验证复用现有参考环境和三路径读回，添加可区分双法线、基底和 emission 权重的清漆标样。 [静态几何](../../../../Docs/Architecture.md#geometry) · [光照聚合](../../../../Docs/Architecture.md#lighting) · [同输入比较](../../../../Docs/Performance/ThreePathReference.md#quality)
-- 其它材质波瓣及阶段级组合验收由 D12-T03 至 T06 负责，透明和透射由 D13 负责。 [后续范围](../../../../Docs/Developments/D12-D13-Materials.md#d12-t03)
+- Asset、Scene 和 Editor 消费新增标准字段及实例覆盖。Renderer Draw/Materials、StaticForward 生成接口、Shader 目录和 Runtime 装配消费同一材质身份及绑定配方。 [材质与能量合同](../../../../Docs/Architecture/Shading.md#materials) · [Shader 就绪合同](../../../../Docs/Architecture/Frame.md#plan-readiness)
+- 静态几何、共享 BRDF、逐灯和环境光消费者使用独立的 coat frame 及匹配的 DFG。验证复用现有参考环境和三路径读回，添加可区分双法线、基底和 emission 权重的清漆标样。 [静态几何](../../../../Docs/Architecture/Shading.md#geometry) · [光照聚合](../../../../Docs/Architecture/Shading.md#lighting) · [同输入比较](../../../../Docs/Performance/PathComparisons.md#quality)
+- 其它材质波瓣及阶段级组合验收由 D12-T03 至 T06 负责，透明和透射由 D13 负责。 [后续范围](../../../../Docs/History/Initial.md#d12-t03)

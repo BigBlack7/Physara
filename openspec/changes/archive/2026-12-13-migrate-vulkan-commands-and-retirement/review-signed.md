@@ -8,10 +8,10 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | 2026-12-13，**B5 复核通过并签收。CR-001 至 CR-016 全部关闭。** 交 A 核对签收版本并执行第 10 组，尚未归档 |
-| 模式 / 关联范围 | [D18-T05](../../../../Docs/Developments/D18-Vulkan.md#d18-t05) 常规审查 · [migrate-vulkan-commands-and-retirement](proposal.md) · [增量规格](specs/vulkan-command-execution/spec.md) · [设计](design.md) · [任务](tasks.md) |
+| 模式 / 关联范围 | [D18-T05](../../../../Docs/History/Initial.md#d18-t05) 常规审查 · [migrate-vulkan-commands-and-retirement](proposal.md) · [增量规格](specs/vulkan-command-execution/spec.md) · [设计](design.md) · [任务](tasks.md) |
 | Agent-A / Agent-B 会话 | A 为本次 D18-T05 实施会话，候选 A1、A2、A3、A4、A5。B 为维护者调度的独立审查会话，B1 首审及 B2 至 B5 复核 |
 | 待审版本 | [B5 签收版本](#b5-evidence)为 A5 加本轮注释。A5 保留 B4 补注。[A5 清单](../../../../build/d18-t05/a5/handoff.json) SHA-256 `76c098848568d053da801b10633d35f37bbb15bed7070f19156e3c8a2fb56039`。相对 B4 只修改 RHI/Vulkan/CommandGraphics.cpp 和 RHI/README.md，路径见 `deltaFromB4`。A4 保留 B3 补注。[A4 清单](../../../../build/d18-t05/a4/handoff.json) SHA-256 `7b42834f78d8f92365fdcdfda423b06844b865fd4144c7be3b35af0d99bbd392`。相对 B3 改动 RHI/Vulkan 下 CommandGraphics.cpp、CommandStates.cpp、Synchronization.cpp、Texture.hpp 和 RHI/README.md，详见 `deltaFromB3`。A3 保留 B2 补注。[A3 清单](../../../../build/d18-t05/a3/handoff.json) SHA-256 `84608b42e13e8a5686fc19ee87e298c0521cb503f5f20125d3d34468f7930be0`。相对 B2 改动 8 份第一方源码或头文件及 RHI/README.md，具体路径见 `deltaFromB2`。其中 A3 新增审查范围为 [Common/StateTracking.hpp](../../../../RHI/Common/StateTracking.hpp) 和 [ValidationBackend.hpp](../../../../RHI/Validation/ValidationBackend.hpp)。A2 保留 B1 补注。[A2 清单](../../../../build/d18-t05/a2/handoff.json) SHA-256 `33eeb4a4c8299467d00a1b00d87553f03b251be8a196f9b617382d6ae5df9cb9`。相对 B1 改动 11 份 C++ 和头文件及 RHI/README.md，路径见 `deltaFromB1`。分支 `v2.0` 基准 `3a9e57912f533b92638455b31b25193a6e20e5a5`，暂存区为空。未暂存改动有 RHI 及其来源表、Platform/VulkanDeviceHost.cpp、Docs/Build.md、开发总表、D18 分卷和本单。未跟踪有 RHI/Vulkan 下 13 份实现或头文件与本 change 的 5 份工件。[A1 清单](../../../../build/d18-t05/handoff.json) SHA-256 `6e0a097c61a521fb2659f4b80917ae7f2527d409b38b8657b2c5f84f04729f44`。[补测清单](../../../../build/d18-t05/limits/limits.json) SHA-256 `353fa2bd9be6eecb976cbc1479af7dc3acb41a384c0b65b5f75ce5a99bad7216`。任务勾选、计划状态与本单另按实际内容核对 |
-| A 建议的审查档位 | [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，交接时[映射](../../../../Docs/Developments/AgentModels.md#model-mapping)为 GPT-6.3 Astra / `max`。需沿多份关闭列表推导首用同步与整批状态发布，联合核对动态图形及计算绑定、主机读回、版本退休和丢失后的宿主关闭。单一执行成功或单次资源计数不足以排除提前发布或释放 |
+| A 建议的审查档位 | [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，交接时[映射](../../../../Docs/Iteration/AgentModels.md#model-mapping)为 GPT-6.3 Astra / `max`。需沿多份关闭列表推导首用同步与整批状态发布，联合核对动态图形及计算绑定、主机读回、版本退休和丢失后的宿主关闭。单一执行成功或单次资源计数不足以排除提前发布或释放 |
 | B 实际审查配置 | B1 首审及 B2 至 B5 复核的实际档位、模型和推理级别均待维护者确认。 |
 | 审查覆盖 / 排除项 | [Vulkan 录制与队列](../../../../RHI/README.md#vulkan-commands)、设备与资源、Validation 和通用录制接口、窗口关闭、CMake、来源和使用说明。沿 GraphExecutor、GraphResourcePool、Forward 与 GL 消费者检查兼容性并核对涉及的完整第一方文件注释。排除 T06 整帧、产品 Vulkan 选择与呈现信号接线、跨后端画质和性能结论 |
 | 检查入口、结果与限制 | [B5 独立实跑及签收依据](#b5-evidence) · [A5 自检与限制](tasks.md#a5-evidence)。本次补注前从仓库根运行 `python -B build/d18-t05/a5/Candidate.py`。两配置、两卡、直接和 Validation 实跑 5 个 Vulkan 检查程序。此前记录见 [B4 复核与限制](#b4-evidence) · [A4 复测与限制](tasks.md#a4-evidence)。B4 补注前从仓库根运行 `python -B build/d18-t05/a4/Candidate.py`。两配置、两卡和两种入口实跑 4 个 Vulkan 检查程序。此前记录见 [B3 复核与限制](#b3-evidence) · [A3 整改、实测与限制](tasks.md#a3-evidence)。B3 补注前从仓库根运行 `python -B build/d18-t05/a3/Candidate.py`。此前记录见 [B2 复核、证据与限制](#b2-evidence) · [A2 复测与限制](tasks.md#a2-evidence)。B2 补注前从仓库根执行 `python -B build/d18-t05/a2/Candidate.py`。历史记录见 [B1 核对、反例与限制](#b1-evidence) · [A1 证据、命令及限制](tasks.md#a1-evidence)。A1 补注前在仓库根运行 `python -B build/d18-t05/limits/Check.py`，合并核对两份清单及真实链接。A 在 Debug、Release 实跑 Intel 与 NVIDIA 离屏两入口、NVIDIA 隐藏窗口、Intel GL 与产品隐藏启动，原用例通过。Debug 有 Khronos 层与同步验证，Release 未请求原生层。两卡均为 coherent，非 coherent、设备丢失及部分能力失败为受控对照 |
@@ -79,7 +79,7 @@ B1 的位置栏行号以首审补注前的 [A1 副本](../../../../build/d18-t05
 ### CR-004 [P1] 禁用同态 UAV 排序误删传输读到后写的依赖
 
 - **位置**　[Synchronization.cpp](../../../../RHI/Vulkan/Synchronization.cpp) 43–60、187–212 的 `Advance` 和 `Packet::AccessRange`，以及 [CommandStates.cpp](../../../../RHI/Vulkan/CommandStates.cpp) 102–110。
-- **依据**　增量规格 85–97，[架构 7.5](../../../../Docs/Architecture.md#barriers) 和 [公共 UAV 开关](../../../../RHI/RHI.hpp#L5555)。开关只影响可独立的 UAV 操作。
+- **依据**　增量规格 85–97，[架构 7.5](../../../../Docs/Architecture/RHI.md#barriers) 和 [公共 UAV 开关](../../../../RHI/RHI.hpp#L5555)。开关只影响可独立的 UAV 操作。
 - **问题**　`cell.last.mask` 累加历史读域。先调度写缓冲，再 CopyBuffer 读重叠的 16 字节，然后关闭自动 UAV 排序并再次调度。之前的 storage 位仍在，`independent` 跳过整个依赖。拦截调度并检查目标缓冲的同步记录，开关开时有 1 次传输读到 storage 写，关时为 **0**。复制尚需读取的数据可能被后写覆盖。[对照](../../../../build/d18-t05/b1/Release.log#L26)
 - **整改与验证要求**　区分可省略的 UAV 间排序和仍待满足的其它访问。保留重叠复制读到后写的 WAR，核对关闭、恢复及不相交区间。用分发检查排除缺失后再实跑读回。
 - [x] A 已整改并自检
@@ -221,7 +221,7 @@ B1 的位置栏行号以首审补注前的 [A1 副本](../../../../build/d18-t05
 - **B3 复核与证据**　**未通过。** [原两图交接](../../../../build/d18-t05/b3/Release-Edges.log#L13)及[关闭后的接受观察](../../../../build/d18-t05/b3/Release-Strengthened.log#L21)均为 1120。仅采样、只读附件兼采样[均读回 191](../../../../build/d18-t05/b3/Release-Extended.log#L67)，写反馈拒绝。追加对照确认仅采样 D32 已设永久 `ShaderResource` 时，A3 在图中拒绝相同的采样读取。
   - [用例](../../../../build/d18-t05/b3/Combinations.cpp#L60)先上传无附件角色的 D32。图的 entry 和 final 均为 `ShaderResource`（96），只声明 Sampled，另用独立缓冲的读回根确保该 Pass 存活。[图计划](../../../../Engine/Renderer/RenderGraph/GraphPlanUses.cpp#L210)按深度采样请求 1120，实际[采样授权](../../../../Engine/Renderer/RenderGraph/GraphExecutor.cpp#L605)仅为 96。图没有深度附件或写请求。
   - [A2 对照](../../../../build/d18-t05/b3/Release-Control.log#L7)在普通、待发布永久、已接受永久三组均执行回调并提交。[A3](../../../../build/d18-t05/b3/Release-Combinations.log#L8)普通组成功，永久两组在 `GraphExec.Uses` 失败，均为零票据。已接受组明确报告 `required=0x460 present=0x60`。直接将永久用途声明为 1120 又在[无附件角色时被拒](../../../../build/d18-t05/b3/Release-Combinations.log#L16)，有附件角色时成功。
-  - [TextureState](../../../../RHI/Vulkan/CommandStates.cpp#L42) 只在检查创建角色时移除深度读位，完整状态到达 [Common 永久状态检查](../../../../RHI/Common/StateTracking.cpp#L489)。物理访问在 [Describe](../../../../RHI/Vulkan/Synchronization.cpp#L73) 才去掉附加位。还须核对[批次衔接](../../../../RHI/Vulkan/Synchronization.cpp#L271)使用的用途摘要。依据增量规格 49–59、99–102、[架构的深度采样约定](../../../../Docs/Architecture.md#L2115)和[永久状态合同](../../../specs/rhi-common-validation/spec.md#L146)。
+  - [TextureState](../../../../RHI/Vulkan/CommandStates.cpp#L42) 只在检查创建角色时移除深度读位，完整状态到达 [Common 永久状态检查](../../../../RHI/Common/StateTracking.cpp#L489)。物理访问在 [Describe](../../../../RHI/Vulkan/Synchronization.cpp#L73) 才去掉附加位。还须核对[批次衔接](../../../../RHI/Vulkan/Synchronization.cpp#L271)使用的用途摘要。依据增量规格 49–59、99–102、[架构的深度采样约定](../../../../Docs/Architecture/RHI.md#depth-read)和[永久状态合同](../../../specs/rhi-common-validation/spec.md#L146)。
   - **交回 A**　使无附件 D32 的永久采样约束与图的采样标记相容，保持图尾按显式 final 交付。三组均应能进入回调并提交，继续验证 final 为 1120 的两图交接。不得放宽真实附件、写入或其它资源的永久冲突检查。注释已区分创建角色、跟踪状态和原生访问。
 
 <a id="b4-cr-012"></a>
@@ -260,7 +260,7 @@ B1 的位置栏行号以首审补注前的 [A1 副本](../../../../build/d18-t05
 ### CR-015 [P2] 同一写入对同一读取域重复发出屏障
 
 - **位置**　[Access.hpp](../../../../RHI/Vulkan/Access.hpp) 的 `Access`、[Synchronization.cpp](../../../../RHI/Vulkan/Synchronization.cpp) 43–60、139–147、187–212。
-- **依据**　设计 4、任务 3.2–3.4 和 [架构 7.5](../../../../Docs/Architecture.md#barriers)。跟踪已可见的消费域，同时保留对其它域的未满足依赖。
+- **依据**　设计 4、任务 3.2–3.4 和 [架构 7.5](../../../../Docs/Architecture/RHI.md#barriers)。跟踪已可见的消费域，同时保留对其它域的未满足依赖。
 - **问题**　同包向普通缓冲 `[0,4)` 写一次，连续两次读该区间，分别复制到目标 `[0,4)` 和 `[16,20)`。无中间写且目标互不相交，首次和重复读取各发出一次 barrier。`Advance` 累加读域却保持 `writes=true`，`Emit` 无法识别已经满足的读取。A 的只读对照在下一包开始计数，未覆盖同包写后重复读。[计数](../../../../build/d18-t05/b1/Release.log#L13)
 - **整改与验证要求**　记录已满足的读取域或等效事实。首次读保留依赖，同域重复读不新增屏障，切换读取域、布局或再写时仍按实际依赖处理。以调用次序和结果验证，不据此推断帧耗时。
 - [x] A 已整改并自检

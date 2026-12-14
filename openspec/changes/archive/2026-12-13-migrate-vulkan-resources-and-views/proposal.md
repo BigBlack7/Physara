@@ -2,7 +2,7 @@
 
 ## Why
 
-[D18-T01](../../../../Docs/Developments/D18-Vulkan.md#d18-t01) 已能按设备创建请求核对能力，[D18-T02](../../../../Docs/Developments/D18-Vulkan.md#d18-t02) 已能管理窗口和呈现，但通用 RHI 消费者还不能在这些设备上创建资源。[D18-T03 · 迁移 Vulkan 资源与视图](../../../../Docs/Developments/D18-Vulkan.md#d18-t03) 需要先确定每份存储由谁释放、每个视图能访问什么、主机何时可以读写，供下一步绑定和命令实现使用。
+[D18-T01](../../../../Docs/History/Initial.md#d18-t01) 已能按设备创建请求核对能力，[D18-T02](../../../../Docs/History/Initial.md#d18-t02) 已能管理窗口和呈现，但通用 RHI 消费者还不能在这些设备上创建资源。[D18-T03 · 迁移 Vulkan 资源与视图](../../../../Docs/History/Initial.md#d18-t03) 需要先确定每份存储由谁释放、每个视图能访问什么、主机何时可以读写，供下一步绑定和命令实现使用。
 
 ## What Changes
 
@@ -23,5 +23,5 @@
 
 ## Impact
 
-- 依据[架构 7.8](../../../../Docs/Architecture.md#vulkan)、[7.2](../../../../Docs/Architecture.md#rhi-objects) 和 [1.3](../../../../Docs/Architecture.md#shader-build)。落点为 [RHI/Vulkan.hpp](../../../../RHI/Vulkan.hpp)、[PhysaraRHIVulkan](../../../../RHI/Vulkan/CMakeLists.txt) 及其后端源文件。复用 Common 与 Validation，仅按已证实的公共校验缺口调整。Platform 限于设备和窗口图像的私有借用与释放，更新[来源说明](../../../../RHI/README.md#vulkan-profile)和[构建说明](../../../../Docs/Build.md)。
+- 依据[架构 7.8](../../../../Docs/Architecture/RHI.md#vulkan)、[7.2](../../../../Docs/Architecture/RHI.md#rhi-objects) 和 [1.3](../../../../Docs/Architecture/Runtime.md#shader-build)。落点为 [RHI/Vulkan.hpp](../../../../RHI/Vulkan.hpp)、[PhysaraRHIVulkan](../../../../RHI/Vulkan/CMakeLists.txt) 及其后端源文件。复用 Common 与 Validation，仅按已证实的公共校验缺口调整。Platform 限于设备和窗口图像的私有借用与释放，更新[来源说明](../../../../RHI/README.md#vulkan-profile)和[构建说明](../../../../Docs/Build.md)。
 - 验收截至真实 Vulkan 资源、映射与主机访问、原生生命周期。T04 负责描述符、Shader 与 Pipeline，T05 负责正式命令、版本使用、在途退休及 copy/readback 可见性，T06 将取得目标导入 Graph 并接入产品。保持 OpenGL 启动方式、通用头依赖和上层算法不变，不据本次结果宣称像素绘制或双后端交付。

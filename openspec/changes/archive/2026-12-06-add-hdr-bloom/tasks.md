@@ -6,14 +6,14 @@
 
 ## 2. Shader 产品和 HDR 子图
 
-- [x] 2.1 在正式 Shader 产品和 Renderer/PostProcess 接入四个专用角色。Debug 和 Release 各四包通过生成 ABI 校验，常量块 32 B，`threshold`、`intensity` 和 `levelStep` 分别位于 16、20、24 B。正常 OpenGL 图沿实际角色加载活动绑定并用 RGBA16F 附件完成各级读写。 [滤波设计](design.md#用有限层级和归一化权重重建光晕) · [Debug ABI](../../../../build/d15-t05/a/abi-Debug.log) · [Release ABI](../../../../build/d15-t05/a/abi-Release.log)
+- [x] 2.1 在正式 Shader 产品和 Renderer/PostProcess 接入四个专用角色。Debug 和 Release 各四包通过生成 ABI 校验，常量块 32 B，`threshold`、`intensity` 和 `levelStep` 分别位于 16、20、24 B。正常 OpenGL 图沿实际角色加载活动绑定并用 RGBA16F 附件完成各级读写。 [滤波设计](design.md#bloom-reconstruction) · [Debug ABI](../../../../build/d15-t05/a/abi-Debug.log) · [Release ABI](../../../../build/d15-t05/a/abi-Release.log)
 - [x] 2.2 使用当前预曝光换算场景线性阈值，按 Rec.709 亮度超额提取，最后以线性增益合成。`Run.py pixels` 在原生 RGBA16F 检查低于、等于及高于亮度阈值和彩色标样。灰阶亮度 `4`、阈值 `2`、增益 `0.25` 在预曝光 `1` 和 `2` 时的均匀区增量分别为 `0.5` 和 `1.0`，超上界的合成得到有限的 `65504`。 [亮度规格](specs/display-post-processing/spec.md#requirement-extract-hdr-bloom-in-an-absolute-scene-linear-luminance-domain) · [像素读回](../../../../build/d15-t05/a/pixels.log)
 - [x] 2.3 按有效矩形声明有界的紧凑降采样、逐级重建和边缘合成。使用同一组带偏移的 `65 × 33` 标样验证恒色、末格、增益、alpha 和留边，Low／High 的末角光晕增量分别覆盖 64／1024 个像素。`1 × 7` 的最粗单元测得 `2.2832`，接近独立面积均值 `16 / 7`。 [多尺度规格](specs/display-post-processing/spec.md#requirement-reconstruct-and-compose-bounded-bloom-at-the-render-rectangle) · [像素读回](../../../../build/d15-t05/a/pixels.log)
 
 ## 3. 共享路径和接受规则
 
 - [x] 3.1 共享 HDR 尾段在 Forward／None、Forward+／FXAA、Deferred／TAA 分别确认实际 Bloom 子图。透视 TAA 检查雾、折射、BLEND、DoF、SSR、非零 jitter、真实显示前 HDR 和各自配对深度。旁路 DoF 后 Bloom 读取稳定 TAA，旁路 Bloom 时显示读取前序 HDR。现有 `KHR_materials_emissive_strength` 标样产生超白和正光晕，开关对照的镜头前 HDR、D32 和 3 个可见灯匹配。 [显示输入规格](specs/display-post-processing/spec.md#requirement-preserve-the-matching-pre-display-hdr-comparison-source) · [三路径](../../../../build/d15-t05/a/views.log) · [自发光读回](../../../../build/d15-t05/a/emissive.log)
-- [x] 3.2 接入每 View 的程序、格式和附件容量准入，使图声明、图存储和上传取实际配置。`Run.py views` 通过冷程序等待后恢复，同一票据确认主 View 的 Low 与正交离屏 View 的 High。Off、零强度及无正常消费者时检查各自的图工作和回执。在隔离折射预算的 `2571 × 1921` 离屏尺寸触发 Bloom 容量旁路，缩小后恢复 High，主 View 的接受按自身输入独立推进。 [准入与成本设计](design.md#以本轮实际图的剩余容量准入) · [双 View 与容量](../../../../build/d15-t05/a/views.log)
+- [x] 3.2 接入每 View 的程序、格式和附件容量准入，使图声明、图存储和上传取实际配置。`Run.py views` 通过冷程序等待后恢复，同一票据确认主 View 的 Low 与正交离屏 View 的 High。Off、零强度及无正常消费者时检查各自的图工作和回执。在隔离折射预算的 `2571 × 1921` 离屏尺寸触发 Bloom 容量旁路，缩小后恢复 High，主 View 的接受按自身输入独立推进。 [准入与成本设计](design.md#bloom-budget) · [双 View 与容量](../../../../build/d15-t05/a/views.log)
 - [x] 3.3 Runtime 核对终端 Pass 实际写出的显示输入及本路在图中存活的读者，按 View 和成功票据发布。`Run.py history` 的透视序列证明设置变化和只更换 Bloom 产品的 `1 → 2` 换代均接续两类有效前驱。原生图的录制失败回放保留上一正常 Bloom 回执及两个角色的票据，下一成功帧继续接续。 [View 规格](specs/view-preparation/spec.md) · [历史与换代](../../../../build/d15-t05/a/history.log)
 
 ## 4. 编辑和 v1 文档
@@ -24,11 +24,11 @@
 ## 5. 产品集成和资源测量
 
 - [x] 5.1 Windows x64，MSVC 14.44.35207／SDK 10.0.26100.0 的 Debug、Release 正式产品构建与三次轮询的隐藏启动通过。每配置四包经产品目标生成并核对 ABI。OpenSpec 1.13.2 严格校验、文档链接与差异检查通过。 [构建与运行](../../../../Docs/Build.md) · [Debug 构建](../../../../build/d15-t05/a/product-final-Debug.log) · [Release 构建](../../../../build/d15-t05/a/product-final-Release.log) · [Debug 启动](../../../../build/d15-t05/a/hidden-Debug.json) · [Release 启动](../../../../build/d15-t05/a/hidden-Release.json)
-- [x] 5.2 `Run.py cost` 用同一场景、相机、曝光及渲染布局对照 Off／Low／High。记录层数、存活 Pass、附件和图池数据，按实际尺寸、抽头与格式折算逻辑字节，确认关闭时增量为零。附同范围的 CPU／GPU 样本和观测限制。 [测量合同](../../../../Docs/Architecture.md#benchmark) · [成本样本](#bloom-cost)
+- [x] 5.2 `Run.py cost` 用同一场景、相机、曝光及渲染布局对照 Off／Low／High。记录层数、存活 Pass、附件和图池数据，按实际尺寸、抽头与格式折算逻辑字节，确认关闭时增量为零。附同范围的 CPU／GPU 样本和观测限制。 [测量合同](../../../../Docs/Architecture/Lifetime.md#benchmark) · [成本样本](#bloom-cost)
 
 ## 6. 独立审查、整改及复核
 
-- [x] 6.1 A 已将实现及本地验证交接给 B。建议 Y 档（GPT-6.2 Astra，`high`），重点复核数值边界、图内版本和双 View 的旁路与恢复。输入指纹绑定源码、生成包、实际原生回放及链接库。实际调度和配置由维护者确认。 [档位规则](../../../../Docs/Developments/AgentModels.md#review-tier) · [当前问题单](review-signed.md) · [交接指纹](../../../../build/d15-t05/a/handoff.json)
+- [x] 6.1 A 已将实现及本地验证交接给 B。建议 Y 档（GPT-6.2 Astra，`high`），重点复核数值边界、图内版本和双 View 的旁路与恢复。输入指纹绑定源码、生成包、实际原生回放及链接库。实际调度和配置由维护者确认。 [档位规则](../../../../Docs/Iteration/AgentModels.md#review-tier) · [当前问题单](review-signed.md) · [交接指纹](../../../../build/d15-t05/a/handoff.json)
 - [x] 6.2 B 已完成首轮独立审查和注释，核对交接输入并重放 Release 像素检查。CR-001 至 CR-003 分别涉及 Bloom 上传超限时的正常输出、显式折射背景的附件计价及 v1 词法上溢的字段定位，待 A 整改。 [当前问题单](review-signed.md) · [B 边界结果](../../../../build/d15-t05/b/boundaries.log)
 - [x] 6.3 A 已整改并自检 CR-001 至 CR-003。B 第一次复核通过 CR-001、CR-003，并给出 CR-002 的 2080 × 2080 反例。A 已将该路附件结算移到图活性确定之后、物理存储规划之前，确认原反例和真实基线拒绝。沿同一问题单交 B 复核。 [当前问题单](review-signed.md) · [首轮自检](#a-correction-1) · [第二次自检](#a-correction-2) · [整改输入指纹](../../../../build/d15-t05/a-fix-2/handoff.json)
 - [x] 6.4 B 已完成两次整改复核及注释验收，签收基准 `c075d19ecd073a2ab3fcfc50ef6fe9546e4a1c66` 加 A 第二次交接的 39 个工作区生产文件。CR-001 至 CR-003 全部关闭。A 建议 Y 档，B 为维护者指定的独立 Codex 会话，实际档位、具体模型及推理级别未获确认。 [问题单](review-signed.md) · [A 交接清单](../../../../build/d15-t05/a-fix-2/handoff.json) · [B 签收清单](../../../../build/d15-t05/b-recheck-2/signed-inputs.json)
@@ -70,7 +70,7 @@
 
 - 四份主规格同步了五项新增需求和一项修改需求。显示前 HDR 的四个既有场景保留各自输出条件和断言，并纳入 Bloom 旁路条件。复查主规格与增量一致，49 份主规格通过 OpenSpec 1.13.2 严格校验。 [显示后处理](../../../specs/display-post-processing/spec.md) · [View 准备](../../../specs/view-preparation/spec.md) · [主视口](../../../specs/editor-viewport-output/spec.md) · [场景 v1](../../../specs/scene-document-persistence/spec.md) · [同步核对](../../../../build/d15-t05/final-verify/spec-sync.json) · [主规格校验](../../../../build/d15-t05/final-verify/openspec-spec-validation.json)
 - B 签收问题单保留三个审查项、两次复核、注释范围和独立证据。可阅读副本按 change 的位置调整相对链接，原文与已签收 tasks 的字节指纹另行保留。 [签收问题单](review-signed.md) · [问题单原件](../../../../build/d15-t05/final-verify/review-signed.original.md) · [任务签收原件](../../../../build/d15-t05/final-verify/tasks-signed.original.md)
-- 2026-12-06，OpenSpec 1.13.2 将 change 归入 `2026-12-06-add-hdr-bloom`。归档后四份主规格与增量仍一致，49 份主规格通过严格校验，活动 change 列表为空。开发计划将当前工作包推进到 D15-T06，等待该包提案。 [归档回执](../../../../build/d15-t05/final-verify/openspec-archive.json) · [主规格复查](../../../../build/d15-t05/final-verify/spec-post-archive.json) · [归档后校验](../../../../build/d15-t05/final-verify/openspec-post-archive-validation.json) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+- 2026-12-06，OpenSpec 1.13.2 将 change 归入 `2026-12-06-add-hdr-bloom`。归档后四份主规格与增量仍一致，49 份主规格通过严格校验，活动 change 列表为空。开发计划将当前工作包推进到 D15-T06，等待该包提案。 [归档回执](../../../../build/d15-t05/final-verify/openspec-archive.json) · [主规格复查](../../../../build/d15-t05/final-verify/spec-post-archive.json) · [归档后校验](../../../../build/d15-t05/final-verify/openspec-post-archive-validation.json) · [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="a-correction-2"></a>
 ## A 第二次整改验证

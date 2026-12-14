@@ -4,7 +4,7 @@
 
 D12-T01 的资产和 v1 编辑已经按固定源 Primitive 解析稀疏覆盖。当前生成的 `ForwardMaterial` 为 320 B，材质表在 t5，IOR/specular 在 t6/s6 与 t7/s7。受光角色在核心与 IOR/specular 间选择，前向扩展共用 SurfaceAux 和已冻结的 Draw 次序。当前静态几何只准备一个基底法线切线框架，逐灯入口也会在基底 NoL 为零时结束该灯的表面求值。双法线和新受光层需要从这两个边界接入。 [提案](proposal.md) · [生成接口](../../../../Engine/Shader/Interface/StaticForward.json) · [Draw 准备](../../../../Engine/Renderer/Draw/StaticDraw.cpp) · [逐灯入口](../../../../Shaders/Lighting/Punctual.glsl)
 
-层与数据域按架构 8.2、8.5、8.6 执行。标准输入对照架构锁定的 Khronos 修订，DFG、GGX 及预曝光沿工程已验收的模型。项目使用清漆视向 Fresnel 配对两层与 emission。 [静态几何](../../../../Docs/Architecture.md#geometry) · [材质](../../../../Docs/Architecture.md#materials) · [光照](../../../../Docs/Architecture.md#lighting) · [Khronos clearcoat](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_clearcoat/README.md)
+层与数据域按架构 8.2、8.5、8.6 执行。标准输入对照架构锁定的 Khronos 修订，DFG、GGX 及预曝光沿工程已验收的模型。项目使用清漆视向 Fresnel 配对两层与 emission。 [静态几何](../../../../Docs/Architecture/Shading.md#geometry) · [材质](../../../../Docs/Architecture/Shading.md#materials) · [光照](../../../../Docs/Architecture/Shading.md#lighting) · [Khronos clearcoat](https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_clearcoat/README.md)
 
 ## Goals / Non-Goals
 
@@ -15,14 +15,14 @@ D12-T01 的资产和 v1 编辑已经按固定源 Primitive 解析稀疏覆盖。
 
 **Non-Goals**
 
-- D12-T03 至 T06 分别承接其余不透明材质层和阶段级组合验收。D13 承接透明覆盖及透射。 [后续工作包](../../../../Docs/Developments/D12-D13-Materials.md#d12-t03)
+- D12-T03 至 T06 分别承接其余不透明材质层和阶段级组合验收。D13 承接透明覆盖及透射。 [后续工作包](../../../../Docs/History/Initial.md#d12-t03)
 
 ## Decisions
 
 <a id="source-and-geometry"></a>
 ### 固定源数据与各自的切线框架
 
-`GltfData` 解析清漆声明、两个 [0,1] 因子、法线 scale 和三个源槽。把 KHR 的同材质排斥检查接在 Unlit 专用解析之前，扩展声明加入 `GltfScene` 的 CPU 支持报告。强度和粗糙度按线性 R/G 解释，可以引用同一打包图像。法线槽沿现有线性向量与法线 mip 语义处理。图像依赖、sampler、有效 UV 和变换共用已有资产边界。CPU 保留合法清漆数据，由 Renderer 按 lit OPAQUE/MASK 交付支持，BLEND 沿用可见的透明限制。 [导入规格](specs/static-gltf-import/spec.md) · [图像语义](../../../../Docs/Architecture.md#asset-images)
+`GltfData` 解析清漆声明、两个 [0,1] 因子、法线 scale 和三个源槽。把 KHR 的同材质排斥检查接在 Unlit 专用解析之前，扩展声明加入 `GltfScene` 的 CPU 支持报告。强度和粗糙度按线性 R/G 解释，可以引用同一打包图像。法线槽沿现有线性向量与法线 mip 语义处理。图像依赖、sampler、有效 UV 和变换共用已有资产边界。CPU 保留合法清漆数据，由 Renderer 按 lit OPAQUE/MASK 交付支持，BLEND 沿用可见的透明限制。 [导入规格](specs/static-gltf-import/spec.md) · [图像语义](../../../../Docs/Architecture/Scene.md#asset-images)
 
 带清漆法线的导入先确定源 Primitive 是否有成对的源 NORMAL/TANGENT，或者可由有效的底层 normal 槽建立切线空间。保留足以区分源框架与生成框架的几何信息，供 Scene 合成实例后按实际槽校验。例如，只有基底法线生成的切线时，清漆槽依赖有效基底法线和其可用框架。轮廓与 MASK 仍由冻结的三角形和基色 alpha 决定。
 
@@ -65,9 +65,9 @@ Physical 按 `Nc·V` 和 `p_c` 读取已有 DFG。由于 `S` 已含视向 Fresne
 
 ### 沿现有图和提交路径交付清漆
 
-使用当轮有效材质选择颜色角色并以现有 `OpaqueForwardExtension` 路由承载清漆。沿 D12-T01 的冻结辅助排序，前置深度和阴影按几何与 MASK 配方，SurfaceAux 写基底法线和过滤粗糙度及 G3=4，颜色按最终 D32 等深交付，以实际当前 View 灯表、Froxel、阴影、DFG 和环境代求值。Core GBuffer 四附件且 D32 独立，屏幕读者沿用当前表面语义。材质诊断交付基底通道，包括其线性自发光输入。 [图和覆盖](../../../../Docs/Architecture.md#geometry) · [三路径规格](specs/static-forward-rendering/spec.md)
+使用当轮有效材质选择颜色角色并以现有 `OpaqueForwardExtension` 路由承载清漆。沿 D12-T01 的冻结辅助排序，前置深度和阴影按几何与 MASK 配方，SurfaceAux 写基底法线和过滤粗糙度及 G3=4，颜色按最终 D32 等深交付，以实际当前 View 灯表、Froxel、阴影、DFG 和环境代求值。Core GBuffer 四附件且 D32 独立，屏幕读者沿用当前表面语义。材质诊断交付基底通道，包括其线性自发光输入。 [图和覆盖](../../../../Docs/Architecture/Shading.md#geometry) · [三路径规格](specs/static-forward-rendering/spec.md)
 
-独立 OPAQUE SurfaceAux 沿 T01 已验证的 `OpaqueAuxiliary` 准备，绑定和图读取从实际存活配方确定。MASK 表面和阴影覆盖使用真实基色 alpha，清漆颜色按其需求读取清漆槽和附加几何。兼容代准备、角色错误定位、回退到可读输出和正常接受票据沿原 View 提交合同。新版有效材质经 Scene 的静态内容版本更新历史资格。 [T01 独立表面整改](../2026-11-28-add-ior-specular-material-profile/tasks.md#a-correction-2) · [View 就绪](../../../../Docs/Architecture.md#plan-readiness)
+独立 OPAQUE SurfaceAux 沿 T01 已验证的 `OpaqueAuxiliary` 准备，绑定和图读取从实际存活配方确定。MASK 表面和阴影覆盖使用真实基色 alpha，清漆颜色按其需求读取清漆槽和附加几何。兼容代准备、角色错误定位、回退到可读输出和正常接受票据沿原 View 提交合同。新版有效材质经 Scene 的静态内容版本更新历史资格。 [T01 独立表面整改](../2026-11-28-add-ior-specular-material-profile/tasks.md#a-correction-2) · [View 就绪](../../../../Docs/Architecture/Frame.md#plan-readiness)
 
 ## Risks / Trade-offs
 

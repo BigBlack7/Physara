@@ -2,19 +2,19 @@
 
 ## Context
 
-[D06-T03](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t03) 消费已验收的 `RequestModel`、`StatusModel` 和不可变 `ModelVersion`。模型记录同时保留紧凑表索引与源 node/Primitive 槽。现有 `EditHistory` 已在 CPU UI 封存后通过 View 字段入口应用及重放请求。Runtime 已在终止判定后、尝试取帧槽前发布资产完成。这个 change 沿 [领域编辑](../../../../Docs/Architecture.md#edits)、[场景存储](../../../../Docs/Architecture.md#asset-persistence) 和 [Scene 版本](../../../../Docs/Architecture.md#static-content) 合同扩展这些入口。
+[D06-T03](../../../../Docs/History/Initial.md#d06-t03) 消费已验收的 `RequestModel`、`StatusModel` 和不可变 `ModelVersion`。模型记录同时保留紧凑表索引与源 node/Primitive 槽。现有 `EditHistory` 已在 CPU UI 封存后通过 View 字段入口应用及重放请求。Runtime 已在终止判定后、尝试取帧槽前发布资产完成。这个 change 沿 [领域编辑](../../../../Docs/Architecture/Scene.md#edits)、[场景存储](../../../../Docs/Architecture/Scene.md#asset-persistence) 和 [Scene 版本](../../../../Docs/Architecture/Scene.md#static-content) 合同扩展这些入口。
 
 ## Goals
 
 - 以一个原生会话里的 Scene、主 View 请求和单文档状态提供可回放的实例编辑与可恢复的持久化。
 - 让文档结构、资产身份和文件替换分别在首次跨越各自输入边界时得到验证，文件完成独立于图形提交。
-- 为 [D06-T04](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t04) 交付类型化的静态组件、世界数据和版本，为 [D06-T06](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t06) 交付同一套可接线的编辑及文件动作入口。
+- 为 [D06-T04](../../../../Docs/History/Initial.md#d06-t04) 交付类型化的静态组件、世界数据和版本，为 [D06-T06](../../../../Docs/History/Initial.md#d06-t06) 交付同一套可接线的编辑及文件动作入口。
 
 ## Decisions
 
 ### 1. Scene 持有实体和有效资产引用
 
-在 `Engine/Scene` 建立 `PhysaraScene`。复用现有 `entt` target 并私有持有 registry。Scene 的公开合同使用项目值类型及只读模型引用。Scene 依赖 Core、Asset 和实现所需的固定数学头。View 继续持有自己的请求，Editor/Session 通过 Scene/View 窄入口组合，JSON 库留在场景文件编解码实现中。由 [Runtime](../../../../Docs/Architecture.md#runtime) 组合实际 owner，产品和本地消费者使用同一套入口。
+在 `Engine/Scene` 建立 `PhysaraScene`。复用现有 `entt` target 并私有持有 registry。Scene 的公开合同使用项目值类型及只读模型引用。Scene 依赖 Core、Asset 和实现所需的固定数学头。View 继续持有自己的请求，Editor/Session 通过 Scene/View 窄入口组合，JSON 库留在场景文件编解码实现中。由 [Runtime](../../../../Docs/Architecture/Runtime.md#runtime) 组合实际 owner，产品和本地消费者使用同一套入口。
 
 - Scene 使用稳定字符串 ID 的冷路径索引，实体 handle 使用槽和非回绕的 generation。所有跨帧事务及选择身份绑定 Scene。加载建立新的 Scene 身份，删除使旧 generation 失效。撤销删除通过历史记录恢复原 ID 并分配新 handle，历史在当前文档内重新解析稳定 ID。
 - 从某一已选择的 `ModelVersion` 构造一个实例根和所选 scene 的节点。实例根保有不可变记录，节点创作值由 Scene 持有。`SourceRef` 用实例根稳定 ID 和原 glTF node 下标定位。每项 Primitive 覆盖再用源 `sourceSlot` 定位。只在创建或加载候选时把持久索引解析为固定版本的内部引用。
@@ -24,14 +24,14 @@
 ### 2. 只传播受影响的变换与版本
 
 - local 为米制平移、xyzw 单位四元数和有符号逐轴缩放。把导入的仿射矩阵分解后重组核对，反射保留为有符号缩放。对零轴，用其余非零轴补齐正交基。重挂接区分保持 local 和保持 world 两种意图。后者用同轮已接受编辑后的父子 world 推导候选 local，拒绝不可逆父级及无法重组的 shear。由层级合成产生的 world 可包含 shear，仍用完整矩阵计算 bounds。
-- 事务验证受影响的链接、局部值及需要更新的组合数值，然后从合并后的脏根按父先子后发布。新候选和结构事务需要校验的结果与实际发布复用同一份计算。按 Primitive 局部 AABB 变换八个角点后取范围，依需要汇总到实体，保留空 Primitive 无 bounds 的语义。遵守 [坐标约定](../../../../Docs/Architecture.md#conventions)，为之后的几何准备保留反射信息。
+- 事务验证受影响的链接、局部值及需要更新的组合数值，然后从合并后的脏根按父先子后发布。新候选和结构事务需要校验的结果与实际发布复用同一份计算。按 Primitive 局部 AABB 变换八个角点后取范围，依需要汇总到实体，保留空 Primitive 无 bounds 的语义。遵守 [坐标约定](../../../../Docs/Architecture/Runtime.md#conventions)，为之后的几何准备保留反射信息。
 - 编辑入口区分文档、渲染内容、相机和可持久化 View 设置。变换影响的子树决定相关相机与渲染内容是否变化，混合组件可同时触发两者。导航位姿只由 View 请求拥有。文档比较保存时的 Scene 和 View 各自 revision。View 既有用于输出范围的请求代仍按范围请求更新，避免仅相机记录变化使诊断颜色重建。
 
 ### 3. 稀疏覆盖沿用已验证资产语义
 
 按 D06-T02 的核心材质描述，v1 支持 baseColor、metallic、roughness、emissive、emissiveStrength、normalScale、occlusionStrength、alphaMode、alphaCutoff 和 doubleSided 的实例字段。材质的源 unlit 模型类型沿用固定记录。纹理覆盖按 BaseColor、MetallicRoughness、Normal、Occlusion、Emissive 槽保存修改值，已选材质实际消费的槽沿用其 sRGB／线性及 alpha 解释。可单独改路径、sampler 项、UV 集、偏移、缩放或弧度旋转，未提供的项沿用源值。首次给空槽增加纹理时需要有效路径，其余值从标准默认实例化。清除编辑项回到固定版本的值。
 
-外置覆盖通过 `AssetManager` 获取 `Assets/Textures` 的 `CpuReady` PNG/JPEG 及对应的图像使用描述，Scene 拥有其引用。相同像素可在不同槽保留不同解释。验证有效 UV 集及值域后保留给消费者使用。法线纹理改变后，有效 UV 选择与原 Primitive 切线的生成条件一同可查询，生成匹配切线及实际采样由 [D06-T05](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t05) 消费验证。
+外置覆盖通过 `AssetManager` 获取 `Assets/Textures` 的 `CpuReady` PNG/JPEG 及对应的图像使用描述，Scene 拥有其引用。相同像素可在不同槽保留不同解释。验证有效 UV 集及值域后保留给消费者使用。法线纹理改变后，有效 UV 选择与原 Primitive 切线的生成条件一同可查询，生成匹配切线及实际采样由 [D06-T05](../../../../Docs/History/Initial.md#d06-t05) 消费验证。
 
 ### 4. v1 文件使用当前领域值
 
@@ -47,12 +47,12 @@
 | 可选静态组件 | `camera.type` 为 `perspective` 或 `orthographic`，透视记录 `yfov`、`near`、`far`（可为 null）、可选 `aspectRatio`，正交记录 `xmag`、`ymag`、`near`、`far`。`light.type` 为 `directional`、`point` 或 `spot`，记录线性 `color` 和 `intensity`（方向灯为 lux，局部灯为 candela），局部灯可记录 `range`，spot 记录 `innerConeAngle`、`outerConeAngle`。 |
 | 主 View | `cameraPose` 保存导航 `translation` 和 `rotation`，`cameraEntityId` 保存 ID 或 null，`requested.renderScale` 保存实际请求。恢复通过 View 入口，后续准备负责有效设置。 |
 
-可选组件省略表示该实体无此组件。可选覆盖字段省略表示继承。透视 `far` 的 null 仅表达无限远，灯 `range` 省略使用无截断语义。所有数组索引在窄化前判定类型及范围。模型由 path 与所选 scene 请求，SourceRef 和覆盖只在匹配的 `sourceVersion` 下解释。载入显式实体表即可复原用户更改后的层级及删除结果。投影求值由 D06-T04 接手，环境和物理镜头随 [D07](../../../../Docs/Developments/D06-D07-SceneAndForward.md#dev-d07) 的实际 owner 引入，后续持久化字段由 [D16-T02](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t02) 完善。
+可选组件省略表示该实体无此组件。可选覆盖字段省略表示继承。透视 `far` 的 null 仅表达无限远，灯 `range` 省略使用无截断语义。所有数组索引在窄化前判定类型及范围。模型由 path 与所选 scene 请求，SourceRef 和覆盖只在匹配的 `sourceVersion` 下解释。载入显式实体表即可复原用户更改后的层级及删除结果。投影求值由 D06-T04 接手，环境和物理镜头随 [D07](../../../../Docs/History/Initial.md#dev-d07) 的实际 owner 引入，后续持久化字段由 [D16-T02](../../../../Docs/History/Initial.md#d16-t02) 完善。
 
 ### 5. 文档操作核对真实源
 
 - Asset 从现有模型指纹输入保留主文件和去重后的实际外部依赖规范路径及摘要。沿用原 `sourceVersion` 算法和相等语义，保留紧凑核对信息。按需在 worker 使用受控读取核对固定版本的主文件与依赖，复用既有读取预算。Save 以拥有型快照中固定的不同模型版本为单位核对一次，冲突定位到引用。采用旧版实例与检查磁盘来源是各自独立的事实。
-- Open 使用现有模型及图片请求、准入和完成状态，确认资源对应本次操作的实际读取证据。每次操作合并相同的资产引用，可复用本次加载已证明的字节。命中缓存或已有固定版本时，模型按依赖摘要核对，覆盖图片按当前源指纹核对。已固定模型的规范路径、实际选中 scene、源版本和磁盘读证据均匹配时直接复用，可处理默认选项导入后以显式 scene 重开同一模型。只在确知缓存旧且仍需取得当前资产时，通过现有失效和重请求取得候选，继续按文档记录检查模型版本。保存的版本不匹配即报告冲突，重绑定及显式激活流程由 [D16-T01](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t01) 接续。
+- Open 使用现有模型及图片请求、准入和完成状态，确认资源对应本次操作的实际读取证据。每次操作合并相同的资产引用，可复用本次加载已证明的字节。命中缓存或已有固定版本时，模型按依赖摘要核对，覆盖图片按当前源指纹核对。已固定模型的规范路径、实际选中 scene、源版本和磁盘读证据均匹配时直接复用，可处理默认选项导入后以显式 scene 重开同一模型。只在确知缓存旧且仍需取得当前资产时，通过现有失效和重请求取得候选，继续按文档记录检查模型版本。保存的版本不匹配即报告冲突，重绑定及显式激活流程由 [D16-T01](../../../../Docs/History/Initial.md#d16-t01) 接续。
 - 资产 owner 保持主线程。请求准入暂满时在后续 CPU 轮次继续尝试，已有共享作业按其请求票据观察。Open 取消只退役文档操作及其持有的数据，保留其他消费者的共享请求。模型和纹理路径都从项目资源根解释，模型内部 URI 仍从模型目录解析。具体读字节时间以操作使用的受控文件快照为准，之后的外部变更由后续文件操作检查。
 
 ### 6. 主线程提交场景，Core 提交文件

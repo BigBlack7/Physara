@@ -1,6 +1,6 @@
 # Filament · 帧结束与一次 Draw 的执行链
 
-[Filament 技术目录](../Filament_Rendering_Pipeline_Analysis.md) · [源码索引](SourceIndex.md#fa)
+[Filament 目录](../Filament.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#fa)
 
 <a id="f14"></a>
 ## 14. 帧结束：提交、呈现、历史保存和资源回收
@@ -90,3 +90,7 @@ Filament 的 Executor 已经决定了要画什么、用哪个 Program、绑定�
 | 资源最后 CPU 使用 | 需要继续保留在途对象 | TrackedCommandBuffer、提交版本、GC |
 
 这是职责对照，不是项目间可直接替换的 ABI。Filament Vulkan 当前使用自己的命令流、缓存和 VkRenderPass 路径；NVRHI Vulkan 使用自己的接口和 dynamic rendering。理解它们共同解决的执行问题，再分别沿实际源码阅读，才能把“对象为何被画出”和“这次 Draw 为何能安全执行”连成一条技术线。
+
+---
+
+[Filament 目录](../Filament.md) · 上篇 [颜色合成、时域与图像输出](CompositionAndDisplay.md) · 下篇 [源码索引](SourceIndex.md)

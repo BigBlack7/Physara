@@ -2,7 +2,7 @@
 
 ## Why
 
-D10-T01 已为每个 View 交付稳定 Froxel 网格和 32 位 CPU 候选。D10-T02 让同一光照在索引预算不足时仍能完整求值，并为候选数据建立可验证的 GPU 生产和消费顺序。 [开发计划](../../../../Docs/Developments/D08-D11-RenderPaths.md#d10-t02) · [D10-T01 验收](../2026-11-25-prepare-cpu-froxel-light-lists/tasks.md#final-verification)
+D10-T01 已为每个 View 交付稳定 Froxel 网格和 32 位 CPU 候选。D10-T02 让同一光照在索引预算不足时仍能完整求值，并为候选数据建立可验证的 GPU 生产和消费顺序。 [开发计划](../../../../Docs/History/Initial.md#d10-t02) · [D10-T01 验收](../2026-11-25-prepare-cpu-froxel-light-lists/tasks.md#final-verification)
 
 ## What Changes
 
@@ -21,5 +21,5 @@ D10-T01 已为每个 View 交付稳定 Froxel 网格和 32 位 CPU 候选。D10-
 
 ## Impact
 
-- `Renderer/Lighting` 负责列表、数据交付和退路选择。帧槽的 `UploadBatch`、现有 RenderGraph 上传辅助及 RHI 访问计划承担字节所有权、写读依赖和退休。 `Shaders/Lighting` 共享绝对灯行、阴影索引和单灯求值。 [灯列表](../../../../Docs/Architecture.md#light-preparation) · [GPU 驻留与上传包](../../../../Docs/Architecture.md#gpu-residency) · [上传与状态](../../../../Docs/Architecture.md#uploads) · [光照聚合](../../../../Docs/Architecture.md#lighting)
-- 本工作包由显式请求的 View 和原生验证消费者验收。D10-T03 接入 Forward+ 子图及 Pipeline 准备，D10-T04 完成有效路径和历史的原子切换，D10-T05 完成两条交付路径的 HDR 与多灯成本对比。 [D10 开发计划](../../../../Docs/Developments/D08-D11-RenderPaths.md#dev-d10)
+- `Renderer/Lighting` 负责列表、数据交付和退路选择。帧槽的 `UploadBatch`、现有 RenderGraph 上传辅助及 RHI 访问计划承担字节所有权、写读依赖和退休。 `Shaders/Lighting` 共享绝对灯行、阴影索引和单灯求值。 [灯列表](../../../../Docs/Architecture/Frame.md#light-preparation) · [GPU 驻留与上传包](../../../../Docs/Architecture/Frame.md#gpu-residency) · [上传与状态](../../../../Docs/Architecture/RHI.md#uploads) · [光照聚合](../../../../Docs/Architecture/Shading.md#lighting)
+- 本工作包由显式请求的 View 和原生验证消费者验收。D10-T03 接入 Forward+ 子图及 Pipeline 准备，D10-T04 完成有效路径和历史的原子切换，D10-T05 完成两条交付路径的 HDR 与多灯成本对比。 [D10 开发计划](../../../../Docs/History/Initial.md#dev-d10)

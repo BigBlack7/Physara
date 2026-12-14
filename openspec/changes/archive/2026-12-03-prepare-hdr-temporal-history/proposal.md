@@ -2,7 +2,7 @@
 
 ## Why
 
-D14 已让 SSR 读取 `ReflectionHdr` 的颜色和深度对。相机兼容性、实际生产配置和提交身份目前分别在普通合成、反射准备和发布时判断。D15-T01 将明确其中共用的时域合同，使后续高度雾和 TAA 能从指定 View 的实际生产结果取得深度、覆盖、曝光与相机数据。 [D15-T01](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t01) · [时域合同](../../../../Docs/Architecture.md#temporal-contract)
+D14 已让 SSR 读取 `ReflectionHdr` 的颜色和深度对。相机兼容性、实际生产配置和提交身份目前分别在普通合成、反射准备和发布时判断。D15-T01 将明确其中共用的时域合同，使后续高度雾和 TAA 能从指定 View 的实际生产结果取得深度、覆盖、曝光与相机数据。 [D15-T01](../../../../Docs/History/Initial.md#d15-t01) · [时域合同](../../../../Docs/Architecture/Output.md#temporal-contract)
 
 ## What Changes
 
@@ -23,4 +23,4 @@ D14 已让 SSR 读取 `ReflectionHdr` 的颜色和深度对。相机兼容性、
 
 ## Impact
 
-涉及相机快照、View 接受记录、共享合成与 SSR 准备以及 Runtime 导出确认。SSR 和图池继续沿现有规格交付真实反射、只读导入和在途保护。D15-T02 负责高度雾，D15-T03 负责 `TaaHdr` 生产、逐像素 reactive 消费和 TAA 重建。现行单样本 None／FXAA 配置仍可独立运行。 [反射规格](../../../specs/screen-space-reflections/spec.md) · [图池规格](../../../specs/render-graph-resource-pool/spec.md) · [后续工作包](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t02)
+涉及相机快照、View 接受记录、共享合成与 SSR 准备以及 Runtime 导出确认。SSR 和图池继续沿现有规格交付真实反射、只读导入和在途保护。D15-T02 负责高度雾，D15-T03 负责 `TaaHdr` 生产、逐像素 reactive 消费和 TAA 重建。现行单样本 None／FXAA 配置仍可独立运行。 [反射规格](../../../specs/screen-space-reflections/spec.md) · [图池规格](../../../specs/render-graph-resource-pool/spec.md) · [后续工作包](../../../../Docs/History/Initial.md#d15-t02)

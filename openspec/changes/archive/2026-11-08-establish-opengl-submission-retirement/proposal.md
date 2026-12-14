@@ -2,7 +2,7 @@
 
 ## Why
 
-[D03-T03](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t03) 已交付真实即时 Draw 及必要保活, 但公共 Event/Timer 查询仍明确不支持, 完整绘制在途验收尚未完成. 下一工作包 [D03-T04](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t04) 需要把查询消费者接到已有提交/完成/删除协议, 证明 CPU 释放、后续上传和失败退出均不会提前回收 GPU 仍使用的内容.
+[D03-T03](../../../../Docs/History/Initial.md#d03-t03) 已交付真实即时 Draw 及必要保活, 但公共 Event/Timer 查询仍明确不支持, 完整绘制在途验收尚未完成. 下一工作包 [D03-T04](../../../../Docs/History/Initial.md#d03-t04) 需要把查询消费者接到已有提交/完成/删除协议, 证明 CPU 释放、后续上传和失败退出均不会提前回收 GPU 仍使用的内容.
 
 ## What Changes
 
@@ -30,5 +30,5 @@
 
 - 主要位置为 RHI/OpenGL 的 Queries、CommandList 查询入口、Submission/Upload、Device/删除协议, 直接消费者为现有 Graphics/BindingSet/Framebuffer 和 Platform/RhiDeviceHost. Validation 继续校验公共前提并委托, 生效状态仍由原生 owner 保存.
 - 保留公共 RHI 的签名/布局/枚举和 Shader ABI. CMake 只显式接入必要正式实现, 无新增第三方、下载、默认测试目标或产品入口; 通用 RHI 不引入 native 依赖.
-- 遵循 [11.1 在途退休](../../../../Docs/Architecture.md#retirement)、[11.3 查询/读回](../../../../Docs/Architecture.md#readbacks)、[11.5 退出](../../../../Docs/Architecture.md#shutdown) 与 [7.4 上传](../../../../Docs/Architecture.md#uploads). 本次不提出架构变更.
+- 遵循 [11.1 在途退休](../../../../Docs/Architecture/Lifetime.md#retirement)、[11.3 查询/读回](../../../../Docs/Architecture/Lifetime.md#readbacks)、[11.5 退出](../../../../Docs/Architecture/Lifetime.md#shutdown) 与 [7.4 上传](../../../../Docs/Architecture/RHI.md#uploads). 本次不提出架构变更.
 - 开发检查仅在 `build/d03-t04/`, 可引用输入匹配的既有证据, 不重复未受影响的图形/格式矩阵. 独立 A/B 代码与完整文件注释闭环完成后才最终 verify、同步和归档.

@@ -10,12 +10,12 @@
 | 项目 | 内容 |
 |---|---|
 | 状态 / 轮次 | 2026-12-12 · B 第一次复核通过，CR-001 至 CR-005 已全部关闭。待 A 最终验证、同步与归档 |
-| 模式 / 关联范围 | 单个 change [deliver-rebuildable-opengl-runtime](proposal.md) · [D17-T05](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t05) |
+| 模式 / 关联范围 | 单个 change [deliver-rebuildable-opengl-runtime](proposal.md) · [D17-T05](../../../../Docs/History/Initial.md#d17-t05) |
 | Agent-A / Agent-B 会话 | A 为本轮实施会话，B 为维护者调度的独立首审与复核会话 |
 | A 整改版本 | `v2.0@a2b60093ea8d13d30974e5257ae000224357e370`，暂存区为空。17 份未暂存，10 份未跟踪。含 B 首审注释、两份 CMake、Editor、Renderer、Runtime、许可及文档。按[整改交接清单](../../../../build/artifacts/d17-t05/a1/handoff.json)逐项核对。[原交接清单](../../../../build/artifacts/d17-t05/handoff.json)与[首审记录](../../../../build/artifacts/d17-t05/a1/b-intake.md)保留作对照。 |
-| A 建议的审查档位 | Y · GPT-6.3 Astra，high。安装规则与正式角色目录需要交叉核对，缺包时 View 的请求、替代路径与用户可见首因须逐项对应，还需核对静态 CRT、移植通知及证据复用边界。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | Y · GPT-6.3 Astra，high。安装规则与正式角色目录需要交叉核对，缺包时 View 的请求、替代路径与用户可见首因须逐项对应，还需核对静态 CRT、移植通知及证据复用边界。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 维护者已调度独立 B 会话。实际档位、模型与推理级别待维护者确认。 |
-| 审查覆盖 / 排除项 | 核对[构建](../../../../Docs/Architecture.md#build)、[运行装配](../../../../Docs/Architecture.md#runtime)和[文档归属](../../../../Docs/Architecture.md#project-docs)，核对两份 CMake、Editor、Renderer、Runtime、交付指南与通知。沿产品角色目录、资源定位、帧前准备、View 接受、UI 合成、场景写入和采样报告核对消费者。未扩展到算法重审或全仓清理。 |
+| 审查覆盖 / 排除项 | 核对[构建](../../../../Docs/Architecture/Runtime.md#build)、[运行装配](../../../../Docs/Architecture/Runtime.md#runtime)和[文档归属](../../../../Docs/Architecture/Lifetime.md#project-docs)，核对两份 CMake、Editor、Renderer、Runtime、交付指南与通知。沿产品角色目录、资源定位、帧前准备、View 接受、UI 合成、场景写入和采样报告核对消费者。未扩展到算法重审或全仓清理。 |
 | 首审检查与限制 | [A 首交检查](tasks.md#a-local-evidence) · [标准安装命令](../../../../Docs/Build.md#runtime-install) · [A 首交摘要](../../../../build/artifacts/d17-t05/accept.log)。B 独立运行两种 CMake 配置及一对 Release 缺包与恢复检查，逐项核对以下证据。仅覆盖本机 Intel 32.0.101.6129，B 未重跑整套构建、桌面操作或长测。 |
 | A 整改交接 | [整改范围与复查入口](tasks.md#a1-correction) · [一致性摘要](../../../../build/artifacts/d17-t05/a1/accept.log) · [九组正式回放](../../../../build/artifacts/d17-t05/a1/matrix.json)。仍建议 Y 档，重点核对安装前置、离线正文、View 失败信息的归属及清除时机。整改涉及的 Renderer、Runtime 注释已由 B 补齐。 |
 | B 复核签收 | [签收输入与回放摘要](../../../../build/artifacts/d17-t05/b1/signed-intake.json)覆盖本次 27 份工作区文件及 1,583 份产品输入。A1 交接后仅增加 B 的注释和审查记录。正式程序与临时时序入口分别核对。 |

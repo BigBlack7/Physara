@@ -13,7 +13,7 @@
 
 **Non-Goals**
 
-- D05 负责整帧 RenderGraph。场景命令、选择、相机导航和最小 JSON 文件操作接入 D06-T06。D16-T02 完善持久化与工作区恢复。路径、AA 与 Shader 切换沿各自的就绪工作包实现。 [后续帧图](../../../../Docs/Developments/D03-D05-FramePipeline.md#dev-d05) · [场景编辑](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t06) · [持久化](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t02) · [路径准备](../../../../Docs/Architecture.md#plan-readiness)
+- D05 负责整帧 RenderGraph。场景命令、选择、相机导航和最小 JSON 文件操作接入 D06-T06。D16-T02 完善持久化与工作区恢复。路径、AA 与 Shader 切换沿各自的就绪工作包实现。 [后续帧图](../../../../Docs/History/Initial.md#dev-d05) · [场景编辑](../../../../Docs/History/Initial.md#d06-t06) · [持久化](../../../../Docs/History/Initial.md#d16-t02) · [路径准备](../../../../Docs/Architecture/Frame.md#plan-readiness)
 
 ## Decisions
 
@@ -27,7 +27,7 @@
 | Platform/DeviceHost | 通过独立的标题及交换区间请求更新活动窗口设置 | Window 菜单提供 VSync 开关、标题输入和请求结果。标题仅在确认后提交，编辑缓冲属于控件草稿 |
 | Runtime | 在主循环串行连接快照、编辑应用、窗口请求、视口准备和提交 | 只传递值、当次借用与结果 |
 
-Editor/Commands 只需要表示已支持的比例与显隐变更，历史保存两个值和重放所需身份。会话协调器在应用边界借用 View 的窄修改入口。修改请求的对象负责检查 View 身份或会话归属以及字段范围，已失效输入在 Release 也拒绝。面板从值快照取得显示和启用状态。后续 Scene 字段可沿同一应用边界扩充。 [领域编辑合同](../../../../Docs/Architecture.md#edits) · [会话快照](../../../../Docs/Architecture.md#editor-input)
+Editor/Commands 只需要表示已支持的比例与显隐变更，历史保存两个值和重放所需身份。会话协调器在应用边界借用 View 的窄修改入口。修改请求的对象负责检查 View 身份或会话归属以及字段范围，已失效输入在 Release 也拒绝。面板从值快照取得显示和启用状态。后续 Scene 字段可沿同一应用边界扩充。 [领域编辑合同](../../../../Docs/Architecture/Scene.md#edits) · [会话快照](../../../../Docs/Architecture/Scene.md#editor-input)
 
 <a id="edit-transactions"></a>
 ### 2. 活动拖拽保存原值，完成后才进入历史
@@ -43,16 +43,16 @@ GLFW 适配在接入时记录宿主已发布的最后序号和待发布事件的
 <a id="edit-frame-boundary"></a>
 ### 3. 封存布局后应用编辑，再准备像素请求
 
-Runtime 先消费事件和退出决定，沿已有规则尝试取得窗口槽。EditorSession 用当前只读快照生成 UI、意图与主视口逻辑内容矩形，再封存 DrawData。随后应用域内编辑和独立窗口请求。视口尺寸转换使用这次封存的矩形、窗口度量和应用后的请求比例，准备完毕才进入录制。窗口槽 Pending 的轮次仍能消费 CPU UI 和编辑，资源准备等可用槽。失效批次只处理交互取消和输入归还。 [主循环合同](../../../../Docs/Architecture.md#frame-flow) · [正式入口](../../../../Runtime/Main.cpp)
+Runtime 先消费事件和退出决定，沿已有规则尝试取得窗口槽。EditorSession 用当前只读快照生成 UI、意图与主视口逻辑内容矩形，再封存 DrawData。随后应用域内编辑和独立窗口请求。视口尺寸转换使用这次封存的矩形、窗口度量和应用后的请求比例，准备完毕才进入录制。窗口槽 Pending 的轮次仍能消费 CPU UI 和编辑，资源准备等可用槽。失效批次只处理交互取消和输入归还。 [主循环合同](../../../../Docs/Architecture/Runtime.md#frame-flow) · [正式入口](../../../../Runtime/Main.cpp)
 
 显隐在帧边界生效。已封存的 UI 维持本轮布局，关闭后跳过该 View 的新目标准备。重开由下一份可见布局提供新的矩形。每轴使用 `floor(逻辑内容尺寸 × framebuffer 轴尺寸 / 窗口逻辑轴尺寸 × requestedScale)`，在相乘后检查有限值、取整和像素范围。内容缩放继续服务 UI 样式。View 以实际设备上限与已有诊断纹理预算核对范围。窗口目标、布局命中、已有诊断 token 和旧输出退休继续各走原合同。 [像素合同](specs/editor-viewport-output/spec.md#requirement-apply-viewport-extent-at-a-frame-boundary)
 
 <a id="view-setting-readiness"></a>
 ### 4. 有效比例随当前诊断输出的接受发布
 
-初始比例请求为 1.0，有效比例及尺寸在首个匹配提交接受前为空。以 0.5 到 1.0 的有限比例接通实际像素消费，现有诊断目标和上传预算覆盖该字段的真实 Pending 及范围拒绝场景。View 保持最后接受的状态，并按最新请求报告等待布局、窗口槽或上传容量的原因。当前尺寸超限时报告设备范围或单目标预算失败。可见视口没有匹配颜色时沿现有占位绘制，在封存前准备状态标签需要的字形。原生图形错误沿已有诊断和收拢合同处理。 [诊断呈现](../../../specs/editor-viewport-output/spec.md#requirement-present-a-diagnostic-editor-without-advancing-scene-history) · [配置准备](../../../../Docs/Architecture.md#plan-readiness)
+初始比例请求为 1.0，有效比例及尺寸在首个匹配提交接受前为空。以 0.5 到 1.0 的有限比例接通实际像素消费，现有诊断目标和上传预算覆盖该字段的真实 Pending 及范围拒绝场景。View 保持最后接受的状态，并按最新请求报告等待布局、窗口槽或上传容量的原因。当前尺寸超限时报告设备范围或单目标预算失败。可见视口没有匹配颜色时沿现有占位绘制，在封存前准备状态标签需要的字形。原生图形错误沿已有诊断和收拢合同处理。 [诊断呈现](../../../specs/editor-viewport-output/spec.md#requirement-present-a-diagnostic-editor-without-advancing-scene-history) · [配置准备](../../../../Docs/Architecture/Frame.md#plan-readiness)
 
-封存请求、候选颜色和确认保留同一 View、本次请求和像素范围的关联。录制使用本帧准备的绑定。收到完整合成的有效提交回执，且诊断输出实际被该帧使用，才随 `View::Publish` 接受有效比例及尺寸。取整尺寸相同可复用已经接受的颜色代，仍由当前合成回执确认新比例。隐藏、取消、只提交前缀及未使用诊断输出的帧保留原有效状态。View 诊断颜色与场景历史沿 `NoSceneOutputs` 合同分离，旧 GPU 使用由原提交保活。 [有效比例合同](specs/editor-viewport-output/spec.md#requirement-confirm-effective-viewport-settings-from-accepted-output) · [退休合同](../../../../Docs/Architecture.md#history-commit)
+封存请求、候选颜色和确认保留同一 View、本次请求和像素范围的关联。录制使用本帧准备的绑定。收到完整合成的有效提交回执，且诊断输出实际被该帧使用，才随 `View::Publish` 接受有效比例及尺寸。取整尺寸相同可复用已经接受的颜色代，仍由当前合成回执确认新比例。隐藏、取消、只提交前缀及未使用诊断输出的帧保留原有效状态。View 诊断颜色与场景历史沿 `NoSceneOutputs` 合同分离，旧 GPU 使用由原提交保活。 [有效比例合同](specs/editor-viewport-output/spec.md#requirement-confirm-effective-viewport-settings-from-accepted-output) · [退休合同](../../../../Docs/Architecture/Lifetime.md#history-commit)
 
 会话只用本轮匹配的主 View 快照生成像素请求。缺省或失配时，工作区继续封存 UI，可见视口使用占位。比例请求代随像素范围传递，View 准备时核对当前代，EditorSession 在合成时核对封存请求，接受时再次核对 owner 的当前代。 [请求生成](../../../../Editor/Session/EditorSession.cpp) · [输出准备与发布](../../../../Engine/Renderer/View.cpp)
 
@@ -61,7 +61,7 @@ Runtime 先消费事件和退出决定，沿已有规则尝试取得窗口槽。
 
 编辑器分别发布拥有型标题意图与 VSync 意图。Runtime 在回调结束后的同一请求边界交给活跃宿主，标题或区间失败按字段返回。DeviceHost 校验 owner 线程、活跃窗口身份及适用的 context。标题的外部输入先校验 UTF-8、NUL 与 255 字节上限。每项合格意图由宿主记录为 requested，等待实际应用时属于 Pending。生效值只在本次原生确认后更新，失败保留最后确认值并提供原因。宿主仍可用时继续下一帧及另一字段的请求。光标和关闭沿原输入请求批次与失败合同。 [窗口设置合同](specs/native-window-host/spec.md) · [输入请求合同](../../../specs/window-input/spec.md#requirement-apply-requests-through-an-explicit-safe-boundary)
 
-标题沿现有 GLFW 窗口更新路径设置，并核对 Win32 实际 caption。GLFW 的标题缓存于平台调用前更新，因此需要实际窗口读回确认。VSync 沿现有交换区间路径提出 0 或 1，由当前 WGL drawable 上可用的交换控制查询核对实际区间。固定 GLFW 快照未传回 WGL setter 的结果，区间读回能识别被忽略的请求。缺少能力或可用查询时报告原因。原始 HostInfo 保留创建观察的含义，实时请求状态由新的宿主读取入口发布。有效区间表示原生控制状态，交换等待和设备完成沿原有测量。 [标题调用](../../../../ThirdParty/glfw/src/window.c) · [交换控制](../../../../ThirdParty/glfw/src/wgl_context.c) · [呈现计时](../../../../Docs/Architecture.md#present)
+标题沿现有 GLFW 窗口更新路径设置，并核对 Win32 实际 caption。GLFW 的标题缓存于平台调用前更新，因此需要实际窗口读回确认。VSync 沿现有交换区间路径提出 0 或 1，由当前 WGL drawable 上可用的交换控制查询核对实际区间。固定 GLFW 快照未传回 WGL setter 的结果，区间读回能识别被忽略的请求。缺少能力或可用查询时报告原因。原始 HostInfo 保留创建观察的含义，实时请求状态由新的宿主读取入口发布。有效区间表示原生控制状态，交换等待和设备完成沿原有测量。 [标题调用](../../../../ThirdParty/glfw/src/window.c) · [交换控制](../../../../ThirdParty/glfw/src/wgl_context.c) · [呈现计时](../../../../Docs/Architecture/Output.md#present)
 
 菜单按当前字体的字形覆盖显示标题。缺字及控制码以 `\u{...}` 标示，字面反斜杠也转义，便于核对草稿和两项回执。编辑控件与 Platform 继续使用原始 UTF-8，码点显示只用于菜单文本。 [窗口菜单](../../../../Editor/Panels/Workspace.cpp)
 

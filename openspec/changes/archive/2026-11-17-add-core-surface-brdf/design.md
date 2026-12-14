@@ -6,7 +6,7 @@
 
 ## Goals / Non-Goals
 
-共享 GLSL 交付可组合的表面参数和核心反射响应。生产 Forward 的现有预览验证纹理与表面几何链路，开发探针用显式方向与 DFG 样点验证实际 BRDF。物理相机、灯列表、正式 DFG 纹理、IBL、显示及编辑按 D07 各自的工作包交付，材质扩展与其他渲染路径按后续阶段接入。 [开发计划](../../../../Docs/Developments/D06-D07-SceneAndForward.md#dev-d07) · [行为合同](specs/static-surface-evaluation/spec.md)
+共享 GLSL 交付可组合的表面参数和核心反射响应。生产 Forward 的现有预览验证纹理与表面几何链路，开发探针用显式方向与 DFG 样点验证实际 BRDF。物理相机、灯列表、正式 DFG 纹理、IBL、显示及编辑按 D07 各自的工作包交付，材质扩展与其他渲染路径按后续阶段接入。 [开发计划](../../../../Docs/History/Initial.md#dev-d07) · [行为合同](specs/static-surface-evaluation/spec.md)
 
 ## Decisions
 
@@ -16,7 +16,7 @@
 - **Geometry** 复用静态 vertex fetch、CPU 的有效 normal UV 框架和仿射变换。共享表面准备区分逆转置后规范化的几何法线 `Ng` 与施加 normal map 的着色法线 `N`。贴图 XY 缩放、切线重正交和副切线手性按现有合同。双面在着色法线形成后按有效面向翻转一次。像素插值退化沿用几何法线回退。位置与覆盖仍由相同顶点入口和 `SampleBaseColor` / `ApplyCoverage` 决定。
 - **PixelParams 与 BRDF** 消费已取样字段和准备后的几何，交付 `diffuseColor`、`F0/F90`、过滤后的 `p` 与 `alpha`。传入单位方向和匹配的 DFG 值时准备视角相关能量项。波瓣函数只接收所需数值，可独立于绑定和灯实现验证。通用数学函数有实际共享消费者时才放进 Common。
 
-直接沿用生成的材质数据、场景覆盖和绑定。派生参数属于本像素，法线过滤结果由当前光栅采样决定。这也确定了以后 Deferred 的交接点，编码过滤后的核心参数，解码时完成视角相关项。正式 Depth 仅在 MASK 消费基色 alpha，Color 调用现有模式所需的取样。 [分层合同](../../../../Docs/Architecture.md#shader-runtime) · [表面与派生参数](../../../../Docs/Architecture.md#materials) · [现有覆盖](../../../../Shaders/Material/StaticCoverage.glsl) · [现有切线框架](../../../../Shaders/Geometry/SurfaceFrame.glsl)
+直接沿用生成的材质数据、场景覆盖和绑定。派生参数属于本像素，法线过滤结果由当前光栅采样决定。这也确定了以后 Deferred 的交接点，编码过滤后的核心参数，解码时完成视角相关项。正式 Depth 仅在 MASK 消费基色 alpha，Color 调用现有模式所需的取样。 [分层合同](../../../../Docs/Architecture/Shading.md#shader-runtime) · [表面与派生参数](../../../../Docs/Architecture/Shading.md#materials) · [现有覆盖](../../../../Shaders/Material/StaticCoverage.glsl) · [现有切线框架](../../../../Shaders/Geometry/SurfaceFrame.glsl)
 
 ### 2. 固定桌面 GGX 与几何粗糙度过滤
 
@@ -39,7 +39,7 @@
 | D07-T04 | 固定 DFG 与环境生产接入后，直接光和 IBL 共同消费补偿。DFG 用同一模型的 `NoV,p` 查表。真正的 cubemap 采样需贯通生成接口、SPIR-V 反射和 GL 绑定，属于环境消费者的实现范围。 |
 | D07-T05 / T06 | 接收同一预曝光 HDR 域，按各自计划验收显示链和可编辑的参考场景。 |
 
-这一顺序把 DFG 的生产、版本和资源绑定集中在正式环境消费者出现时交付。T01 的开发读回直接提供已知样点，使共享数学先获得独立证据。 [光照合同](../../../../Docs/Architecture.md#lighting) · [参考积分编码](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/libs/ibl/src/CubemapIBL.cpp#L789) · [直接光参考与近似](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/shaders/src/surface_shading_model_standard.fs#L118) · [阶段前置](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d07-t02)
+这一顺序把 DFG 的生产、版本和资源绑定集中在正式环境消费者出现时交付。T01 的开发读回直接提供已知样点，使共享数学先获得独立证据。 [光照合同](../../../../Docs/Architecture/Shading.md#lighting) · [参考积分编码](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/libs/ibl/src/CubemapIBL.cpp#L789) · [直接光参考与近似](https://github.com/google/filament/blob/b4dfdb073d5543d8569d37e0ee26f79cf794db14/shaders/src/surface_shading_model_standard.fs#L118) · [阶段前置](../../../../Docs/History/Initial.md#d07-t02)
 
 ## Risks / Trade-offs
 
@@ -49,4 +49,4 @@
 
 ## Migration Plan
 
-由正式包构建发布更新后的 `StaticForward` 和受传递依赖影响的 `StaticDepth`，核对构建配置、包内容身份及实际消费记录。需要回退时恢复对应源码代并按原目标重建匹配包。模型、场景与材质数据沿用当前读写入口。 [构建入口](../../../../Docs/Build.md#shader-构建)
+由正式包构建发布更新后的 `StaticForward` 和受传递依赖影响的 `StaticDepth`，核对构建配置、包内容身份及实际消费记录。需要回退时恢复对应源码代并按原目标重建匹配包。模型、场景与材质数据沿用当前读写入口。 [构建入口](../../../../Docs/Build.md#shader-build)

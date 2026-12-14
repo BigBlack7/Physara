@@ -2,7 +2,7 @@
 
 ## Why
 
-D04 已通过阶段出口，编辑器能通过公共 RHI 绘制诊断视口和 UI，但上传、清屏、绘制与窗口交接的依赖仍隐含在 Runtime 的调用顺序里。先交付 [D05-T01](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t01) 的图声明合同，让 [D05](../../../../Docs/Developments/D03-D05-FramePipeline.md#dev-d05) 后续编译和执行共用同一份可校验的资源描述、版本和用途。
+D04 已通过阶段出口，编辑器能通过公共 RHI 绘制诊断视口和 UI，但上传、清屏、绘制与窗口交接的依赖仍隐含在 Runtime 的调用顺序里。先交付 [D05-T01](../../../../Docs/History/Initial.md#d05-t01) 的图声明合同，让 [D05](../../../../Docs/History/Initial.md#dev-d05) 后续编译和执行共用同一份可校验的资源描述、版本和用途。
 
 ## What Changes
 
@@ -21,5 +21,5 @@ D04 已通过阶段出口，编辑器能通过公共 RHI 绘制诊断视口和 U
 
 ## Impact
 
-- 增加 RenderGraph 的声明模块、构建目标及诊断入口；沿用现有 Core 身份与帧内存、公共 RHI 描述和句柄。Runtime、Editor、Platform、Shader 与后端行为不在本次改动范围内。 [架构 §6.2](../../../../Docs/Architecture.md#graph) · [当前帧编排](../../../../Runtime/Main.cpp)
-- D05-T02 消费声明记录建立依赖、活性和物理计划；T03 接通首次使用物化、实际命令与同步；T04 接入产品并替换现有顺序编排；T05 收拢失败、UI-only 回退与取消。各包保留开发计划规定的独立验收。 [后续工作包](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t02)
+- 增加 RenderGraph 的声明模块、构建目标及诊断入口；沿用现有 Core 身份与帧内存、公共 RHI 描述和句柄。Runtime、Editor、Platform、Shader 与后端行为不在本次改动范围内。 [架构 §6.2](../../../../Docs/Architecture/Frame.md#graph) · [当前帧编排](../../../../Runtime/Main.cpp)
+- D05-T02 消费声明记录建立依赖、活性和物理计划；T03 接通首次使用物化、实际命令与同步；T04 接入产品并替换现有顺序编排；T05 收拢失败、UI-only 回退与取消。各包保留开发计划规定的独立验收。 [后续工作包](../../../../Docs/History/Initial.md#d05-t02)

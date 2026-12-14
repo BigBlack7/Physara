@@ -15,12 +15,12 @@
 | B 首轮复核后交回 | 27 份生产输入集合 SHA-256 `8af9cbc16c01abefb1e22517c85133a35ede7e11a4d52305f424f86d69ad1417`。本轮在 11 份 C++ 文件中只改注释。 [接手及证据摘要](../../../../build/d17-t02/b-recheck-1/checks.json) |
 | 第二轮整改候选 | 同一基准加 B 注释与第二轮整改。29 份生产输入集合 SHA-256 `b49bceb915309aed6149d51f019e4c5f2250c35c7535282b5430132894e75c92`。Release exe SHA-256 `4c14bc5fb5b141cb73cafbf2beb921a491c9d283dc41c977ea2087b7ac5055f0`。 [复核候选清单](../../../../build/d17-t02/a-correction-2/a-correction-handoff.json) |
 | B 签收版本 | 同一基准加第二轮整改与 B 最终注释。29 份生产输入集合 SHA-256 `342ac294d6112a45ff913f3e28a5a0c554fa35c6e8c07b85dedbfa6b8df0bb62`。 [逐文件摘要与证据](../../../../build/d17-t02/b-recheck-2/checks.json) |
-| A 建议的审查档位 | **X，GPT-6.2 Astra `xhigh`**。重点独立核对当前主 View、实际交换及晚到计时的跨轮配对，扩展材质/实际灯表与画质准入，以及在途关闭与 Debug 栈空间修正。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
-| B 实际审查配置 | B 角色已指定，实际档位、模型和推理级别待维护者确认。 [调度约定](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | **X，GPT-6.2 Astra `xhigh`**。重点独立核对当前主 View、实际交换及晚到计时的跨轮配对，扩展材质/实际灯表与画质准入，以及在途关闭与 Debug 栈空间修正。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
+| B 实际审查配置 | B 角色已指定，实际档位、模型和推理级别待维护者确认。 [调度约定](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | 审查覆盖 / 排除项 | 首审 23 份，首轮复核 27 份，第二轮复核共 29 份。对照两份增量规格和设计，核对场景打开、实际材质与环境、灯表、叠加、交换、计时及关闭。本轮重点检查 Shader 程序表的准备进度、采样观察与冻结清单的来源。未扩大至 D17-T03 或 D17-T04。 |
 | 检查入口、结果与限制 | B 在同一 Windows x64、Intel OpenGL 4.6 设备执行第二轮 9 组回放，复算 A、B 本轮 17 份报告。Debug 及跨屏 DPI 变化复用 A 的本轮记录。长组与图像捕获为首审版本证据。 [第二轮复核](#b-recheck-2) · [首轮复核](#b-recheck-1) · [首审](#b-first-evidence) |
 
-## 问题与整改
+## 问题与整改<a id="review-findings"></a>
 
 各项保留首审版本的定位、现象及 A 的整改证据。首审位置按当轮 B 补注释后的行号和符号记录。首轮复核通过 6 项，剩余的 [CR-006 冻结后失败路径](#cr-006-recheck-1)已在[第二轮复核](#cr-006-recheck-2)通过。
 
@@ -193,7 +193,7 @@
 
 **复算与限制。** 正式 Release 7 组，受控副本 2 组。后者仅追加拾取程序准备需求或触发既有叠加撤下分支，不发拾取读回。前 8 组各按预期退出 1，9 组宿主均正常停止。两次关闭与上轮反例的场景及冻结程序身份相同。按角色核对报告摘要与实际包，逐行核对预热边界、宿主轮次、票据、CPU 分项、GPU 状态和空值。B 的 180 行中 177 个 GPU 结果有效，A 的 281 行中 276 个有效。CPU 工作、GPU、PresentWait 的有效数、median、最近秩 p95 全部一致。Debug 和跨屏 DPI 变化复用 A 本轮证据。未重编仅改注释的签收版，未重跑长组或图像捕获，不据此作性能比较。 [检查脚本](../../../../build/d17-t02/b-recheck-2/Verify.py) · [17 组复算](../../../../build/d17-t02/b-recheck-2/verified.json) · [A 第二轮自检](tasks.md#a-correction-2)
 
-## 本轮验收与留存
+## 本轮验收与留存<a id="review-acceptance"></a>
 
 - B 验收版本与结论：**2026-12-11，D17-T02 第二轮整改复核通过。** 签收交接表中含 B 最终注释的 29 份生产输入，集合 SHA-256 `342ac294d6112a45ff913f3e28a5a0c554fa35c6e8c07b85dedbfa6b8df0bb62`。 [逐文件清单](../../../../build/d17-t02/b-recheck-2/checks.json)
 - B 确认：CR-001 至 CR-007 全部关闭，代码正确性和注释可读性均通过。已勾选 [5.3](tasks.md#b-recheck-2)。本轮独立运行、复用与未覆盖范围见[第二轮复核证据](#b-recheck-2)。A 最终验证、规格同步及归档待执行。

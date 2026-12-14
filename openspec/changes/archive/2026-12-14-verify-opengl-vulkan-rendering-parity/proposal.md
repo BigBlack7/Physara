@@ -2,7 +2,7 @@
 
 ## Why
 
-[D18-T07 · 核对 OpenGL 与 Vulkan 的渲染与能力一致性](../../../../Docs/Developments/D18-Vulkan.md#d18-t07) 的前置 [T06 整帧呈现](../2026-12-13-integrate-vulkan-editor-frame-presentation/tasks.md#final-native) 已验收。用户现在能选择后端打开同一场景，仍需证明相同有效配置下两者保留了相同的表面、光照、时域结果和编辑行为，并能解释受设备限制的差异。
+[D18-T07 · 核对 OpenGL 与 Vulkan 的渲染与能力一致性](../../../../Docs/History/Initial.md#d18-t07) 的前置 [T06 整帧呈现](../2026-12-13-integrate-vulkan-editor-frame-presentation/tasks.md#final-native) 已验收。用户现在能选择后端打开同一场景，仍需证明相同有效配置下两者保留了相同的表面、光照、时域结果和编辑行为，并能解释受设备限制的差异。
 
 ## What Changes
 
@@ -24,6 +24,6 @@
 
 ## Impact
 
-- [产品帧](../../../../Runtime/Frame.cpp)、[Renderer](../../../../Engine/Renderer/)、[Editor](../../../../Editor/)、[Platform](../../../../Platform/) 与 [RHI](../../../../RHI/) 共同提供证据。遵循[验证](../../../../Docs/Architecture.md#tests)、[Vulkan 边界](../../../../Docs/Architecture.md#vulkan)、[坐标与颜色](../../../../Docs/Architecture.md#conventions)和[三路径着色](../../../../Docs/Architecture.md#opaque-shading)。继续使用同一 Scene、Shader 包、物理模型和渲染图。
+- [产品帧](../../../../Runtime/Frame.cpp)、[Renderer](../../../../Engine/Renderer/)、[Editor](../../../../Editor/)、[Platform](../../../../Platform/) 与 [RHI](../../../../RHI/) 共同提供证据。遵循[验证](../../../../Docs/Architecture/Lifetime.md#tests)、[Vulkan 边界](../../../../Docs/Architecture/RHI.md#vulkan)、[坐标与颜色](../../../../Docs/Architecture/Runtime.md#conventions)和[三路径着色](../../../../Docs/Architecture/Shading.md#opaque-shading)。继续使用同一 Scene、Shader 包、物理模型和渲染图。
 - 验收以真实设备上的配对结果、独立参考和完成记录为准。指定设备或必需输出缺证时对应项待验收。无新增产品选项、依赖、素材分发或测试框架，不改变默认后端。
-- [D18-T08](../../../../Docs/Developments/D18-Vulkan.md#d18-t08) 负责成本比较、安装、用户说明与正式交付。本次不承诺性能、未实测硬件或新渲染特性。
+- [D18-T08](../../../../Docs/History/Initial.md#d18-t08) 负责成本比较、安装、用户说明与正式交付。本次不承诺性能、未实测硬件或新渲染特性。

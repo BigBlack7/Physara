@@ -8,7 +8,7 @@
 ## 2. 实例尺度、Shader 接口与共享光程
 
 - [x] 2.1 扩展 `StaticForward` 生成接口、材质编码和体积 Draw 选择。从冻结有效世界变换区分等比、非等比、镜像和层级剪切，验证同材质两个实例可独立回退或使用体积，零厚度及无活动透射不产生体积需求。用编译和反射核对实际槽、线性用途、对象及材质字段/步幅、UV 与绑定容量。以固定输入验证最后一个新槽和冷热候选一致的反射合同。 [表面规格](specs/static-surface-evaluation/spec.md) · [Shader 规格](specs/shader-generation-reload/spec.md)
-- [x] 2.2 完成共享片元的线性厚度、Snell 位移、世界光程及 Beer–Lambert 求值。用独立双精度几何计算给出旋转非等比出口；以固定 `D=1 m`、`c=(1/2,1/4,1)` 为基准，1 m 和 2 m 光程分别预期 `(1/2,1/4,1)` 与 `(1/4,1/16,1)`。在同组对照纳入零厚度或 G=0、无限距离、黑色通道与兼容 IOR，核对有限且无增益的端点。将计算用于后续真实 Shader 读回，避免以独立计算代替 GPU 证据。 [光程设计](design.md#2-从有效世界变换估计一次体积出口) · [表面规格](specs/static-surface-evaluation/spec.md)
+- [x] 2.2 完成共享片元的线性厚度、Snell 位移、世界光程及 Beer–Lambert 求值。用独立双精度几何计算给出旋转非等比出口；以固定 `D=1 m`、`c=(1/2,1/4,1)` 为基准，1 m 和 2 m 光程分别预期 `(1/2,1/4,1)` 与 `(1/4,1/16,1)`。在同组对照纳入零厚度或 G=0、无限距离、黑色通道与兼容 IOR，核对有限且无增益的端点。将计算用于后续真实 Shader 读回，避免以独立计算代替 GPU 证据。 [光程设计](design.md#volume-exit) · [表面规格](specs/static-surface-evaluation/spec.md)
 - [x] 2.3 接通共享逐灯与间接光消费者。使局部灯的出口距离、cone 和 visibility 与入口反射各自计算，按一次透过率加权；使环境退路与带偏移投影的屏幕 mip 同域合成。编译配对的 Physical/IBL、阴影体积角色，并以能区分入口和出口的参考点、带前景和有效矩形的参考样点登记预期，供 3.2 直接读取。 [逐灯规格](specs/punctual-lighting/spec.md) · [间接光规格](specs/environment-lighting/spec.md)
 
 ## 3. 共享后段、原生光学与编辑回执
@@ -19,8 +19,8 @@
 
 ## 4. A 集成验收与交审
 
-- [x] 4.1 通过正式 Windows x64/MSVC Debug、Release 构建和隐藏启动，验证实际加载的匹配 Shader 包。复用 3.2 输入并固定相机、曝光、环境、阴影和单样本质量，比较 Forward、Forward+、Deferred 的接受角色、显示前 HDR、几何覆盖、透明前及后段 D32。混排薄壁、镜像体积、MASK 孔洞与前后 BLEND 检查同深和排序。上游表面采用相应 D11 对照容差。体积在稳定样点按每通道 `2^-12 + 0.01 × |参考值|` 比较独立工作域结果和相同背景输入下的三路差值，覆盖与深度获胜身份独立判定。出现差异时定位到具体风险再最小追加，记录设备、驱动和实际结果。 [构建入口](../../../../Docs/Build.md) · [三路径基线](../../../../Docs/Performance/ThreePathReference.md#quality) · [T03 签收](../2026-11-30-add-transmission-refraction/tasks.md#final-verification)
-- [x] 4.2 将需要的新夹具、脚本与证据暂存在 `build/d13-t04/`。通过原入口登记命令、基准、已跟踪及未跟踪改动、产物及输入身份。分别记实际检查、相同输入的复用及未覆盖范围。A 完成实现和本地检查后在 `Docs/CodeReview.md` 记录 B 的建议档位及决定档位的实际风险，交维护者调度。 [验证停止条件](../../../../.agents/skills/physara-verification/SKILL.md) · [档位规则](../../../../Docs/Developments/AgentModels.md#review-tier) · [A 交审](#a-handoff)
+- [x] 4.1 通过正式 Windows x64/MSVC Debug、Release 构建和隐藏启动，验证实际加载的匹配 Shader 包。复用 3.2 输入并固定相机、曝光、环境、阴影和单样本质量，比较 Forward、Forward+、Deferred 的接受角色、显示前 HDR、几何覆盖、透明前及后段 D32。混排薄壁、镜像体积、MASK 孔洞与前后 BLEND 检查同深和排序。上游表面采用相应 D11 对照容差。体积在稳定样点按每通道 `2^-12 + 0.01 × |参考值|` 比较独立工作域结果和相同背景输入下的三路差值，覆盖与深度获胜身份独立判定。出现差异时定位到具体风险再最小追加，记录设备、驱动和实际结果。 [构建入口](../../../../Docs/Build.md) · [三路径基线](../../../../Docs/Performance/PathComparisons.md#quality) · [T03 签收](../2026-11-30-add-transmission-refraction/tasks.md#final-verification)
+- [x] 4.2 将需要的新夹具、脚本与证据暂存在 `build/d13-t04/`。通过原入口登记命令、基准、已跟踪及未跟踪改动、产物及输入身份。分别记实际检查、相同输入的复用及未覆盖范围。A 完成实现和本地检查后在 `Docs/CodeReview.md` 记录 B 的建议档位及决定档位的实际风险，交维护者调度。 [验证停止条件](../../../../.agents/skills/physara-verification/SKILL.md) · [档位规则](../../../../Docs/Iteration/AgentModels.md#review-tier) · [A 交审](#a-handoff)
 
 ## 5. 独立审查、复核与归档
 
@@ -46,7 +46,7 @@ Windows x64、MSVC 14.44、Windows SDK 10.0.26100.0。正式 Debug 与 Release �
 <a id="a-handoff"></a>
 ## A 交审
 
-基准为 `v2.0@9d0aa7f635c4ce438c60d6d5093ecf4897f58e0b`。建议 B 采用 X 档，GPT-6.2 Astra `xhigh`。独立核对重点为同一出口在灯距、阴影与屏幕深度三处的使用，体积与薄壁同批次序及回执身份，和有限 Shader 代预算下的候选保留与完整发布。 [审查问题单](../../../../build/d13-t04/final-verify/review-signed.md) · [输入和产物清单](../../../../build/d13-t04/handoff.json) · [档位规则](../../../../Docs/Developments/AgentModels.md#review-tier)
+基准为 `v2.0@9d0aa7f635c4ce438c60d6d5093ecf4897f58e0b`。建议 B 采用 X 档，GPT-6.2 Astra `xhigh`。独立核对重点为同一出口在灯距、阴影与屏幕深度三处的使用，体积与薄壁同批次序及回执身份，和有限 Shader 代预算下的候选保留与完整发布。 [审查问题单](../../../../build/d13-t04/final-verify/review-signed.md) · [输入和产物清单](../../../../build/d13-t04/handoff.json) · [档位规则](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 <a id="a-review-corrections"></a>
 ## A 首轮整改与复验
@@ -123,4 +123,4 @@ B 签收的基准为 `v2.0@9d0aa7f635c4ce438c60d6d5093ecf4897f58e0b`。A 在重�
 
 - 同步 10 份主规格，新增 9 条需求、更新 5 条需求。21 个新增场景进入主规格，受更新需求包含的 20 个既有场景均保留。45 份主规格通过 OpenSpec 1.13.2 严格校验，同步结果与归档增量逐项比对。 [合并计划](../../../../build/d13-t04/final-verify/spec-merge-plan.json) · [归档后比对](../../../../build/d13-t04/final-verify/spec-merge-archived.json) · [主规格校验](../../../../build/d13-t04/final-verify/openspec-post-archive-validation.json)
 - B 已关闭 CR-001 至 CR-007，并通过最终注释验收。A 建议 X 档（GPT-6.2 Astra `xhigh`），B 的实际配置由维护者登记。保留签收问题单原件及重接归档链接后的阅读版。 [B 最终签收](#b-final-acceptance) · [签收原件](../../../../build/d13-t04/final-verify/signed-source/Docs/CodeReview.md) · [签收问题单](../../../../build/d13-t04/final-verify/review-signed.md)
-- 2026-11-30 按 spec-driven 归档，14 项任务完成。开发计划登记 D13-T04 验收及 D13-T05 前置结论。归档后核对主规格、路径及签收原件，再按模板复位当前问题单。 [归档回执](../../../../build/d13-t04/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D13-T05](../../../../Docs/Developments/D12-D13-Materials.md#d13-t05)
+- 2026-11-30 按 spec-driven 归档，14 项任务完成。开发计划登记 D13-T04 验收及 D13-T05 前置结论。归档后核对主规格、路径及签收原件，再按模板复位当前问题单。 [归档回执](../../../../build/d13-t04/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D13-T05](../../../../Docs/History/Initial.md#d13-t05)

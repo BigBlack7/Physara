@@ -2,7 +2,7 @@
 
 ## Why
 
-[D03-T02](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t02) 已交付真实 Shader/绑定/Pipeline 准备, 但正式 CommandList 的 clear、图形状态、Draw 和 copy 仍返回 Unsupported. 下一工作包 [D03-T03](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t03) 需要让这些对象经同一公共 RHI 即时列表产生可判定的原生结果, 为后续提交寿命与稳定图像门槛提供实际消费者.
+[D03-T02](../../../../Docs/History/Initial.md#d03-t02) 已交付真实 Shader/绑定/Pipeline 准备, 但正式 CommandList 的 clear、图形状态、Draw 和 copy 仍返回 Unsupported. 下一工作包 [D03-T03](../../../../Docs/History/Initial.md#d03-t03) 需要让这些对象经同一公共 RHI 即时列表产生可判定的原生结果, 为后续提交寿命与稳定图像门槛提供实际消费者.
 
 ## What Changes
 
@@ -28,5 +28,5 @@
 
 - 主要实现位置为 RHI/OpenGL 的 CommandList、ContextState 和按职责拆分的 Graphics/clear/copy/state lowering; 直接消费者为现有 Pipeline/InputLayout/Bindings/Framebuffer, 提交/内部 owner 记账和删除入口按需要接入. 通用 Validation 仅补本次执行可触发的公开输入缺口, 保留现有拒绝和委托合同.
 - 保留完整公共 RHI 的签名、布局和枚举, 不变更 canonical Shader profile、包/接口 ABI、源扩展白名单或第三方快照; 无新增依赖. CMake 仅显式纳入必要正式实现文件, 通用 RHI 闭包继续独立.
-- 遵循 [Architecture 7.6](../../../../Docs/Architecture.md#command-execution)、[7.5](../../../../Docs/Architecture.md#barriers)、[坐标/颜色约定](../../../../Docs/Architecture.md#conventions) 及 [11.1](../../../../Docs/Architecture.md#retirement). 当前不提出架构改动; 无法满足既有坐标合同的发现必须先形成具体纠错决定, 不能以实现便利改写合同.
+- 遵循 [Architecture 7.6](../../../../Docs/Architecture/RHI.md#command-execution)、[7.5](../../../../Docs/Architecture/RHI.md#barriers)、[坐标/颜色约定](../../../../Docs/Architecture/Runtime.md#conventions) 及 [11.1](../../../../Docs/Architecture/Lifetime.md#retirement). 当前不提出架构改动; 无法满足既有坐标合同的发现必须先形成具体纠错决定, 不能以实现便利改写合同.
 - 所有开发检查只在 `build/d03-t03/` 归类, 不进入正式源码/默认目标. 复用输入匹配的既有证据, 对新增实际执行风险采用最小充分检查; 独立 B 审查/注释和复核完成后才最终 verify、同步和归档.

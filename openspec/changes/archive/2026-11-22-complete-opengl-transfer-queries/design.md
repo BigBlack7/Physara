@@ -2,15 +2,15 @@
 
 ## Context
 
-Graphics 即时列表已经在录制时发出二维 clear/copy。D08-T02 的物理录制包持有实际资源及内部上传 lease，接受提交后由原有 fence 推进完成和回收。D08-T04 在同一后端跟踪 Shader 写入对各消费域的可见性和后继 Shader 写的执行依赖。公开的 staging/map 与 resolve 入口当前拒绝执行。 [提案](proposal.md) · [传输入口](../../../../RHI/OpenGL/CommandListTransfer.cpp) · [提交与退休](../../../../RHI/OpenGL/Submission.cpp) · [同步合同](../../../../Docs/Architecture.md#barriers)
+Graphics 即时列表已经在录制时发出二维 clear/copy。D08-T02 的物理录制包持有实际资源及内部上传 lease，接受提交后由原有 fence 推进完成和回收。D08-T04 在同一后端跟踪 Shader 写入对各消费域的可见性和后继 Shader 写的执行依赖。公开的 staging/map 与 resolve 入口当前拒绝执行。 [提案](proposal.md) · [传输入口](../../../../RHI/OpenGL/CommandListTransfer.cpp) · [提交与退休](../../../../RHI/OpenGL/Submission.cpp) · [同步合同](../../../../Docs/Architecture/RHI.md#barriers)
 
 Event 已捕获 Graphics 的最后已接受提交。Timer 已采用一对 native timestamp，运行时已有按原提交身份发布的定长轮转。当前后端以 Ended/available 为计时解析条件，物理包也可能仅为放弃前缀而进入内部退休。新链路需要独立辨认录制已发出、实际被接受、可公开观察这几个时刻。 [查询实现](../../../../RHI/OpenGL/Queries.cpp) · [运行时计时](../../../../Runtime/FrameStatistics.cpp) · [上游查询与退休](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n10)
 
 ## Goals / Non-Goals
 
-在现有 RHI 和单 Graphics 队列上建立可复用的传输和完成合同。底层 owner 能判定真实访问、CPU 借用和资源退休，图 owner 仍掌握版本和活性，后续读回业务 owner 掌握应用请求身份。用可验证的范围、格式、样本集合及诊断交付有限原生 profile。 [命令执行](../../../../Docs/Architecture.md#command-execution) · [读回合同](../../../../Docs/Architecture.md#readbacks) · [能力合同](../../../../Docs/Architecture.md#capabilities)
+在现有 RHI 和单 Graphics 队列上建立可复用的传输和完成合同。底层 owner 能判定真实访问、CPU 借用和资源退休，图 owner 仍掌握版本和活性，后续读回业务 owner 掌握应用请求身份。用可验证的范围、格式、样本集合及诊断交付有限原生 profile。 [命令执行](../../../../Docs/Architecture/RHI.md#command-execution) · [读回合同](../../../../Docs/Architecture/Lifetime.md#readbacks) · [能力合同](../../../../Docs/Architecture/RHI.md#capabilities)
 
-D08-T06 负责图资源池和跨帧导入生命周期，D16-T04/T05 负责拾取身份、截图管理和编码，D18-T01 负责完整 MSAA 绘制及算法指定的深度、法线 resolve。Mip 生成采用常规颜色过滤，环境预滤、法线重建和 Hi-Z 的 reduction 由各自算法定义。 [D08-T06](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t06) · [D16-T04](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t04) · [D16-T05](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d16-t05) · [D18-T01](../../../../Docs/Developments/D18-D19-Extensions.md#d18-t01)
+D08-T06 负责图资源池和跨帧导入生命周期，D16-T04/T05 负责拾取身份、截图管理和编码，D18-T01 负责完整 MSAA 绘制及算法指定的深度、法线 resolve。Mip 生成采用常规颜色过滤，环境预滤、法线重建和 Hi-Z 的 reduction 由各自算法定义。 [D08-T06](../../../../Docs/History/Initial.md#d08-t06) · [D16-T04](../../../../Docs/History/Initial.md#d16-t04) · [D16-T05](../../../../Docs/History/Initial.md#d16-t05) · [D18-T01](../../../../Docs/History/Initial.md#legacy-d18-t01)
 
 ## Decisions
 
@@ -37,11 +37,11 @@ Intel 32.0.101.6129 上，直接将多级 BC5 的 7×5 或 14×10 非零原生 m
 
 设备复用少量 scratch FBO，共享现有 clear 的附件配置规则。颜色 mip 生成逐层从已定义基准开始，按相邻 mip 进行线性 framebuffer blit，sRGB 目标按其颜色域设置解码及编码。范围可由非零的基础 mip 开始，所选层或 cube 面逐个处理。原 Texture 的 base/max level、分量映射和存储描述继续决定普通采样。用 FBO 明确每一步的源和目标，还能沿用 resolve 的附件能力、区域和原生错误路径。
 
-Resolve 使用同格式、等尺寸的单层或逐层配对 blit，源位置为唯一基础 mip，目标位置可为匹配尺寸的非零 mip。观察到的颜色 resolve 遵循 OpenGL 对归一化或浮点 multisample 的语义，具体样本归约由设备定义。用公开 typed clear 初始化候选 MS 颜色源。采用 `ContextState` 控制不受残留区域限制的传输状态，并保证后续 Draw 重新落实自己的状态。 [OpenGL 4.6 Core §18.3.1](https://registry.khronos.org/OpenGL/specs/gl/glspec46.core.pdf) · [原生状态归属](../../../../Docs/Architecture.md#command-execution)
+Resolve 使用同格式、等尺寸的单层或逐层配对 blit，源位置为唯一基础 mip，目标位置可为匹配尺寸的非零 mip。观察到的颜色 resolve 遵循 OpenGL 对归一化或浮点 multisample 的语义，具体样本归约由设备定义。用公开 typed clear 初始化候选 MS 颜色源。采用 `ContextState` 控制不受残留区域限制的传输状态，并保证后续 Draw 重新落实自己的状态。 [OpenGL 4.6 Core §18.3.1](https://registry.khronos.org/OpenGL/specs/gl/glspec46.core.pdf) · [原生状态归属](../../../../Docs/Architecture/RHI.md#command-execution)
 
 Mip 生成从已有的 RHI 即时命令互操作边界提供小型扩展，并通过 Validation 转发。公共 NVRHI `CommandList` 的接口形状保留。Mip 基础层读和目标写分别采用 CopySource、CopyDest，resolve 对应已有 ResolveSource、ResolveDest。先验证全请求的范围、所需能力、持有引用和用途，再发出传输。Native 失败沿既有诊断和无效录制处理已发前缀。
 
-访问跟踪记录原始对象的 byte range 或 mip/layer/aspect，FBO 操作用 FRAMEBUFFER 消费域，普通 Buffer copy/clear 用 BUFFER_UPDATE，纹理复制/上传/下载用对应的 TEXTURE_UPDATE。像素传输的 Buffer 端按实际 pixel buffer 域核对，专用 staging Buffer 以方向和映射租用约束 CPU/GPU 交接。合并必要位后由现有发射者执行，记录实际命令的范围和是否完整覆写。Mip 内部逐级 blit 使用已排序的附件访问，后续 Draw/Dispatch 仍使用底层子资源的同一访问历史。 [同步合同](../../../../Docs/Architecture.md#barriers) · [OpenGL 4.6 Core §7.13](https://registry.khronos.org/OpenGL/specs/gl/glspec46.core.pdf)
+访问跟踪记录原始对象的 byte range 或 mip/layer/aspect，FBO 操作用 FRAMEBUFFER 消费域，普通 Buffer copy/clear 用 BUFFER_UPDATE，纹理复制/上传/下载用对应的 TEXTURE_UPDATE。像素传输的 Buffer 端按实际 pixel buffer 域核对，专用 staging Buffer 以方向和映射租用约束 CPU/GPU 交接。合并必要位后由现有发射者执行，记录实际命令的范围和是否完整覆写。Mip 内部逐级 blit 使用已排序的附件访问，后续 Draw/Dispatch 仍使用底层子资源的同一访问历史。 [同步合同](../../../../Docs/Architecture/RHI.md#barriers) · [OpenGL 4.6 Core §7.13](https://registry.khronos.org/OpenGL/specs/gl/glspec46.core.pdf)
 
 <a id="staging-layout"></a>
 ### 3. 用实际布局和原物理包保护 staging
@@ -50,7 +50,7 @@ Mip 生成从已有的 RHI 即时命令互操作边界提供小型扩展，并�
 
 采用按需 map/unmap。每个 staging 同时最多有一份 CPU 借用或一个持有它的物理录制包，同一包可依序访问多个合法范围。这样可用既有完成收集证明 CPU 映射时没有相冲突的 GPU 使用。Buffer Map 返回整 Buffer 起点，Texture Map 选择单个完整 mip/layer 起点，区域 copy 仍可选取非零偏移。调用方消费已知已复制的区域。Write staging 只在相应 CPU 借用成功 Unmap 后允许作为源，调用方保证所复制字节已填写。避免常驻映射的额外 CPU 可见性协议，也不将 map 调用作为推进 GPU 的等待点。
 
-有效 Read 复制在实发前建立工作包保活和新使用身份，覆盖的 staging 数据在该使用完成前不可映射。正常接受时登记非零提交身份，只有该包真实退休才使其已成功写入的 staging 结果可映射。内部分配、只用于孤包收拢的 fence、无效录制或丢失环境没有公开接受身份。后端读回 gate 通过包关联和已完成结果状态判定，普通帧由调用方先 Poll Event，Map 不替代 Poll 或 Wait。无效调用保留已有有效结果，调用方用复制诊断及请求身份识别自己的结果。 [已有退休权威](../../../../Docs/Architecture.md#retirement) · [上游 map 与队列完成](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n10)
+有效 Read 复制在实发前建立工作包保活和新使用身份，覆盖的 staging 数据在该使用完成前不可映射。正常接受时登记非零提交身份，只有该包真实退休才使其已成功写入的 staging 结果可映射。内部分配、只用于孤包收拢的 fence、无效录制或丢失环境没有公开接受身份。后端读回 gate 通过包关联和已完成结果状态判定，普通帧由调用方先 Poll Event，Map 不替代 Poll 或 Wait。无效调用保留已有有效结果，调用方用复制诊断及请求身份识别自己的结果。 [已有退休权威](../../../../Docs/Architecture/Lifetime.md#retirement) · [上游 map 与队列完成](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n10)
 
 设备公开 staging 使用独立的初始上限 128 MiB、128 个存储对象，按实际对齐分配计费，包含在途 lease 和待 owner 删除的分配。同一 Texture wrapper 和它的内部 backing 只计一次。上限是初始可执行边界，覆盖两个紧密 3840×2160 的 RGBA16F 平面所需字节。显式超限用预算诊断退回，存在有效数据或 pending 工作时调用者可继续观察旧请求。后续 Screenshot/Picking 采用自己的有限请求窗口，D08-T06 建立图对象复用。
 
@@ -62,9 +62,9 @@ Timer 关联本次 recording 和正常提交的接受身份，在真实接受后
 
 ### 5. 由现有图权限安排复制，调用方确认本次请求
 
-图内 Texture staging readback Pass 使用 `CopySource` 声明实际范围并 `MarkReadback` 确保所需生产者存活。回调对该版本执行正常 staging copy，授权按图的物理 Texture 和范围校验。外部 staging 由读回发起方提供，RHI 在实发前校验其所有权与可用性。图尾 Texture/Buffer `ExportUsage::Readback` 暴露实际 CopySource 对象，调用方可在图退出后于合法录制中 copy。Mip 与 resolve 由 Automatic 或显式状态路径执行，图按现有可声明用途提供传输复制。 [图执行](../../../../Docs/Architecture.md#barriers) · [读回声明](../../../../Engine/Renderer/RenderGraph/RenderGraph.hpp)
+图内 Texture staging readback Pass 使用 `CopySource` 声明实际范围并 `MarkReadback` 确保所需生产者存活。回调对该版本执行正常 staging copy，授权按图的物理 Texture 和范围校验。外部 staging 由读回发起方提供，RHI 在实发前校验其所有权与可用性。图尾 Texture/Buffer `ExportUsage::Readback` 暴露实际 CopySource 对象，调用方可在图退出后于合法录制中 copy。Mip 与 resolve 由 Automatic 或显式状态路径执行，图按现有可声明用途提供传输复制。 [图执行](../../../../Docs/Architecture/RHI.md#barriers) · [读回声明](../../../../Engine/Renderer/RenderGraph/RenderGraph.hpp)
 
-调用方在干净的执行结果与实际复制所属录制成功提交后捕获 Event，后续 Poll 完成时再 Map。与请求匹配的身份、范围及取消状态由请求 owner 持有，成功 Map 只表明该 staging 数据可安全借用。取消时释放应用结果需求；在途命令及资源仍按原提交退休，放弃录制的前缀使用既有退出协议。 [完成观察与请求身份](../../../../Docs/Architecture.md#readbacks)
+调用方在干净的执行结果与实际复制所属录制成功提交后捕获 Event，后续 Poll 完成时再 Map。与请求匹配的身份、范围及取消状态由请求 owner 持有，成功 Map 只表明该 staging 数据可安全借用。取消时释放应用结果需求；在途命令及资源仍按原提交退休，放弃录制的前缀使用既有退出协议。 [完成观察与请求身份](../../../../Docs/Architecture/Lifetime.md#readbacks)
 
 ## Risks / Trade-offs
 

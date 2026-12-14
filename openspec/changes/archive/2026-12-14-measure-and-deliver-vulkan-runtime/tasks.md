@@ -2,13 +2,13 @@
 
 ## 1. A · 固定 D18-T08 输入与设备验收边界
 
-- [x] 1.1 从 [D18-T08](../../../../Docs/Developments/D18-Vulkan.md#d18-t08)、[T07 签收](../2026-12-14-verify-opengl-vulkan-rendering-parity/tasks.md#archive-close)和[交付设计](design.md#delivery)登记实施起点。核对分支、提交、暂存及工作树差异、未跟踪输入、工具与配置。将开发夹具和原始回执限制在 `build/artifacts/d18-t08/`，确认正式目标没有测试输入。
+- [x] 1.1 从 [D18-T08](../../../../Docs/History/Initial.md#d18-t08)、[T07 签收](../2026-12-14-verify-opengl-vulkan-rendering-parity/tasks.md#archive-close)和[交付设计](design.md#delivery)登记实施起点。核对分支、提交、暂存及工作树差异、未跟踪输入、工具与配置。将开发夹具和原始回执限制在 `build/artifacts/d18-t08/`，确认正式目标没有测试输入。
 - [x] 1.2 预登记[选卡判据](design.md#selection)与[同卡成本组](design.md#cost)。核实实际系统、驱动和硬件清单，标明 T07 的 Intel GL 与 RTX Vulkan 属于异卡历史。列出六组测量输入、正常呈现及质量判据，区分实机必测、受控分支、可复用证据和不足时的停止条件。
 
 ## 2. A · 统一高性能硬件选择与拒绝
 
 - [x] 2.1 在 Platform 实现[产品窗口优先级](specs/native-window-host/spec.md)和自持设备事实，保留原编号、硬件类别、可用身份、排序依据及首因。用受控候选验证核显在前、同组优先级倒置、相同优先级、缺少排序信息和软件候选。核对排序稳定、同名不同设备不混用、未知身份不冒充核显。
-- [x] 2.2 按 [OpenGL 设计](design.md#opengl)复用静态 GLFW 已有高性能导出。在真实运行目标上检查 Debug 和 Release 两个导出名及值，核对最终链接和第三方私有编译定义，无重复定义或新 Vulkan 启动依赖。
+- [x] 2.2 按 [OpenGL 设计](design.md#opengl-adapter)复用静态 GLFW 已有高性能导出。在真实运行目标上检查 Debug 和 Release 两个导出名及值，核对最终链接和第三方私有编译定义，无重复定义或新 Vulkan 启动依赖。
 - [x] 2.3 在 GL 宿主就绪前核验实际上下文。实机确认默认与显式 GL 均落到 RTX 4080 Laptop，保留可验证的设备映射。用可区分的错误路由和无可靠对应关系对照，确认不会发布错误设备，诊断给出实际 exe 和纠正方法，回滚后可重试。
 - [x] 2.4 修改 [Vulkan 候选尝试](specs/vulkan-window-presentation/spec.md)，每次只启用同一候选完整通过的设备、队列与窗口能力。验证优先独显先试、高档拒绝后次档成功、原编号与首因、候选清理。核对实际 RTX 窗口及受控设备或表面丢失立即停止。
 - [x] 2.5 跨端核对仅合格核显、独显全部明确拒绝、全部硬件不合格及仅软件四类结果。检验允许回退时的原因和实得设备，无设备时退出 1 且无正常提交。验证 `--help` 和错误参数在原生探查前按 0/2 退出。保留[启动合同](../../../specs/runtime-lifecycle/spec.md)，不要求额外硬件。
@@ -40,7 +40,7 @@
 
 ## 6. A/B · 交接、独立审查与整改
 
-- [x] 6.1 A 汇总变更、消费者、输入清单、实测和限制。运行 `openspec validate measure-and-deliver-vulkan-runtime --strict`、`git diff --check`，核对新增文件、文档及链接。在[实时问题单](review-signed.md)登记候选，依据[审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)和[当前映射](../../../../Docs/Developments/AgentModels.md#model-mapping)建议档位及设备误选、计时错归和安装漂移风险，交维护者调度 B。
+- [x] 6.1 A 汇总变更、消费者、输入清单、实测和限制。运行 `openspec validate measure-and-deliver-vulkan-runtime --strict`、`git diff --check`，核对新增文件、文档及链接。在[实时问题单](review-signed.md)登记候选，依据[审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)和[当前映射](../../../../Docs/Iteration/AgentModels.md#model-mapping)建议档位及设备误选、计时错归和安装漂移风险，交维护者调度 B。
 - [x] 6.2 B 按[独立审查流程](../../../../Docs/Iteration/Workflow.md#handoff)核对候选、合同及直接消费者，补齐本轮涉及的完整第一方文件注释。记录版本、实际配置或待确认状态、稳定 CR 编号、证据与范围，仅确认 B 首审项。
 - [x] 6.3 A 按 CR 整改并自检，保留 B 注释，逐项记录修正、重建或复用依据与结果。没有修正时注明依据，仅确认 A 字段，交维护者调度复核。
 - [x] 6.4 B 独立核对最终输入、每项整改和注释，明确正确性、可读性及签收结论。未通过沿原编号退回，B 签收前不进入最终验证。
@@ -49,7 +49,7 @@
 
 - [x] 7.1 核对签收版本、构建、程序、资源、运行和读回身份一致。保存问题单原件和仅重定位链接的可追溯副本，在本文件记录建议及实际档位、CR、注释、证据和限制。代码或构建输入若发生变化，交回 B 复核。
 - [x] 7.2 执行最终 OpenSpec verify，逐项核对四份增量及设计。使用签收的搬移候选在两端原生确认优先独显、正常场景呈现、提交统计和关闭，按等价性复用其余回执。未满足同卡成本、设备拒绝或完整交付时保持待验收。
-- [x] 7.3 验证通过后仅同步本 change 的四份增量，复核 Vulkan 修改项的既有场景和原 OpenGL 条款。运行 `openspec validate --all --strict`，确认任务、签收留存、链接和主规格匹配。后续移动、归档核查、问题单恢复及 D18 出口按[归档顺序](../../../../Docs/Iteration/Workflow.md#iteration-close)执行，移动后记录实际结果，全部出口满足后方按[封存步骤](../../../../Docs/Iteration/Workflow.md#initial-close)切换入口。
+- [x] 7.3 验证通过后仅同步本 change 的四份增量，复核 Vulkan 修改项的既有场景和原 OpenGL 条款。运行 `openspec validate --all --strict`，确认任务、签收留存、链接和主规格匹配。后续移动、归档核查、问题单恢复及 D18 出口按[归档顺序](../../../../Docs/Iteration/Workflow.md#iteration-close)执行，移动后记录实际结果，全部出口满足后方按[封存步骤](../../../../Docs/History/Initial.md#initial-close)切换入口。
 
 ## A · 实施记录
 
@@ -132,7 +132,7 @@
 <a id="a1-handoff"></a>
 ### 2026-12-14 · A1 交接
 
-- [当前问题单](review-signed.md)已登记首交。建议 B 采用 [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，交接时映射 [GPT-6.3 Astra / max](../../../../Docs/Developments/AgentModels.md#model-mapping)。实际调度由维护者决定，B 的审查、注释和签收均待完成。
+- [当前问题单](review-signed.md)已登记首交。建议 B 采用 [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，交接时映射 [GPT-6.3 Astra / max](../../../../Docs/Iteration/AgentModels.md#model-mapping)。实际调度由维护者决定，B 的审查、注释和签收均待完成。
 - 基准及工作环境见[起点](#a-inputs)。无暂存，工作树 18 份已跟踪改动含本单，未跟踪 10 份含本 change。[A1 清单](../../../../build/artifacts/d18-t08/A1.json) SHA-256 `60be6a4754ef130bcc3b0f7fcb36e82a76a82b8b0ff26ba26e752cb37010362d`。source 列出除活动 tasks 与问题单外的 26 份差异输入。files / installs / runs 登记 2646 份证据摘要、4 份安装和 78 次执行。各配置均核对链接命令、10 个 Runtime 对象、26 个静态库、私有运行头、正式程序、全部运行包和实际副本。仅工作包内的临时工程链接观察与故障入口，正式程序不含这些入口。
 - 首审改动文件前，在根目录运行 `python -X utf8 -B build/artifacts/d18-t08/Evidence.py`。此命令只读核对基准、源码、构建产物及回执。注释后可加 `--artifacts` 仅核对 A1 留存，不能据此证明已改源码。核对变动另用 `git diff HEAD` 和 `git ls-files --others --exclude-standard`，保留本轮问题单及原始结果。
 - 原生窗口从 [GraphicsAdapter](../../../../Platform/GraphicsAdapter.cpp) 对照 [GL 实得身份](../../../../Platform/OpenGLDeviceHost.cpp)、[Vulkan 逐候选回滚](../../../../Platform/VulkanDeviceHost.cpp)和 [DeviceHost](../../../../Platform/DeviceHost.cpp)。关注系统覆盖请求、缺少可靠排名、核显资格及失效终止。用 [TestGate](../../../../build/artifacts/d18-t08/TestGate.py) 对照 policy 各进程的预期与原始 err。
@@ -141,12 +141,12 @@
 
 A1 本地自检已完成。只读清单复核通过，`openspec validate measure-and-deliver-vulkan-runtime --strict` 通过，`openspec validate --all --strict` 为 58/58，`git diff --check` 无错误。另查 10 份未跟踪文件的编码及空白，核对本 change 与 6 份关联文档的 440 处本地链接及锚点，无缺项。Git 提示部分工作树文件后续转换换行符，未作批量改写。交由维护者调度 B 执行 6.2，尚未执行签收后的最终验证、同步、归档或 D18 出口。
 
-<a id="b1"></a>
+<a id="b1-review"></a>
 ## 2026-12-14 · B1 独立首审与注释
 
 已核对 [A1 交接](#a1-handoff)及其 26 份差异输入。B1 通读并补充 11 份 C++ 和 3 份 CMake 文件的注释，未修改行为。实跑隐藏窗口准入对照，复算六组 1440 个样本和 21 组画质对照，核对两配置安装。实际审查档位、模型和推理级别待维护者确认。[问题单及证据](review-signed.md#b1-evidence)登记 CR-001–008，含 3 项 P1 和 5 项 P2。选卡准入、诊断和交付记录仍需整改，未签收。下一步由维护者调度 A 执行 6.3。
 
-<a id="a2"></a>
+<a id="a2-correction"></a>
 ## 2026-12-14 · A2 整改与自检
 
 ### 输入与实现
@@ -209,7 +209,7 @@ A2 只读复查通过。已在当前问题单逐项登记 CR-001–008 的修正
 <a id="b2"></a>
 ## 2026-12-14 · B2 独立复核 A2
 
-按 [A2 交接](#a2-handoff)核对 31 份差异输入及登记证据，重放 30 项宿主用例与 7 项运行时拒绝，另做 9 项对照和搬移 Release 双端短采样。CR-001、003–008 通过。**CR-002 仍未通过**。原高优先级冲突已拒绝，但仅在低优先级 Intel 条目注入类别冲突也会阻止已核实的 RTX 首选进入准入检查。见[用例 41、42 及整改要求](review-signed.md#b2-conflict)和[B2 复核记录](review-signed.md#b2)。
+按 [A2 交接](#a2-handoff)核对 31 份差异输入及登记证据，重放 30 项宿主用例与 7 项运行时拒绝，另做 9 项对照和搬移 Release 双端短采样。CR-001、003–008 通过。**CR-002 仍未通过**。原高优先级冲突已拒绝，但仅在低优先级 Intel 条目注入类别冲突也会阻止已核实的 RTX 首选进入准入检查。见[用例 41、42 及整改要求](review-signed.md#b2-conflict)和[B2 复核记录](review-signed.md#b2-recheck)。
 
 B2 核对新增的 5 份第一方文件及已有消费者，在 9 份 C++ 文件补充注释，未修改行为。实际档位、模型及推理级别待维护者确认。未签收，6.4 保持未完成，交维护者调度 A 继续修正 CR-002。
 
@@ -271,7 +271,7 @@ B 核对 [A3 输入和产物](#a3)，独立重放 [46 个宿主用例和 14 次�
 | [OpenGL](../../../../build/artifacts/d18-t08/final-verify/opengl1/out) | 间隔 1 | 215 | 0.0932 | 0.533504 | 0.0496 | 完成，退出 0 |
 | [Vulkan](../../../../build/artifacts/d18-t08/final-verify/vulkan1/out) | FIFO，间隔为空 | 240 | 0.1145 | 8.736320 | 0.0823 | 完成，退出 0 |
 
-[实跑汇总](../../../../build/artifacts/d18-t08/final-verify/native.log)中每组均有一行匹配的已接受呈现、GPU Ready、提交及呈现分布，进程显存截止票据一致。本轮只作功能验证。性能、质量及编辑证据采用 [A2](#a2-cost) 和 [B2 复算](review-signed.md#b2)，A3 只修正进入设备前的冲突判断，包、资产与计时路径未变，签收差异见[输入核对](#signed-inputs)。未重跑完整六组成本、可见编辑或长时压力。仅承诺[支持矩阵](../../../../Docs/Build.md#backend-support)内的实测条件。
+[实跑汇总](../../../../build/artifacts/d18-t08/final-verify/native.log)中每组均有一行匹配的已接受呈现、GPU Ready、提交及呈现分布，进程显存截止票据一致。本轮只作功能验证。性能、质量及编辑证据采用 [A2](#a2-cost) 和 [B2 复算](review-signed.md#b2-recheck)，A3 只修正进入设备前的冲突判断，包、资产与计时路径未变，签收差异见[输入核对](#signed-inputs)。未重跑完整六组成本、可见编辑或长时压力。仅承诺[支持矩阵](../../../../Docs/Build.md#backend-support)内的实测条件。
 
 ### OpenSpec 核对表
 
@@ -285,8 +285,8 @@ B 核对 [A3 输入和产物](#a3)，独立重放 [46 个宿主用例和 14 次�
 |---|---|
 | [窗口选择](specs/native-window-host/spec.md) 2 项、5 场景 | [GraphicsAdapter.cpp](../../../../Platform/GraphicsAdapter.cpp) 70–247 行、[OpenGLDeviceHost.cpp](../../../../Platform/OpenGLDeviceHost.cpp) 215–394 行、[GLFW 编译选项](../../../../ThirdParty/CMakeLists.txt) 第 59 行。实际执行设备与显示设备分开核对。默认、显式、可见、隐藏均有回执。仅核显、未知分类、偏好被覆盖和无合格硬件见 [A3](#a3) 与 [B3](review-signed.md#b3)。 |
 | [Vulkan 窗口](specs/vulkan-window-presentation/spec.md) 1 项、5 场景 | [VulkanDeviceHost.cpp](../../../../Platform/VulkanDeviceHost.cpp) 122–194、272–416 行及 [Profile.cpp](../../../../RHI/Vulkan/Profile.cpp)。[受控回放](../../../../build/artifacts/d18-t08/B3/Replay.log)核对原编号、同组性能降序、普通拒绝后再尝试、清理与完整启用、全拒绝首因、设备与表面丢失停止及冲突不能改变已知首选。 |
-| [帧统计](specs/render-frame-statistics/spec.md) 2 项、4 场景 | [Frame.cpp](../../../../Runtime/Frame.cpp) 1019–1022、1214、3279 行，[Benchmark.cpp](../../../../Runtime/Benchmark.cpp) 373–400、619–677 行，[BenchmarkReport.cpp](../../../../Runtime/BenchmarkReport.cpp) 277–323、466–520 行。安全图、错票据与无交换隔离，迟到 GPU 归原行。受控零值、空集合、偶数中位数、最近秩 p95 和无节点对照见 [A 的提交与显存记录](#a-inputs)、[B2 复核](review-signed.md#b2)，实际同步与截止票据见本次两端报告。 |
-| [项目基线](specs/project-baseline/spec.md) 3 项、7 场景 | [运行装配](../../../../Runtime/CMakeLists.txt) 19–44、110–138 行、[按需加载](../../../../Platform/VulkanLoader.cpp)、[离线指南](../../../../Runtime/Runtime.md)。[六组成本](#a2-cost)只比较符合画质与工作量条件的同卡结果，异卡历史和关闭同步失败均排除。搬移、缺包拒绝、无加载入口、物理受光修改、另存重开及硬件支持限制见 [A1 故障对照](#a-delivery)、[A2 用户流程](#a2)与 [A3 清单](#a3)。 |
+| [帧统计](specs/render-frame-statistics/spec.md) 2 项、4 场景 | [Frame.cpp](../../../../Runtime/Frame.cpp) 1019–1022、1214、3279 行，[Benchmark.cpp](../../../../Runtime/Benchmark.cpp) 373–400、619–677 行，[BenchmarkReport.cpp](../../../../Runtime/BenchmarkReport.cpp) 277–323、466–520 行。安全图、错票据与无交换隔离，迟到 GPU 归原行。受控零值、空集合、偶数中位数、最近秩 p95 和无节点对照见 [A 的提交与显存记录](#a-inputs)、[B2 复核](review-signed.md#b2-recheck)，实际同步与截止票据见本次两端报告。 |
+| [项目基线](specs/project-baseline/spec.md) 3 项、7 场景 | [运行装配](../../../../Runtime/CMakeLists.txt) 19–44、110–138 行、[按需加载](../../../../Platform/VulkanLoader.cpp)、[离线指南](../../../../Runtime/Runtime.md)。[六组成本](#a2-cost)只比较符合画质与工作量条件的同卡结果，异卡历史和关闭同步失败均排除。搬移、缺包拒绝、无加载入口、物理受光修改、另存重开及硬件支持限制见 [A1 故障对照](#a-delivery)、[A2 用户流程](#a2-correction)与 [A3 清单](#a3)。 |
 
 产品和证据核对无待整改问题。归档前唯一未结项是本工作流的 7.3，须先完成同步和严格校验，移动后另写实际归档及出口结果。
 
@@ -314,6 +314,6 @@ B 核对 [A3 输入和产物](#a3)，独立重放 [46 个宿主用例和 14 次�
 ### D18 出口及初始开发封存
 
 - 签收留存、规格和移动核对完成后，按[模板](../../../../Docs/CodeReview.md.tpl)恢复实时问题单。[字节比对](../../../../build/artifacts/d18-t08/final-verify/reset.json)一致。签收阶段的计划与已移动文件按留存输入核对，产品代码、CMake、运行说明与许可直接核对工作树，[签收复查](../../../../build/artifacts/d18-t08/final-verify/post-signed.log)通过。
-- [D18 及 MV 出口](../../../../Docs/Developments/D18-Vulkan.md#d18-exit)通过。8 个工作包各有归档、签收和主规格，245 项 change 任务均已完成。[初始总表](../../../../Docs/Developments/Developments.md#current-stage)及 D18 分卷已在原目录封存。[工作包核对](../../../../build/artifacts/d18-t08/final-verify/initial-work.json)覆盖 D00–D18 共 19 个阶段、108 个 T 和 332 项计划清单。D00 以同一阶段 change 追溯，历史 D18/D19 主题不重复计入。
+- [D18 及 MV 出口](../../../../Docs/History/Initial.md#d18-exit)通过。8 个工作包各有归档、签收和主规格，245 项 change 任务均已完成。[初始总表](../../../../Docs/History/Initial.md#current-stage)及 D18 分卷已在原目录封存。[工作包核对](../../../../build/artifacts/d18-t08/final-verify/initial-work.json)覆盖 D00–D18 共 19 个阶段、108 个 T 和 332 项计划清单。D00 以同一阶段 change 追溯，历史 D18/D19 主题不重复计入。
 - 当前入口已切换到[迭代封面](../../../../Docs/Iteration.md#current-stage)，同步更新 AGENTS、README、构建说明、架构导航、旧编号对照导航和 OpenSpec 配置。没有指定下一 D，不预设档位。未立项、启动迭代、创建标签、调整版本或对外发布。
 - 封存后[活动列表](../../../../build/artifacts/d18-t08/final-verify/final-list.json)为空，[全量严格验证](../../../../build/artifacts/d18-t08/final-verify/final-validate.json)通过 57/57。复查本 change 归档、主规格、初始开发分卷、历史编号、迭代入口及相关文档，全部本地链接与锚点有效。Git 差异和新增文件格式检查通过。

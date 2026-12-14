@@ -13,7 +13,7 @@
 
 ## 3. A 自检与交接
 
-- [x] 3.1 A 构建 `PhysaraRenderer`、受共享 ABI 影响的正式 Shader 包及其消费者，完成 V1–V5，严格校验 change。将实际命令、输入身份、观察值和适用范围记入本文件。 [构建入口](../../../../Docs/Build.md#shader-构建)
+- [x] 3.1 A 构建 `PhysaraRenderer`、受共享 ABI 影响的正式 Shader 包及其消费者，完成 V1–V5，严格校验 change。将实际命令、输入身份、观察值和适用范围记入本文件。 [构建入口](../../../../Docs/Build.md#shader-build)
 - [x] 3.2 A 在当前问题单登记基准、改动及未跟踪正式输入、实际构建产物、代表夹具和结果的对应关系，交维护者调度独立 B。只有 A 的实施与自检此时可以勾选。 [交接](../../../../build/d10-t01/final/review-signed.md) · [审查闭环](../../../../AGENTS.md#review-loop)
 
 ## 4. 独立审查与整改复核
@@ -24,9 +24,9 @@
 
 ## 5. 最终验证、规格同步及归档
 
-- [x] 5.1 A 在 B 签收后核对源码、构建和证据身份，用签收版本完成最终 verify，核对 D10-T01 完成条件及 V5 的正常受光帧。记录实跑、可复用的签收结果和覆盖边界。 [最终验证](#final-verification) · [D10-T01](../../../../Docs/Developments/D08-D11-RenderPaths.md#d10-t01)
+- [x] 5.1 A 在 B 签收后核对源码、构建和证据身份，用签收版本完成最终 verify，核对 D10-T01 完成条件及 V5 的正常受光帧。记录实跑、可复用的签收结果和覆盖边界。 [最终验证](#final-verification) · [D10-T01](../../../../Docs/History/Initial.md#d10-t01)
 - [x] 5.2 A 留存 B 签收和实际验收证据，同步 `froxel-light-preparation` 到主规格，并对同步结果及 change 进行严格校验。 [规格同步](#spec-sync)
-- [x] 5.3 A 归档 change，复核归档位置、状态和计划链接，登记 D10-T01 完成与 D10-T02 前置满足。在签收证据留存后按模板复位问题单。 [归档结果](#archive-closeout) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 5.3 A 归档 change，复核归档位置、状态和计划链接，登记 D10-T01 完成与 D10-T02 前置满足。在签收证据留存后按模板复位问题单。 [归档结果](#archive-closeout) · [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="verification-scope"></a>
 ## 验证口径与停止条件
@@ -134,4 +134,4 @@ OpenSpec 1.13.2 归档前严格校验通过。最终原生实跑限于本机 Int
 <a id="archive-closeout"></a>
 ## 归档与阶段推进
 
-OpenSpec 1.13.2 按 `spec-driven` 将本 change 归档。移动前唯一未勾选项为归档本身，移动与验收链接复位完成后勾选 5.3，最终 13/13。归档后 43 份主规格严格校验通过，活动 change 列表为空。D10-T01 已验收归档，D10-T02 前置已满足并成为当前工作包。B 签收问题单按原字节留存，实时问题单已按模板复位。 [归档回执](../../../../build/d10-t01/final/archive-result.json) · [归档后规格](../../../../build/d10-t01/final/validate-after-archive.json) · [阶段入口](../../../../Docs/Developments/D08-D11-RenderPaths.md#d10-t02) · [签收问题单](../../../../build/d10-t01/final/review-signed.md)
+OpenSpec 1.13.2 按 `spec-driven` 将本 change 归档。移动前唯一未勾选项为归档本身，移动与验收链接复位完成后勾选 5.3，最终 13/13。归档后 43 份主规格严格校验通过，活动 change 列表为空。D10-T01 已验收归档，D10-T02 前置已满足并成为当前工作包。B 签收问题单按原字节留存，实时问题单已按模板复位。 [归档回执](../../../../build/d10-t01/final/archive-result.json) · [归档后规格](../../../../build/d10-t01/final/validate-after-archive.json) · [阶段入口](../../../../Docs/History/Initial.md#d10-t02) · [签收问题单](../../../../build/d10-t01/final/review-signed.md)

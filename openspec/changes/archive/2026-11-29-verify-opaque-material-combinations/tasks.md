@@ -4,37 +4,37 @@
 
 - [x] 1.1 更新 Asset 的实际支持报告。分别保留文件声明、所选场景通过校验的固定源材质、无活动响应及局部省略原因。用一份双 scene glTF 标样走 `RequestModel`，在活动场景同放合法组合与 optional 降级材质，核对固定材质/Primitive 定位、只用于另一 scene 的声明及失败复载仍可读的前版。glTF/GLB 共用的既有检查可按完全相符的输入复用。 [组合与报告规格](specs/static-gltf-import/spec.md)
   - 实际验证 `combination-assets` 通过。glTF/GLB 两份固定记录均区分选中场景的局部支持与仅声明的 Unlit。显式打开另一 scene 验证其独立支持，失败同路径复载固定保留 revision 1。 [Asset 与实例事务回放](../../../../build/d12-t06/combination-assets.log)
-- [x] 1.2 复用已采纳的排斥、源回退次序及 Scene 有效材质校验。沿同一标样以更换声明和因子构造标准排斥、required 拒绝及 optional 降级，覆盖缺省清漆与 Unlit、薄膜与旧 specular-glossiness、清漆与正强度各向异性加薄膜的优先序、sheen 与活动/零效果薄膜。核对相应材质定位、保留的响应和专用槽依赖，及所选场景有多个合法材质时各自可用。旧单扩展值域、UV/切线与透明边界使用身份匹配的证据。 [组合判定](design.md#1-用现有有效材质条件约束组合)
+- [x] 1.2 复用已采纳的排斥、源回退次序及 Scene 有效材质校验。沿同一标样以更换声明和因子构造标准排斥、required 拒绝及 optional 降级，覆盖缺省清漆与 Unlit、薄膜与旧 specular-glossiness、清漆与正强度各向异性加薄膜的优先序、sheen 与活动/零效果薄膜。核对相应材质定位、保留的响应和专用槽依赖，及所选场景有多个合法材质时各自可用。旧单扩展值域、UV/切线与透明边界使用身份匹配的证据。 [组合判定](design.md#material-combinations)
   - 同一次回放覆盖空清漆与 Unlit、薄膜与旧 specular-glossiness、两种 required 组合拒绝、optional 的保留层顺序及独有槽依赖、sheen 与合法零薄膜。 [Asset 与实例事务回放](../../../../build/d12-t06/combination-assets.log)
-- [x] 1.3 在现有实例事务中核对显式零、恢复继承及相反图层触发的非法编辑。复用两个固定同源的目标与同一合法 v1 标样，确认一方的实际变化不影响另一方，拒绝保留原值和编辑历史。若改动触及恢复边界，用一次 v1 存开对照证明校验一致。 [有效材质与编辑合同](../../../../Docs/Architecture.md#physical-inputs) · [编辑器规格](specs/editor-domain-edits/spec.md)
+- [x] 1.3 在现有实例事务中核对显式零、恢复继承及相反图层触发的非法编辑。复用两个固定同源的目标与同一合法 v1 标样，确认一方的实际变化不影响另一方，拒绝保留原值和编辑历史。若改动触及恢复边界，用一次 v1 存开对照证明校验一致。 [有效材质与编辑合同](../../../../Docs/Architecture/Scene.md#physical-inputs) · [编辑器规格](specs/editor-domain-edits/spec.md)
   - 同源双实例回放通过。显式零、冲突拒绝之后的撤销、重做及清除均归属对应实例。 [Asset 与实例事务回放](../../../../build/d12-t06/combination-assets.log)
 
 ## 2. 产品变体与事务准入
 
-- [x] 2.1 对账产品变体、生成 ABI 和实际原生限额。核对七组各 12 个扩展角色、当前 117 个产品包、656 B 材质行及薄膜偏移，登记反射和设备实测各活动阶段及合计的 texture/sampler 对、UBO 和 SSBO 使用及限额。核对最重的联用色、共享表面/覆盖配方和实际链接，重复角色使用已有匹配记录。构建 Windows x64 Debug、Release 并各运行正式程序的有界隐藏启动，记录包和可执行文件身份。 [有限角色规格](specs/shader-generation-reload/spec.md) · [构建入口](../../../../Docs/Build.md#构建)
+- [x] 2.1 对账产品变体、生成 ABI 和实际原生限额。核对七组各 12 个扩展角色、当前 117 个产品包、656 B 材质行及薄膜偏移，登记反射和设备实测各活动阶段及合计的 texture/sampler 对、UBO 和 SSBO 使用及限额。核对最重的联用色、共享表面/覆盖配方和实际链接，重复角色使用已有匹配记录。构建 Windows x64 Debug、Release 并各运行正式程序的有界隐藏启动，记录包和可执行文件身份。 [有限角色规格](specs/shader-generation-reload/spec.md) · [构建入口](../../../../Docs/Build.md#developer-build)
   - 正式 Debug/Release 构建及隐藏启动通过。116 个 Renderer 角色与 1 个 EditorUi 包，每种配置共 117 包。84 个扩展色角色通过设备配方检查，最大 FS texture/sampler 对为 sheen + clearcoat 的 16/32，合计 16/192。UBO 峰值为 VS 1/14、FS 4/14、合计 5/70，SSBO 为 3/16、7/16、10/80。材质行 656 B，薄膜偏移 640 B。 [绑定记录](../../../../build/d12-t06/combination-admission.log) · [Release 构建](../../../../build/d12-t06/product-Release.log) · [Debug 构建](../../../../build/d12-t06/product-Debug.log)
-- [x] 2.2 将候选变化的 IOR/specular 和清漆纳入现有分步设备绑定准入。先保有实际提交的旧组合代，以本地 SourceReload 触发一个真实编译失败及一个可到达的未选扩展角色绑定拒绝。后者可以复用相符的输入，须覆盖本轮新纳入角色的设备边界。修复后以同场正常票据检查完整代发布，登记活动/候选共驻字节、条目、每步原生额度和角色原因。交叉核对失败期间旧代继续提交、配对资源身份和独立表面准备。 [代发布设计](design.md#3-用同一目录执行冷准备和代发布) · [T05 双代记录](../2026-11-29-add-iridescence-material-profile/tasks.md#final-verification)
+- [x] 2.2 将候选变化的 IOR/specular 和清漆纳入现有分步设备绑定准入。先保有实际提交的旧组合代，以本地 SourceReload 触发一个真实编译失败及一个可到达的未选扩展角色绑定拒绝。后者可以复用相符的输入，须覆盖本轮新纳入角色的设备边界。修复后以同场正常票据检查完整代发布，登记活动/候选共驻字节、条目、每步原生额度和角色原因。交叉核对失败期间旧代继续提交、配对资源身份和独立表面准备。 [代发布设计](design.md#program-catalog) · [T05 双代记录](../2026-11-29-add-iridescence-material-profile/tasks.md#final-verification)
   - Windows x64 Release，Intel RaptorLake-S OpenGL 4.6。真实 SourceReload 的代码错误及编译成功后未选 IOR/specular 角色的 49/32 片元采样对拒绝均保留完整旧代。修复后正常接受新代。失败和恢复过程中 CPU 包峰值为 227 项、33,427,016 B，单步原生准入最多 1 项。独立 OPAQUE/MASK 表面在颜色缺包时仍交付真实覆盖。 [事务回放](../../../../build/d12-t06/combination-reload.log) · [独立表面验证](../../../../build/d12-t06/film-fault.log)
 
 ## 3. Renderer 与编辑器状态
 
-- [x] 3.1 从现有封存 Draw 与 View 准备和接受记录交付组合身份。以一个参与清漆与薄膜的 IOR/specular 实例和一个变换基色 Unlit 实例确认实际角色及同一提交的适用范围，核对准备中、当前未参绘或仅诊断时的状态。使用另一 View 或另一个同源实例的正常票据作身份负对照，保持只读记录在现有路径中复用。 [事实发布设计](design.md#2-在已有所有者发布能力事实)
+- [x] 3.1 从现有封存 Draw 与 View 准备和接受记录交付组合身份。以一个参与清漆与薄膜的 IOR/specular 实例和一个变换基色 Unlit 实例确认实际角色及同一提交的适用范围，核对准备中、当前未参绘或仅诊断时的状态。使用另一 View 或另一个同源实例的正常票据作身份负对照，保持只读记录在现有路径中复用。 [事实发布设计](design.md#capability-owners)
   - 由正常接受票据核对三路核心、Unlit、薄膜/清漆与 IOR/specular 基底。联用各层查询得到同一程序及票据，错误模型 revision 无命中。诊断保留原正常颜色身份。 [正常图回放](../../../../build/d12-t06/combination-routes.log)
 - [x] 3.2 在 Inspector 与现有 Renderer 面板显示固定源支持或降级、实例请求、当前设备与路径的准备原因，以及相符的接受票据和 Shader 代。用 1.1、2.2 和 3.1 的输入从正常界面核对选中目标、实际组合、旧代可用、新代失败和成功恢复。一次合法零值或覆盖编辑及一次表面或阴影诊断足以验证面板遵循正常颜色确认，面板显隐沿用已有只读合同。 [编辑器规格](specs/editor-domain-edits/spec.md)
   - 用实际 Inspector 控件输出核对原源组合、Pending 与诊断。Renderer 统计显示 84 个扩展角色，失败时保留 Active 2 并报告原生限额，恢复后显示 Active 3。 [Inspector](../../../../build/d12-t06/native/combination-accepted.txt) · [等待](../../../../build/d12-t06/native/combination-pending.txt) · [诊断](../../../../build/d12-t06/native/combination-diagnostic.txt) · [失败面板](../../../../build/d12-t06/native/combination-reload-failed-panel.txt) · [恢复面板](../../../../build/d12-t06/native/combination-reload-recovered-panel.txt)
 
 ## 4. A 本地组合与阶段出口核对
 
-- [x] 4.1 执行同一冻结合法混合场景的三路径原生回归。Direct、仅环境贡献的 Physical、有影图的 Physical 三组均匹配相机、栅格、曝光、真实灯及环境。使用有限同场标样覆盖适用色家族，按有效色层变化核对各向异性 IBL 方向、清漆下 sheen 与发射、薄膜与清漆、IOR/specular 基底及 Unlit；至少对每项新增组合用一个能揭示缺层的对照或复用同输入验收。保存匹配票据的 HDR、D32、影图和参考图，按预登记的色值和几何判据复算。 [组合回归设计](design.md#4-用同一冻结场景证明叠层和遮挡) · [三路径画质基准](../../../../Docs/Performance/ThreePathReference.md#quality)
+- [x] 4.1 执行同一冻结合法混合场景的三路径原生回归。Direct、仅环境贡献的 Physical、有影图的 Physical 三组均匹配相机、栅格、曝光、真实灯及环境。使用有限同场标样覆盖适用色家族，按有效色层变化核对各向异性 IBL 方向、清漆下 sheen 与发射、薄膜与清漆、IOR/specular 基底及 Unlit；至少对每项新增组合用一个能揭示缺层的对照或复用同输入验收。保存匹配票据的 HDR、D32、影图和参考图，按预登记的色值和几何判据复算。 [组合回归设计](design.md#layer-coverage) · [三路径画质基准](../../../../Docs/Performance/PathComparisons.md#quality)
   - Direct、仅 IBL、带影图的 Physical 的每组内，Forward 和 Forward+ 的 RGBA16F 逐位一致。三路各有 47,355 个扩展像素及 4,216 个 Unlit 像素逐位一致，核心最大误差 3.8147e-5。分别改变 IOR/specular、sheen、薄膜厚度和倾斜面各向异性方向取得可分辨的 IBL 对照。发射强度和外层透过率符合独立预期。 [读回复算](../../../../build/d12-t06/route-proof.json)
-- [x] 4.2 在 4.1 同场回放中检查活动扩展与核心前后遮挡、UV1 变换 MASK 的孔洞、Unlit 和稳定等深胜出。核对 Deferred G1/G3、最终覆盖、主深度、配对影图和 SurfaceAux 对应的可见颜色。沿 1.3、3.2 的实例编辑核对正常接受的有效内容变化及历史前驱资格。若代码改变相应所有权或路径准入，用 T05 已有回放核对实际受影响的同帧回退、合批或驻留边界。 [现有 SurfaceAux 与历史合同](../../../../Docs/Architecture.md#opaque-shading) · [三路径增量规格](specs/view-preparation/spec.md)
+- [x] 4.2 在 4.1 同场回放中检查活动扩展与核心前后遮挡、UV1 变换 MASK 的孔洞、Unlit 和稳定等深胜出。核对 Deferred G1/G3、最终覆盖、主深度、配对影图和 SurfaceAux 对应的可见颜色。沿 1.3、3.2 的实例编辑核对正常接受的有效内容变化及历史前驱资格。若代码改变相应所有权或路径准入，用 T05 已有回放核对实际受影响的同帧回退、合批或驻留边界。 [现有 SurfaceAux 与历史合同](../../../../Docs/Architecture/Shading.md#opaque-shading) · [三路径增量规格](specs/view-preparation/spec.md)
   - 主 D32 及实际 10 层影图逐位匹配。Deferred 的 G1、G3、MASK 孔洞、前层核心和等深胜出符合解析样点。PCF 开关对照有 33,386 个像素的红分量下降，深度和 G3 不变。编辑后的首张正常颜色无历史前驱，诊断不更新受光票据。 [三路径数据](../../../../build/d12-t06/native) · [数值判据](../../../../build/d12-t06/RouteProof.py)
-- [x] 4.3 在本 change 落下按材质行的能力/证据表，记清可用配置、排斥或降级、图像与原始读回、证据身份及覆盖局限。对 T01 至 T05 已验收的导入、ABI、直接光、IBL、覆盖和历史边界记录本轮运行或可追溯复用。只把具备本轮或匹配证据的组合写入用户入口，更新现有构建说明相关能力段落及开发计划的待审状态、change 引用。核对各处链接、实际用语和 `openspec validate verify-opaque-material-combinations --strict`。 [开发计划](../../../../Docs/Developments/D12-D13-Materials.md#d12-t06) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md)
-  - 能力表和实际证据见下方本地验收记录。用户入口及当前阶段已链接该 Change，OpenSpec 严格校验、相关路径和锚点核对通过。 [构建说明](../../../../Docs/Build.md#cpu-资产导入) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 4.3 在本 change 落下按材质行的能力/证据表，记清可用配置、排斥或降级、图像与原始读回、证据身份及覆盖局限。对 T01 至 T05 已验收的导入、ABI、直接光、IBL、覆盖和历史边界记录本轮运行或可追溯复用。只把具备本轮或匹配证据的组合写入用户入口，更新现有构建说明相关能力段落及开发计划的待审状态、change 引用。核对各处链接、实际用语和 `openspec validate verify-opaque-material-combinations --strict`。 [开发计划](../../../../Docs/History/Initial.md#d12-t06) · [验证范围](../../../../.agents/skills/physara-verification/SKILL.md)
+  - 能力表和实际证据见下方本地验收记录。用户入口及当前阶段已链接该 Change，OpenSpec 严格校验、相关路径和锚点核对通过。 [构建说明](../../../../Docs/Architecture/Scene.md#asset-types) · [开发计划](../../../../Docs/History/Initial.md#current-stage)
 
 ## 5. 独立审查、整改与签收
 
-- [x] 5.1 Agent A 登记待审版本、相关工作区输入、实际命令与检查身份、局限和风险。将合法/不支持组合、颜色准备与实际票据、失败旧代保活的复核入口交给维护者。根据本轮实际跨模块或原生证据难度，在 `Docs/CodeReview.md` 给出 X/Y/Z 档和具体依据。交接时保留 B 的任务未勾选。 [当前问题单](#independent-review) · [B 分级依据](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 5.1 Agent A 登记待审版本、相关工作区输入、实际命令与检查身份、局限和风险。将合法/不支持组合、颜色准备与实际票据、失败旧代保活的复核入口交给维护者。根据本轮实际跨模块或原生证据难度，在 `Docs/CodeReview.md` 给出 X/Y/Z 档和具体依据。交接时保留 B 的任务未勾选。 [当前问题单](#independent-review) · [B 分级依据](../../../../Docs/Iteration/AgentModels.md#review-tier)
   - 待审基准、工作区 diff、正式产品、标样、实际原生结果和局限已登记。A 建议 X 档 GPT-6.2 Astra `xhigh`，重点核对可选组合省略、实际 Draw/票据归属、未选 Shader 原生拒绝与旧代连续提交。 [当前问题单](#independent-review) · [SHA-256 交接](../../../../build/d12-t06/handoff.json)
 - [x] 5.2 Agent B 在独立会话按本 change、架构合同及直接消费者审查。复核实际输入和组合、Shader 事务、图及面板身份，完善本轮第一方文件注释，在问题单登记实际配置、覆盖、结论和稳定 CR 编号。首轮发现 CR-001 至 CR-006，已交 A 整改。 [独立审查约定](../../../../AGENTS.md#review-loop) · [首轮问题与证据](#independent-review)
 - [x] 5.3 Agent A 按 CR 逐项整改和自检，登记实际改动、签名、可复现结果及缺口。在输入变化或独立风险需要时重跑相关原生检查。若该轮无整改项，按实际 B 结论记录。
@@ -50,9 +50,9 @@
 
 ## 6. 签收后最终验证与归档
 
-- [x] 6.1 Agent A 比对 B 签收源和正式产物，执行匹配最终版的必要原生 verify。核对阶段出口能力表每行的组合、导入、ABI、Direct/IBL、三路覆盖/历史和参考证据，按同输入复用未受影响的检查。记录实际运行、复用、未覆盖与设备范围，并严格校验 change。 [D12 阶段出口](../../../../Docs/Developments/D12-D13-Materials.md#d12-t06) · [A 最终验证](#final-verification)
-- [x] 6.2 留存 A 建议档位、B 实际配置及结论、最终输入与证据和问题单快照。在 B 签收且最终验证通过后同步本次增量并归档，核对四份主规格、归档链接与任务记录一致。 [文档职责](../../../../Docs/Architecture.md#project-docs) · [归档记录](#archive-closeout)
-- [x] 6.3 归档后核对开发计划的 D12 出口与 D13 入口，更新阶段状态及归档引用。按 D13 工作包及其架构难点记录下一阶段 A 的 M/N 建议，实际调度由维护者选定。留存证据并核对引用后重置当前审查问题单，按完成结果确认收尾。 [阶段收尾](../../../../Docs/Developments/Developments.md#current-stage) · [A 分级依据](../../../../Docs/Developments/AgentModels.md#development-tier)
+- [x] 6.1 Agent A 比对 B 签收源和正式产物，执行匹配最终版的必要原生 verify。核对阶段出口能力表每行的组合、导入、ABI、Direct/IBL、三路覆盖/历史和参考证据，按同输入复用未受影响的检查。记录实际运行、复用、未覆盖与设备范围，并严格校验 change。 [D12 阶段出口](../../../../Docs/History/Initial.md#d12-t06) · [A 最终验证](#final-verification)
+- [x] 6.2 留存 A 建议档位、B 实际配置及结论、最终输入与证据和问题单快照。在 B 签收且最终验证通过后同步本次增量并归档，核对四份主规格、归档链接与任务记录一致。 [文档职责](../../../../Docs/Architecture/Lifetime.md#project-docs) · [归档记录](#archive-closeout)
+- [x] 6.3 归档后核对开发计划的 D12 出口与 D13 入口，更新阶段状态及归档引用。按 D13 工作包及其架构难点记录下一阶段 A 的 M/N 建议，实际调度由维护者选定。留存证据并核对引用后重置当前审查问题单，按完成结果确认收尾。 [阶段收尾](../../../../Docs/History/Initial.md#current-stage) · [A 分级依据](../../../../Docs/Iteration/AgentModels.md#development-tier)
 
 测试脚本、标样、故障输入、临时执行工程、原始读回及参考图归 `build/d12-t06/`。记录自制或已获许可的来源、内容摘要、实际命令、构建配置、设备及适用结果。任何局部重采需与同口径接受票据配对。满足各项合同且输入可追溯后停止，失败、输入变化或独立缺口才补采。 [验证和临时输入规则](../../../../.agents/skills/physara-verification/SKILL.md)
 
@@ -177,5 +177,5 @@ B 在第四次整改复核签收代码正确性与注释可读性。A 的审查�
 
 - 同步 `static-gltf-import`、`shader-generation-reload`、`editor-domain-edits` 与 `view-preparation` 四份主规格，新增 2 条需求、更新 3 条需求，补入 20 个场景并保留既有场景。同步后按签收增量逐项比对，当前 change 和全部 45 份主规格通过严格校验。[同步清单](../../../../build/d12-t06/final-verify/spec-sync.json) · [Change 校验](../../../../build/d12-t06/final-verify/openspec-change-validation.json) · [主规格校验](../../../../build/d12-t06/final-verify/openspec-spec-validation.json)
 - 2026-11-29 以 `spec-driven` 归档 `verify-opaque-material-combinations`。归档后 45 份主规格再次通过严格校验，活动变更列表为空。签收问题单、当时任务和基准补丁按原字节留存。[归档回执](../../../../build/d12-t06/final-verify/openspec-archive.json) · [归档后校验](../../../../build/d12-t06/final-verify/openspec-post-archive-validation.json) · [活动列表](../../../../build/d12-t06/final-verify/openspec-post-archive-list.json) · [签收记录](#independent-review)
-- 开发计划登记 D12-T06 和 D12 阶段出口完成，当前入口推进到 D13。下一工作包为 D13-T01，A 建议 D13 采用 M 档（GPT-6.2 Astra `high`），用于贯通折射背景、透射与三路径透明合成的原生验收。[开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [D13 入口](../../../../Docs/Developments/D12-D13-Materials.md#dev-d13)
+- 开发计划登记 D12-T06 和 D12 阶段出口完成，当前入口推进到 D13。下一工作包为 D13-T01，A 建议 D13 采用 M 档（GPT-6.2 Astra `high`），用于贯通折射背景、透射与三路径透明合成的原生验收。[开发计划](../../../../Docs/History/Initial.md#current-stage) · [D13 入口](../../../../Docs/History/Initial.md#dev-d13)
 - 核对归档链接与签收实现后，当前问题单按模板重置，17 项任务全部完成。签收原文中的相对链接沿签收时的 Docs 目录解释。[签收原文](../../../../build/d12-t06/final-verify/review-signed.md) · [重置前核对](../../../../build/d12-t06/final-verify/archive-before-reset.json)

@@ -2,7 +2,7 @@
 
 ## Context
 
-动机与工作包范围见 [proposal](proposal.md)。规划基准为 `3a3d5a6afdbaea193664f393243ea6e3da3818b0` (`D05-T04实现`), 建立本 change 前工作区干净。D05-T01 至 T04 已验收归档; 本设计只补齐 [D05-T05](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t05) 的失败闭环。
+动机与工作包范围见 [proposal](proposal.md)。规划基准为 `3a3d5a6afdbaea193664f393243ea6e3da3818b0` (`D05-T04实现`), 建立本 change 前工作区干净。D05-T01 至 T04 已验收归档; 本设计只补齐 [D05-T05](../../../../Docs/History/Initial.md#d05-t05) 的失败闭环。
 
 已核对的实际边界:
 
@@ -16,7 +16,7 @@
 | [Presentation](../../../../Platform/Presentation.cpp) 已按 Event 复用槽, 失败前缀因窗口目标末态不确定而全局 stopped | 成功接受且有可靠观察的普通前缀只隔离该目标代, 完成后更换; 无可靠票据仍停止 |
 | [图执行器](../../../../Engine/Renderer/RenderGraph/GraphExecutor.cpp) 已返回定位错误并恢复允许的执行模式; [GL 提交](../../../../RHI/OpenGL/Submission.cpp) 拒绝 invalid packet/tracker | 继续依赖现有有效列表与 orphan/退出保活协议, 不把 invalid 包改成可提交 |
 
-架构依据: [主循环](../../../../Docs/Architecture.md#frame-flow)、[图编译失败](../../../../Docs/Architecture.md#graph-compile)、[图资源寿命](../../../../Docs/Architecture.md#graph-resources)、[历史提交](../../../../Docs/Architecture.md#history-commit)、[取消/关闭](../../../../Docs/Architecture.md#shutdown)。[NVRHI 提交参考](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n9) 说明提交身份、状态发布与完成退休的区别; 本项目 GL 即时语义以现有 GL 代码及架构为准, 不照搬 Vulkan 的录制/重放模型。
+架构依据: [主循环](../../../../Docs/Architecture/Runtime.md#frame-flow)、[图编译失败](../../../../Docs/Architecture/Frame.md#graph-compile)、[图资源寿命](../../../../Docs/Architecture/Frame.md#graph-resources)、[历史提交](../../../../Docs/Architecture/Lifetime.md#history-commit)、[取消/关闭](../../../../Docs/Architecture/Lifetime.md#shutdown)。[NVRHI 提交参考](../../../../Docs/Reference/NVRHI/ExecutionAndLifetime.md#n9) 说明提交身份、状态发布与完成退休的区别; 本项目 GL 即时语义以现有 GL 代码及架构为准, 不照搬 Vulkan 的录制/重放模型。
 
 ## Goals / Non-Goals
 
@@ -101,7 +101,7 @@ Runtime 明确当前执行的是正常候选还是安全 UI 候选。只有完�
 
 当前 `NoSceneOutputs` 本来不包含场景历史; fallback 继续显式保持这一事实, 不能把 UI ticket 当作“场景有效”。后续 Scene/历史/产品读回加入时需沿相同失败结果拒绝发布, 本 change 不制造不存在的历史字段或读回状态。窗口交换仍晚于有效输出接受; 交换时发生尺寸变化不撤销已接受的正常输出。 [发布 delta](specs/editor-frame-graph/spec.md#requirement-publish-only-accepted-graph-outputs)
 
-### 7. 在当前消费者上验证阶段出口
+### 7. 在当前消费者上验证阶段出口<a id="consumer-verification"></a>
 
 优先复用本机仍存在的 `build/d05-t04/verify/Verify.cpp` 和 `build/d05-t04/cr-001/Cr001.cpp`, 规划时仅确认其存在并阅读, 不把旧 exe 当作新行为证据。针对改变的分支在 `build/d05-t05/` 建立有限的临时消费者/故障注入, 链接正式目标, 使用原生 GL 像素、调用次序及真实 fence 证明关键结果。测试不进入正式源码、默认 CMake 或 Runtime 参数。
 

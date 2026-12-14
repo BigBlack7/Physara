@@ -29,7 +29,7 @@
 
 ## 6. 最终验证、同步与归档
 
-- [x] 6.1 A 在 B 签收后对签收版本执行最终 verify。核对正式源码、Shader 包、二进制及检查输入身份，按 D09-T02 完成条件确认 CPU 结果及真实 OpenGL 的层深度、稳定性与遮挡。记录实跑、复用证据及其适用范围。 [最终验证](#final-verification) · [工作包完成条件](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t02)
+- [x] 6.1 A 在 B 签收后对签收版本执行最终 verify。核对正式源码、Shader 包、二进制及检查输入身份，按 D09-T02 完成条件确认 CPU 结果及真实 OpenGL 的层深度、稳定性与遮挡。记录实跑、复用证据及其适用范围。 [最终验证](#final-verification) · [工作包完成条件](../../../../Docs/History/Initial.md#d09-t02)
 - [x] 6.2 A 在变更中留存 B 签收、正式问题和接受证据，核对规范增量与主规范的同步结果，运行严格校验并检查链接。 [规范同步](#spec-sync)
 - [x] 6.3 A 执行 OpenSpec 归档，复核归档位置、文档链接及工作包状态。更新 D09-T02 验收链接和 D09-T03 前置，留存签收记录后复位当前问题单。 [归档验收](#archive-closeout)
 
@@ -141,4 +141,4 @@
 <a id="archive-closeout"></a>
 ## 归档
 
-D09-T02 已按 OpenSpec 1.13.2 归档，全部 15 项任务完成。开发计划保留验收链接，D09-T03 前置已满足，等待立项。保留 B 签收原件后，当前问题单按模板复位。 [归档回执](../../../../build/d09-t02/final/archive.json) · [归档核对](../../../../build/d09-t02/final/archive-audit.json) · [D09-T02](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t02) · [D09-T03](../../../../Docs/Developments/D08-D11-RenderPaths.md#d09-t03)
+D09-T02 已按 OpenSpec 1.13.2 归档，全部 15 项任务完成。开发计划保留验收链接，D09-T03 前置已满足，等待立项。保留 B 签收原件后，当前问题单按模板复位。 [归档回执](../../../../build/d09-t02/final/archive.json) · [归档核对](../../../../build/d09-t02/final/archive-audit.json) · [D09-T02](../../../../Docs/History/Initial.md#d09-t02) · [D09-T03](../../../../Docs/History/Initial.md#d09-t03)

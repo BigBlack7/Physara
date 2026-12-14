@@ -1,6 +1,6 @@
 # Filament · 源码索引
 
-[Filament 技术目录](../Filament_Rendering_Pipeline_Analysis.md)
+[Filament 目录](../Filament.md) · [Physara 架构](../../Architecture.md)
 
 <a id="fa"></a>
 ## A. 源码索引
@@ -184,3 +184,7 @@ Filament 源码链接固定到本文分析的 commit；补充的 Khronos 扩展�
 [G09]: https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-material-pbrmetallicroughness
 [G10]: https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_dispersion/README.md
 [G11]: https://github.com/KhronosGroup/glTF/blob/7cee0fcddd5730e90d488bfb5aa2e52171483dde/extensions/2.0/Khronos/KHR_materials_iridescence/README.md
+
+---
+
+[Filament 目录](../Filament.md) · 上篇 [帧结束与一次 Draw 的执行链](FrameEndAndDraw.md)

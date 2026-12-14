@@ -2,9 +2,9 @@
 
 ## Context
 
-[AssetManager](../../../../Engine/Asset/AssetManager.hpp) 目前发布 PNG/JPEG 的 `ImageVersion`，队列在运行和等待取结果期间都占用同一额度。[Core I/O](../../../../Engine/Core/ResourceIO.hpp) 以实际打开的文件校验所属目录，对同一份快照计算 SHA-256。[D06-T02](../../../../Docs/Developments/D06-D07-SceneAndForward.md#d06-t02) 的第一个消费者是静态模型 CPU 请求，后续 Scene 依赖所选源 scene 和可重现的节点／Primitive 引用。
+[AssetManager](../../../../Engine/Asset/AssetManager.hpp) 目前发布 PNG/JPEG 的 `ImageVersion`，队列在运行和等待取结果期间都占用同一额度。[Core I/O](../../../../Engine/Core/ResourceIO.hpp) 以实际打开的文件校验所属目录，对同一份快照计算 SHA-256。[D06-T02](../../../../Docs/History/Initial.md#d06-t02) 的第一个消费者是静态模型 CPU 请求，后续 Scene 依赖所选源 scene 和可重现的节点／Primitive 引用。
 
-仓库固定的 TinyGLTF C11 默认解析入口会在处理 scene 表之前打开 buffer URI，并在回调前拒绝所有父目录段。图像解析函数只填充引用字段。固定数组转换可能截断长数组或留下缺省值，透视 zfar 和灯 range 的数值字段也不能单独证明源字段是否缺席。这些边界决定选定依赖、原始字段校验和解码应由 Asset 控制。 [默认解析入口](../../../../ThirdParty/tinygltf/tiny_gltf_v3.c#L1252) · [图像入口](../../../../ThirdParty/tinygltf/tiny_gltf_v3.c#L1379) · [固定数组转换](../../../../ThirdParty/tinygltf/tiny_gltf_v3.c#L870) · [图像资产语义](../../../../Docs/Architecture.md#asset-images)
+仓库固定的 TinyGLTF C11 默认解析入口会在处理 scene 表之前打开 buffer URI，并在回调前拒绝所有父目录段。图像解析函数只填充引用字段。固定数组转换可能截断长数组或留下缺省值，透视 zfar 和灯 range 的数值字段也不能单独证明源字段是否缺席。这些边界决定选定依赖、原始字段校验和解码应由 Asset 控制。 [默认解析入口](../../../../ThirdParty/tinygltf/tiny_gltf_v3.c#L1252) · [图像入口](../../../../ThirdParty/tinygltf/tiny_gltf_v3.c#L1379) · [固定数组转换](../../../../ThirdParty/tinygltf/tiny_gltf_v3.c#L870) · [图像资产语义](../../../../Docs/Architecture/Scene.md#asset-images)
 
 ## Goals / Non-Goals
 
@@ -17,7 +17,7 @@
 ### Non-Goals
 
 - Scene 实例、编辑和 JSON 文件读写由 T03 持有。T04/T05 消费相机、几何和材质，决定具体投影、驻留、mip、绑定和绘制。D16 再处理交互式重导入和实例迁移。
-- 本 change 的运行期结果为静态数据。动画、Skin/Morph、后续材质扩展和其它图像编码由支持报告体现当前能力。 [架构 3.2](../../../../Docs/Architecture.md#asset-import) · [阶段工作包](../../../../Docs/Developments/D06-D07-SceneAndForward.md#dev-d06)
+- 本 change 的运行期结果为静态数据。动画、Skin/Morph、后续材质扩展和其它图像编码由支持报告体现当前能力。 [架构 3.2](../../../../Docs/Architecture/Scene.md#asset-import) · [阶段工作包](../../../../Docs/History/Initial.md#dev-d06)
 
 ## Decisions
 
@@ -41,7 +41,7 @@ flowchart LR
 - 在固定 TinyGLTF C11 增加项目私有的 opt-in 元数据模式。保留 buffer 的 URI 和声明长度，延后读取、base64 解码与分配，GLB BIN 可以在作业寿命内借用已校验快照，图像走已有元数据路径。保留默认 C 入口的行为和原许可。在同一次有界 JSON 解析中提供原字段仍有效的私有校验入口，核对本 profile 使用的必要字段、类型、数组长度、互斥和带缺省的显式值。默认转换后的 C 数值不能替代这些证据，尤其是 matrix/TRS、相机可选远面、光源 range 和扩展字段。此接口只在 Asset 的 C/C++ 适配中使用，项目公开头不导出 C 解析类型。实际改动记录在 ThirdParty/README。
 - 本地路径交给 Core 之前先按 URI 处理。模型目录相对解析，按 UTF-8 和原 URI 段语义解码一次，再限制在 `Assets/Models`。允许规范化后仍在该目录内的相对引用。对远程、绝对、驱动器／流、查询／片段、非法转义及不合规字符给出定位。拒绝在 URI 的单段解码中生成路径分隔符。导入外部文件只使用 [ReadResourceFile](../../../../Engine/Core/ResourceIO.hpp)，词法允许后仍检查同一打开对象。固定解析器的提前读取回调无法同时提供 scene 选择、同级目录的合法引用及一致的依赖记账。
 - 内嵌 `data:` 对支持的标准 MIME 做校验后有界解码。buffer 采用 `application/octet-stream` 或 `application/gltf-buffer`，图像采用 PNG/JPEG MIME；有声明的图像格式与实际字节一致。图像的 URI 与 bufferView 二选一，bufferView 图像保留必需的 MIME。投影到实际 Buffer span 时校验 `byteLength` 和真实字节，既有整缓冲文件大于声明长度时使用声明范围。按 scene 的实际引用选择 buffer、图像和全部有效内容，合法但未使用的其它资源不进入像素或几何解码。
-- 每次作业对实际读取的规范外部路径记住一次拥有的字节快照。同一依赖用到多处，所有消费者和指纹都使用这份字节。`sourceVersion` 根据模型快照 SHA-256、实际 scene 编号和按规范相对路径排序的外部依赖 SHA-256 计算，使用固定版本标签及无歧义边界。容器内字节已计入模型哈希。外部文件变更通过现有显式刷新重新核对，模型正文 SHA-256 相同也须重新了解参与导入的依赖。此模型版本只描述该次读取的快照集合。 [身份与重导入](../../../../Docs/Architecture.md#asset-persistence)
+- 每次作业对实际读取的规范外部路径记住一次拥有的字节快照。同一依赖用到多处，所有消费者和指纹都使用这份字节。`sourceVersion` 根据模型快照 SHA-256、实际 scene 编号和按规范相对路径排序的外部依赖 SHA-256 计算，使用固定版本标签及无歧义边界。容器内字节已计入模型哈希。外部文件变更通过现有显式刷新重新核对，模型正文 SHA-256 相同也须重新了解参与导入的依赖。此模型版本只描述该次读取的快照集合。 [身份与重导入](../../../../Docs/Architecture/Scene.md#asset-persistence)
 
 ### 3. 有限预算和明确所有权
 
@@ -62,9 +62,9 @@ C11 适配将 JSON 分配失败和元数据 arena 分配失败归入 `ModelByteL
 | MaterialAsset／图像、纹理、sampler | 标准因子与缺省、用途和通道、alpha、UV/transform、sampling 参数、有效单层像素与支持标志 | D06-T03 实例覆盖和 D06-T05 材质准备 |
 | Camera／Light | 原投影可选参数、节点关联、灯类型、颜色、强度单位、可选 range 和锥角 | D06-T03/T04、D07 的灯光准备 |
 
-显式选择优先，其后是文件默认、无默认时唯一 scene。保留显式声明的空 scene，无法确定采用哪个 scene 时返回可定位原因。对所选层级遍历并校验无环、有效索引、根及父子关系，同一 mesh 可以被不同节点引用一次资产。源 TRS 的有限数值和旋转须合法。源矩阵须有限、仿射且能表达为 TRS，保留局部变换，包括可表示的负缩放。模型空间几何沿同一右手约定，镜像实例在下游处理 determinant。Skin/Morph 判定按真正被所选层级引用的节点或 mesh，动画曲线只用于支持报告的存在说明。 [Scene 数据合同](../../../../Docs/Architecture.md#asset-persistence)
+显式选择优先，其后是文件默认、无默认时唯一 scene。保留显式声明的空 scene，无法确定采用哪个 scene 时返回可定位原因。对所选层级遍历并校验无环、有效索引、根及父子关系，同一 mesh 可以被不同节点引用一次资产。源 TRS 的有限数值和旋转须合法。源矩阵须有限、仿射且能表达为 TRS，保留局部变换，包括可表示的负缩放。模型空间几何沿同一右手约定，镜像实例在下游处理 determinant。Skin/Morph 判定按真正被所选层级引用的节点或 mesh，动画曲线只用于支持报告的存在说明。 [Scene 数据合同](../../../../Docs/Architecture/Scene.md#asset-persistence)
 
-透视记录 glTF yfov、near、可选 far 与 aspect；未提供 far 仍保留标准无限远语义，显式无效值在入口拒绝。正交保留 magnification 与有限裁剪区间，不把本 profile 不支持的符号当作绝对值。灯保留 glTF 线性颜色与默认值，方向灯 lux、点及聚光灯 candela，局部灯省略 range 表示无显式截断。投影或强度未准备成 GPU 参数。 [投影 profile](../../../../Docs/Architecture.md#camera) · [物理参数](../../../../Docs/Architecture.md#physical-inputs)
+透视记录 glTF yfov、near、可选 far 与 aspect；未提供 far 仍保留标准无限远语义，显式无效值在入口拒绝。正交保留 magnification 与有限裁剪区间，不把本 profile 不支持的符号当作绝对值。灯保留 glTF 线性颜色与默认值，方向灯 lux、点及聚光灯 candela，局部灯省略 range 表示无显式截断。投影或强度未准备成 GPU 参数。 [投影 profile](../../../../Docs/Architecture/Scene.md#camera) · [物理参数](../../../../Docs/Architecture/Scene.md#physical-inputs)
 
 ### 5. 先验证 accessor，再在局部空间展开几何
 
@@ -72,14 +72,14 @@ C11 适配将 JSON 分配失败和元数据 arena 分配失败归入 `ModelByteL
 
 几何准备期间，`Resources` 在单次导入范围内为紧密排列的顶点 bufferView 登记源 accessor 下标。同一 accessor 跨 Primitive 复用时沿用登记结果。不同 accessor 共用一个视图时，步长由显式 `byteStride` 提供。 [glTF 数据对齐](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#data-alignment)
 
-将三角形、三角带和三角扇收敛到三角形索引。条带的奇偶按源三角位置计，保留绕序。剔除退化面并保留源 Primitive 槽身份与条带奇偶。全部退化时保留空表面，无有效索引、表面 bounds 或切线。缺 NORMAL 的面在拆分后保留逐面法线，丢弃同一 Primitive 的源切线。保留有合法法线时的合法源 TANGENT 和 `w`。需要生成时，以 normal 槽的有效 UV 集、局部位置和法线输入 [固定 MikkTSpace](../../../../ThirdParty/mikktspace/mikktspace.h#L80)，先收集逐角点结果，再按兼容法线、切线和 handedness 拆顶点并重建索引。复制所有仍有效的顶点属性。UV 变换仍作为每槽元数据保留，模型导入不改原 UV，也不提前折叠实例 determinant。 [架构几何](../../../../Docs/Architecture.md#geometry)
+将三角形、三角带和三角扇收敛到三角形索引。条带的奇偶按源三角位置计，保留绕序。剔除退化面并保留源 Primitive 槽身份与条带奇偶。全部退化时保留空表面，无有效索引、表面 bounds 或切线。缺 NORMAL 的面在拆分后保留逐面法线，丢弃同一 Primitive 的源切线。保留有合法法线时的合法源 TANGENT 和 `w`。需要生成时，以 normal 槽的有效 UV 集、局部位置和法线输入 [固定 MikkTSpace](../../../../ThirdParty/mikktspace/mikktspace.h#L80)，先收集逐角点结果，再按兼容法线、切线和 handedness 拆顶点并重建索引。复制所有仍有效的顶点属性。UV 变换仍作为每槽元数据保留，模型导入不改原 UV，也不提前折叠实例 determinant。 [架构几何](../../../../Docs/Architecture/Shading.md#geometry)
 
 ### 6. 材质数据、支持状态和图像解释分开
 
 - 材质中保留 metallic-roughness 的标准因子和缺省、normal scale、遮蔽 strength、emissive、alpha mode/cutoff、double-sided，以及本阶段支持的 unlit、emissive strength 和每槽纹理变换。每槽由当前材质语义决定有效采样集，`KHR_texture_transform` 覆盖声明的 texCoord 时采用覆盖后的集合。保留 offset/rotation/scale。有效槽需要 UV2 或更高集合时给出准确的槽位诊断。glTF sampler 的规范 wrap 默认值与未指定 filter 可选状态分别保留。
 - `KHR_materials_unlit` 的有效图像依赖来自基础颜色纹理，PBR 专用纹理不参与该材质的采样、切线生成或依赖指纹。
 - 图像来源无论 URI、data URI 或 bufferView 均复用 [现有解码器](../../../../Engine/Asset/ImageDecode.hpp#L24) 与实际保有额度。首版 RGBA8 使用至多 8 位样本的标准 PNG 与 8 位 JPEG，沿 T01 的 CgBI 和其它不支持格式分类。以源 image 引用统一像素，每个纹理／材质槽独立描述用途、sampler 与 UV。颜色 RGB 用 sRGB 解释，normal/ORM 保持线性和源通道，alpha 采用既有覆盖率合同。
-- 对 `extensionsRequired` 文档级拒绝未支持成员。当前支持列表仅含 `KHR_lights_punctual`、`KHR_materials_unlit`、`KHR_materials_emissive_strength`、`KHR_texture_transform` 的约定输入。按文件、必要时加源节点／Primitive／槽位（或 accessor/URI 索引）提供有界诊断。optional 扩展的活动内容依真实核心回退是否完整决定结果，报告所用回退。把“未播放动画”“可选扩展降级”“无有效核心内容”与路径、数据和预算错误区分开。 [标准材质](../../../../Docs/Architecture.md#materials) · [纹理和图像](../../../../Docs/Architecture.md#asset-images)
+- 对 `extensionsRequired` 文档级拒绝未支持成员。当前支持列表仅含 `KHR_lights_punctual`、`KHR_materials_unlit`、`KHR_materials_emissive_strength`、`KHR_texture_transform` 的约定输入。按文件、必要时加源节点／Primitive／槽位（或 accessor/URI 索引）提供有界诊断。optional 扩展的活动内容依真实核心回退是否完整决定结果，报告所用回退。把“未播放动画”“可选扩展降级”“无有效核心内容”与路径、数据和预算错误区分开。 [标准材质](../../../../Docs/Architecture/Shading.md#materials) · [纹理和图像](../../../../Docs/Architecture/Scene.md#asset-images)
 
 ## Risks / Trade-offs
 

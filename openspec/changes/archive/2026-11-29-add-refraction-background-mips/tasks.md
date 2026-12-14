@@ -7,18 +7,18 @@
 
 ## 2. 三路径共享的预曝光背景
 
-- [x] 2.1 在 `ForwardFrame` 组图的共享天空后、Blend 前接入只读背景输出，沿冻结 View 取得有效矩形、曝光和层级。复制与生成各声明所用版本和范围。检查 1×1 只保留复制、只读 mip 0 时可裁剪生成，且有无 Blend 时实际最终工作色、配对 D32 和阶段身份仍正确。 [共享设计](design.md#1-在共享天空后建立只读的图内输出)
+- [x] 2.1 在 `ForwardFrame` 组图的共享天空后、Blend 前接入只读背景输出，沿冻结 View 取得有效矩形、曝光和层级。复制与生成各声明所用版本和范围。检查 1×1 只保留复制、只读 mip 0 时可裁剪生成，且有无 Blend 时实际最终工作色、配对 D32 和阶段身份仍正确。 [共享设计](design.md#background-output)
 - [x] 2.2 用同一小型场景走 Forward、Forward+ 和 Deferred 的正式背景生产者，采样并读回。复用 D13-T01 有可辨不透明面、背景和叠色的输入或参考像素，加入最少的扩展色、非对称天空或发射标样，区分遮挡、远平面和无天空底色，并以同一环境独立检查仅天空可见的交付。固定奇数尺寸及非零有效渲染偏移，使留边和显示尺寸区别于输入，核对 mip 0 精确复制及至少一个非零中间级和最末级的独立过滤预期。对同一配置做 +1 EV 比较，记录预先选定的容差、可表示超白样点及最终 HDR/D32 对照。 [背景增量](specs/static-forward-rendering/spec.md) · [D13-T01 签收证据](../2026-11-29-add-sorted-alpha-blend/tasks.md#final-verification)
 
 ## 3. View 需求、预算与资源退休
 
 - [x] 3.1 让各路候选只在正常 Physical Lighting 的显式背景需求下声明图局部输出，沿原路径选择交付。编译对比缺省需求、声明但采样无存活出口及一个存活采样 Pass 的计划，记录 Pass、实际槽和字节。确认仅表面或诊断仍沿现有准备合同，普通 Blend 无背景分配，当前图无新增时域历史。 [View 准备增量](specs/view-preparation/spec.md)
-- [x] 3.2 用两路 View 的一次组合回放，保留第一个已接受提交的在途背景，再使该路隐藏并按新布局及曝光恢复。另一路以与在途旧链相容的描述请求储存，检查两路各自的采样色、源矩形、槽身份、实际接受和完成票据。用一次真实容量拒绝对照确认失败保持上一接受结果。确认真正完成并释放持有后兼容槽才可再借出，重试按当前输入取得新结果。 [寿命设计](design.md#4-以存活图槽准入以真实完成释放)
+- [x] 3.2 用两路 View 的一次组合回放，保留第一个已接受提交的在途背景，再使该路隐藏并按新布局及曝光恢复。另一路以与在途旧链相容的描述请求储存，检查两路各自的采样色、源矩形、槽身份、实际接受和完成票据。用一次真实容量拒绝对照确认失败保持上一接受结果。确认真正完成并释放持有后兼容槽才可再借出，重试按当前输入取得新结果。 [寿命设计](design.md#background-lifetime)
 
 ## 4. A 本地集成检查与交接
 
 - [x] 4.1 构建 Windows x64 受影响目标并走正式应用的现有隐藏启动检查。前述用例共用一套实际 OpenGL 验证夹具，先取覆盖权限拒绝的 Release 证据，再按 Debug 编译、设备诊断与运行差异补对应检查。开发夹具、Shader、脚本与日志仅放在 `build/d13-t02/`。记录实际命令、驱动、配置、输入和产物身份、图计划、票据及数值结果。同合同且输入匹配的已签收项按来源复用，已覆盖各独立风险后停止扩大矩阵。 [A 本地验证](#a-local-verification)
-- [x] 4.2 A 完成本地检查后，在当前问题单登记基准提交、实际差异及未跟踪输入、验证入口、结果和限制。按 mip 范围授权、双 View 在途寿命及失败恢复的实际复核难度建议 B 的 X/Y/Z 档位，写明理由和模型映射，交由维护者调度。 [交审记录](#a-handoff) · [当前问题单](../../../../build/d13-t02/final/review-signed.md) · [模型分级](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.2 A 完成本地检查后，在当前问题单登记基准提交、实际差异及未跟踪输入、验证入口、结果和限制。按 mip 范围授权、双 View 在途寿命及失败恢复的实际复核难度建议 B 的 X/Y/Z 档位，写明理由和模型映射，交由维护者调度。 [交审记录](#a-handoff) · [当前问题单](../../../../build/d13-t02/final/review-signed.md) · [模型分级](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. 独立审查、整改与签收
 
@@ -29,7 +29,7 @@
 ## 6. 最终验证、规格同步与归档
 
 - [x] 6.1 B 最终签收后，A 核对签收源码、相关差异、新增文件、验证夹具与可重放产物。完成签收输入对应的原生最终 verify，重点复核同图采样、确切 mip 权限和恢复票据。记录实跑和可复用证据，必要检查缺失时保持待验收。 [A 最终验证](#final-verification)
-- [x] 6.2 A 将建议及实际审查配置、CR 摘要、注释覆盖、最终验证和限制写入本任务清单，留存签收问题单及证据。用 OpenSpec 严格校验并同步四份增量后归档，核对链接和开发计划状态。成功后依空模板重置当前问题单，更新 D13-T03 前置。 [工作包](../../../../Docs/Developments/D12-D13-Materials.md#d13-t02) · [归档记录](#archive-closeout)
+- [x] 6.2 A 将建议及实际审查配置、CR 摘要、注释覆盖、最终验证和限制写入本任务清单，留存签收问题单及证据。用 OpenSpec 严格校验并同步四份增量后归档，核对链接和开发计划状态。成功后依空模板重置当前问题单，更新 D13-T03 前置。 [工作包](../../../../Docs/History/Initial.md#d13-t02) · [归档记录](#archive-closeout)
 
 <a id="a-local-verification"></a>
 ## A 本地验证
@@ -47,7 +47,7 @@
 <a id="a-handoff"></a>
 ## A 交审
 
-建议 B 采用 X 档，GPT-6.2 Astra `xhigh`。复核需把每个 mip 的授权、原生拒绝后的前缀退休、双 View 输出票据和图池再借出对应到同一组实际输入与回放。维护者调度，B 在问题单登记实际配置及结论。 [当前问题单](../../../../build/d13-t02/final/review-signed.md) · [输入和产物清单](../../../../build/d13-t02/handoff.json) · [模型分级](../../../../Docs/Developments/AgentModels.md#review-tier)
+建议 B 采用 X 档，GPT-6.2 Astra `xhigh`。复核需把每个 mip 的授权、原生拒绝后的前缀退休、双 View 输出票据和图池再借出对应到同一组实际输入与回放。维护者调度，B 在问题单登记实际配置及结论。 [当前问题单](../../../../build/d13-t02/final/review-signed.md) · [输入和产物清单](../../../../build/d13-t02/handoff.json) · [模型分级](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 <a id="a-correction-1"></a>
 ## A 首轮整改
@@ -115,5 +115,5 @@ Debug 整改中间版本的正式程序在首帧 `WriteTexture` 调用进入 Int
 
 - `static-forward-rendering` 和 `view-preparation` 各新增 1 条需求。`opengl-immediate-transfer` 更新 2 条，`render-graph-execution` 更新 1 条。合并逐条核对签收增量的 17 个场景及保留的既有场景。同步及归档后，45 份主规格均通过 OpenSpec 1.13.2 严格校验。 [合并清单](../../../../build/d13-t02/final/spec-merge-apply.json) · [合并核对](../../../../build/d13-t02/final/spec-merge-check.json) · [归档后校验](../../../../build/d13-t02/final/openspec-post-archive-validation.json)
 - 2026-11-29 按 `spec-driven` 归档 `add-refraction-background-mips`。B 验收代码及注释，关闭 CR-001 至 CR-003。A 建议 X 档（GPT-6.2 Astra `xhigh`），B 由维护者指定独立会话，实际档位、模型子型号和推理级别未获确认。签收问题单保留原件和重接归档链接的阅读版。 [归档回执](../../../../build/d13-t02/final/openspec-archive.json) · [签收问题单](../../../../build/d13-t02/final/review-signed.md) · [签收原件](../../../../build/d13-t02/final/signed-source/Docs/CodeReview.md)
-- 开发计划登记 D13-T02 验收完成，D13-T03 前置已满足。归档后活动 Change 列表为空。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D13-T03](../../../../Docs/Developments/D12-D13-Materials.md#d13-t03) · [活动列表](../../../../build/d13-t02/final/openspec-post-archive-list.json)
+- 开发计划登记 D13-T02 验收完成，D13-T03 前置已满足。归档后活动 Change 列表为空。 [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D13-T03](../../../../Docs/History/Initial.md#d13-t03) · [活动列表](../../../../build/d13-t02/final/openspec-post-archive-list.json)
 - 归档和签收链接核验通过，当前问题单已按模板重置。13 项任务全部完成。 [归档链接核验](../../../../build/d13-t02/final/archive-links-checkpoint.json) · [问题单重置记录](../../../../build/d13-t02/final/review-reset.json)

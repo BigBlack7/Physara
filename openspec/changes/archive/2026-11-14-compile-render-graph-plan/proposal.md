@@ -2,7 +2,7 @@
 
 ## Why
 
-D05-T01 已能声明上传、清屏、UI 合成和输出所用的精确版本与范围。D05-T02 需要把这些记录编译成可检查的执行计划，使后续执行器能确定哪些 Pass 必须运行、何时可覆盖旧内容，以及首次使用时需要准备哪些资源。 [工作包](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t02) · [架构 §6.3](../../../../Docs/Architecture.md#graph-compile) · [图声明合同](../../../specs/render-graph-contract/spec.md)
+D05-T01 已能声明上传、清屏、UI 合成和输出所用的精确版本与范围。D05-T02 需要把这些记录编译成可检查的执行计划，使后续执行器能确定哪些 Pass 必须运行、何时可覆盖旧内容，以及首次使用时需要准备哪些资源。 [工作包](../../../../Docs/History/Initial.md#d05-t02) · [架构 §6.3](../../../../Docs/Architecture/Frame.md#graph-compile) · [图声明合同](../../../specs/render-graph-contract/spec.md)
 
 ## What Changes
 
@@ -20,5 +20,5 @@ D05-T01 已能声明上传、清屏、UI 合成和输出所用的精确版本与
 
 ## Impact
 
-- 在 `Engine/Renderer/RenderGraph` 的现有 CPU 目标中扩展编译合同。声明图继续持有导入引用和 Pass 数据。独立 CPU 消费者核对结果、拒绝路径与 D05-T01 兼容性。 [声明入口](../../../../Engine/Renderer/RenderGraph/RenderGraph.hpp) · [构建说明](../../../../Docs/Build.md#构建)
-- D05-T03 消费计划并接入首次物化与唯一同步链。D05-T04 将诊断视口、UI 和窗口接入图。D05-T05 接手编译或执行失败后的回退及取消。 [后续工作包](../../../../Docs/Developments/D03-D05-FramePipeline.md#d05-t03)
+- 在 `Engine/Renderer/RenderGraph` 的现有 CPU 目标中扩展编译合同。声明图继续持有导入引用和 Pass 数据。独立 CPU 消费者核对结果、拒绝路径与 D05-T01 兼容性。 [声明入口](../../../../Engine/Renderer/RenderGraph/RenderGraph.hpp) · [构建说明](../../../../Docs/Build.md#developer-build)
+- D05-T03 消费计划并接入首次物化与唯一同步链。D05-T04 将诊断视口、UI 和窗口接入图。D05-T05 接手编译或执行失败后的回退及取消。 [后续工作包](../../../../Docs/History/Initial.md#d05-t03)

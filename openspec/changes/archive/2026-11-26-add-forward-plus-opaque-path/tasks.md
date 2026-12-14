@@ -286,4 +286,4 @@ B 在 Windows x64、Intel OpenGL 4.6 驱动 32.0.101.6129 上重跑本轮 11 项
 <a id="archive-closeout"></a>
 ## 归档与阶段推进
 
-D10-T03 已验收并归档，开发计划推进至 D10-T04。B 的九项结论、注释验收、最终验证、规格同步与归档记录均已留存。归档确认后按模板重置当前问题单。 [签收问题单](../../../../build/d10-t03/final/review-signed.md) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [下一工作包](../../../../Docs/Developments/D08-D11-RenderPaths.md#d10-t04)
+D10-T03 已验收并归档，开发计划推进至 D10-T04。B 的九项结论、注释验收、最终验证、规格同步与归档记录均已留存。归档确认后按模板重置当前问题单。 [签收问题单](../../../../build/d10-t03/final/review-signed.md) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [下一工作包](../../../../Docs/History/Initial.md#d10-t04)

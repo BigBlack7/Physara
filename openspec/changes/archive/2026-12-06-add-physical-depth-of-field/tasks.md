@@ -1,6 +1,6 @@
 # Tasks
 
-[D15-T04](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t04) 的每项实现以 [设计](design.md) 和对应增量规格为准。临时检查、样例和读回放入 `build/d15-t04/`。各项登记实际命令、版本和产物身份、结果、可复用证据及未覆盖范围，验证达到本项门槛即停止。 [验证约定](../../../../.agents/skills/physara-verification/SKILL.md)
+[D15-T04](../../../../Docs/History/Initial.md#d15-t04) 的每项实现以 [设计](design.md) 和对应增量规格为准。临时检查、样例和读回放入 `build/d15-t04/`。各项登记实际命令、版本和产物身份、结果、可复用证据及未覆盖范围，验证达到本项门槛即停止。 [验证约定](../../../../.agents/skills/physara-verification/SKILL.md)
 
 ## 1. View 请求、文档与镜头准备
 
@@ -17,7 +17,7 @@
 
 - [x] 3.1 在唯一的合成后段接入景深，拆开实际显示输入与专用 `TaaHdr`。同时更新 Runtime 导出声明和配对查找。以一个有活动 SSR、雾、透明、非零 jitter 和源 HDR 亮点的原生渲染核对图生产点、实际 ColorGrading 输入、当前颜色与代表性 D32、两类历史导出的确切图版本。Forward、Forward+、Deferred 各取得一份匹配的景深结果，覆盖组合中的 None、FXAA 和 TAA，核对它们绑定同一子图并遵循各自 AA 位置。 [显示输入规格](specs/display-post-processing/spec.md#requirement-preserve-the-matching-pre-display-hdr-comparison-source)
 - [x] 3.2 将实际 Shader 需求、设备准入、图存储和瞬态描述接到已有的帧前准备。核对 Off、正交、无效透视镜头、实际诊断或无合格输出经由旁路且省去本 View 的专属工作。用一条可区分失败的准备／容量和恢复路径证明未完成的景深未被宣告生效，既有图预算、出口保留和票据寿命合同成立。只用实际可达的限制，复用同输入的旁路与恢复证据。 [View 准入规格](specs/view-preparation/spec.md)
-- [x] 3.3 在 Runtime 接受和 View 回执中确认实际存活的景深生产，把当前请求、上次接受状态及原因接到主 View 设置，沿用物理相机面板。主／离屏 View 按各自镜头及布局确认同一票据的不同结果。过期请求与旧回执可分别查询，未接受的票据不发布。正常编辑器图消费实际显示输出，接受后的视口 UV 和稳定拾取射线通过开关对照。 [视口规格](specs/editor-viewport-output/spec.md) · [接受合同](../../../../Docs/Architecture.md#history-commit)
+- [x] 3.3 在 Runtime 接受和 View 回执中确认实际存活的景深生产，把当前请求、上次接受状态及原因接到主 View 设置，沿用物理相机面板。主／离屏 View 按各自镜头及布局确认同一票据的不同结果。过期请求与旧回执可分别查询，未接受的票据不发布。正常编辑器图消费实际显示输出，接受后的视口 UV 和稳定拾取射线通过开关对照。 [视口规格](specs/editor-viewport-output/spec.md) · [接受合同](../../../../Docs/Architecture/Lifetime.md#history-commit)
 
 ## 4. A 的本地综合验证
 
@@ -26,7 +26,7 @@
 
 ## 5. 独立 A/B 交接
 
-- [x] 5.1 A 已登记待审源码、构建、Shader 产品和回放证据，建议 B 采用 X 档（GPT-6.2 Astra，xhigh）。关注同笔多 HDR 角色的导出身份、深度与覆盖的坐标、前景遮挡、双 View 准入和换代。实际调度及审查配置由维护者确定。 [问题单](review-signed.md) · [档位规则](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 5.1 A 已登记待审源码、构建、Shader 产品和回放证据，建议 B 采用 X 档（GPT-6.2 Astra，xhigh）。关注同笔多 HDR 角色的导出身份、深度与覆盖的坐标、前景遮挡、双 View 准入和换代。实际调度及审查配置由维护者确定。 [问题单](review-signed.md) · [档位规则](../../../../Docs/Iteration/AgentModels.md#review-tier)
 - [x] 5.2 B 完成首审及源码注释，在 Intel OpenGL 上取得六组独立观测。CR-001 至 CR-006 待 A 整改，本版未签收。 [问题单、复现与注释覆盖](review-signed.md) · [独立审查约定](../../../../.agents/skills/physara-review/SKILL.md)
 - [x] 5.3 A 保留 B 首审发现和注释，完成 CR-001 至 CR-006 的逐项整改与原生复验，并登记修订版输入等待 B 复核。 [首轮整改](#a-correction-1) · [问题单](review-signed.md)
 - [x] 5.4 B 已复核修订实现、回归和最终注释。第十一轮关闭 CR-007，九项发现全部通过，签收本轮实际交付输入。 [B 签收记录](#b-recheck-11)
@@ -35,11 +35,11 @@
 
 第十一轮 B 用原观察程序确认上述深度顺序反例已经修复，独立验证满覆盖与部分覆盖的返回条件，完成 5.4。后续由 A 核对签收输入并执行第 6 节。 [A 第十一轮复验](#a-correction-11) · [B 签收](#b-recheck-11)
 
-## 6. 最终验证、规格同步和归档
+## 6. 最终验证、规格同步和归档<a id="verify-and-archive"></a>
 
 - [x] 6.1 A 核对 B 签收输入，按增量规格和设计完成实现核验，使用签收的产品完成原生复验。 [最终验证](#final-verification)
 - [x] 6.2 四份增量规格已同步，原有场景完整保留，全部主规格严格校验通过。签收问题单及回执已留存。 [规格同步](#archive-closeout)
-- [x] 6.3 A 归档签收且验证通过的 change，核对归档、主规格、已留存的问题单及开发计划。当前问题单已按模板复位。 [归档记录](#archive-closeout) · [进度规范](../../../../Docs/Developments/Developments.md#22-change-的准备与追踪)
+- [x] 6.3 A 归档签收且验证通过的 change，核对归档、主规格、已留存的问题单及开发计划。当前问题单已按模板复位。 [归档记录](#archive-closeout) · [进度规范](../../../../Docs/Iteration/Workflow.md#change-scope)
 
 <a id="a-local-verification"></a>
 ## A 本地验证记录
@@ -268,12 +268,12 @@
 | `editor-viewport-output`，1 项需求、1 个场景 | 核对主 View 请求、相机参数输入、匹配的有效结果与等待原因。Editor 通过 Scene 和 View 匹配的事务修改请求，以实际交付图像显示效果。使用已有的旁路、双 View、视口映射和拾取回放证据。 [面板](../../../../Editor/Panels/Workspace.cpp#L1000) · [事务](../../../../Editor/Session/EditorSession.cpp#L722) · [本地回放记录](#a-local-verification) |
 | `scene-document-persistence`，1 项需求、2 个场景 | v1 省略景深时为 Off，合法 Physical 请求与镜头值一起恢复。最终 Open／Save As 回放通过缺省、待生效、往返、省略和非法值原子拒绝。 [读取](../../../../Editor/Session/SceneDocumentRead.cpp#L886) · [写入](../../../../Editor/Session/SceneDocumentWrite.cpp#L336) · [文档回放](../../../../build/d15-t04/final-verify/document.log) |
 
-验证覆盖 4 份增量、6 项需求及 26 个场景的实现和证据。六段镜头子图沿用共用的渲染组装、资源声明和接受事务，符合设计与项目镜头合同。OpenSpec 1.13.2 严格校验通过。原生证据覆盖登记的 Intel 设备及自动回放，未覆盖其他设备、人工窗口交互、GPU 耗时及从文件通知开始的热重载。 [架构合同](../../../../Docs/Architecture.md#lens-effects) · [Change 校验](../../../../build/d15-t04/final-verify/openspec-intake-validation.json)
+验证覆盖 4 份增量、6 项需求及 26 个场景的实现和证据。六段镜头子图沿用共用的渲染组装、资源声明和接受事务，符合设计与项目镜头合同。OpenSpec 1.13.2 严格校验通过。原生证据覆盖登记的 Intel 设备及自动回放，未覆盖其他设备、人工窗口交互、GPU 耗时及从文件通知开始的热重载。 [架构合同](../../../../Docs/Architecture/Output.md#lens-effects) · [Change 校验](../../../../build/d15-t04/final-verify/openspec-intake-validation.json)
 
 <a id="archive-closeout"></a>
 ## 规格同步与归档
 
 - 四份主规格合入 5 项新增需求、1 项修改需求和 23 个新增场景。原有 180 个场景均保留，其中 3 个按增量更新。Change 和全部 49 份主规格通过 OpenSpec 1.13.2 严格校验。 [显示处理](../../../specs/display-post-processing/spec.md) · [View 准备](../../../specs/view-preparation/spec.md) · [编辑器视口](../../../specs/editor-viewport-output/spec.md) · [场景文档](../../../specs/scene-document-persistence/spec.md) · [同步核对](../../../../build/d15-t04/final-verify/sync-audit.json) · [主规格校验](../../../../build/d15-t04/final-verify/openspec-prearchive-validation.json)
 - 2026-12-06，OpenSpec 1.13.2 归档本 change，沿用已核对的规格同步结果。归档后四份主规格与增量比对一致，49 份主规格再次通过严格校验。完整签收记录随归档保留，可阅读副本调整了相对链接，原件按签收指纹另行留存。 [归档回执](../../../../build/d15-t04/final-verify/openspec-archive.json) · [归档后规格校验](../../../../build/d15-t04/final-verify/openspec-post-archive-validation.json) · [签收记录](review-signed.md) · [签收原件](../../../../build/d15-t04/final-verify/review-signed.original.md)
-- D15-T04 已验收，开发计划的当前包为 D15-T05，HDR Bloom 待规划。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [D15-T05](../../../../Docs/Developments/D14-D15-ImagePipeline.md#d15-t05)
+- D15-T04 已验收，开发计划的当前包为 D15-T05，HDR Bloom 待规划。 [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [D15-T05](../../../../Docs/History/Initial.md#d15-t05)
 - 归档及计划链接核对后，`Docs/CodeReview.md` 已按模板逐字节复位。归档内 17 项任务全部完成，OpenSpec 无活动 change。 [复位前链接核对](../../../../build/d15-t04/final-verify/before-reset-link-audit.json) · [活动 change 清单](../../../../build/d15-t04/final-verify/openspec-final-list.json)

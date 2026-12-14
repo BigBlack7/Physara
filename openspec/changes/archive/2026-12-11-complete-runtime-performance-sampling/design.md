@@ -4,7 +4,7 @@
 
 Runtime 已在 `RunProduct` 装配宿主、AssetManager、EditorSession、Scene、主 View、Renderer 和图资源池。在 `RunEditor` 的继续轮次中，资产与场景文件发布先于帧准备；`RenderFrame` 随实际 View 接受与窗口交换发布统计。`FrameStatus::Rendered` 也能表示已接受却未交换的窗口帧。`latestScene` 在安全图或拒绝时会保留旧记录，`latestGpu` 只保留一个最近值，`resolvedGpu` 才交付本轮就绪批次。末次普通轮次之后，计时结果可能仍在途中。 [Runtime/Main.cpp](../../../../Runtime/Main.cpp) · [Runtime/Frame.cpp](../../../../Runtime/Frame.cpp) · [Runtime/FrameStatistics.cpp](../../../../Runtime/FrameStatistics.cpp)
 
-`FrameCpuSeconds` 已有图声明和 UI 子区间，RHI 提供原生操作及上传池数据，Renderer 提供实际接受颜色、材质路由、灯表、效果回执和驻留统计。D16-T06 已用专门的开发回放验证诊断面板显隐成本，D17-T01 已验收真实设备、三路径及 AA。D17-T02 把固定输入的采样变成产品可调用的流程，其新增验收集中在同入口、采样选择和证据归属。 [统计合同](../../../../Docs/Architecture.md#diagnostics) · [面板配对实测](../2026-12-10-complete-editor-diagnostics-and-debug-panels/tasks.md#签收版本配对测量) · [基线验收范围](../2026-12-11-verify-opengl-baseline-conformance/coverage.md)
+`FrameCpuSeconds` 已有图声明和 UI 子区间，RHI 提供原生操作及上传池数据，Renderer 提供实际接受颜色、材质路由、灯表、效果回执和驻留统计。D16-T06 已用专门的开发回放验证诊断面板显隐成本，D17-T01 已验收真实设备、三路径及 AA。D17-T02 把固定输入的采样变成产品可调用的流程，其新增验收集中在同入口、采样选择和证据归属。 [统计合同](../../../../Docs/Architecture/Lifetime.md#diagnostics) · [面板配对实测](../2026-12-10-complete-editor-diagnostics-and-debug-panels/tasks.md#signed-comparison) · [基线验收范围](../2026-12-11-verify-opengl-baseline-conformance/coverage.md)
 
 ## Goals / Non-Goals
 
@@ -15,7 +15,7 @@ Runtime 已在 `RunProduct` 装配宿主、AssetManager、EditorSession、Scene�
 
 **Non-Goals**
 
-- 画质门槛、代表场景矩阵及瓶颈优化由 D17-T03 负责。需要隔离 UI 时，以 D16-T06 的配对口径追加匹配对照；本次报告覆盖固定布局下的正常编辑器合成。 [D17-T03](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t03)
+- 画质门槛、代表场景矩阵及瓶颈优化由 D17-T03 负责。需要隔离 UI 时，以 D16-T06 的配对口径追加匹配对照；本次报告覆盖固定布局下的正常编辑器合成。 [D17-T03](../../../../Docs/History/Initial.md#d17-t03)
 
 ## Decisions
 
@@ -33,7 +33,7 @@ Runtime 已在 `RunProduct` 装配宿主、AssetManager、EditorSession、Scene�
 
 在冷路径从打开操作实际解析的字节计算场景 SHA-256，经与该次 Open 对应的发布结果交付；复用 Core 的 SHA-256。模型用已采用的 `sourceVersion`，纹理/环境用实际源指纹，程序用实际装载的 Shader 包身份。记录本进程产品文件的 SHA-256 与实际构建配置。验收证据用构建输入清单关联源码版本或工作树差异、产品、Shader 和资产摘要。设备身份取 Platform 已验证的后端、vendor、renderer 和原生版本；原生版本字符串与可确认的驱动版本注明来源，无法确认时留空并保留状态。 [摘要与资源 I/O](../../../../Engine/Core/ResourceIO.hpp) · [模型版本](../../../../Engine/Asset/ModelAsset.hpp) · [Shader 包元数据](../../../../Engine/Shader/Types.hpp) · [宿主事实](../../../../Platform/DeviceHost.hpp)
 
-在首次完整正常呈现冻结身份。按同票据的接受事实比对未抖动的相机姿态/投影与曝光、窗口和两份 View 栅格、请求与实际路径/AA/效果、环境、阴影/时域状态、模型/材质角色和已交付灯表。要求输入准备完成，并可确认应参绘的项按预期角色交付。使用已有的裁剪、跳过原因、实际参绘统计和已接受的材质/灯/效果回执。若某个工作量只有准备值，在真正确认输出的边界把匹配的必要事实带给采样器。路由占比使用可绘不透明表面作分母，零分母记空。可见灯与交付灯使用同次 View 准备和实际受光的事实，保持合法裁剪、全表 fallback 与丢失应交付灯的差别。时域先建立与固定配置兼容的历史，再锁定正常采样阶段；抖动序号、各票据和时长属于动态数据。 [接受画质回执](../../../../Engine/Renderer/View.hpp) · [实际绘制工作量](../../../../Engine/Renderer/Paths/Forward.cpp) · [历史接受边界](../../../../Docs/Architecture.md#history-commit)
+在首次完整正常呈现冻结身份。按同票据的接受事实比对未抖动的相机姿态/投影与曝光、窗口和两份 View 栅格、请求与实际路径/AA/效果、环境、阴影/时域状态、模型/材质角色和已交付灯表。要求输入准备完成，并可确认应参绘的项按预期角色交付。使用已有的裁剪、跳过原因、实际参绘统计和已接受的材质/灯/效果回执。若某个工作量只有准备值，在真正确认输出的边界把匹配的必要事实带给采样器。路由占比使用可绘不透明表面作分母，零分母记空。可见灯与交付灯使用同次 View 准备和实际受光的事实，保持合法裁剪、全表 fallback 与丢失应交付灯的差别。时域先建立与固定配置兼容的历史，再锁定正常采样阶段；抖动序号、各票据和时长属于动态数据。 [接受画质回执](../../../../Engine/Renderer/View.hpp) · [实际绘制工作量](../../../../Engine/Renderer/Paths/Forward.cpp) · [历史接受边界](../../../../Docs/Architecture/Lifetime.md#history-commit)
 
 视口叠加按本次正常 UI 实际采样的合成色及装载摘要确认。冷准备中 Shader 待就绪的交换只记等待，明确省去叠加或冻结后再缺失时拒绝本次采样。环境天空与间接照明分别核对，间接照明还须有实际受光表面。已接受材质计划中因路径范围或剪切退回薄壁的源槽逐项记载并拒绝入样，原本请求薄壁和无活动色散都可形成合法工作集。 [环境用途合同](../../../specs/environment-lighting/spec.md)
 
@@ -47,7 +47,7 @@ Runtime 已在 `RunProduct` 装配宿主、AssetManager、EditorSession、Scene�
 | 采样 | 在每轮结算点匹配当前新票据与 `PresentationResult`，只从实际交换的合格主 View 保存一条记录。每轮的等待、取消、缺少新主 View 或未交换根据实际阶段单独计数。固定条件漂移终止本次运行。 |
 | 结算 | 最后一笔样本后停止取得和录制新帧。继续处理退出和轮询已登记测量区间。清空测量待结算项或达到时限后，按产品既有顺序停止文件任务、回收并关闭宿主。 |
 
-从进阶段或上次合格进展起，准备、预热及采样最多允许 60 秒无进展。GPU 结算沿宿主线程的正常查询路径非阻塞轮询，保留有限事件等待，最多持续 2 秒；以现有完成和关闭合同负责最终资源收拢。暂停轮次保留真实状态，恢复时按现有窗口事实重新判定资格。关闭和 Fatal 优先沿产品退出路径，终态保留触发停止的原因。 [主循环合同](../../../../Docs/Architecture.md#frame-flow) · [关闭合同](../../../../Docs/Architecture.md#shutdown)
+从进阶段或上次合格进展起，准备、预热及采样最多允许 60 秒无进展。GPU 结算沿宿主线程的正常查询路径非阻塞轮询，保留有限事件等待，最多持续 2 秒；以现有完成和关闭合同负责最终资源收拢。暂停轮次保留真实状态，恢复时按现有窗口事实重新判定资格。关闭和 Fatal 优先沿产品退出路径，终态保留触发停止的原因。 [主循环合同](../../../../Docs/Architecture/Runtime.md#frame-flow) · [关闭合同](../../../../Docs/Architecture/Lifetime.md#shutdown)
 
 Debug 正常构图链有较大的临时值。Runtime 在各自的装配点一次分配跨帧统计、设备 Renderer 和显式采样会话的拥有对象，保持原有销毁顺序，使构图调用保有足够的线程栈空间。 [Runtime 装配](../../../../Runtime/Main.cpp)
 
@@ -72,4 +72,4 @@ Debug 正常构图链有较大的临时值。Runtime 在各自的装配点一次
 
 ## Migration Plan
 
-采样通过新增显式选项启用。现有场景文件继续由版本化文档入口读取，开场景、普通编辑和工作区行为沿原入口验收。正式构建随实现提供使用方式，开发回放和临时输入放在 `build/d17-t02/`，实际测量输出放在 `build/artifacts/d17-t02/`。报告消费者按版本识别字段。 [构建与运行说明](../../../../Docs/Build.md) · [测量产物归属](../../../../Docs/Architecture.md#benchmark)
+采样通过新增显式选项启用。现有场景文件继续由版本化文档入口读取，开场景、普通编辑和工作区行为沿原入口验收。正式构建随实现提供使用方式，开发回放和临时输入放在 `build/d17-t02/`，实际测量输出放在 `build/artifacts/d17-t02/`。报告消费者按版本识别字段。 [构建与运行说明](../../../../Docs/Build.md) · [测量产物归属](../../../../Docs/Architecture/Lifetime.md#benchmark)

@@ -186,4 +186,4 @@ B 在 7 个文件补充了对象行、共同世界基点、顶点乘加余量和
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-`openspec archive add-forward-direct-lighting --skip-specs --yes --json` 已将 change 和 `.openspec.yaml` 移至 `2026-11-18-add-forward-direct-lighting`，两份主规范已在归档前同步。归档相对链接已核对，D07-T03 登记完成，开发计划进入 D07-T04。验收证据留存后，当前问题单按模板恢复。 [归档结果](../../../../build/d07-t03/final/archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [当前问题单](../../../../Docs/CodeReview.md)
+`openspec archive add-forward-direct-lighting --skip-specs --yes --json` 已将 change 和 `.openspec.yaml` 移至 `2026-11-18-add-forward-direct-lighting`，两份主规范已在归档前同步。归档相对链接已核对，D07-T03 登记完成，开发计划进入 D07-T04。验收证据留存后，当前问题单按模板恢复。 [归档结果](../../../../build/d07-t03/final/archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [当前问题单](../../../../Docs/CodeReview.md)

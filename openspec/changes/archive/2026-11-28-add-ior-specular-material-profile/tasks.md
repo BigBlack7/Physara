@@ -15,12 +15,12 @@
 
 - [x] 3.1 从有效材质选择路由和产品角色，贯通 Draw/批次、已冻结的材质版本、Pipeline 及图资源。采用一组真实导入的 MASK 扩展与核心前后遮挡、Unlit 及有限远面标样，检查 G1、G3 和 D32。用材质覆盖关键值和等深结果核对共同胜出次序，保留阴影 caster 的覆盖证据。固定场景、曝光、栅格、采样和候选策略，比较三路径匹配票据的 Direct Lighting 与 Physical Lighting 工作色，记录实际扩展 Draw 数和颜色生产身份。
 - [x] 3.2 按角色落实新增图读与帧前准入，接通 Inspector 支持说明和受光就绪反馈。用一次原生扩展角色故障及合法恢复覆盖冷准备、独立表面交付、正常颜色拒绝和未选角色的热候选拒绝。核对旧完整代、保留的输出及恢复票据，并记录本次原生活动绑定和设备上限所对应的配置。 [三路径增量](specs/static-forward-rendering/spec.md) · [Shader 准入增量](specs/shader-generation-reload/spec.md)
-- [x] 3.3 用完成帧核对实例覆盖从继承到扩展、清除及 Undo 后的材质身份、路由和历史前驱。使用同一可见模型和实际图资源交付，验证成功编辑按静态内容域使相应 View 历史失效，失败编辑保留此前可用结果。运行已有编辑器受影响检查，将可重现的可见结果记录在本任务证据。 [静态内容合同](../../../../Docs/Architecture.md#static-content)
+- [x] 3.3 用完成帧核对实例覆盖从继承到扩展、清除及 Undo 后的材质身份、路由和历史前驱。使用同一可见模型和实际图资源交付，验证成功编辑按静态内容域使相应 View 历史失效，失败编辑保留此前可用结果。运行已有编辑器受影响检查，将可重现的可见结果记录在本任务证据。 [静态内容合同](../../../../Docs/Architecture/Scene.md#static-content)
 
 ## 4. A · 集成检查与独立审查交接
 
-- [x] 4.1 重建 Debug 和 Release 正式产品，共享 ABI 的直接消费者使用本轮生成物和包。用本机构建及隐藏启动确认实际装配，运行 D11 三路径受影响的 `mixed` 及带环境、阴影的代表性 `reference` 对照。复用已有冻结场景和判据，当前实现需要读回的项目以当前包重放。按原生提交票据配对设备、模式、渲染矩形、场景版本和 Shader 代。核心区沿 D11 记录的阈值，扩展覆盖与深度先对齐，再按冻结的工作附件量化和参考误差判断 HDR。 [构建入口](../../../../Docs/Build.md) · [D11 复验入口](../../../../Docs/Performance/ThreePathReference.md#replay)
-- [x] 4.2 核对规格、实际命令与证据范围，运行 `openspec validate add-ior-specular-material-profile --strict`。将实现输入、生成 ABI、正式包、回放夹具、设备和产物身份、实际执行、复用与未覆盖项登记在 change 的任务证据中。按 [AgentModels](../../../../Docs/Developments/AgentModels.md#review-tier) 在 [当前问题单](../../../../build/d12-t01/final/review-signed.md) 给出 B 档位建议及具体风险，交由维护者安排独立审查。
+- [x] 4.1 重建 Debug 和 Release 正式产品，共享 ABI 的直接消费者使用本轮生成物和包。用本机构建及隐藏启动确认实际装配，运行 D11 三路径受影响的 `mixed` 及带环境、阴影的代表性 `reference` 对照。复用已有冻结场景和判据，当前实现需要读回的项目以当前包重放。按原生提交票据配对设备、模式、渲染矩形、场景版本和 Shader 代。核心区沿 D11 记录的阈值，扩展覆盖与深度先对齐，再按冻结的工作附件量化和参考误差判断 HDR。 [构建入口](../../../../Docs/Build.md) · [D11 复验入口](../../../../Docs/Performance/PathComparisons.md#replay)
+- [x] 4.2 核对规格、实际命令与证据范围，运行 `openspec validate add-ior-specular-material-profile --strict`。将实现输入、生成 ABI、正式包、回放夹具、设备和产物身份、实际执行、复用与未覆盖项登记在 change 的任务证据中。按 [AgentModels](../../../../Docs/Iteration/AgentModels.md#review-tier) 在 [当前问题单](../../../../build/d12-t01/final/review-signed.md) 给出 B 档位建议及具体风险，交由维护者安排独立审查。
 
 开发用样例、脚本、回放及临时工程放在 `build/d12-t01/` 下。以上本地检查在已变更合同及其直接消费者有对应证据后停止，追加检查以失败、输入变化或具体缺口为依据。 [验证停止条件](../../../../.agents/skills/physara-verification/SKILL.md)
 
@@ -33,7 +33,7 @@
 ## 6. A · 最终验证、同步与归档
 
 - [x] 6.1 据 B 签收的输入执行最终 OpenSpec verify 和所需原生验证，复用身份完全匹配的证据，对后续变化和具体缺口重建或重放。总结 T01 实际支持范围、已接受组合和三路径证据，将档位建议、实际 B 配置与验收记录归入当前 tasks。 [最终验证](#final-verification)
-- [x] 6.2 在最终 verify 通过后同步增量、归档 change、验证主规格及工作包状态与链接，再重置当前问题单。开发计划引用归档和实际验收，其余工作包按自己的前置推进。 [工作包](../../../../Docs/Developments/D12-D13-Materials.md#d12-t01) · [归档核对](#archive-closeout)
+- [x] 6.2 在最终 verify 通过后同步增量、归档 change、验证主规格及工作包状态与链接，再重置当前问题单。开发计划引用归档和实际验收，其余工作包按自己的前置推进。 [工作包](../../../../Docs/History/Initial.md#d12-t01) · [归档核对](#archive-closeout)
 
 <a id="a-local-verification"></a>
 ## A 本地验证
@@ -51,7 +51,7 @@
 
 SDK 按现有版本显式传给 MSBuild，以避开沙箱下的用户 SDK 目录探测。设备证据来自上述单台 OpenGL 机器。热检查从正式包构造候选后进入 Renderer 准入，实例操作通过编辑会话的类型化入口及文件作业。OpenSpec 严格校验通过。 [严格校验](../../../../build/d12-t01/openspec-validate.log) · [构建命令和 SHA-256 清单](../../../../build/d12-t01/handoff.json)
 
-A 建议独立 B 使用 Y 档，GPT-6.2 Astra，`high`。复核重点为核心与扩展的材质行及活动绑定、介质和金属的直接与环境预算、实际获胜的 G3/D32、未就绪角色及 View 历史。维护者确定实际审查配置。 [当前问题单](../../../../build/d12-t01/final/review-signed.md) · [分级依据](../../../../Docs/Developments/AgentModels.md#review-tier)
+A 建议独立 B 使用 Y 档，GPT-6.2 Astra，`high`。复核重点为核心与扩展的材质行及活动绑定、介质和金属的直接与环境预算、实际获胜的 G3/D32、未就绪角色及 View 历史。维护者确定实际审查配置。 [当前问题单](../../../../build/d12-t01/final/review-signed.md) · [分级依据](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 <a id="a-correction-1"></a>
 ## A 第 1 轮整改
@@ -117,5 +117,5 @@ Windows x64、Intel RaptorLake-S Mobile OpenGL 4.6.0（驱动 32.0.101.6129）�
 ## 规格同步与归档
 
 - 七份增量已同步到对应主规格，新增六条需求并更新两条需求。同步后 45 份主规格和 D12-T01 change 全部通过严格校验，归档后 45 份主规格复验通过。 [同步与摘要](../../../../build/d12-t01/final/spec-sync.json) · [同步后校验](../../../../build/d12-t01/final/openspec-sync-validation.json) · [归档后校验](../../../../build/d12-t01/final/openspec-main-validation.json)
-- 2026-11-28 归档 `add-ior-specular-material-profile`，OpenSpec 活动列表为空。开发计划已登记 D12-T01 完成，D12-T02 的前置已满足。 [活动列表回执](../../../../build/d12-t01/final/openspec-post-archive-list.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [D12-T02](../../../../Docs/Developments/D12-D13-Materials.md#d12-t02)
+- 2026-11-28 归档 `add-ior-specular-material-profile`，OpenSpec 活动列表为空。开发计划已登记 D12-T01 完成，D12-T02 的前置已满足。 [活动列表回执](../../../../build/d12-t01/final/openspec-post-archive-list.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [D12-T02](../../../../Docs/History/Initial.md#d12-t02)
 - 核对归档文件、签收产品输入、主规格、工作包状态及文档链接后，按空模板重置当前问题单。B 落签的问题单按原文留存。 [签收问题单](../../../../build/d12-t01/final/review-signed.md) · [归档核对记录](../../../../build/d12-t01/final/archive-audit.json)

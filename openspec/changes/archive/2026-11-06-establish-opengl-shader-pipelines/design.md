@@ -2,7 +2,7 @@
 
 ## Context
 
-动机与范围见 [proposal](proposal.md); 行为见 [新能力 spec](specs/opengl-shader-pipelines/spec.md) 与 [既有可用范围 delta](specs/opengl-device-resources/spec.md). 本设计落实 [D03-T02](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t02), 不修改长期架构.
+动机与范围见 [proposal](proposal.md); 行为见 [新能力 spec](specs/opengl-shader-pipelines/spec.md) 与 [既有可用范围 delta](specs/opengl-device-resources/spec.md). 本设计落实 [D03-T02](../../../../Docs/History/Initial.md#d03-t02), 不修改长期架构.
 
 2026-11-05 规划基准为 `2ae2f10a9694f3d045717049b1938160ad8c466b`. D02 出口和 D03-T01 已通过并归档, 无活动 change. 开始时工作树已有 `Docs/CodeReview.md` 的维护者改动, 本轮保留原样, 不把空问题单当作新能力已获 B 验收.
 
@@ -44,8 +44,8 @@
 | 普通 ConstantBuffer | std140 UBO range, 按活动块分配 | 实际写入后消费/同步见 D03-T03 |
 | 只读 StructuredBuffer_SRV | std430 定长 record 数组的 SSBO range | 写 SSBO 与多消费域见 D08-T04 |
 | 独立 float Texture2D/Sampler | 合法 2D 采样视图与 pair, 含 texture-only fetch | 更多维度/类型按实际消费者扩展合同 |
-| image/UAV、typed/raw、descriptor 数组 | 明确拒绝, 当前 image 活动数为零, 不占 image units | image/compute 见 [D08-T04](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t04); 其它类型另按真实需求扩展 |
-| VolatileConstantBuffer / PushConstants | 不作为当前 Shader 绑定消费; 不预占 UBO | [D08-T02](../../../../Docs/Developments/D08-D11-RenderPaths.md#d08-t02) 扩充准备和消费 |
+| image/UAV、typed/raw、descriptor 数组 | 明确拒绝, 当前 image 活动数为零, 不占 image units | image/compute 见 [D08-T04](../../../../Docs/History/Initial.md#d08-t04); 其它类型另按真实需求扩展 |
+| VolatileConstantBuffer / PushConstants | 不作为当前 Shader 绑定消费; 不预占 UBO | [D08-T02](../../../../Docs/History/Initial.md#d08-t02) 扩充准备和消费 |
 | 非零 instance/vertex builtin | 本次确定 lowering 语义并编译/link | D03-T03/T05 以实际 Draw 数值/像素验收 |
 
 同步细化开发计划 D03-T02 的 image/绑定表述, 保留其余工作包的 ID、前置和未完成状态. 不为得到空 image plan 编写未用的写入器, 也不让首次原生绘制先承担 D08 的完整资源族. 替代方案是现在扩展 schema 与完整执行 profile; 它会扩大 ABI、同步及消费者范围, 不符合当前单目标.

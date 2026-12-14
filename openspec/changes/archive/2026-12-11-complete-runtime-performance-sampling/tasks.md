@@ -21,12 +21,12 @@
 ## 4. A 本地原生验收与交接
 
 - [x] 4.1 构建当前正式产品并用普通启动检查编辑器及配置匹配的 Shader。以当前可用且已验收的 Windows x64/OpenGL 4.6 设备、Release 产品、第一方 Forward 参考场景、固定窗口、VSync 0 和同一配置连续独立运行两次，计划每组 120 帧预热、240 个样本。核对实际像素、配置与工作集匹配、精确帧数、有效原生整图 GPU 样本和各分布，按输出逐项复算；观察时长波动并记录设备/驱动及 UI 范围。 [第一方参考资产](../../../../Assets/README.md#forward-参考场景) · [当前 Native 基线](../2026-12-11-verify-opengl-baseline-conformance/coverage.md)
-- [x] 4.2 用一组已有或派生的固定文档，经同入口短跑 Deferred 与 1:1 HDR TAA，核对稳定阶段、扩展材质与灯的实际交付。画质见证使用同一配置的既有匹配输出或单独的正常 View 捕获，捕获工作在计时区间之外。用一次采样期间的实际 resize 或 DPI 变化核对尺寸漂移拒绝，若使用 2560×1600 屏幕则记录实测缩放、客户区和 View 栅格。复用 D17-T01 对相同渲染合同的覆盖，验收止于新采样风险及工作包要求均有证据时。 [既有三路径/AA 验收](../2026-12-11-verify-opengl-baseline-conformance/coverage.md) · [既有跨屏回执](../2026-12-11-verify-opengl-baseline-conformance/tasks.md#公共接口和本机窗口)
-- [x] 4.3 在本 change 记录运行命令、源码和实际产物/场景/包身份、结果、复算、匹配复用与覆盖限制。开发验证材料放在 `build/d17-t02/`，采样输出放在 `build/artifacts/d17-t02/`。完成本地检查后，在 `Docs/CodeReview.md` 交接当前候选，按实际的采样归属、画质准入及收尾风险注明 B 审查档位与建议配置，交由维护者调度。 [当前问题单](review-signed.md) · [档位规则](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 4.2 用一组已有或派生的固定文档，经同入口短跑 Deferred 与 1:1 HDR TAA，核对稳定阶段、扩展材质与灯的实际交付。画质见证使用同一配置的既有匹配输出或单独的正常 View 捕获，捕获工作在计时区间之外。用一次采样期间的实际 resize 或 DPI 变化核对尺寸漂移拒绝，若使用 2560×1600 屏幕则记录实测缩放、客户区和 View 栅格。复用 D17-T01 对相同渲染合同的覆盖，验收止于新采样风险及工作包要求均有证据时。 [既有三路径/AA 验收](../2026-12-11-verify-opengl-baseline-conformance/coverage.md) · [既有跨屏回执](../2026-12-11-verify-opengl-baseline-conformance/tasks.md#interface-and-window)
+- [x] 4.3 在本 change 记录运行命令、源码和实际产物/场景/包身份、结果、复算、匹配复用与覆盖限制。开发验证材料放在 `build/d17-t02/`，采样输出放在 `build/artifacts/d17-t02/`。完成本地检查后，在 `Docs/CodeReview.md` 交接当前候选，按实际的采样归属、画质准入及收尾风险注明 B 审查档位与建议配置，交由维护者调度。 [当前问题单](review-signed.md) · [档位规则](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 5. 独立审查、整改与复核
 
-- [x] 5.1 B 在独立会话核对候选输入、实现合同、实际原生链和最小证据，核验可能串票据、掩盖降级或错过退出的路径。按规范完善本次涉及的第一方注释，在当前问题单编号记录发现与依据。 [独立审查流程](../../../../AGENTS.md#review-loop) · [首审登记 CR-001 至 CR-007](review-signed.md#问题与整改)
+- [x] 5.1 B 在独立会话核对候选输入、实现合同、实际原生链和最小证据，核验可能串票据、掩盖降级或错过退出的路径。按规范完善本次涉及的第一方注释，在当前问题单编号记录发现与依据。 [独立审查流程](../../../../AGENTS.md#review-loop) · [首审登记 CR-001 至 CR-007](review-signed.md#review-findings)
 - [x] 5.2 A 按登记的问题整改并自检。针对原问题复用有效检查或定向重放，更新候选身份和 A 负责的状态。 [首轮整改与本地复验](#a-correction-1) · [CR-006 第二轮整改与自检](#a-correction-2)
 - [x] 5.3 B 独立复核剩余问题、受影响的注释和整改证据，按问题单签收明确的最终候选并登记尚未覆盖的范围。A、B 各自在自己的会话填写对应项。 [首轮复核](#b-recheck-1) · [第二轮复核及签收](#b-recheck-2)
 
@@ -34,7 +34,7 @@
 
 - [x] 6.1 B 签收后核对签收源码及构建产物、包、场景和实际设备，完成同候选的最终正式 Runtime 原生回放。按两份规格核对完成、失败、等待、GPU 结算与可复算输出，记录当前实跑、匹配复用及局限。 [A 最终验证](#a-final-verify)
 - [x] 6.2 核对最终 verify 后将两份增量同步至相应主规格，严格验证 OpenSpec，保持原有需求及场景可查。 [主规格同步](#spec-sync)
-- [x] 6.3 在重置问题单前保留签收原文和可读归档引用，保存审查建议、实际 B 配置、整改复核及验收证据。归档 change、检查链接、更新 D17-T02 和下一工作包状态，再按模板复原当前问题单。 [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [归档与复原](#archive-closeout)
+- [x] 6.3 在重置问题单前保留签收原文和可读归档引用，保存审查建议、实际 B 配置、整改复核及验收证据。归档 change、检查链接、更新 D17-T02 和下一工作包状态，再按模板复原当前问题单。 [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [归档与复原](#archive-closeout)
 
 <a id="a-local-evidence"></a>
 ## A 本地验证
@@ -61,9 +61,9 @@ Debug 的固定场景首次回放暴露主线程 `__chkstk` 溢出，符号化�
 - 冷启动会记录安全 UI 轮次。受控原生回放将旧场景快照及接受却缺交换回执的两笔图排除在预热之外，在测量段造成一次槽忙并恢复。单独的 GPU 配对探针覆盖迟到、多结果、旧预热票据、不同 View/栅格、合法零、查询失败及容量跳采。正式回放的最后 GPU 样本经结算取得真实读数，开发回放扣留末帧读数后命中有界等待，独立保留 1 项缺样。 [受控回执与结算](../../../../build/artifacts/d17-t02/capture-and-control.json) · [原查询配对探针](../../../../build/d17-t02/BenchmarkJoinProbe.cpp) · [宿主分类等待探针](../../../../build/d17-t02/controlled-waits.json) · [冷帧分配和上传](../../../../build/artifacts/d17-t02/cold.json)
 - 将窗口移向 `2560×1600` 显示器时观察到内容缩放 `1.0→1.5`，以及最后观察的 `1408×720` 客户区/像素状态。运行在固定 View 上收集 87 个有效帧后退出 1。另一路在取得 47 个样本后关闭窗口，保留 `closed_pending` 的原票据，沿同一宿主关闭协议退出。暂停到 60 秒及关闭标准输出分别报告无进展和输出失败。 [显示变化](../../../../build/artifacts/d17-t02/changed-window.json) · [关闭与未收结果](../../../../build/artifacts/d17-t02/closed-window.json) · [无进展时限](../../../../build/artifacts/d17-t02/suspended-window.json) · [报告写入失败](../../../../build/artifacts/d17-t02/closed-stdout.stderr.txt)
 
-本轮结果限于上述设备和本机驱动。GPU 查询失败/缺样及槽忙时序采用受控对照，真实呈现、在途关闭和完成查询采用正式 OpenGL 运行。物理显存量在当前报告标为不可用，按各 owner 使用逻辑/驻留估计口径。D17-T03 负责代表工作负载的画质与成本比较。 [D17-T03](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t03)
+本轮结果限于上述设备和本机驱动。GPU 查询失败/缺样及槽忙时序采用受控对照，真实呈现、在途关闭和完成查询采用正式 OpenGL 运行。物理显存量在当前报告标为不可用，按各 owner 使用逻辑/驻留估计口径。D17-T03 负责代表工作负载的画质与成本比较。 [D17-T03](../../../../Docs/History/Initial.md#d17-t03)
 
-A 建议按 X 档使用 GPT-6.2 Astra `xhigh` 独立复核。重点核对接受与交换、跨轮 GPU 回执、效果失配或扩展/灯表减载，以及关闭时未就绪区间的结算。 [当前问题单](review-signed.md) · [档位映射](../../../../Docs/Developments/AgentModels.md#model-mapping)
+A 建议按 X 档使用 GPT-6.2 Astra `xhigh` 独立复核。重点核对接受与交换、跨轮 GPU 回执、效果失配或扩展/灯表减载，以及关闭时未就绪区间的结算。 [当前问题单](review-signed.md) · [档位映射](../../../../Docs/Iteration/AgentModels.md#model-mapping)
 
 <a id="a-correction-1"></a>
 ## A 首轮整改与本地复验
@@ -113,7 +113,7 @@ B 在同一 Intel OpenGL 设备上独立启动 28 次正式 Release 和 4 次受
 <a id="b-recheck-2"></a>
 ## B 第二轮整改复核与签收
 
-2026-12-11，**CR-001 至 CR-007 全部通过，B 签收 5.3。** 首轮已通过叠加、体积退路、环境用途、路径语法、Unicode 和宿主关闭。第二轮核对 CR-006 的最后交换与清单来源。已验证通过准入的交换可复用已确认一致的清单，同代补备后取得新清单，拒绝帧保留自身票据。首个合格预热的清单始终独立。A 建议 X 档、GPT-6.2 Astra `xhigh`，B 实际档位、模型与推理级别待维护者确认。 [问题单签收记录](review-signed.md#本轮验收与留存) · [复核明细](review-signed.md#b-recheck-2)
+2026-12-11，**CR-001 至 CR-007 全部通过，B 签收 5.3。** 首轮已通过叠加、体积退路、环境用途、路径语法、Unicode 和宿主关闭。第二轮核对 CR-006 的最后交换与清单来源。已验证通过准入的交换可复用已确认一致的清单，同代补备后取得新清单，拒绝帧保留自身票据。首个合格预热的清单始终独立。A 建议 X 档、GPT-6.2 Astra `xhigh`，B 实际档位、模型与推理级别待维护者确认。 [问题单签收记录](review-signed.md#review-acceptance) · [复核明细](review-signed.md#b-recheck-2)
 
 - **版本**　基准 `v2.0@d967f44edbb387575da0d215e3aa02d311eb9889`，A 第二轮生产输入集合 `b49bceb915309aed6149d51f019e4c5f2250c35c7535282b5430132894e75c92`，实际回放 Release 程序 `4c14bc5fb5b141cb73cafbf2beb921a491c9d283dc41c977ea2087b7ac5055f0`。复核覆盖 28 份 C++ 和 1 份 CMake。本轮补充 7 份 C++ 的程序准备、借用期、清单来源和拒绝流程注释，逐项还原后匹配全部候选摘要。**B 签收的 29 份生产输入集合 SHA-256 为 `342ac294d6112a45ff913f3e28a5a0c554fa35c6e8c07b85dedbfa6b8df0bb62`。** [签收清单](../../../../build/d17-t02/b-recheck-2/checks.json)
 - **独立证据**　同一 Intel OpenGL 4.6 设备上运行正式 Release 7 组和受控副本 2 组。三灯关闭、零灯关闭、窗口改宽、预热关闭的最后票据分别为 58、56、59、57，均能追溯至各自的首帧票据 10。受控补备后，票据 40 使用票据 12 的 6 项程序，首帧保留 4 项。冻结前后拒绝都取自身清单，文档损坏无观察，正常组 5/5。复算 A、B 共 17 份报告的 461 行，453 项 GPU 就绪、8 项 `closed_pending`，三类分布一致。 [回放参数](../../../../build/d17-t02/b-recheck-2/replays.json) · [复算结果](../../../../build/d17-t02/b-recheck-2/verified.json)
@@ -151,6 +151,6 @@ Deferred + 1:1 HDR TAA 正式 Release 获得 25/25 个有效 GPU 样本，实际
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-2026-12-11，OpenSpec 归档时已核对 17/18 项，最后一项覆盖归档检查、计划更新和问题单复原。6 份工件在移动前后逐字节匹配，B 签收问题单保存为原件和链接已调整的阅读副本。D17-T02 已验收归档，开发计划进入 D17-T03。 [归档回执](../../../../build/d17-t02/final-verify/openspec-archive.json) · [移动核对](../../../../build/d17-t02/final-verify/archive-move-check.json) · [签收问题单](review-signed.md) · [签收原件](../../../../build/d17-t02/final-verify/review-signed-original.md) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage)
+2026-12-11，OpenSpec 归档时已核对 17/18 项，最后一项覆盖归档检查、计划更新和问题单复原。6 份工件在移动前后逐字节匹配，B 签收问题单保存为原件和链接已调整的阅读副本。D17-T02 已验收归档，开发计划进入 D17-T03。 [归档回执](../../../../build/d17-t02/final-verify/openspec-archive.json) · [移动核对](../../../../build/d17-t02/final-verify/archive-move-check.json) · [签收问题单](review-signed.md) · [签收原件](../../../../build/d17-t02/final-verify/review-signed-original.md) · [当前阶段](../../../../Docs/History/Initial.md#current-stage)
 
 核对归档与开发计划链接后，活动问题单已按模板逐字节复原。归档任务完成 18/18，OpenSpec 活动列表为空，归档后 52 份主规格严格校验全部通过。 [复原前链接检查](../../../../build/d17-t02/final-verify/archive-links-before-reset.json) · [模板复原核对](../../../../build/d17-t02/final-verify/ledger-reset.json) · [归档后严格校验](../../../../build/d17-t02/final-verify/post-archive-validate.json)

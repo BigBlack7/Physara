@@ -2,7 +2,7 @@
 
 ## Why
 
-[D18-T03](../../../../Docs/Developments/D18-Vulkan.md#d18-t03) 已交付 Vulkan 资源、视图和附件，但同一设备仍拒绝创建绑定、Shader 和 Pipeline。[D18-T04 · 迁移 Vulkan 绑定、Shader 与 Pipeline](../../../../Docs/Developments/D18-Vulkan.md#d18-t04) 要让现有 Shader 包和公共 RHI 消费者能在真实设备上准备可用的图形与计算管线，为 T05 提供可核对的布局、状态与引用。
+[D18-T03](../../../../Docs/History/Initial.md#d18-t03) 已交付 Vulkan 资源、视图和附件，但同一设备仍拒绝创建绑定、Shader 和 Pipeline。[D18-T04 · 迁移 Vulkan 绑定、Shader 与 Pipeline](../../../../Docs/History/Initial.md#d18-t04) 要让现有 Shader 包和公共 RHI 消费者能在真实设备上准备可用的图形与计算管线，为 T05 提供可核对的布局、状态与引用。
 
 ## What Changes
 
@@ -23,5 +23,5 @@
 
 ## Impact
 
-- 按[架构 7.8](../../../../Docs/Architecture.md#vulkan)、[7.2](../../../../Docs/Architecture.md#rhi-objects) 和 [1.3](../../../../Docs/Architecture.md#shader-build)，主体落在 [PhysaraRHIVulkan](../../../../RHI/Vulkan/CMakeLists.txt)。补齐已证实的公共校验差异，复用仓库内验证与反射依赖，更新[移植记录](../../../../RHI/README.md#vulkan-profile)和[构建说明](../../../../Docs/Build.md)。公共头、包格式、上层渲染路径和产品启动方式不变。
-- 验收截至实际写入的描述符、成功创建的原生 PSO 和执行前寿命。[T05](../../../../Docs/Developments/D18-Vulkan.md#d18-t05) 接续命令绑定、动态值、同步、在途更新与完成退休。[T06](../../../../Docs/Developments/D18-Vulkan.md#d18-t06) 接入整帧和产品选择。像素等价、成本与部署分别留给 T07、T08。
+- 按[架构 7.8](../../../../Docs/Architecture/RHI.md#vulkan)、[7.2](../../../../Docs/Architecture/RHI.md#rhi-objects) 和 [1.3](../../../../Docs/Architecture/Runtime.md#shader-build)，主体落在 [PhysaraRHIVulkan](../../../../RHI/Vulkan/CMakeLists.txt)。补齐已证实的公共校验差异，复用仓库内验证与反射依赖，更新[移植记录](../../../../RHI/README.md#vulkan-profile)和[构建说明](../../../../Docs/Build.md)。公共头、包格式、上层渲染路径和产品启动方式不变。
+- 验收截至实际写入的描述符、成功创建的原生 PSO 和执行前寿命。[T05](../../../../Docs/History/Initial.md#d18-t05) 接续命令绑定、动态值、同步、在途更新与完成退休。[T06](../../../../Docs/History/Initial.md#d18-t06) 接入整帧和产品选择。像素等价、成本与部署分别留给 T07、T08。

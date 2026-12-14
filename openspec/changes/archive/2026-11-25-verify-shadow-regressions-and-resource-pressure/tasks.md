@@ -154,11 +154,11 @@ CR-007 关闭，CR-001 至 CR-006 沿用首次复核结论。V1–V5 与全幅�
 | V2–V3 · 局部灯及共享可见性 | 复用 B 就六面身份、接缝、并列顺序及有限半径的复核。保留反转 Y/Z 负控和接收偏移置零负控，Hard/PCF 的比较核与常规深度和逐灯 HDR 对照相符。 [首轮整改](#a-correction-1) · [B 核对](#b-recheck-1) |
 | V4 · 图准入及访问 | 重放确认 8 MiB 接受五层、16 MiB 接受十一层。51 灯争用时 38 盏的阴影未获分配，代表灯仍参与直接照明。票据 9 两路各冷生产 16 层，整图 58 次 Draw 和 2 次纹理创建。票据 10 两路各复用 16 层，整图 16 次 Draw、零纹理创建。无消费者裁剪和显式深度读回沿用匹配证据。 [签收版压力回放](../../../../build/d09-t05/final/pressure-Release.log) · [活性控制](../../../../build/d09-t05/a/prior-view.log) |
 | V5 · 换代、停用、尺寸与退休 | 回放中的无效附加 View 保留票据 18，主 View 推进到 19。恢复尺寸后 Off 接受零阴影，On 接受十一层。受控首次完成后重试，票据 33 的同一 fence 在准入前后均为 Pending，池以 `PoolInFlight` 拒绝。设备确认完成后票据 34 复用纹理 35。换灯和在途复用的四份 D32 均与首轮整改读回逐字节匹配。 [原生回执及读回身份](../../../../build/d09-t05/final/native-verify.json) |
-| V6 · 冻结画质和成本 | 复核 A、B 各 293 条计时与原始 Ready 查询的票据、Scene/View、轮询和秒数，各含 288 个暖帧。复算签收 A 的四档 CPU/GPU median/p95 与发布值一致。沿用同冻结加载态的 11 个 ROI 和全幅证据。 [签收计时](#a-correction-2) · [可复用画质与成本参考](../../../../Docs/Performance/ForwardShadowReference.md) |
+| V6 · 冻结画质和成本 | 复核 A、B 各 293 条计时与原始 Ready 查询的票据、Scene/View、轮询和秒数，各含 288 个暖帧。复算签收 A 的四档 CPU/GPU median/p95 与发布值一致。沿用同冻结加载态的 11 个 ROI 和全幅证据。 [签收计时](#a-correction-2) · [可复用画质与成本参考](../../../../Docs/Performance/PathComparisons.md#shadow) |
 
 D09 阶段出口通过，覆盖当前 Windows x64 Release、Intel RaptorLake-S Mobile OpenGL 4.6.0 驱动 `32.0.101.6129` 的静态 Forward。最终补跑限于启动及组合图准入和在途换代。冻结图像、已签收的局部用例及 V6 数据按实际身份复用。设计符合正式加载、现有 Shader ABI、非阻塞计时和图/RHI 完成协议。本工作包以 `skip_specs: true` 验收已采纳的主规格。 [变更严格校验](../../../../build/d09-t05/final/validate-change.json) · [42 份主规格校验](../../../../build/d09-t05/final/validate-specs-before.json)
 
 <a id="archive-closeout"></a>
 ## 归档与阶段推进
 
-OpenSpec 1.13.2 按 `spec-driven` 完成归档，16 项任务全部完成。状态中规格 artifact 为 skipped，实际增量路径为空。归档前后 42 份主规格严格校验通过且哈希一致。D09 阶段出口通过，D10 当前工作包为 D10-T01，前置已满足，待立项。B 签收问题单按原字节留存，原件的相对链接以签收时 `Docs/CodeReview.md` 为基准。实时问题单已按模板复位。 [归档回执](../../../../build/d09-t05/final/archive.json) · [归档校验](../../../../build/d09-t05/final/archive-audit.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [签收原件](../../../../build/d09-t05/final/review-signed.md)
+OpenSpec 1.13.2 按 `spec-driven` 完成归档，16 项任务全部完成。状态中规格 artifact 为 skipped，实际增量路径为空。归档前后 42 份主规格严格校验通过且哈希一致。D09 阶段出口通过，D10 当前工作包为 D10-T01，前置已满足，待立项。B 签收问题单按原字节留存，原件的相对链接以签收时 `Docs/CodeReview.md` 为基准。实时问题单已按模板复位。 [归档回执](../../../../build/d09-t05/final/archive.json) · [归档校验](../../../../build/d09-t05/final/archive-audit.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [签收原件](../../../../build/d09-t05/final/review-signed.md)

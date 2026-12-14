@@ -1,17 +1,12 @@
 # Filament 渲染管线：架构、数据流与执行逻辑
 
-> 分析基线：[google/filament @ b4dfdb073d5543d8569d37e0ee26f79cf794db14](https://github.com/google/filament/tree/b4dfdb073d5543d8569d37e0ee26f79cf794db14)。
-> 源码许可：Apache-2.0；分析/伪代码不改变上游版权与移植时的来源保留要求。
->
-> 本文按“资源进入引擎 → 一帧 CPU 准备 → Pass 与绘制命令组织 → 后端执行 → GPU 着色 → 输出与帧间复用”分析现有实现。伪代码保留依赖关系与关键分支，省略错误处理、模板和平台条件；标注“概念”的记录或辅助函数只用于解释代码，不是项目新增接口。
->
-> 配套文档：[NVRHI_RHI_Vulkan_Analysis.md](NVRHI_RHI_Vulkan_Analysis.md)。两份文档分别研究渲染前端和 RHI 执行层的工作。Filament 使用自己的 backend，并不调用 NVRHI；对应关系在第 8、15 节明确说明。
->
-> 本文保留上游的动画、Skin、Morph 等能力分析，不表示 Physara 采用这些功能。Physara 的静态场景范围、标准资产映射和时域采纳合同以 [Architecture.md](../Architecture.md) 为准；下文单独标出的适配边界用于解释技术依据，不替代项目架构。
+[架构全书](../Architecture.md) · [Physara 三路径](../Architecture/Frame.md#paths) · [物理着色](../Architecture/Shading.md#materials) · [显示](../Architecture/Output.md#display-output) · [NVRHI](NVRHI.md)
+
+从资源发布和 View 准备开始，沿 FrameGraph 追到材质、光照、合成和回收。上游对动画、蒙皮和 Morph 的处理仅供对照。
+
+研究快照为 [google/filament @ b4dfdb073d5543d8569d37e0ee26f79cf794db14](https://github.com/google/filament/tree/b4dfdb073d5543d8569d37e0ee26f79cf794db14)，许可为 Apache-2.0。文中的伪代码说明主要依赖，细节以所引源码为准。Filament 使用自己的后端，与 NVRHI 的对照仅说明职责关系。
 
 ## 按章节阅读
-
-按当前问题打开下列章节。各分卷均可返回本目录或定位到固定版本的源码索引。
 
 - <a id="f0"></a>[0. 整体架构：一帧如何贯穿全部模块](Filament/FrameSetup.md#f0)
 - <a id="f1"></a>[1. 资源进入引擎：建立可被一帧引用的对象](Filament/FrameSetup.md#f1)

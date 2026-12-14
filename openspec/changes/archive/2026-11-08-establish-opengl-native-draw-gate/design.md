@@ -2,7 +2,7 @@
 
 ## Context
 
-动机与范围见 [proposal](proposal.md). 已检查 [D03-T05](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t05)、它引用的 [验证合同](../../../../Docs/Architecture.md#tests)、[坐标/颜色](../../../../Docs/Architecture.md#conventions) 与 [Shader 分层](../../../../Docs/Architecture.md#shader-runtime), 并核对正式源码、直接消费者和既有本地 fixture. 当前观察如下, 不等同于本包已经运行成功:
+动机与范围见 [proposal](proposal.md). 已检查 [D03-T05](../../../../Docs/History/Initial.md#d03-t05)、它引用的 [验证合同](../../../../Docs/Architecture/Lifetime.md#tests)、[坐标/颜色](../../../../Docs/Architecture/Runtime.md#conventions) 与 [Shader 分层](../../../../Docs/Architecture/Shading.md#shader-runtime), 并核对正式源码、直接消费者和既有本地 fixture. 当前观察如下, 不等同于本包已经运行成功:
 
 | 边界 | 现有入口/事实 | 本包如何消费 |
 |---|---|---|

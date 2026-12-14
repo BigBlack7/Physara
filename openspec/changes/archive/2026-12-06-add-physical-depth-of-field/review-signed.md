@@ -11,7 +11,7 @@
 | 模式 / 关联范围 | D15-T04 · 物理景深 DoF，单个 change。 [提案](proposal.md) · [技术设计](design.md) |
 | Agent-A / Agent-B 会话 | A 为本轮开发会话，B 为维护者调度的独立首审会话。 |
 | B 签收版本 | 工作区基准 `03b2f63f54f65bb404d8fc674c0cce3d574f7493`。签收清单以 SHA-256 绑定暂存、未暂存和未跟踪的实际输入。38 项生产文件与 A 第十一轮交接一致。 [签收输入](../../../../build/d15-t04/b-recheck-11/signed-inputs.json) · [A 交接](../../../../build/d15-t04/a-correction-11/handoff.json) |
-| A 建议的审查档位 | **X（GPT-6.2 Astra，xhigh）**。最终验收涉及显示 HDR、TAA 与反射的独立生产点以及近远层遮挡。本轮聚焦露出位置的深度排序、底色支持和远层满覆盖的返回条件。 [档位规则](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | **X（GPT-6.2 Astra，xhigh）**。最终验收涉及显示 HDR、TAA 与反射的独立生产点以及近远层遮挡。本轮聚焦露出位置的深度排序、底色支持和远层满覆盖的返回条件。 [档位规则](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 维护者已指定本会话为 B，实际模型、推理级别与对应档位未登记。 |
 | 审查覆盖 / 排除项 | 本次 View 请求与场景 v1、Editor 状态、共用景深子图、图能力和 Runtime 出口，以及程序包和帧边界换代。后续 Bloom 与阶段联验按开发计划所属工作包推进。 |
 | 检查入口、结果与限制 | B 独立重放原 0°／20° 深度排序对照及相邻回归共 25 组，另以正式合成包独立读回满覆盖、半覆盖和过渡权重三种输入。原生设备为 Intel OpenGL 4.6。 [第十一轮签收](#b-recheck-11) · [受控覆盖读回](../../../../build/d15-t04/b-recheck-11/coverage.log) |
@@ -184,7 +184,7 @@
 - **注释可读性**　首审版本的职责、坐标、附件及提交寿命说明已补齐。整改后由 B 对照新的行为复核上表所列条目。
 - **输入与检查**　首审开始时，工作区 37 项生产文件、13 项合同文件均与 A 登记的 SHA-256 相符。B 在本包的独立临时目录重新编译观察程序，使用交接登记的 Release 库和 Shader 包，在 Intel OpenGL 4.6 驱动 32.0.101.6129 上获得上述六组读回或票据。复现时在仓库根目录运行 `python -X utf8 build/d15-t04/b-review/Boundary.py build`，再以 `impulse alpha shift stretch macro budget` 为参数运行同一脚本。各日志记录的是观测值，整改判据见相应 CR。[复现入口](../../../../build/d15-t04/b-review/Boundary.py) · [标样与读回](../../../../build/d15-t04/b-review/Boundary.inc) · [A 交接指纹](../../../../build/d15-t04/a/handoff.json)
 - **验证边界**　B 对 37 项生产文件比对了注释以外的内容和预处理指令，注释后的六个 Release 景深包另行重编并通过 ABI 校验。OpenSpec change 严格校验、问题单与任务清单的文档链接检查及 Git 差异空白检查通过。双配置整机启动、三路径基线、文档事务、曝光和热重载引用 A 的既有记录。本轮 B 未进行人工窗口交互或跨设备验证。[A 的本地记录](tasks.md#a-local-verification)
-- **当前交接**　B 已签收本轮源码、注释与原生证据。A 的最终 verify、四份增量规格同步和归档仍待执行。 [第十一轮签收](#b-recheck-11) · [后续任务](tasks.md#6-最终验证规格同步和归档)
+- **当前交接**　B 已签收本轮源码、注释与原生证据。A 的最终 verify、四份增量规格同步和归档仍待执行。 [第十一轮签收](#b-recheck-11) · [后续任务](tasks.md#verify-and-archive)
 
 ### A 首轮整改交接
 

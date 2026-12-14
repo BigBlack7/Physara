@@ -2,7 +2,7 @@
 
 ## 1. 公共 RHI 和 OpenGL indexed indirect
 
-- [x] 1.1 接通普通 `isDrawIndirectArgs` Buffer、实际 GL 入口检查及现有 `IndirectArgument` 跟踪。核对公开参数记录的大小、字段偏移与符号，验证 raw 与 Validation 创建得到相同描述，排除未交付的命令和用途。随原生支持更新并核对 [RHI 能力表](../../../../RHI/README.md#opengl-原生消费边界)。 [资源规范](specs/opengl-device-resources/spec.md)
+- [x] 1.1 接通普通 `isDrawIndirectArgs` Buffer、实际 GL 入口检查及现有 `IndirectArgument` 跟踪。核对公开参数记录的大小、字段偏移与符号，验证 raw 与 Validation 创建得到相同描述，排除未交付的命令和用途。随原生支持更新并核对 [RHI 能力表](../../../../RHI/README.md#gl)。 [资源规范](specs/opengl-device-resources/spec.md)
 - [x] 1.2 接通有效图形状态、indirect 绑定缓存与单次/多次间接命令。用一份可读回的固定几何核对非零参数 byte offset、firstIndex、baseVertex 与 firstInstance，并覆盖 R16/R32 索引宽度及单记录和 MDI 的原生调用数。沿 raw 和 Validation 检查改变的信任边界及合法空调用，保留直接 indexed 的非零索引绑定偏移。 [执行规范](specs/opengl-immediate-draw/spec.md)
 - [x] 1.3 复用现有录制同步和退休路径。使用同一参数 Buffer 的更新对照 Automatic 与 Explicit，观察匹配的数据、现有动态常量范围和缺失依赖时的拒绝。用已发批次后释放参数句柄的真实完成或合法前缀退休验证新增保活边。沿用证据所覆盖的其它提交边界。 [执行规范](specs/opengl-immediate-draw/spec.md)
 
@@ -13,7 +13,7 @@
 
 ## 3. Forward 排序、实例数据与批次
 
-- [x] 3.1 在现有 Shader 接口生成对象、材质及实例表，从同一有效行消费对象变换和 depth/color 的材质数据。保留覆盖、镜像双面及光照数值，核对生成端与阶段反射的偏移、stride、extent、flat 材质索引与设备限额。用固定带区分标记的实例、变换和材质行证明对应关系。 [设计](design.md#实例表驻留行与索引单位) · [驻留规范](specs/static-gpu-residency/spec.md)
+- [x] 3.1 在现有 Shader 接口生成对象、材质及实例表，从同一有效行消费对象变换和 depth/color 的材质数据。保留覆盖、镜像双面及光照数值，核对生成端与阶段反射的偏移、stride、extent、flat 材质索引与设备限额。用固定带区分标记的实例、变换和材质行证明对应关系。 [设计](design.md#instance-indices) · [驻留规范](specs/static-gpu-residency/spec.md)
 - [x] 3.2 在现有可见集合中按完整有序状态准备批次和实例区间，从共享几何页生成经校验的索引元素起点和有符号基顶点。用超过 256 个有效材质身份、同简化键的不同资源及实际兼容的同纹理数值覆盖核对顺序、分段、行索引和完整批次键。 [Forward 规范](specs/static-forward-rendering/spec.md)
 - [x] 3.3 把实例表、参数和页范围接入场景上传封存、准入、图消费和安全槽退休，保留逐行静态复用与每 View 独立实例数据。实际 Depth/Color 只消费准备好的状态及固定数量间接命令。用一份固定场景核对无前置深度与有前置深度的颜色/深度结果，并验证一个迟发准备拒绝不进入正常录制。 [Forward 规范](specs/static-forward-rendering/spec.md) · [驻留规范](specs/static-gpu-residency/spec.md)
 
@@ -143,4 +143,4 @@
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-OpenSpec 1.13.2 已在 6 份主规范同步后归档本 change。D08-T03 已验收并归档，下一工作包为 D08-T04。B 签收原件与最终验收证据已留存，当前问题单已按模板复原，归档工件与开发计划的本地引用已复核。 [归档回执](../../../../build/d08-t03/final/archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [B 签收原件](../../../../build/d08-t03/final/review-signed.md)
+OpenSpec 1.13.2 已在 6 份主规范同步后归档本 change。D08-T03 已验收并归档，下一工作包为 D08-T04。B 签收原件与最终验收证据已留存，当前问题单已按模板复原，归档工件与开发计划的本地引用已复核。 [归档回执](../../../../build/d08-t03/final/archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [B 签收原件](../../../../build/d08-t03/final/review-signed.md)

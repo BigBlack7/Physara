@@ -3,16 +3,16 @@
 ## 1. Canonical Compute 准备与存储能力
 
 - [x] 1.1 接通 `ComputeBaselineV1` 的单 CS、接口生成、最终 IR 反射、包构建与消费。用一个有 UBO、structured storage 及带格式 image 的临时程序对照生成范围、逻辑槽和实际 IR。核对包重读、旧 Graphics 包可用以及访问方向或格式不匹配时的拒绝。 [Shader 构建规范](specs/shader-build/spec.md)
-- [x] 1.2 查询并公开受支持的 Compute 入口与存储能力，核对普通 Buffer 的 UAV/indirect 组合角色、Texture2D/2DArray 的实际格式及 image 读写 flags。用实际查询值对照允许的描述和越出存储 profile 的请求。同步 [RHI 能力说明](../../../../RHI/README.md#opengl-原生消费边界) 的资源与不支持项。 [资源规范](specs/opengl-device-resources/spec.md)
+- [x] 1.2 查询并公开受支持的 Compute 入口与存储能力，核对普通 Buffer 的 UAV/indirect 组合角色、Texture2D/2DArray 的实际格式及 image 读写 flags。用实际查询值对照允许的描述和越出存储 profile 的请求。同步 [RHI 能力说明](../../../../RHI/README.md#gl) 的资源与不支持项。 [资源规范](specs/opengl-device-resources/spec.md)
 - [x] 1.3 沿用 SPIRV-Cross 与 Program 准备接通 Compute Pipeline，按活动逻辑资源分配 UBO、SSBO、image 和组合采样。用跨 set 的同号槽核对实际反射、单元、阶段/combined limits 及本地工作组分轴和乘积，超限在成功发布前拒绝。 [Pipeline 规范](specs/opengl-shader-pipelines/spec.md)
-- [x] 1.4 接通 immutable storage 绑定记录与 ContextState 的资源映射。用非零 SSBO offset、选定 mip 的单层与连续数组层对照相邻哨兵，核对实际格式、大小、方向和存储寿命。选一个错位或越界范围及一个不能绑定的 image 作拒绝对照。 [存储视图设计](design.md#storage-视图与公开调度边界)
+- [x] 1.4 接通 immutable storage 绑定记录与 ContextState 的资源映射。用非零 SSBO offset、选定 mip 的单层与连续数组层对照相邻哨兵，核对实际格式、大小、方向和存储寿命。选一个错位或越界范围及一个不能绑定的 image 作拒绝对照。 [存储视图设计](design.md#storage-views)
 
 ## 2. 即时 Dispatch 与统一 GL 访问同步
 
-- [x] 2.1 接通 raw 与 Validation 的 `SetComputeState`/`Dispatch`、Graphic/Compute 状态切换及常量版本。用小工作量的 Compute → Draw → Compute 核对实际 native 调用和结果，核对上限及紧邻超限的 CPU 决策，原生补合法小调度、零工作量和非法候选。确认直接 Dispatch 可用，间接 Dispatch 和专用队列仍拒绝。更新 [RHI 能力说明](../../../../RHI/README.md#opengl-原生消费边界)。 [执行规范](specs/opengl-immediate-compute/spec.md) · [Validation 规范](specs/rhi-common-validation/spec.md)
-- [x] 2.2 接通 RHI 的实际访问集合、分域可见性与 native barrier 发射。用同一写入的 image 先采样后传输、Buffer 先 SSBO 读取后 indexed indirect/复制，核对数据和每个尚未满足的域。以部分 Buffer update 核对更新字节和存活的旧写，复查现有清除、附件与常量/几何域的真实调用映射及缓存命中、换列表消费。 [多域同步设计](design.md#按实际访问发射-opengl-依赖) · [现有 Draw 入口](specs/opengl-immediate-draw/spec.md)
+- [x] 2.1 接通 raw 与 Validation 的 `SetComputeState`/`Dispatch`、Graphic/Compute 状态切换及常量版本。用小工作量的 Compute → Draw → Compute 核对实际 native 调用和结果，核对上限及紧邻超限的 CPU 决策，原生补合法小调度、零工作量和非法候选。确认直接 Dispatch 可用，间接 Dispatch 和专用队列仍拒绝。更新 [RHI 能力说明](../../../../RHI/README.md#gl)。 [执行规范](specs/opengl-immediate-compute/spec.md) · [Validation 规范](specs/rhi-common-validation/spec.md)
+- [x] 2.2 接通 RHI 的实际访问集合、分域可见性与 native barrier 发射。用同一写入的 image 先采样后传输、Buffer 先 SSBO 读取后 indexed indirect/复制，核对数据和每个尚未满足的域。以部分 Buffer update 核对更新字节和存活的旧写，复查现有清除、附件与常量/几何域的真实调用映射及缓存命中、换列表消费。 [多域同步设计](design.md#access-barriers) · [现有 Draw 入口](specs/opengl-immediate-draw/spec.md)
 - [x] 2.3 接通同态 UAV 访问及重叠读后写、写后写的执行依赖。用已初始化的 image 和 SSBO 保留先读见证再覆写，连续命令最后读到新值。以不相交和只读对照核对无多余依赖，并检查 UAV 选项不会丢掉已识别的重叠依赖。核对 Automatic 与已显式提交用途的等价结果，缺失用途不发出受影响命令。 [同步规范](specs/opengl-immediate-compute/spec.md)
-- [x] 2.4 将实际 Compute 的 Program、绑定、view、Buffer/Texture 及动态区段并入现有录制/退休包。用一条合法 Dispatch 后拒绝另一个候选的真实序列，确认移交/释放调用者引用不提前退休，正常完成或已有受控退出路径可释放前缀。 [退休合同](../../../../Docs/Architecture.md#retirement)
+- [x] 2.4 将实际 Compute 的 Program、绑定、view、Buffer/Texture 及动态区段并入现有录制/退休包。用一条合法 Dispatch 后拒绝另一个候选的真实序列，确认移交/释放调用者引用不提前退休，正常完成或已有受控退出路径可释放前缀。 [退休合同](../../../../Docs/Architecture/Lifetime.md#retirement)
 
 ## 3. RenderGraph Storage 版本与实际权限
 
@@ -23,7 +23,7 @@
 ## 4. 正式入口与跨模块本地检查
 
 - [x] 4.1 构建正式 `Physara` Debug/Release 并运行对应的隐藏启动。按同样的正式构建输入重连 D08-T03 的受影响 Forward/indirect 探针并实际观察像素、命令与上传，补核一份既有图形 Shader 包的反射与 ABI。核对默认构建所需输入均来自正式目录。 [构建入口](../../../../Docs/Build.md) · [D08-T03 回放基线](../2026-11-20-complete-draw-batching/tasks.md#final-verification)
-- [x] 4.2 合并记录两条 GPU 数据链上的 barrier bits 和位置、像素/字节、拒绝、状态恢复与退休结果。核对 capability 文档中实际交付的格式、维度、读写和入口对应当前证据。保存 OpenSpec change strict 结果。 [验证范围](#verification-scope) · [GL 能力合同](../../../../Docs/Architecture.md#capabilities)
+- [x] 4.2 合并记录两条 GPU 数据链上的 barrier bits 和位置、像素/字节、拒绝、状态恢复与退休结果。核对 capability 文档中实际交付的格式、维度、读写和入口对应当前证据。保存 OpenSpec change strict 结果。 [验证范围](#verification-scope) · [GL 能力合同](../../../../Docs/Architecture/RHI.md#capabilities)
 
 ## 5. A 本地交付与独立审查
 
@@ -48,7 +48,7 @@
 | 同态 UAV 继续写或覆盖先前读取，引发 RAW/WAR/WAW 错序 | 在上述链保留原位结果与独立旧值见证，包含重叠读后写及连续写。以不相交和只读对照检查无误发。直接序列验证 Automatic 与 Explicit，合法图复用相同 GPU 片段。 | 旧见证和最终结果均正确且发射位置、实际范围符合预期。三种用途来源各验证其改变的边界，无需全排列。 |
 | 图授权、失败前缀或跨录制访问历史错接 | CPU 图核对范围版本、活性和一个非法依赖。同一原生图的拒绝变体核对没有额外 Dispatch，并观察真实退休、授权退场和下一次合法录制。 | 存活命令及诊断可定位，失败不发布正常输出，前缀保留到真实完成，合法后继能使用确定数据。 |
 
-测试材料放入 `build/d08-t04/`，如需末端 native 取样，等到实际完成后观察，记录为探针操作。待验收的消费者之间禁止插入测试专用同步。已有证据可证明相同输入和未受影响合同，输入或范围改变时只补对应的回归。记录实际命令、Shader/包、库和可执行文件指纹、驱动、结果与未覆盖范围。成本与性能测量留在对应阶段验收。 [验证规则](../../../../.agents/skills/physara-verification/SKILL.md) · [测试合同](../../../../Docs/Architecture.md#tests)
+测试材料放入 `build/d08-t04/`，如需末端 native 取样，等到实际完成后观察，记录为探针操作。待验收的消费者之间禁止插入测试专用同步。已有证据可证明相同输入和未受影响合同，输入或范围改变时只补对应的回归。记录实际命令、Shader/包、库和可执行文件指纹、驱动、结果与未覆盖范围。成本与性能测量留在对应阶段验收。 [验证规则](../../../../.agents/skills/physara-verification/SKILL.md) · [测试合同](../../../../Docs/Architecture/Lifetime.md#tests)
 
 <a id="a-local-checks"></a>
 ## A 本地检查
@@ -113,7 +113,7 @@
 |---|---|
 | 完整性 | `spec-driven` 的 proposal、design、tasks 与 9 份 delta 已核对。20 项增量要求、75 个场景均已对照实现和对应证据，既有场景同时核对原要求的保留。最终 verify 后完成 18/20 项。 |
 | 正确性 | CR-001 至 CR-007 已由 B 签收。复算 63 个签收实现输入以及 A 第 2 轮的 59 项登记输入、87 项产物和 27 份日志。复用两配置的正式构建和隐藏启动、B 的 4 次原生回放及离线拒绝。另用匹配的 Release 库补验包身份、错误执行模型和未活动布局。Change strict 通过。 [签收清单](../../../../build/d08-t04/final/signed-source.json) · [身份核对](../../../../build/d08-t04/final/verification-evidence.json) · [补验](../../../../build/d08-t04/final/package-admission.json) · [严格校验](../../../../build/d08-t04/final/validate-change.json) |
-| 一致性 | 单 CS 沿用包与原生 Program 的准备边界。图编译与执行提交精确用途，设备在命令发出前按实际底层访问确定同步，提交与退休仍由既有即时列表承担。核对工程依赖和公开边界，新增文件归入 OpenGL 私有目标，Runtime 沿现有宿主取得设备能力。 [设计](design.md) · [同步合同](../../../../Docs/Architecture.md#barriers) · [别名与图编译合同](../../../../Docs/Architecture.md#graph-compile) |
+| 一致性 | 单 CS 沿用包与原生 Program 的准备边界。图编译与执行提交精确用途，设备在命令发出前按实际底层访问确定同步，提交与退休仍由既有即时列表承担。核对工程依赖和公开边界，新增文件归入 OpenGL 私有目标，Runtime 沿现有宿主取得设备能力。 [设计](design.md) · [同步合同](../../../../Docs/Architecture/RHI.md#barriers) · [别名与图编译合同](../../../../Docs/Architecture/Frame.md#graph-compile) |
 
 | 能力 | 对应实现与验收依据 |
 |---|---|
@@ -135,4 +135,4 @@
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-OpenSpec 1.13.2 已在 9 份主规范同步后归档本 change，20 项任务全部完成。D08-T04 已验收并归档，开发计划指向 D08-T05。B 签收原件已留存，当前问题单已按模板复原，归档工件和开发计划的本地引用已复核。 [归档回执](../../../../build/d08-t04/final/archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [B 签收原件](../../../../build/d08-t04/final/review-signed.md)
+OpenSpec 1.13.2 已在 9 份主规范同步后归档本 change，20 项任务全部完成。D08-T04 已验收并归档，开发计划指向 D08-T05。B 签收原件已留存，当前问题单已按模板复原，归档工件和开发计划的本地引用已复核。 [归档回执](../../../../build/d08-t04/final/archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [B 签收原件](../../../../build/d08-t04/final/review-signed.md)

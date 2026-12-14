@@ -1,15 +1,12 @@
 # NVRHI：顶层架构与 Vulkan 执行链技术分析
 
-> 分析基线：[NVIDIA-RTX/NVRHI @ 6b96fb03e07539f08327aea76c56d55f1de9d906](https://github.com/NVIDIA-RTX/NVRHI/tree/6b96fb03e07539f08327aea76c56d55f1de9d906)。
-> 源码许可：MIT；本地 ThirdParty/nvrhi 是纯参考快照，不加入 CMake 或当前链接。
->
-> 本文先建立 RHI 的对象、状态和生存期架构，再沿 Vulkan 的“创建 → 绑定 → 记录 → 同步 → 提交 → 回收”展开。伪代码用于还原程序逻辑，省略模板、错误传播和部分扩展条件；概念辅助函数不代表实际 API。接口和行为以本固定版本源码为准。
->
-> 配套文档：[Filament_Rendering_Pipeline_Analysis.md](Filament_Rendering_Pipeline_Analysis.md)。Filament 分析说明渲染层如何决定一帧的工作；本文说明同一类绘制需求进入 RHI 后如何成为可执行、可同步、可回收的 Vulkan 工作。Filament 实际使用自己的 backend，不依赖 NVRHI。
+[架构全书](../Architecture.md) · [Physara 设备与命令](../Architecture/RHI.md) · [移植对照](../../RHI/README.md#sources) · [Filament](Filament.md)
+
+从接口和设备开始，沿资源、绑定、命令、同步到队列与回收。上游的扩展能力不代表本项目已开放。
+
+研究快照为 [NVIDIA-RTX/NVRHI @ 6b96fb03e07539f08327aea76c56d55f1de9d906](https://github.com/NVIDIA-RTX/NVRHI/tree/6b96fb03e07539f08327aea76c56d55f1de9d906)，许可为 MIT。文中的伪代码说明主要依赖，细节以所引源码为准。Filament 使用自己的后端，与 NVRHI 的对照仅说明职责关系。
 
 ## 按章节阅读
-
-按当前问题打开下列章节。各分卷均可返回本目录或定位到固定版本的源码索引。
 
 - <a id="n0"></a>[0. 整体架构：RHI 如何接住渲染管线的执行需求](NVRHI/InterfacesAndDevice.md#n0)
 - <a id="n1"></a>[1. 顶层接口：对象、状态、命令和所有权](NVRHI/InterfacesAndDevice.md#n1)

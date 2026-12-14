@@ -1,6 +1,6 @@
 # NVRHI · 公共接口与 Vulkan 设备
 
-[NVRHI 技术目录](../NVRHI_RHI_Vulkan_Analysis.md) · [源码索引](SourceIndex.md#na)
+[NVRHI 目录](../NVRHI.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#na)
 
 <a id="n0"></a>
 ## 0. 整体架构：RHI 如何接住渲染管线的执行需求
@@ -192,3 +192,7 @@ Vulkan 1.3 是仓库说明的基础 API 目标，但 Timeline、dynamic renderin
 外部 VkDevice/VkQueue 不是由这层新建的窗口设备系统。包装原生 Texture 时，NVRHI 设置 `managed=false`，管理自己的视图等包装数据，但不销毁传入的 VkImage/内存。TextureDesc 必须如实描述格式、维度和用途，状态入口也要与真实状态一致。[N22](SourceIndex.md#n22)
 
 这个归属规则直接进入第 3 节：创建原生资源和包装外部原生资源共享上层接口，但析构行为不同。
+
+---
+
+[NVRHI 目录](../NVRHI.md) · 下篇 [资源、绑定与 Pipeline](ResourcesAndPipelines.md)

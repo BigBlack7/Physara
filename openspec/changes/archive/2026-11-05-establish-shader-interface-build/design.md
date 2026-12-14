@@ -2,7 +2,7 @@
 
 ## Context
 
-动机与范围见 [proposal](proposal.md), 行为合同见 [shader-build spec](specs/shader-build/spec.md). 本设计细化 [D03-T01](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t01) 与已采纳的 [Architecture 1.3](../../../../Docs/Architecture.md#shader-build)、[8.1](../../../../Docs/Architecture.md#shader-runtime), 不改变长期模块边界.
+动机与范围见 [proposal](proposal.md), 行为合同见 [shader-build spec](specs/shader-build/spec.md). 本设计细化 [D03-T01](../../../../Docs/History/Initial.md#d03-t01) 与已采纳的 [Architecture 1.3](../../../../Docs/Architecture/Runtime.md#shader-build)、[8.1](../../../../Docs/Architecture/Shading.md#shader-runtime), 不改变长期模块边界.
 
 规划基准为 `090e5d33270d362a76d0167bb203deae4b85027b`. 开始规划时工作树干净、无活动 change, D02 及 `fix-validation-cpu-boundaries` 已归档, 审查问题单为未启动模板. 当前 Engine 只有 Core; 没有 Shader 模块或 Shader 源码, ThirdParty 尚未保留以下编译库. RHI 已有完整 Shader/BindingLayout 合同, OpenGL 对应实现仍属于后续工作包. 下述文件、target、profile 和包格式均为本次拟实现内容, 不是现有可用 API 或已验证结果.
 
@@ -170,7 +170,7 @@ glslang 负责源语义与链接检查, SPIRV-Tools 验证最终字序列, 模�
 
 输出进入 binary tree 的 `Generated/Shader/<config>/...` 和 `Shaders/<config>/...`, 每个配置有唯一写入者. `physara_add_shader_interface(name schema)` 与 `physara_add_shader_program(name interfaceName program sourceRoot)` 接受调用方显式输入, 先在同一作用域声明接口再声明程序; 消费者提供生成前置与 include 根, 将包输出接入自己的 target. 当前没有业务 Shader 消费者, 正式默认构建只生成库与薄驱动. 首个验证程序的 target 仅由 build 中的本地 CMake 工程注册, 不进入正式工程. 同一自定义命令声明全部必要输出, 删除任一个输出都触发恢复; 接口生成用独立 stamp 跟踪评估, 程序包以成功发布或核对后的包时间推进完成状态, 内容不变时不替换字节.
 
-DEPFILE 纳入源、接口、声明及实际 include; 源或请求变动能引入新的依赖边. 解析规则禁止新增影子文件改变选择. 首版按 [Build](../../../../Docs/Build.md#构建) 已支持的 Visual Studio 2022/MSVC x64 multi-config 入口, 核对 Debug/Release 的首次并行构建、配置隔离及对应增量行为. 路径带空格、无改动重建、传递输入变动和缺失输出恢复分别验证其实际风险. 后续若因真实消费者需要正式增加 Ninja 支持, 同步 Build 入口并验证该生成器的 DEPFILE/输出依赖; 本次基础验收不要求额外生成器矩阵.
+DEPFILE 纳入源、接口、声明及实际 include; 源或请求变动能引入新的依赖边. 解析规则禁止新增影子文件改变选择. 首版按 [Build](../../../../Docs/Build.md#developer-build) 已支持的 Visual Studio 2022/MSVC x64 multi-config 入口, 核对 Debug/Release 的首次并行构建、配置隔离及对应增量行为. 路径带空格、无改动重建、传递输入变动和缺失输出恢复分别验证其实际风险. 后续若因真实消费者需要正式增加 Ninja 支持, 同步 Build 入口并验证该生成器的 DEPFILE/输出依赖; 本次基础验收不要求额外生成器矩阵.
 
 验证按 [项目验证技能](../../../../.agents/skills/physara-verification/SKILL.md) 选择最小受影响目标. 每项检查关联到具体缺陷风险和 spec 场景, 已有结果在源码/生成输入、工具与配置、依赖及检查输入身份匹配时可复用. 完整生成链就绪后取得一次匹配最终输入的受支持配置干净构建证据; 后续输入变化只重跑受影响检查. 集成阶段核对证据完整性与真实消费者, 不因进入新任务组重复相同构建或扩大 Runtime 原生检查. 全部 spec 场景及本次实际风险已有充分证据、限制已记录后即停止, 仅在输入变化、失败或具体覆盖缺口出现时追加检查.
 

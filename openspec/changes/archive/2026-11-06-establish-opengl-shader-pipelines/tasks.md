@@ -1,6 +1,6 @@
 # Tasks
 
-当前状态: **已完成并归档, B 代码/注释验收及最终 verify 均通过**. 仅覆盖 [D03-T02](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t02), 前置 D02 出口和 D03-T01 已通过. 全部 23/23 项完成, 三份主规范已同步, 归档与后置核对成功. 范围及取舍见 [design](design.md), 行为见 [新增能力](specs/opengl-shader-pipelines/spec.md)、[可用范围修订](specs/opengl-device-resources/spec.md) 和 [源扩展白名单修订](specs/shader-build/spec.md).
+当前状态: **已完成并归档, B 代码/注释验收及最终 verify 均通过**. 仅覆盖 [D03-T02](../../../../Docs/History/Initial.md#d03-t02), 前置 D02 出口和 D03-T01 已通过. 全部 23/23 项完成, 三份主规范已同步, 归档与后置核对成功. 范围及取舍见 [design](design.md), 行为见 [新增能力](specs/opengl-shader-pipelines/spec.md)、[可用范围修订](specs/opengl-device-resources/spec.md) 和 [源扩展白名单修订](specs/shader-build/spec.md).
 
 以下 1–7 由 A 实施/自检; 8.1、8.3 只由维护者调度的独立 B 完成, 8.2 由 A 完成; 9 在 B 验收最终版本后由 A 收尾. 实施中按下方验证预算复用结果, 不为每个任务重新跑同一组检查.
 

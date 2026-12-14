@@ -2,7 +2,7 @@
 
 ## Why
 
-[D03-T03/T04](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t03) 已分别完成基础 Draw 与提交退休, 但尚未形成固定输入、独立预期和可重复自动判定的完整图像门槛. 本 change 覆盖 [D03-T05](../../../../Docs/Developments/D03-D05-FramePipeline.md#d03-t05) 全部范围, 为 D03 阶段出口提供 canonical Shader → 公共 RHI Draw → 真实完成 → 读回的集成证据.
+[D03-T03/T04](../../../../Docs/History/Initial.md#d03-t03) 已分别完成基础 Draw 与提交退休, 但尚未形成固定输入、独立预期和可重复自动判定的完整图像门槛. 本 change 覆盖 [D03-T05](../../../../Docs/History/Initial.md#d03-t05) 全部范围, 为 D03 阶段出口提供 canonical Shader → 公共 RHI Draw → 真实完成 → 读回的集成证据.
 
 ## What Changes
 
@@ -27,5 +27,5 @@
 - 直接消费者是 build 下的有限本地 fixture, 复用 Platform DeviceHost、Engine/Shader 的生成/CMake 与 `LoadRhiProgram`, 以及公共 RHI/Validation/OpenGL 的既有执行和完成链. Renderer 与正式业务 Shader 尚无本包所需生产消费者, 不为工作包的目录提示创建空模块或测试 Pass.
 - 正式公共 RHI、Shader profile/包 ABI、第三方快照与模块依赖方向无计划变更. 如实现发现需要改变现有合同, 先更新本 change 的对应 delta 和设计, 不以测试通过为由静默扩大能力.
 - 读回仅允许完成后的显式本地冷路径观察. 公共 staging/map/异步 readback、截图/拾取、Editor、呈现、RenderGraph 和 D04 工作保持后续范围.
-- 状态只更新开发计划与本 change; 架构依据为 [12.1](../../../../Docs/Architecture.md#tests)、[坐标/颜色约定](../../../../Docs/Architecture.md#conventions)、[8.1](../../../../Docs/Architecture.md#shader-runtime), 不把验证进度写入 Architecture 或历史归档.
+- 状态只更新开发计划与本 change; 架构依据为 [12.1](../../../../Docs/Architecture/Lifetime.md#tests)、[坐标/颜色约定](../../../../Docs/Architecture/Runtime.md#conventions)、[8.1](../../../../Docs/Architecture/Shading.md#shader-runtime), 不把验证进度写入 Architecture 或历史归档.
 - B 首轮发现的已归档绑定范围缺陷 CR-001 由 [fix-opengl-binding-buffer-ranges](../2026-11-08-fix-opengl-binding-buffer-ranges/proposal.md) 独立承接, 本包记录其对图像链的回归和最终输入, 不将存量修正记作 T05 新能力.

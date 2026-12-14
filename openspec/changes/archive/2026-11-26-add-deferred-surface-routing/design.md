@@ -22,7 +22,7 @@ D11-T01 的 `DeclareCoreSurface` 已为显式请求生成四附件和 D32。当�
 
 交付同一矩形下最终 D32、G1、G3 以及匹配的核心附件身份。G0、G2 沿用核心生产时的版本，其数据仅在核心资格有效的像素解释。G1 写八面体世界着色法线、一次过滤后的感知粗糙度，Aux 的 W 写零。共用材质梯度、MASK、切线框架与双面处理，普通 Unlit 的基色合同独立于所交付的辅助法线和粗糙度。G3 分类由生成接口提供整值常量，完整覆盖时写入对应分类。现有位 0 判定仍适用，远平面与背景由 G3 区分。
 
-### 用同一生成接口描述紧凑的两个颜色附件
+### 用同一生成接口描述紧凑的两个颜色附件<a id="aux-attachments"></a>
 
 Graph 和 RHI 以连续数组声明颜色附件。保持 `CoreGBufferOutput` 按逻辑 G0–G3 顺序交付，原生角色共享以下位置映射。用一份 Renderer 配方驱动图附件顺序与 Pipeline FramebufferInfo，由生成接口及包反射验证数值型。
 
@@ -35,15 +35,15 @@ Graph 和 RHI 以连续数组声明颜色附件。保持 `CoreGBufferOutput` 按
 
 在 `StaticForward` 生成接口交换整数 flags 与核心法线材质输出的位置。SurfaceAux 使用共享的 vec4 位置 0 与 uint 位置 1。逻辑 GBuffer 字段、格式、单样本和存储用量保留 T01 合同。此原生位置调整带来当前 StaticForward 包 ABI 换代。沿用四个附件同时声明会给仅做辅助写入的阶段增加 G0/G2 的 Load 和覆盖依赖。使用已有紧凑附件能力把变更限定在角色配方和当前生成接口。 [附件声明](../../../../Engine/Renderer/RenderGraph/GraphPlanUses.cpp#L242) · [包角色核对](../../../../Engine/Renderer/Paths/ForwardShaderPreparation.cpp#L61)
 
-SurfaceAux 通过产品包目录和同一 Shader 代准备。片元只消费实际所需的有效材质行、覆盖、粗糙度和法线资源。顶点保留实例位置及法线 UV 框架所需输入。按角色核对活动资源和输出，复用现有组装前准备、冷包准入及热重载完整发布。普通 View 仅为自己的活跃 Pass 预备原生对象。错误角色或未就绪角色沿现有准入结果返回，保留旧有效代及其它可准备 View。 [准备与热重载合同](../../../../Docs/Architecture.md#plan-readiness)
+SurfaceAux 通过产品包目录和同一 Shader 代准备。片元只消费实际所需的有效材质行、覆盖、粗糙度和法线资源。顶点保留实例位置及法线 UV 框架所需输入。按角色核对活动资源和输出，复用现有组装前准备、冷包准入及热重载完整发布。普通 View 仅为自己的活跃 Pass 预备原生对象。错误角色或未就绪角色沿现有准入结果返回，保留旧有效代及其它可准备 View。 [准备与热重载合同](../../../../Docs/Architecture/Frame.md#plan-readiness)
 
 ### 在最终只读深度上合成辅助颜色
 
 `AddOpaqueForwardExtensions` 接受同 View 的上游工作色、最终表面和冻结准备数据，按 Load 接续颜色版本。深度只声明 `DepthStencilRead`，使用现有 Equal/关闭深度写入的前向状态。辅助合成入口保留共享顶点位置和覆盖求值、同一辅助批次次序及着色模型。Unlit 输出线性基色，受支持的扩展依其前向材质输出工作色，存活片元把覆盖 alpha 写为 1。上游核心颜色消费者按最后 G3 的位 0 决定是否贡献。用 G3 选择核心表面和用等深重画选择辅助表面是两个相互配合的判定，避免颜色覆盖掉不同深度的核心表面。后继天空直接沿用工作色覆盖 alpha。
 
-显式表面需求可单独交付最终 GBuffer，或通过 Renderer 内部的 `ViewResourceNeeds::shadeDeferredCore` 声明核心颜色生产者。后一组合把最终表面 D32 作为该路主深度，前向 Pipeline 需求限于辅助批次。原生验收使用同图的开发期核心标记 Pass，按最后 G3 通过共享资格判定写工作色，并保留一份合成前颜色进行读回。标记 Pass 放在 `build/d11-t02/` 的验证材料中。T03 接续以生产 DeferredLighting 交付核心工作色。 [共享路径组装](../../../../Docs/Architecture.md#paths) · [Forward 颜色和覆盖](../../../../Shaders/Passes/Forward/Color.glsl)
+显式表面需求可单独交付最终 GBuffer，或通过 Renderer 内部的 `ViewResourceNeeds::shadeDeferredCore` 声明核心颜色生产者。后一组合把最终表面 D32 作为该路主深度，前向 Pipeline 需求限于辅助批次。原生验收使用同图的开发期核心标记 Pass，按最后 G3 通过共享资格判定写工作色，并保留一份合成前颜色进行读回。标记 Pass 放在 `build/d11-t02/` 的验证材料中。T03 接续以生产 DeferredLighting 交付核心工作色。 [共享路径组装](../../../../Docs/Architecture/Frame.md#paths) · [Forward 颜色和覆盖](../../../../Shaders/Passes/Forward/Color.glsl)
 
-前向受光输入取决于仍会执行前向颜色的有效材质。普通前向和辅助重画按所选颜色角色绑定实际灯表或共享零表。纯核心组合保留栅格使用的 View 常量。所选颜色角色统一决定对应 Froxel 的预留、绑定和上传结算。最终 HDR 与深度的生产身份记录已使用的核心、辅助及前向程序与共同阶段。核心回调尚无稳定生产身份时，该次输出仍可接受，历史从本帧重新开始。有效阴影诊断与核心颜色合成在规划入口返回明确的不兼容原因。独立 GBuffer 请求继续沿用普通诊断帧的颜色和主深度。 [历史资格](../../../../Docs/Architecture.md#temporal-contract)
+前向受光输入取决于仍会执行前向颜色的有效材质。普通前向和辅助重画按所选颜色角色绑定实际灯表或共享零表。纯核心组合保留栅格使用的 View 常量。所选颜色角色统一决定对应 Froxel 的预留、绑定和上传结算。最终 HDR 与深度的生产身份记录已使用的核心、辅助及前向程序与共同阶段。核心回调尚无稳定生产身份时，该次输出仍可接受，历史从本帧重新开始。有效阴影诊断与核心颜色合成在规划入口返回明确的不兼容原因。独立 GBuffer 请求继续沿用普通诊断帧的颜色和主深度。 [历史资格](../../../../Docs/Architecture/Output.md#temporal-contract)
 
 ## Risks / Trade-offs
 

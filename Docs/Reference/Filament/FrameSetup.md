@@ -1,6 +1,6 @@
 # Filament · 资源与帧准备
 
-[Filament 技术目录](../Filament_Rendering_Pipeline_Analysis.md) · [源码索引](SourceIndex.md#fa)
+[Filament 目录](../Filament.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#fa)
 
 <a id="f0"></a>
 ## 0. 整体架构：一帧如何贯穿全部模块
@@ -334,3 +334,7 @@ Scene.prepare(worldTransform, cache):
 世界变换在这一步由高精度表示转入 Shader 使用的 float 空间；负缩放影响 winding，不只是法线。SoA 将 bounds、变换、可见标记、资源引用分列，允许接下来的裁剪循环只读热点字段。[F04](SourceIndex.md#f04) [F05](SourceIndex.md#f05) [F06](SourceIndex.md#f06)
 
 本阶段还未生成最终可见列表。其输出是“可供批处理的 Scene 数据 + CameraInfo”，下一阶段用两者筛出颜色与各阴影视图的工作集。
+
+---
+
+[Filament 目录](../Filament.md) · 下篇 [可见性、GPU 数据与绘制命令](VisibilityAndCommands.md)

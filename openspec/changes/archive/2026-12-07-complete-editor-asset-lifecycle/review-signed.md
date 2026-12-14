@@ -13,7 +13,7 @@
 | 模式 / 关联范围 | D16-T01 `complete-editor-asset-lifecycle`。 [Change](proposal.md) · [任务与证据](tasks.md#a-local-verification) |
 | Agent-A / Agent-B 会话 | A 为交接清单中的实现会话，B 为维护者本轮调度的独立审查会话。 |
 | 待审版本 | `v2.0` 基准 `e7e40da26a7a210a1ba87245fb8a997b4e06e86b`。以 A 第七轮整改清单核对当前工作树、正式产物、链接库、Shader 包和回放输入。 [A 第七轮整改交接](../../../../build/d16-t01/a-fix-7/handoff.json) · [A 第六轮整改交接](../../../../build/d16-t01/a-fix-6/handoff.json) · [A 第五轮整改交接](../../../../build/d16-t01/a-fix-5/handoff.json) · [A 第四轮整改交接](../../../../build/d16-t01/a-fix-4/handoff.json) · [A 第三轮整改交接](../../../../build/d16-t01/a-fix-3/handoff.json) · [A 再整改交接](../../../../build/d16-t01/a-fix-2/handoff.json) · [A 首轮整改交接](../../../../build/d16-t01/a-fix-1/handoff.json) · [首轮审查输入](../../../../build/d16-t01/handoff.json) |
-| A 建议的审查档位 | X（GPT-6.2 Astra，`xhigh`）。组级换绑资格依赖共享 CPU 请求、实际图接受和编辑历史三处身份，旧 GPU 区间还须跨槽保活。保存快照和候选确认分别核对实际依赖，需要结合原生回放验证错序。 [审查分级](../../../../Docs/Developments/AgentModels.md#review-tier) |
+| A 建议的审查档位 | X（GPT-6.2 Astra，`xhigh`）。组级换绑资格依赖共享 CPU 请求、实际图接受和编辑历史三处身份，旧 GPU 区间还须跨槽保活。保存快照和候选确认分别核对实际依赖，需要结合原生回放验证错序。 [审查分级](../../../../Docs/Iteration/AgentModels.md#review-tier) |
 | B 实际审查配置 | 本会话未取得确切的模型、推理级别与档位配置。A 的 X 档为调度建议。 |
 | 审查覆盖 / 排除项 | 按六项规格核对目录和登记寿命、Scene 组与历史、静态驻留及图尾范围、完整图接受与失败前缀、工作区缩略图和 v1 保存恢复。仅访问交接登记的构建证据及本轮定向夹具。 [六项规格增量](proposal.md) |
 | 检查入口、结果与限制 | B 核对分支、HEAD、暂存/未暂存 diff、54 个工作区输入及交接记录的产品、链接库、Shader 包、回放和夹具哈希。在独立夹具重跑交接 CPU 与 Intel OpenGL 4.6 回放，两套通过。正式 Debug 与 Release 隐藏启动各退出 0。另以已核对的 Release 库复现两项边界问题。未做人工鼠标交互或其他设备验证。 [B CPU 回放](../../../../build/d16-t01/b-review/asset-replay.log) · [B 原生回放](../../../../build/d16-t01/b-review/native-replay.log) · [B 定向对照](../../../../build/d16-t01/b-review/boundary-replay.log) |

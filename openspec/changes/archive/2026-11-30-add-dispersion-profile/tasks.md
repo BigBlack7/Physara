@@ -20,15 +20,15 @@
 
 ## 4. A 集成验收与交审
 
-- [x] 4.1 通过正式 Windows x64/MSVC Debug、Release 构建及隐藏启动，核对实际所用 Shader 包与源接口。复用上述原生夹具，以同一相机、单样本布局、曝光、灯环境及请求比较 Forward、Forward+、Deferred 的实际档位、显示前 HDR 和透明前及后段 D32。稳定数值样点沿 T04 每通道 `2^-12 + 0.01 × |参考值|` 容差，覆盖身份、MASK 孔和普通 BLEND 遮挡另行核对。达到配对质量、光路、资源和接受预期后结束，报告实际设备及覆盖范围。 [构建入口](../../../../Docs/Build.md) · [三路画质口径](../../../../Docs/Performance/ThreePathReference.md#quality) · [T04 对照](../2026-11-30-add-volume-absorption/tasks.md#final-verification)
-- [x] 4.2 以 `build/d13-t05/` 承载需要的本地夹具、脚本和证据，登记命令、基准、已跟踪及未跟踪输入、Shader 包和产物身份。区分实际运行、同一输入的复用和未覆盖项。A 在实现及本地检查完成后向当前问题单登记 B 的建议档位、实际审查风险和可定位证据，交维护者调度。 [验证约定](../../../../.agents/skills/physara-verification/SKILL.md) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier) · [当前问题单](../../../../build/d13-t05/final-verify/review-signed.md)
+- [x] 4.1 通过正式 Windows x64/MSVC Debug、Release 构建及隐藏启动，核对实际所用 Shader 包与源接口。复用上述原生夹具，以同一相机、单样本布局、曝光、灯环境及请求比较 Forward、Forward+、Deferred 的实际档位、显示前 HDR 和透明前及后段 D32。稳定数值样点沿 T04 每通道 `2^-12 + 0.01 × |参考值|` 容差，覆盖身份、MASK 孔和普通 BLEND 遮挡另行核对。达到配对质量、光路、资源和接受预期后结束，报告实际设备及覆盖范围。 [构建入口](../../../../Docs/Build.md) · [三路画质口径](../../../../Docs/Performance/PathComparisons.md#quality) · [T04 对照](../2026-11-30-add-volume-absorption/tasks.md#final-verification)
+- [x] 4.2 以 `build/d13-t05/` 承载需要的本地夹具、脚本和证据，登记命令、基准、已跟踪及未跟踪输入、Shader 包和产物身份。区分实际运行、同一输入的复用和未覆盖项。A 在实现及本地检查完成后向当前问题单登记 B 的建议档位、实际审查风险和可定位证据，交维护者调度。 [验证约定](../../../../.agents/skills/physara-verification/SKILL.md) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier) · [当前问题单](../../../../build/d13-t05/final-verify/review-signed.md)
 
 ## 5. 独立审查、复核与归档
 
 - [x] 5.1 B 在独立会话根据交接的实际输入、规格、直接消费者与证据核对行为，补齐本轮第一方文件的注释并在问题单记录实际配置、覆盖与稳定 CR 编号。B 确认自身首审任务。 [审查闭环](../../../../AGENTS.md#review-loop)
 - [x] 5.2 A 按问题单整改并用对应原入口自检，登记源和证据差异。B 的意见、复核状态与 A 的修复证据各由对应会话填写，待复核问题保持现行编号。 [第一轮整改](#a-correction-1) · [第二轮整改](#a-correction-2) · [第三轮整改](#a-correction-3) · [第四轮整改](#a-correction-4) · [第五轮整改](#a-correction-5) · [第六轮整改](#a-correction-6) · [第七轮整改](#a-correction-7)
 - [x] 5.3 B 独立复核整改后的实际输入、注释和验证证据，记录已关闭及仍待处理项，全部适用要求通过后验收对应版本。 [B 第七次复核与签收](#b-recheck-7)
-- [x] 5.4 A 对照 B 验收的工作区和产物身份执行最终 OpenSpec verify 及必要原生复验。核对 B 的实际档位、模型、推理级别及签收范围，在归档任务记录保全证据后完成主规格同步、开发计划状态和链接更新、归档及问题单复位。 [开发流程](../../../../Docs/Developments/Developments.md#current-stage)
+- [x] 5.4 A 对照 B 验收的工作区和产物身份执行最终 OpenSpec verify 及必要原生复验。核对 B 的实际档位、模型、推理级别及签收范围，在归档任务记录保全证据后完成主规格同步、开发计划状态和链接更新、归档及问题单复位。 [开发流程](../../../../Docs/History/Initial.md#current-stage)
 
 <a id="local-verification"></a>
 ## A 本地验证
@@ -219,4 +219,4 @@ Release 以匹配输入复跑 Forward、Forward+、Deferred。Single IOR 的显�
 
 - 同步 9 份主规格，新增 5 条需求、更新 7 条需求。新增 15 个场景，随更新保留的 33 个既有场景保持原文。45 份主规格通过 OpenSpec 1.13.2 严格校验，归档增量及合并后的主规格逐份核对。 [合并计划](../../../../build/d13-t05/final-verify/spec-merge-plan.json) · [主规格校验](../../../../build/d13-t05/final-verify/openspec-synced-specs-validation.json)
 - B 已签收 CR-001 至 CR-005 的实现、注释及复验证据。A 建议 X 档（GPT-6.2 Astra、`xhigh`）。B 由维护者调度，实际档位、模型和推理级别未登记。签收问题单原件和重接归档链接的阅读版均已留存。 [B 第七次签收](#b-recheck-7) · [签收原件](../../../../build/d13-t05/final-verify/signed-source/Docs/CodeReview.md) · [签收问题单](../../../../build/d13-t05/final-verify/review-signed.md)
-- 2026-11-30 按 spec-driven 归档，15 项任务完成。开发计划记录 D13-T05 验收及 D13-T06 前置结果。核对归档链接、主规格和签收原件后，按模板复位当前问题单。 [归档回执](../../../../build/d13-t05/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/Developments/Developments.md#current-stage) · [工作包](../../../../Docs/Developments/D12-D13-Materials.md#d13-t05)
+- 2026-11-30 按 spec-driven 归档，15 项任务完成。开发计划记录 D13-T05 验收及 D13-T06 前置结果。核对归档链接、主规格和签收原件后，按模板复位当前问题单。 [归档回执](../../../../build/d13-t05/final-verify/openspec-archive.json) · [当前阶段](../../../../Docs/History/Initial.md#current-stage) · [工作包](../../../../Docs/History/Initial.md#d13-t05)

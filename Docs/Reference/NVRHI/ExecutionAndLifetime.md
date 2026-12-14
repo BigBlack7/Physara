@@ -1,6 +1,6 @@
 # NVRHI · 执行、提交与回收
 
-[NVRHI 技术目录](../NVRHI_RHI_Vulkan_Analysis.md) · [源码索引](SourceIndex.md#na)
+[NVRHI 目录](../NVRHI.md) · [Physara 架构](../../Architecture.md) · [源码索引](SourceIndex.md#na)
 
 <a id="n8"></a>
 ## 8. 执行状态：Graphics、Compute 与原生 Draw
@@ -254,3 +254,7 @@ setEventQuery 不在未来插入一个任意位置的 GPU marker，也不包含�
 | Volatile 常量版本 | Buffer 内一段 stride | 原子占用前观察到空闲或已完成版本 |
 
 CPU Handle 归零不证明 GPU 完成；ResourceStates 正确不证明内存段可重写；Timeline 完成也不会自动更新所有调用者手中的 descriptor。三个状态机的责任在这里才完整闭合。
+
+---
+
+[NVRHI 目录](../NVRHI.md) · 上篇 [命令记录、上传与资源状态](RecordingAndBarriers.md) · 下篇 [扩展能力与完整执行示例](ExtensionsAndWalkthrough.md)

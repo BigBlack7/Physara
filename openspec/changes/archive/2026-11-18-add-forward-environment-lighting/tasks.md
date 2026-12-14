@@ -125,4 +125,4 @@
 <a id="archive-closeout"></a>
 ## 归档收尾
 
-2026-11-18，主规范同步后由 OpenSpec 将 `add-forward-environment-lighting` 归档至 `2026-11-18-add-forward-environment-lighting`。归档保留 `.openspec.yaml` 和七份增量，已核对归档及开发计划中的本地引用。D07-T04 三项工作包任务已标为验收完成，下一工作包为 D07-T05。签收证据留存后，当前问题单逐字节恢复为模板。 [归档结果](../../../../build/d07-t04/final/archive.json) · [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [当前问题单](../../../../Docs/CodeReview.md)
+2026-11-18，主规范同步后由 OpenSpec 将 `add-forward-environment-lighting` 归档至 `2026-11-18-add-forward-environment-lighting`。归档保留 `.openspec.yaml` 和七份增量，已核对归档及开发计划中的本地引用。D07-T04 三项工作包任务已标为验收完成，下一工作包为 D07-T05。签收证据留存后，当前问题单逐字节恢复为模板。 [归档结果](../../../../build/d07-t04/final/archive.json) · [开发计划](../../../../Docs/History/Initial.md#current-stage) · [当前问题单](../../../../Docs/CodeReview.md)

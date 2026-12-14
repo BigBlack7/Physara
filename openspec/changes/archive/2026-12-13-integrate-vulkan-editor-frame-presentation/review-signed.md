@@ -7,14 +7,14 @@
 
 | 项目 | 内容 |
 |---|---|
-| 状态 / 轮次 | 2026-12-13 · B1 首审提出 8 项，[A2 整改](#a2)后 [B2 独立复核通过](#b2)。**CR-001 至 CR-008 全部关闭，代码及注释均已签收**。待 A 最终验证、同步与归档 |
-| 模式 / 关联范围 | [D18-T06](../../../../Docs/Developments/D18-Vulkan.md#d18-t06) · [integrate-vulkan-editor-frame-presentation](proposal.md) · [设计](design.md) · [任务与证据](tasks.md#a-checks) |
+| 状态 / 轮次 | 2026-12-13 · B1 首审提出 8 项，[A2 整改](#a2-correction)后 [B2 独立复核通过](#b2-recheck)。**CR-001 至 CR-008 全部关闭，代码及注释均已签收**。待 A 最终验证、同步与归档 |
+| 模式 / 关联范围 | [D18-T06](../../../../Docs/History/Initial.md#d18-t06) · [integrate-vulkan-editor-frame-presentation](proposal.md) · [设计](design.md) · [任务与证据](tasks.md#a-checks) |
 | Agent-A / Agent-B 会话 | A 为 D18-T06 实施及整改会话。B 为维护者独立调度的 D18-T06 首审与复核会话 |
-| 待审版本 | [B2 签收版本](#b2)以 A2 加本轮注释为准。以下为首审输入。`v2.0` · `c702ad64cdc3cd2aad70f3c54322292c44d0e298`。无暂存。未暂存 40 个第一方源码和头文件、Docs/Build.md、RHI/README.md、开发总表与 D18 分卷，另有本问题单。未跟踪仅本 change 的 .openspec.yaml、proposal、design、tasks 及五份 spec。[A1 清单](../../../../build/d18-t06/A1.json) SHA-256 `15943fcf6240c5418a8c3deceeecb2c66f9ed6204256d1e5fda13c41e8b76037`，未含可变问题单及 tasks 的摘要 |
-| A 建议的审查档位 | [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，[当前映射](../../../../Docs/Developments/AgentModels.md#model-mapping) GPT-6.3 Astra，`max`。窗口授权关联物理包，原生已接受但诊断失败时保活与业务票据分离。跨代借用、渲染与呈现退休、回退图上传及旧 View 历史须结合故障回执复核 |
+| 待审版本 | [B2 签收版本](#b2-recheck)以 A2 加本轮注释为准。以下为首审输入。`v2.0` · `c702ad64cdc3cd2aad70f3c54322292c44d0e298`。无暂存。未暂存 40 个第一方源码和头文件、Docs/Build.md、RHI/README.md、开发总表与 D18 分卷，另有本问题单。未跟踪仅本 change 的 .openspec.yaml、proposal、design、tasks 及五份 spec。[A1 清单](../../../../build/d18-t06/A1.json) SHA-256 `15943fcf6240c5418a8c3deceeecb2c66f9ed6204256d1e5fda13c41e8b76037`，未含可变问题单及 tasks 的摘要 |
+| A 建议的审查档位 | [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，[当前映射](../../../../Docs/Iteration/AgentModels.md#model-mapping) GPT-6.3 Astra，`max`。窗口授权关联物理包，原生已接受但诊断失败时保活与业务票据分离。跨代借用、渲染与呈现退休、回退图上传及旧 View 历史须结合故障回执复核 |
 | B 实际审查配置 | B1 首审与 B2 复核均已由维护者调度。两次的实际档位、模型、推理级别分别待维护者确认。A 的 X 档建议保留 |
 | 审查覆盖 / 排除项 | B1 已通读 40 个第一方文件，B2 核对全部 17 个整改文件及直接消费者，其中 2 个文件新纳入审查，合计 42 个，覆盖 Platform 两宿主、Vulkan 与 Validation、RenderGraph 边界与预算、Runtime 帧循环及采样、Editor 设置和统计及直接消费者。已核对[五份增量](proposal.md)、[受控恢复](tasks.md#a-recovery)、[跨帧引用](tasks.md#a-boundary)和已呈现代显式归还后的重建。保留 GL 默认入口。排除 T07 全路径、T08 部署和性能验收 |
-| 检查入口、结果与限制 | B2 独立复跑及复用范围见[签收证据](#b2)。以下为首审时复用的 A1 [命令与结果](tasks.md#a-native)、[画面与故障对照](tasks.md#a-checks)。Debug、Release 均构建并完成可见及隐藏编辑器链。窗口实机为 NVIDIA 621.01 FIFO，Intel 无配套维护条件。Debug 完整原场景基准超时，普通编辑器消费者已呈现原场景。未消费输出警告涉及位置 1、2、3，详见 A2 记录，未见验证错误或同步冲突。设备及 surface 丢失采用受控注入，未覆盖真实丢失和 EXT 单一路径 |
+| 检查入口、结果与限制 | B2 独立复跑及复用范围见[签收证据](#b2-recheck)。以下为首审时复用的 A1 [命令与结果](tasks.md#a-native)、[画面与故障对照](tasks.md#a-checks)。Debug、Release 均构建并完成可见及隐藏编辑器链。窗口实机为 NVIDIA 621.01 FIFO，Intel 无配套维护条件。Debug 完整原场景基准超时，普通编辑器消费者已呈现原场景。未消费输出警告涉及位置 1、2、3，详见 A2 记录，未见验证错误或同步冲突。设备及 surface 丢失采用受控注入，未覆盖真实丢失和 EXT 单一路径 |
 
 ### A1 输入和产物
 
@@ -30,14 +30,14 @@
 - **复用 A1**　核对两配置各 26 个库和 381 个包、链接输入、场景、程序及已加载包。两配置短程回执中，隐藏及可见 Vulkan 分别有 5 和 9 对同票据提交与呈现，默认与显式 GL 分别有 3 和 2 对。[跨帧回执](../../../../build/d18-t06/p13.err)覆盖正常 10、安全 11、取消和放弃无票据、安全 12 保留历史 10、恢复 13，以及线性混合、字体和裁剪。[画面回执](../../../../build/d18-t06/edge2.err)覆盖场景方向和全裁剪后整窗清除。[连续轮次](../../../../build/d18-t06/a1-R-Release.log)覆盖呈现、取消、放弃及再呈现。这些属于 A 的运行，B 未重跑完整编辑器矩阵或作性能结论。
 - **注释后核对**　[B1 增量清单](../../../../build/d18-t06/B1/B1.json) SHA-256 `988f111382c56811ced9480a4394342747aba274f5d17169487b715329eb0c32`，记录 40 份注释后源码与 7 项探针输入、程序和回执。以 A1 原清单为基准，逐文件核对注释以外的内容、宏、指令和续行，复核其余登记项摘要未变。A1 清单保持原样。B 未把旧程序称作注释后重新构建的结果。
 
-<a id="a2"></a>
+<a id="a2-correction"></a>
 ### A2 整改交接
 
 - 2026-12-13，沿用 A1 的分支与提交，保留 B1 注释。无暂存。相对 B1 修改 15 个第一方文件，另修改原已跟踪的截图和拾取实现，合计 42 个第一方文件涉及本次 change。另有四份说明和计划、本问题单。未跟踪仍仅原 change 的 9 个文件。前述 A1 与 B1 记录按原版本留存。
 - [A2 清单](../../../../build/d18-t06/A2/A2.json) SHA-256 `f51565e81aa989eed439f2c38576a7fce846e81733701182535529d86b1e062c`，在仓库根执行 `python -B build/d18-t06/A2/Verify.py` 只读核对。包含原 B1 基准、46 个已跟踪输入、change 范围以及 1055 项登记材料。问题单和 tasks 为交接时可变记录。产品 Release SHA-256 `1a43aa236303ac9f305961acf51eba73fb8c2f6cb267e3efef9e26e6319578e0`，Debug `c2dccbabb7e2b1ad64c7d303b4bb2c5fef7639f2e76309a49913e3a840a95e91`。两配置各核对 381 个包、26 个库、正式对象与消费者 map。
 - [A2 自检入口及限制](tasks.md#a2-recheck)记录构建、环境、受控注入与实机对照。A 建议复核保持 X 档，GPT-6.3 Astra，`max`。请重点结合交接票据复核读回、失效重试、首次读取、挂起回收和实际原生计数。B 实际配置及正式结论由维护者和 B 登记。
 
-<a id="b2"></a>
+<a id="b2-recheck"></a>
 ### B2 复核及签收版本
 
 - **基准**　2026-12-13，`v2.0`，`c702ad64cdc3cd2aad70f3c54322292c44d0e298`，无暂存。B 在复跑前和复跑后、补注前分别运行 `python -B build/d18-t06/A2/Verify.py`，两次均与 A2 原清单一致。相对 B1 的 15 个修改文件已逐项对照，另通读截图、拾取实现及各自的接口。五份规格增量及设计保持原样。

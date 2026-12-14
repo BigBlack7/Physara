@@ -3,23 +3,23 @@
 ## 1. A 固定候选、环境和覆盖范围
 
 - [x] 1.1 按 D16 签收记录核对当前候选的源码、工作树、构建配置、工具链、生成接口、实际 Shader 包、链接库、程序和回放输入。在首个实际原生运行中登记系统版本、GPU、驱动、GL/GLSL、context 与有关的窗口条件。以实际加载和链接的身份可回查为验收，发现旧产物时只重建受影响的构建输入。 [证据身份](design.md#evidence-identity)
-- [x] 1.2 将覆盖索引 5.1–5.3 的适用架构、profile 和模块项对应到主规格、当前消费者及既有原生或 CPU 检查。按候选、配置和判据核对待复用证据，明确旧产物、缺失或未跑的行及其原因。为每个必需缺口定位一条最小回放及区分错误的预期，保留已证明合同的匹配记录。 [覆盖索引](../../../../Docs/Developments/Coverage.md) · [版本化覆盖表](coverage.md) · [回放分组](design.md#coverage-replays)
+- [x] 1.2 将覆盖索引 5.1–5.3 的适用架构、profile 和模块项对应到主规格、当前消费者及既有原生或 CPU 检查。按候选、配置和判据核对待复用证据，明确旧产物、缺失或未跑的行及其原因。为每个必需缺口定位一条最小回放及区分错误的预期，保留已证明合同的匹配记录。 [覆盖索引](../../../../Docs/History/Initial.md#coverage) · [版本化覆盖表](coverage.md) · [回放分组](design.md#coverage-replays)
 
 ## 2. A 核对模块依赖、公共接口和原生入口
 
-- [x] 2.1 验证当前 Debug/Release 正式构建及有界启动。核对独立 C++20 RHI 消费者、公共头独立可用、可见布局和 NVRHI 固定映射，以及正式 target 的实际 include/link 依赖。沿真实消费者覆盖 Core generation、arena 和作业取消。以公共消费者不带原生依赖、生产构建输入闭合及匹配证据为验收。 [公共合同](../../../specs/rhi-public-contract/spec.md) · [构建入口](../../../../Docs/Build.md#构建)
+- [x] 2.1 验证当前 Debug/Release 正式构建及有界启动。核对独立 C++20 RHI 消费者、公共头独立可用、可见布局和 NVRHI 固定映射，以及正式 target 的实际 include/link 依赖。沿真实消费者覆盖 Core generation、arena 和作业取消。以公共消费者不带原生依赖、生产构建输入闭合及匹配证据为验收。 [公共合同](../../../specs/rhi-public-contract/spec.md) · [构建入口](../../../../Docs/Build.md#developer-build)
 - [x] 2.2 从现有 Host 和 Runtime 入口验证窗口/context、输入/平台适配和真实呈现，核对 DPI 单位、零尺寸停绘及恢复。读回真实颜色样点和交换回执以识别空窗或旧色。跨屏检查使用已登记的实际环境或匹配回放，无法取得所需环境时保留具体待验项。 [窗口输入证据](../2026-11-02-establish-window-input-runtime/tasks.md#cross-monitor-verification) · [窗口呈现](../../../specs/opengl-window-presentation/spec.md)
 - [x] 2.3 核对候选构建使用的 Shader 角色目录、生成 ABI、活动绑定以及代表角色真实 link。沿既有 SourceReload 检查一次不兼容候选保留活动代、一次兼容候选在正常消费中生效。用旧代与新代的真实接受票据和输出区分仅磁盘包更新的结果。 [Shader 构建](../../../specs/shader-build/spec.md) · [Shader 代与准入](../../../specs/shader-generation-reload/spec.md)
 
-## 3. A 完成 OpenGL 原生能力和图执行验收
+## 3. A 完成 OpenGL 原生能力和图执行验收<a id="native-conformance"></a>
 
 - [x] 3.1 从正式 Device 初始化路径记录实际能力，核对 RGBA16F、D32、整数及 sRGB 等基线格式、用途、目标与样本集合。按适用角色记录尺寸、附件及 Shader stage/combined UBO、SSBO、texture/sampler 与 image 的最低条件和实测值。用实际创建、绑定或消费结果交叉核对查询，选一个能证明对应约束的拒绝对照，保留明确的限制原因。 [设备资源规格](../../../specs/opengl-device-resources/spec.md) · [原生限额](design.md#native-capabilities)
-- [x] 3.2 用现有 **Release 原生**回放核对即时 Draw、直接 Compute、Transfer/Staging、Event/Timer、volatile/push、同 slot 多 set 和分离 texture/sampler lowering。校对实际像素、数据、方向/样本及查询/完成状态。用各项合同中适用的对照确认非 Graphics 队列、deferred replay、bindless、RT/mesh/sparse 与不支持的访问，保存输出哨兵、诊断或原生状态证据。存储/resolve 与多样本绘制能力分别按实际结果记录。 [RHI 入口与范围](../../../../RHI/README.md#opengl-原生消费边界) · [真实 Draw](../2026-11-08-establish-opengl-native-draw-gate/tasks.md#final-verification) · [Compute 同步](../../../specs/opengl-immediate-compute/spec.md) · [完成查询](../../../specs/opengl-completion-queries/spec.md)
+- [x] 3.2 用现有 **Release 原生**回放核对即时 Draw、直接 Compute、Transfer/Staging、Event/Timer、volatile/push、同 slot 多 set 和分离 texture/sampler lowering。校对实际像素、数据、方向/样本及查询/完成状态。用各项合同中适用的对照确认非 Graphics 队列、deferred replay、bindless、RT/mesh/sparse 与不支持的访问，保存输出哨兵、诊断或原生状态证据。存储/resolve 与多样本绘制能力分别按实际结果记录。 [RHI 入口与范围](../../../../RHI/README.md#gl) · [真实 Draw](../2026-11-08-establish-opengl-native-draw-gate/tasks.md#final-verification) · [Compute 同步](../../../specs/opengl-immediate-compute/spec.md) · [完成查询](../../../specs/opengl-completion-queries/spec.md)
 - [x] 3.3 核对 RenderGraph 图版本、读写权限、RAW/WAR/WAW、活性裁剪、首次使用及池准入、完成驱动复用。复用 CPU 编图检查，并以真实写入、多个消费域的读回和池/引用回执确认执行与退休。发现当前缺口时只补能区分权限、数据或寿命失败的代表用例。 [图编译](../../../specs/render-graph-compilation/spec.md) · [图执行](../../../specs/render-graph-execution/spec.md) · [图池](../../../specs/render-graph-resource-pool/spec.md)
 
 ## 4. A 核对资产和全部基线渲染 profile
 
-- [x] 4.1 按目标 glTF 索引登记核心与各目标扩展、组合限制和静态场景边界。在代表性的 glTF/GLB 标样中核对固定源、Node/Primitive/材质角色与实际 GPU 接受，覆盖 OPAQUE/MASK、核心或 Unlit BLEND 和受支持折射组合。核对 unsupported required 拒绝及合法 optional 回退的定位和结果。逐扩展覆盖沿匹配原生证据登记，缺证时补最小见证。 [目标 glTF 索引](../../../../Docs/Developments/Coverage.md#52-目标-gltf-与重要-profile-的最终交付位置) · [导入规格](../../../specs/static-gltf-import/spec.md) · [产品端判据](design.md#product-qualification)
+- [x] 4.1 按目标 glTF 索引登记核心与各目标扩展、组合限制和静态场景边界。在代表性的 glTF/GLB 标样中核对固定源、Node/Primitive/材质角色与实际 GPU 接受，覆盖 OPAQUE/MASK、核心或 Unlit BLEND 和受支持折射组合。核对 unsupported required 拒绝及合法 optional 回退的定位和结果。逐扩展覆盖沿匹配原生证据登记，缺证时补最小见证。 [目标 glTF 索引](../../../../Docs/History/Initial.md#profile-map) · [导入规格](../../../specs/static-gltf-import/spec.md) · [产品端判据](design.md#product-qualification)
 - [x] 4.2 对冻结场景确认 Forward、Forward+、Deferred 各自 None、FXAA 和 1:1 HDR TAA 的九项单样本组合。每项登记请求、实际生效配置、渲染/显示栅格与正常接受票据和颜色见证，TAA 核对建史、相容前驱及相位。单列当前配置下的 Deferred+MSAA 和适用性对照。九项的当前候选回执齐全并满足既有颜色及深度判据后结束该组。 [路径和 AA](../../../specs/view-preparation/spec.md#requirement-resolve-the-supported-configuration-for-each-opaque-strategy) · [D15 验收](../2026-12-06-verify-temporal-lens-and-display-pipeline/tasks.md#final-verification)
 - [x] 4.3 用同配置、同角色的现有标样核对灯/IBL、三类阴影和 Hard/PCF、SAO/contact/SSR、透明/雾、DoF/Bloom、固定 SDR 显示及有效退路。采用具有实际消费者的配对读回和各归档的独立阈值，能区分启用、无适用读者和受限退路。匹配证据足够时结束该项。 [既有回放和判据](design.md#coverage-replays) · [显示链](../../../specs/display-post-processing/spec.md)
 
@@ -31,7 +31,7 @@
 ## 6. A 集成验收与交审
 
 - [x] 6.1 在本 tasks 和覆盖表记录完整支持矩阵、原生回放命令、结果及限制，检查所有声明支持的行都能追到当前或等效证据，核对运行说明和能力描述的一致性。发现影响交付的合同偏差，在对应 owner 最小修正并复跑直接消费者，证据缺口或关键缺陷仍未解决时保留该项待验。以规格场景和覆盖索引均可核对为验收。 [验收规格](specs/project-baseline/spec.md) · [版本化覆盖表](coverage.md)
-- [x] 6.2 在当前问题单登记待审源码及实际构建/夹具身份、覆盖矩阵、实跑和复用入口、边界与未测项。依据实际跨模块风险推荐 B 的 X/Y/Z 档，写清原生限额、版本闭包或提交退休等具体审查对象。完成可重放的 A 本地交接后等待维护者调度 B。 [当前问题单](review-signed.md) · [审查档位](../../../../Docs/Developments/AgentModels.md#review-tier)
+- [x] 6.2 在当前问题单登记待审源码及实际构建/夹具身份、覆盖矩阵、实跑和复用入口、边界与未测项。依据实际跨模块风险推荐 B 的 X/Y/Z 档，写清原生限额、版本闭包或提交退休等具体审查对象。完成可重放的 A 本地交接后等待维护者调度 B。 [当前问题单](review-signed.md) · [审查档位](../../../../Docs/Iteration/AgentModels.md#review-tier)
 
 ## 7. 独立审查、整改与签收
 
@@ -41,7 +41,7 @@
 
 ### B 首审记录 · 2026-12-11
 
-首审未通过，待 A 整改。候选 `v2.0@061cb7bdb2cb` 的 CR-001 在 Release 实测合计输出资源上限为 16 时仍发布了 16 个活动 SSBO 加 1 个片元输出的图形管线。CR-002 至 CR-006 分别涉及 Shader 写入的多域同步见证、逐管线限额、产品格式覆盖、图权限拒绝回执及覆盖表留存。7 个第一方实现文件仅补充注释。A 建议 X 档，B 实际档位、模型和推理级别待维护者确认。 [本轮问题单](review-signed.md#问题与整改) · [注释覆盖](review-signed.md#b-的注释覆盖)
+首审未通过，待 A 整改。候选 `v2.0@061cb7bdb2cb` 的 CR-001 在 Release 实测合计输出资源上限为 16 时仍发布了 16 个活动 SSBO 加 1 个片元输出的图形管线。CR-002 至 CR-006 分别涉及 Shader 写入的多域同步见证、逐管线限额、产品格式覆盖、图权限拒绝回执及覆盖表留存。7 个第一方实现文件仅补充注释。A 建议 X 档，B 实际档位、模型和推理级别待维护者确认。 [本轮问题单](review-signed.md#review-findings) · [注释覆盖](review-signed.md#review-annotations)
 
 B 在 Windows x64 `10.0.26300.10251`、Intel RaptorLake-S Mobile、OpenGL 4.6 Core `32.0.101.6129` 独立重放 9 项，九组合 24 份读回与 A 相同。另运行管线合计限额和图权限两个定向对照。未将 A 的其它回执外推到此系统版本。 [首审证据及限制](review-signed.md#b-first-evidence) · [B 输入记录](../../../../build/d17-t01/b-first-review/intake.json)
 
@@ -68,7 +68,7 @@ Release 复验在 Windows x64 `10.0.26300.10251`、Intel RaptorLake-S Mobile、O
 | `graph-write-allowed` | `allowed build/d17-t01/GraphRead.spv`，输入 SHA-256 前缀 `425fda0a` | 计划顺序 `0,3,4,2`，首轮 1 次 Dispatch、2 个导出。两对象按完成和引用放行后复用。 [独立回执](../../../../build/d17-t01/a-correction/graph-write-allowed-33f42cfc.json) |
 | `graph-readwrite-denied` | `denied build/d17-t01/b-first-review/GraphReadWrite.spv`，输入 SHA-256 前缀 `9af52217` | Shader 要求读写，图只授权写。预期拒绝断言通过，0 次 Dispatch、0 个导出、接受票据 0。 [独立回执](../../../../build/d17-t01/a-correction/graph-readwrite-denied-44782381.json) |
 
-### 逐程序与格式的代表反查
+### 逐程序与格式的代表反查<a id="program-checks"></a>
 
 材质 `coat-sheen.glb` 在 Forward 的票据 891 实际消费包 `143cbb3ccdcaf8d6f5e2b60e7be1fde853659b6daefd8b5d4537f2453aa052b7`，对应阶段摘要前缀 VS `6ec935b0`、FS `87f3d29b`。Compute 样例 `Storage.spv` 的 CS 摘要前缀为 `15e9a6f6`，实发 2 次 Dispatch。表中计数依次为 VS/FS/CS/合计，槽列为各类独立物理槽数，块列取该程序中最大字节数。 [实际材质回执](../../../../build/d17-t01/a-correction/material-binding-plan-7c56d139.log) · [实际 Compute 回执](../../../../build/d17-t01/a-correction/compute-binding-plan-4c8160c0.log) · [设备实限](../../../../build/d17-t01/a-correction/device-limits-bc59418f.log)
 
@@ -90,7 +90,7 @@ Release 复验在 Windows x64 `10.0.26300.10251`、Intel RaptorLake-S Mobile、O
 | `RGBA32_FLOAT` / Texture2D | DoF 层参数按半分辨率写入并 ShaderLoad | 同次 Physical DoF 的层和后继合成。 [景深阶段](../../../../Engine/Renderer/PostProcess/DepthOfField.hpp) · [效果回执](../../../../build/d17-t01/a-correction/native-effects-binding-plan-c9725fd7.log) |
 | `RGBA32_FLOAT` / TextureCube | 6 面逐级上传和 ShaderSample。天空 256²×1 mip、GGX 256²×5 mip、Charlie 64²×5 mip | 单关 IBL 的普通受光输出与保留的天空对照，清漆/sheen 有实际扩展角色。 [环境上传](../../../../Engine/Renderer/Lighting/EnvironmentGpu.cpp) · [效果回执](../../../../build/d17-t01/a-correction/native-effects-binding-plan-c9725fd7.log) · [材质回执](../../../../build/d17-t01/a-correction/material-binding-plan-7c56d139.log) |
 
-A 完成六项整改及自检，交独立复核。建议沿用 X 档，优先比较图形计划的共享/逐阶段计数和原生调用边界，再按回执追查程序及图权限。当前原生资格限所记录的单台 Intel OpenGL 系统。其它驱动、自然 GPU reset、Vulkan 及后续 D17 验收各有独立范围。 [A 交接](review-signed.md#本轮验收与留存)
+A 完成六项整改及自检，交独立复核。建议沿用 X 档，优先比较图形计划的共享/逐阶段计数和原生调用边界，再按回执追查程序及图权限。当前原生资格限所记录的单台 Intel OpenGL 系统。其它驱动、自然 GPU reset、Vulkan 及后续 D17 验收各有独立范围。 [A 交接](review-signed.md#review-acceptance)
 
 ### B 第一轮复核 · 2026-12-11
 
@@ -132,7 +132,7 @@ A 完成六项整改及自检，交独立复核。建议沿用 X 档，优先比
 <a id="b-recheck-2"></a>
 ### B 第二轮复核与签收 · 2026-12-11
 
-**B 签收，CR-001 至 CR-006 全部关闭。** 版本为 `v2.0@061cb7bdb2cbc80d80210fc62353ed237ec5075c` 加 [B 签收清单](../../../../build/d17-t01/b-recheck-2/intake.json) 中的 7 份工作树源码。清单 SHA-256 为 `13dbca3e4379cb86a6cf1f0ff2573e33959b5cb699f51689062a13817d574304`。与第一轮 B 复核后的源码逐文件一致。核对 Debug 和 Release 产物、链接输入及两轮回执，CR-001 至 CR-003 的图形资源上限、多域同步与逐程序绑定结论继续有效。7 份实现文件的职责、接口、失败状态和流程说明已复核，代码正确性及注释可读性均通过。 [问题单](review-signed.md#b-recheck-2) · [注释覆盖](review-signed.md#b-的注释覆盖)
+**B 签收，CR-001 至 CR-006 全部关闭。** 版本为 `v2.0@061cb7bdb2cbc80d80210fc62353ed237ec5075c` 加 [B 签收清单](../../../../build/d17-t01/b-recheck-2/intake.json) 中的 7 份工作树源码。清单 SHA-256 为 `13dbca3e4379cb86a6cf1f0ff2573e33959b5cb699f51689062a13817d574304`。与第一轮 B 复核后的源码逐文件一致。核对 Debug 和 Release 产物、链接输入及两轮回执，CR-001 至 CR-003 的图形资源上限、多域同步与逐程序绑定结论继续有效。7 份实现文件的职责、接口、失败状态和流程说明已复核，代码正确性及注释可读性均通过。 [问题单](review-signed.md#b-recheck-2) · [注释覆盖](review-signed.md#review-annotations)
 
 在 Windows x64 `10.0.26300.10251`、Intel RaptorLake-S Mobile、OpenGL 4.6 Core `32.0.101.6129` 独立运行 4 次 Release 原生检查和一组 CPU 编图对照。使用独立的用户目录及 Draw 输入副本。 [命令、程序与日志摘要](../../../../build/d17-t01/b-recheck-2/runs.json)
 
@@ -146,8 +146,8 @@ A 完成六项整改及自检，交独立复核。建议沿用 X 档，优先比
 
 ## 8. A 最终验证、同步与归档
 
-- [x] 8.1 B 签收后，A 核对签收源码、构建和实际启动/回放输入，执行最终 OpenSpec verify 及必要的受影响原生复验。核对三个验收需求、适用场景与 D17-T01 的完成条件，登记实际环境、匹配复用及未覆盖范围。 [验收规格](specs/project-baseline/spec.md) · [D17-T01 完成条件](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t01) · [A 最终验证](#a-final-verify)
-- [x] 8.2 按签收版同步 `project-baseline` 增量并严格校验。将 B 建议与实际配置、签收问题单和最终结果留存于 change，归档并核对记录和链接后重置活动问题单。登记 D17-T01 的完成状态和后续工作包入口，以归档任务和主规格一致为完成条件。 [开发计划](../../../../Docs/Developments/Developments.md#current-stage) · [D17-T02 前置](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t02) · [归档结论](#archive-closeout)
+- [x] 8.1 B 签收后，A 核对签收源码、构建和实际启动/回放输入，执行最终 OpenSpec verify 及必要的受影响原生复验。核对三个验收需求、适用场景与 D17-T01 的完成条件，登记实际环境、匹配复用及未覆盖范围。 [验收规格](specs/project-baseline/spec.md) · [D17-T01 完成条件](../../../../Docs/History/Initial.md#d17-t01) · [A 最终验证](#a-final-verify)
+- [x] 8.2 按签收版同步 `project-baseline` 增量并严格校验。将 B 建议与实际配置、签收问题单和最终结果留存于 change，归档并核对记录和链接后重置活动问题单。登记 D17-T01 的完成状态和后续工作包入口，以归档任务和主规格一致为完成条件。 [开发计划](../../../../Docs/History/Initial.md#current-stage) · [D17-T02 前置](../../../../Docs/History/Initial.md#d17-t02) · [归档结论](#archive-closeout)
 
 <a id="a-final-verify"></a>
 ### A 最终验证 · 2026-12-11
@@ -188,11 +188,11 @@ D17-T01 以 `v2.0@061cb7bdb2cbc80d80210fc62353ed237ec5075c` 为候选。相对 D
 
 首次回放使用 Windows x64 `10.0.26200.10248`，当时两台显示器均为 100%。新增屏幕后的当前回放使用 `10.0.26300.10248`，三个输出分别为 100%、150%、100%。两轮正式 DeviceHost 均报告 Intel RaptorLake-S Mobile、OpenGL 4.6 Core、GLSL 4.60、驱动 `32.0.101.6129`、双缓冲 sRGB。当前 Debug 和 Release 正式程序均以 `--hidden --poll-limit=12 --screen-timing` 退出 0。首轮的票据及限定条件见各段记录。 [当前设备](../../../../build/d17-t01/current-device-caps-f01eab474e.log) · [当前 Debug](../../../../build/d17-t01/current-product-Debug-375f1720bc.json) · [当前 Release](../../../../build/d17-t01/current-product-Release-52bc65787d.json) · [首次回执清单](../../../../build/d17-t01/evidence-intake-26200.json)
 
-### 覆盖映射
+### 覆盖映射<a id="coverage-map"></a>
 
 按覆盖索引登记 60 个架构单元、16 个 glTF/profile 条目和 35 个工程条目。109 项关联当前消费者、现行规格、归档及最小区分判据。两个 Vulkan 条目按 D19 范围标为不适用。初始映射包含 D01、D02、D08、D11–D15 若干登记原始产物缺失的定位，整改后的逐项结果和复用范围见版本化覆盖表。 [覆盖表](coverage.md) · [历史初验映射](../../../../build/d17-t01/coverage.json)
 
-### 公共接口和本机窗口
+### 公共接口和本机窗口<a id="interface-and-window"></a>
 
 正式构建沿用已核对的 D16 产物，本轮实跑 Debug 与 Release 启动。独立 CMake 消费者只加入正式 `RHI` 目标，核对 include/export 依赖，九个公开头分译并在两配置链接运行，确认 API 标识、布局与外部定义。复算 15 个固定 NVRHI 来源摘要并核对落地路径。首次顶层构建停在 `Checking Build System`，使用相同生成器、SDK 和配置依次构建独立目标，两个配置均退出 0。Core 实测对齐至 8 B、容量和高水位同为 32 B，运行作业收到取消，复用槽的旧身份不能取消当前作业。 [Debug RHI](../../../../build/d17-t01/public-leaf-Debug-fb3faee93e.log) · [Release RHI](../../../../build/d17-t01/public-leaf-Release-1cc5bef45a.log) · [Core](../../../../build/d17-t01/core-80bdd617e8.log) · [原始构建](../../../../build/d17-t01/build-PublicRhi-Debug.log)
 
@@ -206,7 +206,7 @@ D17-T01 以 `v2.0@061cb7bdb2cbc80d80210fc62353ed237ec5075c` 为候选。相对 D
 
 Forward、Forward+、Deferred 各自取得 None、FXAA、TAA 的正常接受票据。九项实际输出均为单样本，渲染有效区为 642×482，显示有效区为 857×643。用与热重载回放同摘要的程序再次执行矩阵，TAA 的三组建史票据为 797、807、820，相容解析分别为 800、810、823，HDR 与深度画布同为 738×482。同相位各路径的 D32 逐字节一致，固定表面 HDR 与 SDR 控制满足既有阈值。两轮额外整帧扫描各在高变化区域得到同样 3 个超出连续区域阈值的红色分量，坐标和原值保留在附表。Deferred 的 4× 请求实际返回 `Deferred MSAA is unsupported`。 [九组回执与 MSAA 拒绝](../../../../build/d17-t01/profile-frozen-48cd4ba5a3.json) · [固定样点与扩展扫描](../../../../build/d17-t01/profile-renewed/profile-quality.json) · [首次矩阵](../../../../build/d17-t01/profile-matrix-5a94123616.log)
 
-### 图执行和资源池
+### 图执行和资源池<a id="graph-execution"></a>
 
 CPU 对照拒绝未初始化的读取、被存活写覆盖的旧版导出、用途不匹配的查询及同 Pass feedback。原生图按 `0,3,4,2` 执行，两种不同消费域都先于晚声明的覆写，未被读取的 v2 被裁剪。传输读取 v1 的 12 个整数为 17，Compute imageLoad 同一 v1 得到 51 和 68，图尾 v3 的 12 个整数为 103。56 B 计划占两个槽，55 B 的 CPU 预算被拒。准入阶段零分配，真实完成前有在途占用，完成后持有的纹理仍阻塞同预算请求。释放它后复用两个原对象，下一次在途使用再次阻塞复用。现行权限对照按两个场景的程序和输入身份核对，多域同步由独立 Shader 写入回放证明。 [初验图回执](../../../../build/d17-t01/native-graph-80ee793bb8.log) · [历史拒绝输入与诊断](../../../../build/d17-t01/native-graph-97725ad64c.json) · [整改回放](#a-correction-1)
 
@@ -216,7 +216,7 @@ CPU 对照拒绝未初始化的读取、被存活写覆盖的旧版导出、用�
 
 同一个即时 Graphics 列表的两笔 Compute 用相同的 set 与 slot 映射、两次 volatile 写和两次 push 值，读回 `22,17,56,5,513,500,1513,13`，零工作组未发 Dispatch，Execute 未重放。另一个程序用同一 RGBA8 与跨 set 的 nearest/linear 两个采样器得到独立结果 `0/50` 和 `200/150`。RT、mesh、sparse 等功能查询在 raw 和 Validation 上一致保留输出哨兵。两入口均拒绝独立 Compute/Copy 队列、可重放列表及 bindless。 [Compute](../../../../build/d17-t01/native-compute-caps-0bc970adf8.log) · [分离采样](../../../../build/d17-t01/native-sampler-ef7c7cb4cf.log) · [功能拒绝](../../../../build/d17-t01/native-ops-f69ef7634d.log)
 
-### 设备资源与实际绑定下限
+### 设备资源与实际绑定下限<a id="resource-limits"></a>
 
 正式 DeviceHost 采得 2D、renderbuffer 和 cube 上限均为 16384 texel，array 为 2048 层，颜色附件与 draw buffers 各为 8。Deferred 核心图实际用单样本 SRGBA8、RGBA16F、R11G11B10F、R16_UINT 四个颜色附件和 D32。TAA 用 RGBA16F、R8_UINT 与 D32，当前最大渲染画布为 738×482，显示画布为 984×643。D32 数组与 2D 的实际用途分别登记。拒绝 D32 3D 分配时无原生存储增量，D32 2D 不开放公开 staging 读。60 个格式/目标组合各自保留查询 flags、样本、清除、复制、resolve 和 staging。 [设备限额](../../../../build/d17-t01/device-caps-a21acbfb76.log) · [格式和绑定矩阵](../../../../build/d17-t01/native-capabilities.json) · [格式拒绝](../../../../build/d17-t01/native-ops-f69ef7634d.log)
 
@@ -239,13 +239,13 @@ CPU 对照拒绝未初始化的读取、被存活写覆盖的旧版导出、用�
 
 ### 灯光、阴影与屏幕效果
 
-参照 D09 的光源与接收面，以许可内的 ForwardReference 几何生成见证。Hard 和 PCF 均实际使用 D32 256×256 的 11 层，包含 4 级方向、1 层聚光及 6 面点光。每组都观察到非清除值，两档深度逐字节相同。方向遮挡的红通道由 175 降至 117，聚光遮挡的绿通道由 143 降至 82，两组无遮挡码均相同。单独关闭环境照明时参考面从 `(49,52,51)` 变为 `(35,35,36)`，天空仍为 `(34,27,35)`。 [阴影参考坐标](../../../../Docs/Performance/ForwardShadowReference.md#quality) · [原生回执](../../../../build/d17-t01/native-effects-hdr-d3668ba9cd.log) · [数值复算](../../../../build/d17-t01/effect-quality.json)
+参照 D09 的光源与接收面，以许可内的 ForwardReference 几何生成见证。Hard 和 PCF 均实际使用 D32 256×256 的 11 层，包含 4 级方向、1 层聚光及 6 面点光。每组都观察到非清除值，两档深度逐字节相同。方向遮挡的红通道由 175 降至 117，聚光遮挡的绿通道由 143 降至 82，两组无遮挡码均相同。单独关闭环境照明时参考面从 `(49,52,51)` 变为 `(35,35,36)`，天空仍为 `(34,27,35)`。 [阴影参考坐标](../../../../Docs/Performance/PathComparisons.md#shadow-quality) · [原生回执](../../../../build/d17-t01/native-effects-hdr-d3668ba9cd.log) · [数值复算](../../../../build/d17-t01/effect-quality.json)
 
 同透视相机下，单开 SAO 或接触分别有 22,179 和 3,399 个像素的 RGB 数字和下降超过 3 码。SSR 在票据 864 为同源透明前 HDR/D32 建史，票据 865 使用它追踪。实际半浮点层级的 4,459 个样点有辐亮度及正置信度，351,257 个无命中样点 RGB 和置信度均为零。正交相机分别给出 SSR 和 Physical DoF 的有效退路。常密度零散射雾按 `exp(-0.18 × 7.9)` 核对 225 个 HDR 分量，均在 2 个 FP16 ULP 内，同相位 D32 全部 355,716 个样点相同。五层 Bloom 的零强度对照与全关显示逐字节相同。 [正常颜色回执](../../../../build/d17-t01/native-effects-hdr-d3668ba9cd.log) · [固定样点与输出摘要](../../../../build/d17-t01/effect-quality.json)
 
 在当前 Runtime 的受控观察副本中为正常接受帧添加 HDR 只读出口。Unlit BLEND 的 75 个 HDR 分量按源 alpha 和下方旧色预测，最大误差 0.000217，在 2 个 FP16 ULP 内。正厚度体积切换到折射合成深度来源，代表点的红分量由 0.0864 变为 0.2744。景深的 7,020 个近层、焦平面和远层样点满足 0.05 渲染像素的独立薄透镜容差。隔离受光发射源后，+1 EV 与基准的 89,773 个有效光晕分量在曝光归一后满足 2 个 FP16 ULP，增量合计比为 1.000514。正式 Release 的 sRGB Draw 及 ViewOutput 用实际读回核对。 [透明回执](../../../../build/d17-t01/native-transparency-417b3cd66c.log) · [景深与光晕回执](../../../../build/d17-t01/native-optics-lit-ac6b2aa4a1.log) · [数值复算](../../../../build/d17-t01/effect-quality.json) · [观察副本入口](../../../../build/d17-t01/PrepareOptics.py)
 
-### 编辑器与关闭
+### 编辑器与关闭<a id="editor-shutdown"></a>
 
 原环境设备上以当前签收输入重放 D16 的 14 项编辑、重导入、关闭和受控故障，均通过。编辑回放核对渲染和保存恢复，Deferred 保存重开接受票据 848，关闭文档前已提交的拾取和截图均按旧身份失效。独立诊断回放同时观察只读面板、有效提交、迟到计时、窗口暂停和实际 Draw/Dispatch 计数。 [编辑回放](../../../../build/d17-t01/editor-workflow-68a4145a62.log) · [重导入](../../../../build/d17-t01/editor-reimport-690cc20575.log) · [诊断](../../../../build/d17-t01/diagnostics-5e00289186.log) · [重放入口](../../../../build/d17-t01/D16Replay.py)
 
@@ -255,13 +255,13 @@ CPU 对照拒绝未初始化的读取、被存活写覆盖的旧版导出、用�
 
 在 26300 上按签收输入复跑 32 个入口，均退出 0。设备拓扑和混合 DPI 回放另计两份，共 34 份回执逐项核对了可执行文件及原始日志摘要。九组合的 24 份 HDR、D32 和显示图与首次回放逐字节相同。现有的 3 个高变化区域 HDR 扩展扫描超阈分量随坐标留存，正式固定样点判据通过。原生设备能力表与屏幕、镜头和透明数值均按当前回执复算。独立 C++20 公共头和链接边界沿用匹配的两配置构建证据。 [34 份回执与命令](../../../../build/d17-t01/evidence-intake.json) · [当前九组合复算](../../../../build/d17-t01/os-26300/matrix/profile-quality.json) · [当前能力矩阵](../../../../build/d17-t01/os-26300/native-capabilities.json) · [当前效果复算](../../../../build/d17-t01/os-26300/effect-quality.json)
 
-从仓库根目录调用 `python build/d17-t01/Run.py <回放名> <程序> [参数]` 可按回执单独重放，独立 Release 探针用 `build\d17-t01\Compile.cmd <探针名>` 编译。`python build/d17-t01/ReplayCurrent.py --output build/d17-t01/b-review native` 可在 B 的独立目录重放原生命令组，其他组为 `render`、`editor` 或 `hot`。覆盖矩阵对 109 个适用条目登记合同、消费者、代表判据及证据，两个 Vulkan 条目归 D19。历史缺失原始输入按路径保留。自然 GPU reset、其它 GPU 或驱动以及后续 D17 的性能、持续运行和交付包各归各自证据范围。 [覆盖矩阵](../../../../build/d17-t01/coverage.json) · [分组回放工具](../../../../build/d17-t01/ReplayCurrent.py) · [运行说明](../../../../Docs/Build.md#运行) · [能力说明](../../../../RHI/README.md#opengl-原生消费边界)
+从仓库根目录调用 `python build/d17-t01/Run.py <回放名> <程序> [参数]` 可按回执单独重放，独立 Release 探针用 `build\d17-t01\Compile.cmd <探针名>` 编译。`python build/d17-t01/ReplayCurrent.py --output build/d17-t01/b-review native` 可在 B 的独立目录重放原生命令组，其他组为 `render`、`editor` 或 `hot`。覆盖矩阵对 109 个适用条目登记合同、消费者、代表判据及证据，两个 Vulkan 条目归 D19。历史缺失原始输入按路径保留。自然 GPU reset、其它 GPU 或驱动以及后续 D17 的性能、持续运行和交付包各归各自证据范围。 [覆盖矩阵](../../../../build/d17-t01/coverage.json) · [分组回放工具](../../../../build/d17-t01/ReplayCurrent.py) · [运行说明](../../../../Docs/Build.md#run-options) · [能力说明](../../../../RHI/README.md#gl)
 
-A 建议 B 按 X 档使用 GPT-6.2 Astra `xhigh`，重点复核实际原生能力、图版本与读回、提交前缀和 GPU 退休，以及跨 DPI 时 Device、WGL context 与交换结果的连续性。B 的独立会话和实际配置由维护者调度。 [本轮问题单](review-signed.md#本轮交接) · [档位与模型](../../../../Docs/Developments/AgentModels.md#model-mapping)
+A 建议 B 按 X 档使用 GPT-6.2 Astra `xhigh`，重点复核实际原生能力、图版本与读回、提交前缀和 GPU 退休，以及跨 DPI 时 Device、WGL context 与交换结果的连续性。B 的独立会话和实际配置由维护者调度。 [本轮问题单](review-signed.md#review-handoff) · [档位与模型](../../../../Docs/Iteration/AgentModels.md#model-mapping)
 
 <a id="archive-closeout"></a>
 ## 归档收尾
 
 2026-12-11，OpenSpec 1.13.2 移动归档时核对 19/20 项，最后一项对应归档、链接检查及活动问题单复原。6 份工件在移动前后逐字节相同。B 签收问题单原件 SHA-256 为 `5642224872e2d6fb287482438859b52510267b3c025152f8a277f997118eae13`，随归档保留链接已调整的阅读副本。 [归档回执](../../../../build/d17-t01/final-verify/openspec-archive.json) · [移动核对](../../../../build/d17-t01/final-verify/archive-move-check.json) · [签收问题单](review-signed.md) · [问题单原件](../../../../build/d17-t01/final-verify/review-signed-original.md)
 
-归档与开发计划链接核对通过后，活动问题单按模板逐字节复原。归档任务完成 20/20，OpenSpec 活动列表为空，归档后严格校验 52/52 通过。D17-T01 已验收归档，D17-T02 性能采样流程的前置已满足。 [归档链接核对](../../../../build/d17-t01/final-verify/archive-links-before-reset.json) · [问题单复原](../../../../build/d17-t01/final-verify/ledger-reset.json) · [归档后校验](../../../../build/d17-t01/final-verify/post-archive-validate.json) · [D17-T02 入口](../../../../Docs/Developments/D16-D17-EditorAndDelivery.md#d17-t02)
+归档与开发计划链接核对通过后，活动问题单按模板逐字节复原。归档任务完成 20/20，OpenSpec 活动列表为空，归档后严格校验 52/52 通过。D17-T01 已验收归档，D17-T02 性能采样流程的前置已满足。 [归档链接核对](../../../../build/d17-t01/final-verify/archive-links-before-reset.json) · [问题单复原](../../../../build/d17-t01/final-verify/ledger-reset.json) · [归档后校验](../../../../build/d17-t01/final-verify/post-archive-validate.json) · [D17-T02 入口](../../../../Docs/History/Initial.md#d17-t02)

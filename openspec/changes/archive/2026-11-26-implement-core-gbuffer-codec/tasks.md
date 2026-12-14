@@ -39,7 +39,7 @@
 | MSVC 19.44、Windows x64，`cmake --build build --config <Debug或Release> --target Physara` | 两个配置的产品、正式核心包及 Forward 系列包构建成功。核心片元 location 0–3 对应 float4、float4、float3、uint32，资格位常量为 1。两个配置的核心接口 ABI 均为 `8eac1e295e77c3bbf8bd330750e93120623dfda4480356d735b7e61c5701916b`。 |
 | Intel RaptorLake-S Mobile，OpenGL 4.6.0，驱动 32.0.101.6129，Debug/Release 类型检查 | 四颜色附件加 D32 成功创建，异尺寸深度被拒绝。片元从 R16_UINT 取回 0x8105；同槽错误 ABI 以及浮点/无符号视图双向错接均被拒绝。D10 已保存的浮点包仍按原 ABI 成功读取。 [Debug 原生记录](../../../../build/d11-t01/Debug/native.log) · [Release 原生记录](../../../../build/d11-t01/Release/native.log) |
 | Release，64×48，正式核心生产者与图内独立解码 Pass | 812 个有效像素。阈值下方/恰等于 cutoff 的 D32 分别为 0.68273091/0.72289157，Unlit 前景保留后方核心结果。镜像双面法线角差 0.01095°，负 Z 极点正确。过滤后 p 实测 0.22631836，独立预期 0.22638220。sRGB、AO、金属度、F0、漫反射和正常自发光通过字段判据。超白组的 R/G/B 为 65024、0.32421875、64512。复用同一原生 G3 纹理重绘空场景后，3072 个像素的深度和资格全部清零。 [字段结果](../../../../build/d11-t01/Release/field-results.json) · [独立判据](../../../../build/d11-t01/check.py) |
-| Release，D10 冻结 32 灯输入，640×480，Physical Lighting | 普通两路均未请求核心附件。分别与 D10 对应路径的显示前 RGBA16F 比较，307200 个像素全部一致；四份图像的 SHA-256 均为 `060d20d8148e6047a374aa0167a699bb8103e949866e3a9f608c19c0dd8c68d7`。 [冻结输入说明](../../../../Docs/Performance/ForwardPlusReference.md#many-lights-fixture) |
+| Release，D10 冻结 32 灯输入，640×480，Physical Lighting | 普通两路均未请求核心附件。分别与 D10 对应路径的显示前 RGBA16F 比较，307200 个像素全部一致；四份图像的 SHA-256 均为 `060d20d8148e6047a374aa0167a699bb8103e949866e3a9f608c19c0dd8c68d7`。 [冻结输入说明](../../../../Docs/Performance/PathComparisons.md#many-lights-fixture) |
 
 复现时先构建当前产品，再从仓库根执行 `python build/d11-t01/inputs.py <配置>`，用 CMake 将 `build/d11-t01` 配置到 `build/d11-t01/obj` 并构建同配置的 Verify。分别执行 `build/d11-t01/obj/Debug/Verify.exe Debug`、`build/d11-t01/obj/Release/Verify.exe Release surface` 和 `python build/d11-t01/check.py Release`。回放与临时 Shader 仅存放于该工作包的 build 目录。比较复用 D10 的场景生成参数、旧包以及冻结的两张 HDR 参考图。
 
@@ -100,4 +100,4 @@ B 签收基准 `5f7d9aba43fa7cd5883e26a7395fc0c93670d7ae` 加本轮工作树。A
 
 新增主规格 [core-gbuffer](../../../specs/core-gbuffer/spec.md)，并将三条增量要求分别并入 [opengl-device-resources](../../../specs/opengl-device-resources/spec.md)、[shader-build](../../../specs/shader-build/spec.md) 和 [opengl-shader-pipelines](../../../specs/opengl-shader-pipelines/spec.md)。同步后逐段比对要求与场景正文，四份主规格及活动 change 均通过严格校验。使用 OpenSpec 1.13.2 的 archive 命令归档，已同步的主规格跳过二次写入。执行归档时 5.2 正在进行，该项在检查归档路径、主规格、开发计划引用及问题单重置后勾选。
 
-[D11-T01](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t01) 已验收，[D11-T02](../../../../Docs/Developments/D08-D11-RenderPaths.md#d11-t02) 的前置已满足。B 签收的原问题单及档位记录保存在[签收副本](../../../../build/d11-t01/final/review-signed.md)。五项逐条验收结论见[本 change 的 B 复核记录](#b-recheck-1)。
+[D11-T01](../../../../Docs/History/Initial.md#d11-t01) 已验收，[D11-T02](../../../../Docs/History/Initial.md#d11-t02) 的前置已满足。B 签收的原问题单及档位记录保存在[签收副本](../../../../build/d11-t01/final/review-signed.md)。五项逐条验收结论见[本 change 的 B 复核记录](#b-recheck-1)。

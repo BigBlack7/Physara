@@ -2,7 +2,7 @@
 
 ## 1. A · 借用设备与公共入口
 
-- [x] 1.1 按 [D18-T03](../../../../Docs/Developments/D18-Vulkan.md#d18-t03) 与[设计](design.md)在现有 PhysaraRHIVulkan 目标接入设备包装。核实[来源表](../../../../RHI/README.md#vulkan-profile)的固定提交、实际源文件摘要、命名和 MIT 通知。用仅链接 PhysaraRHI 的消费者及独立 Vulkan 消费者检查头、依赖方向与动态加载，更新[构建说明](../../../../Docs/Build.md)。
+- [x] 1.1 按 [D18-T03](../../../../Docs/History/Initial.md#d18-t03) 与[设计](design.md)在现有 PhysaraRHIVulkan 目标接入设备包装。核实[来源表](../../../../RHI/README.md#vulkan-profile)的固定提交、实际源文件摘要、命名和 MIT 通知。用仅链接 PhysaraRHI 的消费者及独立 Vulkan 消费者检查头、依赖方向与动态加载，更新[构建说明](../../../../Docs/Build.md)。
 - [x] 1.2 从同次创建的原生环境装配资源设备和 Validation，解析必需入口。用真实离屏设备验证 Vulkan 身份、回调与借用寿命，错配候选、缺入口或缺诊断目标不能发布包装或误销毁设备。
 - [x] 1.3 保留完整 Device 接口，按实际范围提供格式、特性和原生对象查询。以未支持的虚拟资源、命令和一项带输出的查询确认直接与包装路径无假成功、输出污染或原生副作用。核对已启用位和可消费能力分开记录。
 
@@ -35,7 +35,7 @@
 - [x] 5.3 接入本代借用的退出顺序。沿 T02 的真实取消、重建、清色呈现和关闭序列保留再释放一个附件，观察未退完时可重试，视图先于链释放。覆盖变更涉及的部分创建失败或失效收拢，确保没有提前销毁、重复归还或第二次提交。
 - [x] 5.4 在 Windows x64 Debug、Release 构建受影响目标，核对直接及 Validation 的合法消费、非法拒绝及原生寿命，按共用输入变化复查 OpenGL 原有入口。运行 `openspec validate migrate-vulkan-resources-and-views --strict` 和差异、链接检查。将命令、版本、相关未跟踪输入、配置、库和程序身份、设备与驱动、实际结果和限制写回本文件。
 - [x] 5.5 按[验证规范](../../../../.agents/skills/physara-verification/SKILL.md)将本次开发消费者、脚本和回执限制在 `build/d18-t03/`。核实可复用的 T01/T02 输入与证据，区分实跑、复用、受控及未覆盖。各项风险有可区分的证据后停止，仅在输入变化、失败或具体缺口时补验，不扩大到整帧、画质或性能。
-- [x] 5.6 更新[当前入口](../../../../Docs/Developments/Developments.md#current-stage)与 D18 分卷。在[问题单](review-signed.md)登记唯一候选、受影响消费者、证据和缺口。按[调度表](../../../../Docs/Developments/AgentModels.md#review-tier)给出 B 的 X/Y/Z 建议、模型映射和具体风险，交维护者调度，保留以下独立事项。
+- [x] 5.6 更新[当前入口](../../../../Docs/History/Initial.md#current-stage)与 D18 分卷。在[问题单](review-signed.md)登记唯一候选、受影响消费者、证据和缺口。按[调度表](../../../../Docs/Iteration/AgentModels.md#review-tier)给出 B 的 X/Y/Z 建议、模型映射和具体风险，交维护者调度，保留以下独立事项。
 
 <a id="review-loop"></a>
 ## 6. 独立审查、整改与复核
@@ -89,7 +89,7 @@
 - 对 Debug、Release 分别执行 `cmake --build build --config <配置> --target Physara --parallel 8`，再从仓库根目录运行 `build/bin/<配置>/Physara.exe --hidden --poll-limit=3`。两次原有 OpenGL 隐藏入口均返回 0，重定向输出为空。[Debug 构建](../../../../build/d18-t03/product-Debug.log) · [Release 构建](../../../../build/d18-t03/product-Release.log) · [退出码摘录](../../../../build/d18-t03/product-exits.txt)。此次只核对原有产品启动与有限轮询。
 - `openspec validate migrate-vulkan-resources-and-views --strict` 通过，全量严格校验为 54 份主规格和一个活动 Change。核对修改范围、相对链接和空白。临时工程未加入正式目标。
 - A1 的[交审清单](../../../../build/d18-t03/handoff.json) SHA-256 为 `22bd8fcc49850de91ea16f54bd4e90c954ff7b28bf6194b9cbb88a513763fd62`。在 B 修改前用 `python build/d18-t03/Candidate.py` 比对实际源文件、配置、开发消费者、程序、库及日志。基准见本节首段，未暂存与新增输入均按工作树字节计，排除持续回填的本文件及实时问题单。核对 24 个 RHI/Platform 路径、7 个说明和规划文件、8 项本地输入、18 个二进制及 15 份回执。B 变更注释后按实际差异关联，保留原清单。
-- A 建议 [X 档](../../../../Docs/Developments/AgentModels.md#review-tier)，当前映射 GPT-6.3 Astra / `max`。重点复核分配坐标与主机访问顺序、跨线程最后释放、交换链借用与呈现退休、设备丢失的双向停止。B 实际配置与首审结论待维护者调度及 B 登记。尚未独立验收、最终 verify、同步或归档。
+- A 建议 [X 档](../../../../Docs/Iteration/AgentModels.md#review-tier)，当前映射 GPT-6.3 Astra / `max`。重点复核分配坐标与主机访问顺序、跨线程最后释放、交换链借用与呈现退休、设备丢失的双向停止。B 实际配置与首审结论待维护者调度及 B 登记。尚未独立验收、最终 verify、同步或归档。
 
 <a id="b1-review"></a>
 ## B1 独立首审与注释
@@ -131,7 +131,7 @@ CR-001–005 通过。CR-006 的原始纹理创建反例通过，但已创建的
 <a id="a3-checks"></a>
 ## A3 追加整改与自检
 
-2026-12-13，A 沿 6.2 和原 CR-006 修正 [Vulkan 附件预检](../../../../RHI/Validation/ValidationDevice.cpp)。B2 对 CR-001–005 的独立结论不变，6.3 由 B 核对最终候选后确认。沿用 [X 档建议](../../../../Docs/Developments/AgentModels.md#review-tier)，首审与复核实际配置仍以维护者确认为准。
+2026-12-13，A 沿 6.2 和原 CR-006 修正 [Vulkan 附件预检](../../../../RHI/Validation/ValidationDevice.cpp)。B2 对 CR-001–005 的独立结论不变，6.3 由 B 核对最终候选后确认。沿用 [X 档建议](../../../../Docs/Iteration/AgentModels.md#review-tier)，首审与复核实际配置仍以维护者确认为准。
 
 - **行为**　保留公共描述、范围、视图格式、附件角色和组合校验。Vulkan 颜色与深度附件按已有图像的真实用途和子资源核验，格式重解释时核对所选目标能力。避免在组装时对无关采样或存储用途重复探查。其它后端和非附件视图仍按原路径检查。
 - **输入**　基准 `399964dc80b62d07c4f1e194d36bcaf49f4640e2`。[A3 清单](../../../../build/d18-t03/a3/handoff.json) SHA-256 为 `131dccd00a576719c6726bbdd7f844ebdc629f3e649341bc21dfc07d86876cd0`。使用 `python build/d18-t03/a3/Verify.py` 比对 A2、B2 原件和 A3 源码、构建产物与运行日志。问题单与本文件作为实时回填记录单独核对。
@@ -165,7 +165,7 @@ CR-001–005 通过。CR-006 的原始纹理创建反例通过，但已创建的
 |---|---|
 | 完整性 | 进入本项时 26/28，只有本项的验证记录与 7.3 同步尚待完成。全部实施、自检、独立审查与整改任务已完成。增量含 9 项新增需求、23 个场景 |
 | 正确性 | 9/9 项需求及 23/23 个场景有实现与对应证据。原生实测、受控对照和未涉及的后续合同分列如下 |
-| 一致性 | [设计](design.md)的六项决定与签收输入一致。设备、存储、状态及宿主职责与[架构 7.2](../../../../Docs/Architecture.md#rhi-objects)、[7.8](../../../../Docs/Architecture.md#vulkan)一致。公共接口和 Shader ABI 保持原样，新增实现遵循既有模块、命名与注释规范 |
+| 一致性 | [设计](design.md)的六项决定与签收输入一致。设备、存储、状态及宿主职责与[架构 7.2](../../../../Docs/Architecture/RHI.md#rhi-objects)、[7.8](../../../../Docs/Architecture/RHI.md#vulkan)一致。公共接口和 Shader ABI 保持原样，新增实现遵循既有模块、命名与注释规范 |
 
 | 需求与场景数 | 实现位置及证据 |
 |---|---|
@@ -196,6 +196,6 @@ CR-001–005 通过。CR-006 的原始纹理创建反例通过，但已创建的
 
 2026-12-13，D18-T03 完成。工件 4/4、任务 28/28，最终复核确认 9/9 项需求与 23/23 个场景有对应依据，无待解决的阻塞项、警告或建议。归档前[全量严格校验](../../../../build/d18-t03/final-verify/pre-archive-validate.json) 56/56 通过。主规格已在 7.3 同步并逐字核对，使用 OpenSpec 1.13.2 执行 `openspec archive migrate-vulkan-resources-and-views --skip-specs --yes --json`，跳过重复写入。见[归档回执](../../../../build/d18-t03/final-verify/archive.json)。
 
-[移动对账](../../../../build/d18-t03/final-verify/archive-move.json)确认元数据、提案、设计、增量、任务及[签收阅读副本](review-signed.md#b3-evidence)共六份文件移动前后内容一致。随后按归档目录调整相对链接，历史问题单引用固定到本次签收副本。归档后[活动列表](../../../../build/d18-t03/final-verify/active.json)为空。已更新[初始开发总表](../../../../Docs/Developments/Developments.md#current-stage)与 [D18 分卷](../../../../Docs/Developments/D18-Vulkan.md#d18-t03)。下一工作包 [D18-T04](../../../../Docs/Developments/D18-Vulkan.md#d18-t04) 待维护者调度，D18 尚未整体验收。
+[移动对账](../../../../build/d18-t03/final-verify/archive-move.json)确认元数据、提案、设计、增量、任务及[签收阅读副本](review-signed.md#b3-evidence)共六份文件移动前后内容一致。随后按归档目录调整相对链接，历史问题单引用固定到本次签收副本。归档后[活动列表](../../../../build/d18-t03/final-verify/active.json)为空。已更新[初始开发总表](../../../../Docs/History/Initial.md#current-stage)与 [D18 分卷](../../../../Docs/History/Initial.md#d18-t03)。下一工作包 [D18-T04](../../../../Docs/History/Initial.md#d18-t04) 待维护者调度，D18 尚未整体验收。
 
 归档后[全量严格校验](../../../../build/d18-t03/final-verify/post-archive-validate.json) 55/55 通过。核对归档工件、原始签收记录、源码摘要、执行入口和本地链接后，已按[空模板](../../../../Docs/CodeReview.md.tpl)恢复实时问题单。两份文件的 SHA-256 均为 `50827035bf49b2a7aa7e993062906d3073985200e0f790d84b26f2462288f6e9`。
