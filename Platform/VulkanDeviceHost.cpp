@@ -2,7 +2,7 @@
 
 /// @file
 /// @brief 在共用 GLFW 生命周期内装配独占的 Vulkan 窗口, 实例, 设备和队列.
-/// 本文件负责创建回滚和关闭入口. 交换链按代创建, 每次取得和在途工作分别由呈现协议跟踪.
+/// 同一 surface 上先试独显, 每个候选独立检查能力和建链条件. 交换链按代创建, 取得和在途工作由呈现协议跟踪.
 /// 关闭先停收并收拢 RHI 命令, 再处理窗口提交和呈现责任. 两者都结束后还须等外部引用解除.
 
 #include <algorithm>
@@ -10,6 +10,7 @@
 #include <charconv>
 #include <cstring>
 #include <new>
+#include <numeric>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -91,7 +92,7 @@ namespace Physara::Platform::Detail
         return error;
     }
 
-    /// @brief 解析当前设备专用的命令及回收入口, 不跨设备缓存.
+    /// @brief 解析当前设备专用的命令及回收入口. 保留第一个缺项, 调用方拒绝并撤销整台候选设备.
     static WindowError LoadWindowCommands(VulkanHostState &state)
     {
         WindowError missing;
@@ -137,7 +138,9 @@ namespace Physara::Platform::Detail
         }
     }
 
-    /// @brief 每次只使用同一物理设备的快照和启用结果. 失败候选尚未提交, 可直接逆序撤销.
+    /// @brief 用同一物理设备完成能力探查, 队列选择, 特性启用和首次建链.
+    /// @return 空错误表示选定该设备. 零尺寸或表面暂时失配时, 后续取得入口仍须检查交换链.
+    /// @note 每项已取得的原生对象立即归宿主所有. 失败时尚无提交, 由选择循环或创建回滚逆序释放.
     static WindowError OpenCandidate(VulkanHostState &state, const VkInstanceCreateInfo &creation,
                                      VkPhysicalDevice physical)
     {
@@ -252,7 +255,9 @@ namespace Physara::Platform::Detail
         return {};
     }
 
-    /// @brief 同一次实例创建参数供所有候选校验. 普通拒绝保留首因, 设备或表面丢失时立即结束选择.
+    /// @brief 按独显优先的顺序尝试同一窗口的候选, 组内保留驱动枚举顺序.
+    /// @return 首个成功候选留在 state 中. 全部普通拒绝时返回尝试顺序中的首因.
+    /// @note 实例参数与 surface 在尝试之间共用. 设备或表面丢失立即终止选择并返回该次错误.
     static WindowError SelectDevice(VulkanHostState &state, const VkInstanceCreateInfo &creation)
     {
         const auto enumerate = std::bit_cast<PFN_vkEnumeratePhysicalDevices>(
@@ -273,12 +278,33 @@ namespace Physara::Platform::Detail
         {
             return VulkanFailure(state, "vkEnumeratePhysicalDevices", status);
         }
+        // 只重排原下标, 使拒因仍能定位驱动的枚举项. 分组只读取设备类型, 不提前写入候选快照.
+        std::vector<std::uint32_t> order(count);
+        std::iota(order.begin(), order.end(), 0u);
+        if (count > 1)
+        {
+            const auto properties = std::bit_cast<PFN_vkGetPhysicalDeviceProperties>(
+                state.loader.resolve(state.instance, "vkGetPhysicalDeviceProperties"));
+            if (!properties)
+            {
+                return VulkanFailure(state, "vkGetPhysicalDeviceProperties");
+            }
+            std::stable_partition(order.begin(), order.end(), [&](std::uint32_t index)
+            {
+                VkPhysicalDeviceProperties info{};
+                properties(devices[index], &info);
+                return info.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+            });
+        }
+
+        // 进入下一轮前归还失败候选的全部设备对象. 诊断自持设备信息, 可跨越后续快照替换.
         WindowError first;
-        for (std::uint32_t i = 0; i < count; ++i)
+        for (const auto i : order)
         {
             auto error = OpenCandidate(state, creation, devices[i]);
             if (!error)
             {
+                state.info.candidate = i;
                 return {};
             }
             ReleaseDevice(state);
@@ -373,7 +399,8 @@ namespace Physara::Platform::Detail
         return SelectDevice(state, creation);
     }
 
-    // 产品在第一次取得前装配, 独立窗口延迟到首次借图. 两个入口共用同一个逻辑设备和原生队列.
+    // 产品在第一次取得前装配, 独立窗口延迟到首次借图. 只在创建成功后登记宿主根引用.
+    // 资源设备借用已选定的逻辑设备和队列, 关闭时必须先于原生设备释放.
     WindowError EnsureResourceDevice(VulkanHostState &state)
     {
         auto &owner = state.host.rawDevice;
@@ -391,6 +418,7 @@ namespace Physara::Platform::Detail
 
     /// @brief 在窗口候选选定后装配产品的 Validation 设备并复制上层需要的限制.
     /// @note 此时可能尚无交换链. 创建成功只表示可以准备资源, 编辑器就绪仍须等待 UI 初始化.
+    /// 选择循环已经结束, 此处失败由 Create 回滚整个宿主.
     static WindowError PrepareEditor(VulkanHostState &state, const HostDesc &desc)
     {
         if (auto error = EnsureResourceDevice(state))
@@ -427,6 +455,8 @@ namespace Physara::Platform::Detail
         InspectWindowSettings(host, desc);
         info.creationSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - host.started).count();
         Core::BoundedText message("Vulkan editor device ready: ");
+        AppendField(message, "candidate=", state.info.candidate);
+        message.Append(" ");
         message.Append(info.renderer.View());
         message.Append(" ");
         message.Append(info.version.View());

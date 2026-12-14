@@ -24,6 +24,7 @@ namespace Physara::Platform::Detail
     {
         WindowId identity;
         VkPhysicalDeviceProperties properties{};
+        std::uint32_t candidate{}; ///< 选定设备在本次物理设备枚举中的原下标, 不随交换链重建改变.
         std::uint32_t family = VK_QUEUE_FAMILY_IGNORED; ///< 选择前没有族索引, 不能将默认值当作族 0.
         RHI::Vulkan::SwapchainMaintenance maintenance{};
         WindowExtent requestedPixels; ///< 用于判定窗口变化的 framebuffer 像素尺寸.

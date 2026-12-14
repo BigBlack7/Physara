@@ -5,7 +5,7 @@
 <a id="dev-d18"></a>
 ## 在同一渲染器中接入 Vulkan
 
-**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02)、[D18-T03](#d18-t03) 已验收归档。[D18-T04](#d18-t04) 已验收归档。[D18-T05](#d18-t05) 已验收归档。[D18-T06](#d18-t06) 已验收归档。[D18-T07](#d18-t07) 待调度。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
+**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02)、[D18-T03](#d18-t03) 已验收归档。[D18-T04](#d18-t04) 已验收归档。[D18-T05](#d18-t05) 已验收归档。[D18-T06](#d18-t06) 已验收归档。[D18-T07](#d18-t07) 已验收归档。下一项为 [D18-T08](#d18-t08)，待维护者调度。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
 
 **范围**　复用 Scene、Shader、RenderGraph 与编辑器，保留 OpenGL 基线。依照[架构 7.8](../Architecture.md#vulkan)接入首个单 Graphics 队列的 Vulkan profile。按任务验证实际行为，未满足的硬件条件明确记录。可选高级特性归[迭代候选池](../Iteration/Backlog.md)，不作为本阶段前置或验收项。
 
@@ -106,11 +106,13 @@
 
 **职责位置：** RHI、Renderer、Editor、Platform。**前置：** [D18-T06](#d18-t06)。**架构依据：** [12.1](../Architecture.md#tests)、[7.8](../Architecture.md#vulkan)、[conventions](../Architecture.md#conventions)、[8.7](../Architecture.md#opaque-shading)。
 
-- [ ] 比较 GL/Vulkan 三路径、目标 glTF 扩展、静态几何、阴影、透明/SSR、None/FXAA/TAA、镜头与最终显示。
-- [ ] 验证非零实例/索引、方向/深度、拾取/截图、热重载、资源池/在途退出和最低能力设备。分别登记设备能力下限与实际覆盖的 GPU、驱动和系统。
-- [ ] 按数值格式/算法误差定义跨后端容差，明确不同 caps 导致的有效 profile，不伪造完全相同的硬件能力。
+- [x] 比较 GL/Vulkan 三路径、目标 glTF 扩展、静态几何、阴影、透明/SSR、None/FXAA/TAA、镜头与最终显示。
+- [x] 验证非零实例/索引、方向/深度、拾取/截图、热重载、资源池/在途退出及设备能力门槛。Vulkan 优先合格独显，允许合格核显，无合格设备时明确拒绝。按维护者 2026-12-14 确认，以 RTX 4080 Laptop 实机和缺项拒绝验证 Vulkan，分别登记能力下限与实际覆盖的 GPU、驱动和系统，不外推其他硬件。
+- [x] 按数值格式/算法误差定义跨后端容差，明确不同 caps 导致的有效 profile，不伪造完全相同的硬件能力。
 
 **完成条件：** 跨后端相同配置结果等价，后端差异不导致静默缺失功能或换一套物理模型。
+
+**状态**　2026-12-14 已验收归档。Intel OpenGL 与 RTX 4080 Laptop Vulkan 的九组路径与 AA 配对在约定误差界内，已核对原生呈现及关闭。合格核显回退仅作受控流程验证。成本、部署与交付留给 [T08](#d18-t08)。[verify-opengl-vulkan-rendering-parity](../../openspec/changes/archive/2026-12-14-verify-opengl-vulkan-rendering-parity/proposal.md) · [设计与判据](../../openspec/changes/archive/2026-12-14-verify-opengl-vulkan-rendering-parity/design.md) · [最终验证](../../openspec/changes/archive/2026-12-14-verify-opengl-vulkan-rendering-parity/tasks.md#final-verify) · [验收与归档](../../openspec/changes/archive/2026-12-14-verify-opengl-vulkan-rendering-parity/tasks.md#archive-close) · [B2 签收](../../openspec/changes/archive/2026-12-14-verify-opengl-vulkan-rendering-parity/review-signed.md#b2) · [项目基线](../../openspec/specs/project-baseline/spec.md) · [Vulkan 窗口](../../openspec/specs/vulkan-window-presentation/spec.md)
 
 <a id="d18-t08"></a>
 ### D18-T08 · 完成 Vulkan 成本、部署与交付

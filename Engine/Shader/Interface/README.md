@@ -1,5 +1,7 @@
 # Shader 声明与编译合同
 
+全屏片元入口与网格管线共用接口时, 若顶点阶段只输出位置, 可在包含 `Interface/Fragment.glsl` 前定义 `PHYSARA_FRAGMENT_NO_VARYINGS`, 紧接着取消定义. 它只省略用户片元输入, 保留资源和片元输出. [Deferred 受光](../../../Shaders/Passes/Deferred/Lighting.glsl)从像素和 GBuffer 取得表面. 网格入口仍按声明匹配全部插值量.
+
 此目录用于存放正式业务的版本化 JSON 声明, 作为数据、资源与 stage IO 的权威来源. 开发验证的 schema、程序请求及 GLSL 样例归类存放在 build 下, 不作为正式声明交付. 生成文件只进入 binary tree, 业务代码不另写同一份 C++/GLSL binding 或布局.
 
 接口 version 1 必需 version、name、blocks、resources、io. 可选 uintConstants 按 PascalCase 名称声明编解码共用的 uint32 常量. Compute 接口从同一声明的 `localSize` 生成三个正整数工作组轴, `io` 为空且每项仅使用 compute 可见性. 名称以 ASCII 标识符表达, interface/block 用 PascalCase, 字段和资源用 camelCase. 拒绝重复 key/身份、未知字段、C++ 保留名、固定 glslang 词法器的全部关键字/保留词汇(包括扩展词汇)及生成名称冲突. 字段前缀 physara 保留给 padding. 共享 JSON 字节入口拒绝原始 NUL, 转义仍按 JSON 解码, 不能以 NUL 前的合法前缀忽略后缀.

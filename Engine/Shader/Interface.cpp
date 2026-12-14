@@ -1,7 +1,9 @@
 #include "Interface.hpp"
 
 /// @file
-/// @brief 由单份 schema 推导 CPU 数据, RHI 绑定及分阶段 GLSL, 先计算全部内容再最后发布清单.
+/// @brief 从同一份已校验的声明推导 CPU 数据, RHI 绑定和分阶段 GLSL.
+/// 展开 IO 变体后确定 ABI. 各阶段可只使用其中一部分, 实际活动接口由编译后的 SPIR-V 反射确认.
+/// 生成物逐份替换, 最后发布的清单用于检查调用方读到的文件是否属于同一代.
 
 #include <algorithm>
 #include <cctype>
@@ -12,7 +14,7 @@
 
 namespace Physara::Shader
 {
-    // 只为非零间隙生成具名字节占位, index 保证同一作用域内 padding 名称唯一.
+    /// @brief 只为非零间隙生成字节占位, index 保证同一作用域内的字段名唯一.
     static void EmitPadding(std::ostringstream &output, std::uint32_t size, std::uint32_t &index,
                             std::string_view indent)
     {
@@ -22,7 +24,8 @@ namespace Physara::Shader
         }
     }
 
-    // 生成矩阵列和数组元素的 stride 包装, 返回可在字段声明中使用的 CPU 类型名.
+    /// @brief 生成带步长的矩阵列和数组元素类型, 返回字段声明可直接使用的 CPU 类型名.
+    /// 矩阵数组先补齐每列, 再以完整矩阵为一个数组元素计算尾部间隙.
     static std::string EmitFieldType(std::ostringstream &output, const FieldLayout &field)
     {
         const auto data = ParseDataType(field.type);
@@ -57,7 +60,7 @@ namespace Physara::Shader
         return type;
     }
 
-    // 先生成辅助类型再排字段和尾 padding, 以 sizeof/alignof/offsetof 断言约束 CPU ABI.
+    /// @brief 生成共享常量, 数据块和定长记录表. 用编译期断言将 CPU 布局与计算出的 ABI 逐项核对.
     static std::string GenerateDataHeader(const InterfaceSchema &schema)
     {
         std::ostringstream output;
@@ -84,6 +87,7 @@ namespace Physara::Shader
             {
                 types.push_back(EmitFieldType(output, field));
             }
+            // 字段占用到 extent 末端. 下一字段可紧随其后, 只有块末尾才按整个块的分配大小补齐.
             std::uint32_t cursor = 0;
             std::uint32_t padding = 0;
             for (std::size_t index = 0; index < block.fields.size(); ++index)
@@ -121,7 +125,7 @@ namespace Physara::Shader
         return output.str();
     }
 
-    // 将已校验资源类映射为公开 RHI 描述构造器, 结构化缓冲固定为只读 SRV.
+    /// @brief 映射到 RHI 布局项. 普通结构化缓冲用 SRV, 存储缓冲和存储图像用 UAV.
     static std::string_view RhiKind(ResourceKind kind) noexcept
     {
         switch (kind)
@@ -146,7 +150,7 @@ namespace Physara::Shader
         return "invalid";
     }
 
-    // 按集合生成逻辑 BindingLayout, visibility 取集合内声明的阶段并集.
+    /// @brief 每个已声明的集合生成一份布局. 数组下标是紧凑序号, 原 set 号保留在描述中.
     static std::string GenerateBindingHeader(const InterfaceSchema &schema)
     {
         // RHI 的 visibility 属于整个集合. 此处取并集, 每项各自的可见阶段仍由 schema 和分阶段 GLSL 表达.
@@ -186,6 +190,7 @@ namespace Physara::Shader
                 output << "::Physara::RHI::ShaderType::Vertex | ::Physara::RHI::ShaderType::Pixel";
             }
             output << ");\n";
+            // RHI 接收分类内的逻辑槽号. 这里若传入 GLSL 中带类别偏移的 binding, 后端会重复加偏移.
             for (const auto &binding : schema.bindings)
             {
                 if (binding.resource.set == set)
@@ -201,7 +206,7 @@ namespace Physara::Shader
         return output.str();
     }
 
-    // 保持权威字段顺序并只显式生成固定数组长度, 布局规则由块限定与最终反射交叉核对.
+    /// @brief 按声明顺序写出 GLSL 成员. 非零步长区分只有一个元素的数组和普通字段.
     static void EmitGlslFields(std::ostringstream &output, const BufferLayout &block)
     {
         for (const auto &field : block.fields)
@@ -215,7 +220,7 @@ namespace Physara::Shader
         }
     }
 
-    // 生成与声明权限一致的 GLSL 限定词. 双向存储保留 GLSL 默认的读写资格.
+    /// @brief 生成与声明权限一致的 GLSL 限定词. 双向存储保留 GLSL 默认的读写资格.
     static std::string_view GlslAccess(StorageAccess access) noexcept
     {
         switch (access)
@@ -227,7 +232,9 @@ namespace Physara::Shader
         return "";
     }
 
-    // 按阶段输出工作组尺寸, 记录类型和可见资源. 插值限定只适用于图形阶段之间的接口.
+    /// @brief 按阶段输出工作组尺寸, 记录类型, 可见资源和 IO. 插值限定仅用于 VS 输出和 FS 输入.
+    /// @note 共用网格声明的全屏入口可在包含片元接口时定义 PHYSARA_FRAGMENT_NO_VARYINGS.
+    /// 该开关只省略用户片元输入, 不改变资源可见性, 片元输出或声明的 ABI.
     static std::string GenerateGlsl(const InterfaceSchema &schema, Stage stage)
     {
         std::ostringstream output;
@@ -303,12 +310,23 @@ namespace Physara::Shader
             {
                 continue;
             }
+            // Vulkan 按 SPIR-V 入口匹配插值量, 函数体未读取的输入也需要顶点输出.
+            // 逐条保护输入, 避免同时屏蔽声明中穿插的片元输出.
+            const bool fragmentInput = stage == Stage::Fragment && io.input;
+            if (fragmentInput)
+            {
+                output << "#ifndef PHYSARA_FRAGMENT_NO_VARYINGS\n";
+            }
             output << "layout(location = " << io.value.location << ") ";
-            if ((stage == Stage::Vertex && !io.input) || (stage == Stage::Fragment && io.input))
+            if ((stage == Stage::Vertex && !io.input) || fragmentInput)
             {
                 output << io.value.interpolation << " ";
             }
             output << (io.input ? "in " : "out ") << ParseDataType(io.value.type).glsl << " " << io.value.name << ";\n";
+            if (fragmentInput)
+            {
+                output << "#endif\n";
+            }
         }
         return output.str();
     }
@@ -327,7 +345,7 @@ namespace Physara::Shader
             document.erase(declaration);
         }
 
-        // 校验原名称和原片元出口, 展开时会替换这两部分声明.
+        // 先校验原名称和原片元出口, 避免变体替换掩盖基础声明的错误.
         auto base = ParseInterfaceSchema(document);
         if (variant.empty())
         {
@@ -342,6 +360,7 @@ namespace Physara::Shader
         {
             throw BuildError(ErrorCode::InvalidInput, "Shader interface IO variants require graphics IO arrays.");
         }
+        // 只移除原片元出口. 追加的 IO 仍需与保留的顶点和片元声明一起通过名称及位置校验.
         auto &originalIo = document.at("io");
         auto io = Json::array();
         for (auto &entry : originalIo)
@@ -396,6 +415,7 @@ namespace Physara::Shader
                     (void)WriteTextAtomically(path, content);
                     result.outputs.push_back(path);
                 }
+                // 原文件摘要追踪声明输入, ABI 摘要追踪选定变体的语义. 两者都不能替代每份产物的字节摘要.
                 const Json manifest{{"version", 1},
                                     {"name", schema.name},
                                     {"abiHash", schema.abiHash},

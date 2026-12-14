@@ -23,7 +23,7 @@ cmake --build build --config Release --parallel
 
 普通构建同时生成 `PhysaraRHIVulkan` 静态库。直接原生消费者链接该目标并包含 `Vulkan.hpp`，通过固定 [Vulkan C 头](../ThirdParty/README.md) 与动态分发访问设备，无需 Vulkan SDK、导入库或网络。单独构建通用 `PhysaraRHI` 不引入原生依赖。`PhysaraPlatform` 私有接入 GLFW 的动态加载入口与[原生 Vulkan 宿主](../Platform/VulkanDeviceHost.hpp)。直接使用该内部宿主的原生消费者需同时链接 `PhysaraPlatform` 与 `PhysaraRHIVulkan`。
 
-Vulkan 探查需要系统 loader 与可用的 Vulkan 1.3 驱动。原生窗口另需 Win32 surface、同族 Graphics/Compute/Present、交换链和可安全退休的呈现路径。当前实现选择 FIFO 和 R8G8B8A8_SRGB / SRGB_NONLINEAR，要求实例支持 VK_KHR_get_surface_capabilities2 及配套 surface_maintenance1，设备支持相应的 KHR 或 EXT swapchain_maintenance1 扩展与特性、呈现 fence 和未用图像释放入口。仅通过设备基础检查的候选仍可能无法创建该窗口。开发诊断可用 Khronos 验证层。外部启用该层时，诊断可能与采样报告共用标准输出，自动读取前应分离层消息。系统运行时、驱动、SDK 和验证层均不从开发机复制进产品。缺加载入口、缺设备能力及窗口条件不符应按各自原因处理。详见 [RHI 能力边界](../RHI/README.md#vulkan-profile)。选择 Vulkan 时还要能为同一设备启用产品光栅状态需要的 depthClamp。设备选择或窗口准入失败时保留实际拒因，不会自动换到 OpenGL。
+Vulkan 探查需要系统 loader 与可用的 Vulkan 1.3 驱动。原生窗口另需 Win32 surface、同族 Graphics/Compute/Present、交换链和可安全退休的呈现路径。当前实现选择 FIFO 和 R8G8B8A8_SRGB / SRGB_NONLINEAR，要求实例支持 VK_KHR_get_surface_capabilities2 及配套 surface_maintenance1，设备支持相应的 KHR 或 EXT swapchain_maintenance1 扩展与特性、呈现 fence 和未用图像释放入口。仅通过设备基础检查的候选仍可能无法创建该窗口。开发诊断可用 Khronos 验证层。外部启用该层时，诊断可能与采样报告共用标准输出，自动读取前应分离层消息。系统运行时、驱动、SDK 和验证层均不从开发机复制进产品。缺加载入口、缺设备能力及窗口条件不符应按各自原因处理。详见 [RHI 能力边界](../RHI/README.md#vulkan-profile)。选择 Vulkan 时还要能为同一设备启用产品光栅状态需要的 depthClamp。多显卡时先尝试独立显卡，同类按驱动枚举顺序。没有合格独显时仍可使用满足全部条件的核显。类型决定尝试顺序，不保证特定型号或性能。设备选择或窗口准入失败时保留实际拒因，不会自动换到 OpenGL。
 
 资源消费者在 `CreateProfileDevice` 成功后，将原 Adapter、创建记录和长寿命诊断回调传给 `RHI::Vulkan::CreateResourceDevice`。每台逻辑设备仅装配一个资源设备，按需用 `Validation::CreateValidationLayer` 包装。离屏分配和映射无需窗口扩展。原生宿主负责串行调用和收拢最后引用，在全部资源、包装和回调借用结束后销毁设备。资源工厂不会接管实例、队列、设备或交换链。
 
