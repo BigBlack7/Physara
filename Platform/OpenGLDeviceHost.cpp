@@ -2,11 +2,21 @@
 
 /// @file
 /// @brief 在宿主 current context 加载 GL 入口并查询实际环境, 将观察值与创建偏好分开保存.
+/// 先检查 Core 上下文和默认后缓冲, 再把执行设备与系统清单核对. 失败时由创建方回滚窗口.
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <string_view>
 
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+// GLFW 头已提供 APIENTRY. 让 Windows 头为下方 WGL 和扩展函数指针统一定义调用约定.
+#undef APIENTRY
+#include <Windows.h>
 #include <glad/gl.h>
+
+#include "GraphicsAdapter.hpp"
 
 namespace Physara::Platform::Detail
 {
@@ -133,13 +143,200 @@ namespace Physara::Platform::Detail
         {
             return error;
         }
-        if (version == 0 || !GLAD_GL_VERSION_4_6 || glGetString == nullptr || glGetIntegerv == nullptr ||
+        if (version == 0 || !GLAD_GL_VERSION_4_6 || glGetString == nullptr || glGetStringi == nullptr ||
+            glGetIntegerv == nullptr ||
             glGetInteger64v == nullptr || glGetBooleanv == nullptr || glGetError == nullptr ||
             glGetFramebufferAttachmentParameteriv == nullptr)
         {
             return MakeError(&state, HostErrorReason::EntryLoading, state.stage,
                              "GLAD failed to load the required OpenGL 4.6 Core query entries");
         }
+        return std::nullopt;
+    }
+
+    /// @brief 在回滚前保存首个失败操作及原生码. target 可指向首选设备或妨碍确定首选的未分类项.
+    /// @note actual 和 nodes 仅传入已成功查询的值. 未查询与查得无效的零掩码分别报告.
+    static HostError RoutingError(DeviceHostState &state, const AdapterIssue &issue,
+                                   const AdapterCandidate *target = nullptr,
+                                   std::optional<std::uint64_t> actual = {},
+                                   std::optional<std::uint32_t> nodes = {})
+    {
+        Core::BoundedText reason("OpenGL adapter not verified. ");
+        reason.Append(issue.operation);
+        if (target)
+        {
+            reason.Append(target->kind == AdapterKind::Unknown ? ". Unconfirmed: " : ". Required: ");
+            reason.Append(target->name);
+            AppendAdapterValue(reason, " DXGI index=", target->index);
+            if (target->luid)
+            {
+                AppendAdapterValue(reason, " luid=", *target->luid);
+            }
+            if (target->rank)
+            {
+                AppendAdapterValue(reason, " rank=", *target->rank);
+            }
+        }
+        reason.Append(". Actual: ");
+        reason.Append(state.info.renderer.View());
+        if (actual)
+        {
+            AppendAdapterValue(reason, " luid=", *actual);
+        }
+        else
+        {
+            reason.Append(" luid=unverified");
+        }
+        if (nodes)
+        {
+            AppendAdapterValue(reason, " nodes=", *nodes);
+        }
+        reason.Append(". Check driver. Select High performance in Windows Settings > System > Display > Graphics and restart: ");
+        wchar_t path[1024];
+        char utf8[4096];
+        const auto length = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+        if (length && length < std::size(path) &&
+            WideCharToMultiByte(CP_UTF8, 0, path, -1, utf8, static_cast<int>(sizeof(utf8)), nullptr, nullptr))
+        {
+            reason.Append(utf8);
+        }
+        else
+        {
+            reason.Append("Physara.exe");
+        }
+        auto error = MakeError(&state, HostErrorReason::EnvironmentQuery, state.stage, reason.View());
+        error.context.nativeCode = issue.code;
+        return error;
+    }
+
+    /// @brief 在原上下文仍为 current 时核对执行设备, 不以显示器所在 GPU 推断渲染 GPU.
+    /// @param selection 首选项的临时快照. 本函数只填节点或名称匹配标志, 唯一性由持有清单的调用方核对.
+    /// @return 空值表示通过本次匹配. 扩展已公布但查询失败时保留具体操作和可用原生码, 不改按名称匹配.
+    static std::optional<HostError> MatchCurrentAdapter(DeviceHostState &state, const AdapterCandidate &target,
+                                                         AdapterSelection &selection)
+    {
+        // 固定 GLAD 仅包含 Core. 两个 Win32 扩展共用 DEVICE_LUID_EXT 和 DEVICE_NODE_MASK_EXT,
+        // 仅在当前上下文声明支持后加载查询入口. LUID 按原始字节和 DXGI 快照比较.
+        constexpr GLenum DeviceLuid = 0x9599;
+        constexpr GLenum DeviceNodeMask = 0x959A;
+        using GetBytes = void(APIENTRY *)(GLenum, GLubyte *);
+        GLint count{};
+        glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+        if (const auto code = glGetError(); code != GL_NO_ERROR)
+        {
+            return RoutingError(state, {"glGetIntegerv(GL_NUM_EXTENSIONS)",
+                Core::NativeErrorCode{Core::NativeErrorDomain::OpenGL, code}}, &target);
+        }
+        for (GLint i = 0; i < count; ++i)
+        {
+            const auto *name = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i));
+            if (!name)
+            {
+                AdapterIssue issue{"glGetStringi(GL_EXTENSIONS)"};
+                if (const auto code = glGetError(); code != GL_NO_ERROR)
+                {
+                    issue.code = Core::NativeErrorCode{Core::NativeErrorDomain::OpenGL, code};
+                }
+                return RoutingError(state, issue, &target);
+            }
+            const std::string_view extension(reinterpret_cast<const char *>(name));
+            if (extension != "GL_EXT_memory_object_win32" && extension != "GL_EXT_semaphore_win32")
+            {
+                continue;
+            }
+            BeginNativeOperation(state);
+            const auto get = std::bit_cast<GetBytes>(glfwGetProcAddress("glGetUnsignedBytevEXT"));
+            if (auto error = TakeNativeError(state, HostErrorReason::EnvironmentQuery, state.stage))
+            {
+                const auto route = RoutingError(state, {"glfwGetProcAddress(glGetUnsignedBytevEXT)"}, &target);
+                error->context.description.Append(". ");
+                error->context.description.Append(route.context.description.View());
+                return error;
+            }
+            if (!get)
+            {
+                return RoutingError(state, {"Missing glGetUnsignedBytevEXT"}, &target);
+            }
+            std::uint64_t luid{};
+            GLint mask{};
+            get(DeviceLuid, reinterpret_cast<GLubyte *>(&luid));
+            if (const auto code = glGetError(); code != GL_NO_ERROR)
+            {
+                return RoutingError(state, {"glGetUnsignedBytevEXT(GL_DEVICE_LUID_EXT)",
+                    Core::NativeErrorCode{Core::NativeErrorDomain::OpenGL, code}}, &target);
+            }
+            // LUID 已经确认读出. 节点查询若失败, 诊断仍能显示实得 LUID, 不能使用尚未写入的 mask.
+            glGetIntegerv(DeviceNodeMask, &mask);
+            if (const auto code = glGetError(); code != GL_NO_ERROR)
+            {
+                return RoutingError(state, {"glGetIntegerv(GL_DEVICE_NODE_MASK_EXT)",
+                    Core::NativeErrorCode{Core::NativeErrorDomain::OpenGL, code}}, &target, luid);
+            }
+            selection.nodeMask = static_cast<std::uint32_t>(mask);
+            if (mask == 0 || target.luid != luid)
+            {
+                return RoutingError(state, {mask == 0 ? "Invalid GL_DEVICE_NODE_MASK_EXT" : "LUID mismatch"},
+                                    &target, luid, selection.nodeMask);
+            }
+            return std::nullopt;
+        }
+
+        // 仅在未声明上述扩展时比较完整名称. 通用像素格式不足以证明硬件加速, 重名由调用方排除.
+        const auto dc = wglGetCurrentDC();
+        if (!dc)
+        {
+            return RoutingError(state, {"wglGetCurrentDC returned no current DC"}, &target);
+        }
+        PIXELFORMATDESCRIPTOR format{};
+        const auto index = GetPixelFormat(dc);
+        if (!index || !DescribePixelFormat(dc, index, sizeof(format), &format))
+        {
+            return RoutingError(state, {index ? "DescribePixelFormat" : "GetPixelFormat",
+                Core::NativeErrorCode{Core::NativeErrorDomain::Win32, GetLastError()}}, &target);
+        }
+        if (format.dwFlags & PFD_GENERIC_FORMAT)
+        {
+            return RoutingError(state, {"Generic pixel format cannot verify hardware"}, &target);
+        }
+        if (state.info.renderer.View() != target.name)
+        {
+            return RoutingError(state, {"No LUID extension and renderer name mismatch"}, &target);
+        }
+        selection.matchedByName = true;
+        return std::nullopt;
+    }
+
+    /// @brief 对已创建的唯一 WGL 上下文核对清单首选项. 成功才发布选择值, 不在此处重建窗口.
+    static std::optional<HostError> VerifyRenderingAdapter(DeviceHostState &state)
+    {
+        auto inventory = EnumerateHardware();
+        if (const auto *issue = std::get_if<AdapterIssue>(&inventory))
+        {
+            return RoutingError(state, *issue);
+        }
+        auto &devices = std::get<std::vector<AdapterCandidate>>(inventory);
+        if (devices.empty())
+        {
+            return RoutingError(state, {"Empty hardware inventory"});
+        }
+        OrderHardware(devices);
+        // Unknown 排在末尾. 只有排除其改变优先级的可能, 才能继续核对已分类的首选.
+        if (const auto *unknown = UnresolvedPreference(devices))
+        {
+            return RoutingError(state, unknown->classification, unknown);
+        }
+        const auto &target = devices.front();
+        auto selection = Selection(devices, 0);
+        if (auto error = MatchCurrentAdapter(state, target, selection))
+        {
+            return error;
+        }
+        // 无原生 LUID 时须在整张清单中排除同名项, 不能只比较排在前面的两张设备.
+        if (selection.matchedByName && std::ranges::count(devices, target.name, &AdapterCandidate::name) != 1)
+        {
+            return RoutingError(state, {"No LUID extension and ambiguous hardware name"}, &target);
+        }
+        state.info.adapter = selection;
         return std::nullopt;
     }
 
@@ -194,7 +391,7 @@ namespace Physara::Platform::Detail
         {
             return error;
         }
-        return std::nullopt;
+        return VerifyRenderingAdapter(state);
     }
 
     std::optional<HostError> RequestSwapInterval(DeviceHostState &state, bool vsync)

@@ -3,7 +3,7 @@
 <a id="current-stage"></a>
 ## 当前状态
 
-**规划开放，迭代开发尚未启动。** 当前执行入口为[初始开发总表](Developments/Developments.md#current-stage)。D18 完成后由本页接续。排在候选池或索引首位的内容不会自动开工。
+**本页是当前执行入口。** [初始开发](Developments/Developments.md#current-stage)已于 2026-12-14 完结并封存，[D18 双后端验收](Developments/D18-Vulkan.md#d18-exit)已通过。当前可与 C 讨论需求，候选池和索引中的条目均需维护者明确调度才会启动。
 
 | 项目 | 当前内容 |
 |---|---|

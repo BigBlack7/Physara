@@ -2,6 +2,7 @@
 
 /// @file
 /// @brief Runtime 面向编辑器发布的只读统计值. 借用只覆盖同一次 EditorSession::Advance.
+/// 宿主轮次, 场景提交和 GPU 查询各自推进. 同屏出现的最近值可能属于不同帧, 配对时须核对来源.
 
 #include <array>
 #include <cstddef>
@@ -40,7 +41,7 @@ namespace Physara::Editor
         std::array<Wait, static_cast<std::size_t>(HostWaitKind::Count)> latestWait;
     };
 
-    /// @brief 等待、顺延及失败由各池的原操作更新. inFlight 涵盖仅供退休的工作.
+    /// @brief 等待, 顺延及失败由各池的原操作更新. inFlight 涵盖仅供退休的工作.
     struct OperationPoolStatistics
     {
         std::size_t capacity{}, inFlight{};
@@ -75,9 +76,10 @@ namespace Physara::Editor
         Renderer::OpaquePath opaquePath = Renderer::OpaquePath::Forward; ///< 该票据实际接受的不透明策略.
     };
 
-    /// @brief 互不重叠的主要 CPU 区间, 数值为秒. UI 包括编辑器推进和图前 UI 准备.
+    /// @brief 当前场景图的 CPU 单调时长, 单位为秒. 工作合计取 ui 到 graphDeclare 五项.
+    /// ui 包括编辑器推进和本次图前 UI 准备. uiAdvance 是其中的子区间, submit 独立统计.
     /// scenePreparation 截止于候选构图前, graphCompile 只覆盖 CompileRenderGraph.
-    /// graphDeclare 包含构图、资源声明及 Seal. 区间之和只表示采样到的 CPU 工作.
+    /// graphDeclare 包含构图, 资源声明及 Seal. graphExecute 只覆盖 ExecuteRenderGraph.
     struct FrameCpuSeconds
     {
         double ui{};
@@ -85,6 +87,7 @@ namespace Physara::Editor
         double graphCompile{};
         double graphExecute{};
         double graphDeclare{};
+        double submit{}; ///< 对应票据的 SubmitPresentation 调用耗时, 允许为零. 不含提交准备和交换.
         double uiAdvance{}; ///< ui 中的 EditorSession::Advance 子区间, 含编辑事务和 DrawData 封存.
     };
 
@@ -147,7 +150,7 @@ namespace Physara::Editor
 
     /// @brief CPU 区间, 原生计数与存活 Pass 数属于整图. forward 的表面, 灯及两个几何 Pass 的计数属于 source.view.
     /// 两路都接受时选主视口为 source, 仅附加路接受时选该路. 每路裁剪与接受情况在 preparation.views 中.
-    /// 仅尝试了窗口交换时才有交换耗时.
+    /// 提交后未交换仍可有场景快照. 只有尝试交换时才有耗时, 实际成功由 presented 表示.
     struct SceneFrameStatistics
     {
         SceneFrameIdentity source;

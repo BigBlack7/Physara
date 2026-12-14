@@ -2,7 +2,7 @@
 
 /// @file
 /// @brief 在产品入口选择 OpenGL 或 Vulkan 宿主. 窗口身份, 输入和错误由同一份稳定状态承载.
-/// GL 在此分阶段创建, Vulkan 由内部宿主装配. 取得和提交按创建时的后端分派.
+/// GL 在此分阶段创建, Vulkan 由内部宿主装配. 设备选择随创建快照交付, 取得和提交按创建时的后端分派.
 
 #include <algorithm>
 #include <array>
@@ -19,6 +19,7 @@
 
 #include "DeviceHostInternal.hpp"
 #include "GlfwAccess.hpp"
+#include "GraphicsAdapter.hpp"
 #include "HostOperation.hpp"
 #include "VulkanHostInternal.hpp"
 
@@ -81,6 +82,7 @@ namespace Physara::Platform
         }
         if (!error)
         {
+            // 在创建任何 RHI 资源之前核对实际 GL 环境和执行设备. 失败时由工厂撤销当前上下文.
             error = Detail::InspectEnvironment(state);
         }
         if (!error)
@@ -110,6 +112,7 @@ namespace Physara::Platform
         Physara::Core::BoundedText message("DeviceHost.Ready");
         AppendIdentity(message, info.identity);
         static_cast<void>(diagnostics.Write(Physara::Core::Severity::Info, message.View()));
+        static_cast<void>(diagnostics.Write(Core::Severity::Info, Detail::DescribeSelection(info.adapter).View()));
         const std::array<std::pair<std::string_view, std::string_view>, 4> environment = {
             {{"vendor", info.vendor.View()},
              {"renderer", info.renderer.View()},
@@ -286,9 +289,14 @@ namespace Physara::Platform
         }
         if (error.context.nativeCode)
         {
-            const auto domain = error.context.nativeCode->domain;
-            message.Append(domain == Core::NativeErrorDomain::Glfw ? " GLFW=" :
-                           domain == Core::NativeErrorDomain::Vulkan ? " Vulkan=" : " GL=");
+            switch (error.context.nativeCode->domain)
+            {
+            case Core::NativeErrorDomain::Glfw: message.Append(" GLFW="); break;
+            case Core::NativeErrorDomain::OpenGL: message.Append(" GL="); break;
+            case Core::NativeErrorDomain::Vulkan: message.Append(" Vulkan="); break;
+            case Core::NativeErrorDomain::Win32: message.Append(" Win32="); break;
+            case Core::NativeErrorDomain::HResult: message.Append(" HRESULT="); break;
+            }
             std::array<char, 32> number{};
             const auto result =
                 std::to_chars(number.data(), number.data() + number.size(), error.context.nativeCode->value);

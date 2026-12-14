@@ -1,15 +1,35 @@
-# Physara 2.0 · OpenGL 运行指南
+# Physara 2.0 · OpenGL 与 Vulkan 运行指南
 
 [首次启动](#start) · [参考场景](#example) · [导入模型](#import) · [编辑与保存](#edit) · [画面设置](#view) · [截图](#capture) · [排查问题](#troubleshooting)
 
 <a id="start"></a>
 ## 打开编辑器
 
-请使用 Windows x64、可用的桌面环境和支持 OpenGL 4.6 Core 的显卡驱动。各渲染路径还受设备格式、绑定及输出资源限制。请查看实际设备诊断和生效配置。系统图形组件和显卡驱动由本机提供，MSVC 运行库已静态链接。
+请使用 Windows x64 桌面环境和当前显卡驱动。MSVC 运行库已静态链接。每个配置只有一份程序，双击默认为 OpenGL。在安装目录用 PowerShell 运行下列命令也可明确选择后端。
+
+```powershell
+.\bin\Release\Physara.exe --backend=opengl
+.\bin\Release\Physara.exe --backend=vulkan
+```
+
+| 后端 | 本机条件 |
+|---|---|
+| OpenGL | 4.6 Core、双缓冲窗口、硬件加速及足够的格式与资源能力。无需 Vulkan 加载器。 |
+| Vulkan | 系统 Vulkan 1.3 加载器和驱动，同一队列族支持图形、计算和窗口呈现。需要时间线信号量、同步 2、动态渲染、深度钳制、FIFO 和支持安全释放图像及呈现完成的 surface / swapchain maintenance1。无需 SDK 或验证层。 |
+
+程序优先使用合格独显，同类优先采用系统高性能顺序，无法排序时沿原顺序。仅在没有可用独显时允许合格核显。若无法确认 OpenGL 实际使用了优先设备，或所选后端无合格硬件，程序会停止启动。不会自动更换后端。请按当前驱动的诊断和实际生效配置判断可用功能。
+
+双后端在 Windows 11 x64、RTX 4080 Laptop、NVIDIA 621.01 上核对过。OpenGL 需要系统提供可用的 DXGI 和 DXCore 硬件信息。其他显卡及驱动须通过相同检查，未做兼容性承诺。
 
 把整个目录复制到个人可写的位置，保留 `bin`、`Shaders` 和 `Licenses` 的相对位置。用户版请双击 `bin/Release/Physara.exe`。本机开发验证版的入口是 `bin/Debug/Physara.exe`。每份目录只有一种配置。更新时另用新目录，备份自己的文档及其引用资源，按原相对路径迁移。
 
 程序默认打开空场景和停靠式编辑器。从其他工作目录启动时也以 **Physara.exe 所在目录** 为项目根。正常运行无需源码、编译工具或旧 Shader 缓存。
+
+如需确认实际用卡，可在安装目录运行下面的短检查。把 `opengl` 改成 `vulkan` 可检查另一后端。等待参考场景完成后，在报告中查看 `device.renderer` 和 `device.adapter`。其中 `kind` 为 `discrete` 表示独显，`integrated` 表示核显，`fallback` 说明是否回退。该检查会打开隐藏窗口，需有可用的图形桌面。
+
+```powershell
+.\bin\Release\Physara.exe --hidden --width=656 --height=440 --backend=opengl --benchmark-scene=Assets/Scenes/ForwardReference.scene.json --benchmark-warmup=2 --benchmark-samples=1 --benchmark-vsync=1
+```
 
 <a id="example"></a>
 ## 打开参考场景，编辑并另存
@@ -52,7 +72,8 @@
 | 颜色 | 修改调色值后按 Enter，或用 `Reset color grading` 恢复中性。物理画面使用 SDR sRGB 输出。`Pending acceptance` 表示新画面待确认，旧画面保留原提交票据与原因 |
 | 阴影 | 在 `Renderer` 开启 `Shadows`，调整 Hard/PCF、分辨率和预算。`Shadow diagnostic` 用色相区分级联权重或点光面，明暗表示可见性。退出诊断后恢复原预览 |
 | 表面与反射 | `View > Surface Preview` 可检查深度、法线、粗糙度和屏幕环境遮蔽等。`View Settings` 可调 `Screen Ambient Occlusion`、`Contact shadows` 和 `Screen space reflections`。正交相机使用环境反射 |
-| 窗口 | `Window` 中切换 `VSync` 后查看 `Effective interval`。在 `Title` 输入标题并回车，核对请求和实际结果。字库缺字时，标题回执可显示 Unicode 码点 |
+| 窗口同步 | `Window > VSync` 的勾选表示请求。OpenGL 看 `Effective interval` 确认生效的交换间隔。Vulkan 建链后显示 `Vulkan presentation: FIFO`。关闭同步会提示 `Vulkan supports FIFO presentation only`，实际仍为 FIFO。显示 `Presentation setting unavailable` 时尚无确认结果。 |
+| 窗口标题 | 在 `Window > Title` 输入标题并回车，核对请求和实际结果。字库缺字时，标题回执可显示 Unicode 码点 |
 
 主窗口停靠布局保存在 `%LOCALAPPDATA%\Physara\imgui.ini`。缺少可用的配置时采用默认布局。新会话不会恢复先前的选择或撤销记录。
 
@@ -70,6 +91,8 @@
 
 | 现象 | 处理方法 |
 |---|---|
+| 报错 OpenGL adapter not verified | 查看失败操作、设备名称和 LUID。若查询失败或类别未确认，先检查驱动和系统图形组件。若分配错卡，打开 Windows「设置 → 系统 → 屏幕 → 图形」，添加报错路径中的 Physara.exe，在选项中指定高性能独显，彻底退出后重启。搬移、切换配置后需要核对新路径。显示器接在核显上并不直接说明渲染设备。 |
+| 指定 Vulkan 失败 | 从 PowerShell 检查首个拒因、候选编号和设备。先检查系统运行时和显卡驱动，再核对窗口、队列与所需特性。需要改用 OpenGL 时请明确重新启动。 |
 | 启动即退出 | 从 PowerShell 运行对应 exe 查看标准错误。检查显卡驱动及同一配置的 `Shaders/<配置>/EditorUi.pshader`。请恢复完整运行包，避免混用版本 |
 | 视口报告资源缺失或准备失败 | 保持视口可见，在 `Frame status` 查看当前请求的准备错误，在 `Scene status` 查看文件错误。检查项目相对路径和模型依赖。缺少某个 Shader 时可改用资源齐全的路径，随后恢复同版本完整包并重启 |
 | 保存报告模型源冲突 | 在 `Scene status` 使用 `Show conflicting model in Assets` 找到对应路径和源 scene，处理冲突后重试 |

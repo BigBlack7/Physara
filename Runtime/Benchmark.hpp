@@ -84,7 +84,8 @@ namespace Physara::Runtime
         bool operator==(const BenchmarkQuality &) const = default;
     };
 
-    /// @brief 一次真实交换的正常场景统计, 外加同轮快照和原图 GPU 结算状态.
+    /// @brief 一次合格交换的正常场景统计, 外加同轮快照和原图 GPU 结算状态.
+    /// round 标记宿主轮次. frame 按值保留该次提交和交换的主机耗时, 迟到的 GPU 回执只更新原票据的计时.
     struct BenchmarkSample
     {
         std::uint64_t round;
@@ -150,7 +151,9 @@ namespace Physara::Runtime
         [[nodiscard]] bool ReadyToSettle() const noexcept;
         void BeginSettlement() noexcept { m_Phase = Phase::Settling; }
         [[nodiscard]] bool HasPendingGpu() const noexcept { return m_PendingGpu != 0; }
-        /// @brief 待结算数归零或结算时限到达时结束计时. 缺样不补值, 宿主关闭仍可能失败.
+        /// @brief 待结算数归零或结算时限到达时结束计时, 随后观察一次适配器进程记账.
+        /// @pre 已收齐非空的合格样本并进入结算, 宿主仍持有本次选定的设备.
+        /// @note GPU 缺样和显存缺项分别保留原因. 结算完成后仍需检查宿主关闭结果.
         void CompleteSettlement() noexcept;
         [[nodiscard]] bool Succeeded() const noexcept
         {
@@ -231,6 +234,7 @@ namespace Physara::Runtime
         bool m_RequestedVisible;
         Clock::time_point m_LastProgress = Clock::now();
         std::optional<Platform::HostInfo> m_Host;
+        std::optional<Platform::AdapterMemory> m_AdapterMemory; ///< GPU 有界结算后, 窗口设备释放前的进程记账.
         bool m_HostStopped{};
         std::uint64_t m_ShutdownRetries{};
         std::optional<Core::BoundedText> m_ShutdownError;

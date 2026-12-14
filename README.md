@@ -15,7 +15,8 @@
   <a href="Docs/Build.md"><img src="https://img.shields.io/badge/C%2B%2B-20-368D9B?style=flat&amp;labelColor=263844" alt="C++20"></a>
   <a href="RHI/README.md"><img src="https://img.shields.io/badge/OpenGL-4.6-76AFC4?style=flat&amp;labelColor=263844" alt="OpenGL 4.6"></a>
   <a href="Docs/Build.md"><img src="https://img.shields.io/badge/Windows-x64-667787?style=flat&amp;labelColor=263844" alt="Windows x64"></a>
-  <a href="Docs/Developments/Developments.md#current-stage"><img src="https://img.shields.io/badge/Status-In%20development-D98F94?style=flat&amp;labelColor=263844" alt="In development"> </a>
+  <a href="Docs/Build.md#backend-support"><img src="https://img.shields.io/badge/Vulkan-1.3-9E454E?style=flat&amp;labelColor=263844" alt="Vulkan 1.3"></a>
+  <a href="Docs/Iteration.md#current-stage"><img src="https://img.shields.io/badge/Status-Initial%20plan%20complete-368D9B?style=flat&amp;labelColor=263844" alt="Initial development complete"></a>
 </p>
 
 <br>
@@ -24,9 +25,9 @@
 
 Physara is a **C++20 rendering project** for static scenes, with a lightweight editor for working with geometry, materials, lights, and cameras.
 
-The goal is to create **Beautiful Scenery** through rendering algorithms that remain clear enough to study, refine, and maintain. The **OpenGL 4.6** renderer supports **Forward, Forward+, and Deferred** shading in one scene editor.
+The goal is to create **Beautiful Scenery** through rendering algorithms that remain clear enough to study, refine, and maintain. The same editor supports **Forward, Forward+, and Deferred** shading with **OpenGL 4.6** or **Vulkan 1.3**. OpenGL is the default. Start Physara with `--backend=vulkan` to use Vulkan. See the [tested configurations and hardware requirements](Docs/Build.md#backend-support).
 
-See the [build instructions](Docs/Build.md), [runtime guide](Runtime/Runtime.md), and [initial development plan](Docs/Developments/Developments.md#current-stage).
+See the [build instructions](Docs/Build.md) and [runtime guide](Runtime/Runtime.md). Follow [current iterations](Docs/Iteration.md#current-stage) or browse the [completed initial plan](Docs/Developments/Developments.md#current-stage).
 
 ## Design references
 

@@ -3,7 +3,7 @@
 add_library(glm INTERFACE)
 target_include_directories(glm SYSTEM INTERFACE glm)
 
-# Vulkan 设备探查只消费固定 C 头. 原生调用经动态入口, 无 SDK 导入库依赖.
+# Vulkan RHI 与原生窗口共用固定 C 头. VK_NO_PROTOTYPES 随头传播, 原生调用经动态入口解析.
 add_library(physara_vulkan_headers INTERFACE)
 target_include_directories(physara_vulkan_headers SYSTEM INTERFACE vulkan-headers/include)
 target_compile_definitions(physara_vulkan_headers INTERFACE VK_NO_PROTOTYPES)
@@ -29,7 +29,7 @@ target_include_directories(nlohmann_json SYSTEM INTERFACE json/single_include)
 add_library(stb INTERFACE)
 target_include_directories(stb SYSTEM INTERFACE stb)
 
-# GLFW: 窗口, 输入和 OpenGL context.保留 Windows 后端及其公共/null 实现.
+# GLFW 提供窗口, 输入, WGL 上下文和 Vulkan 窗口入口. 保留 Windows 后端及公共和 null 实现.
 add_library(glfw STATIC
     glfw/src/context.c
     glfw/src/init.c
@@ -54,14 +54,16 @@ add_library(glfw STATIC
     glfw/src/wgl_context.c
 )
 target_include_directories(glfw SYSTEM PUBLIC glfw/include)
-target_compile_definitions(glfw PRIVATE _GLFW_WIN32 UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+# 由静态 GLFW 的 Win32 初始化单元向最终 exe 导出 Optimus 与 PowerXpress 偏好.
+# 该宏只作用于 GLFW 自身. 系统可能覆盖请求, 宿主仍需核验实际上下文.
+target_compile_definitions(glfw PRIVATE _GLFW_WIN32 _GLFW_USE_HYBRID_HPG UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(glfw PRIVATE gdi32)
 
 # GLAD: 已生成并固定的 OpenGL 4.6 Core 函数加载器, 构建时不运行生成器.
 add_library(glad STATIC glad/src/gl.c)
 target_include_directories(glad SYSTEM PUBLIC glad/include)
 
-# ImGui 只编译核心和 GLFW 输入适配; 绘制适配由后续 Editor/RHI 实现.
+# ImGui 只编译核心和 GLFW 输入适配. 绘制适配由 Editor 通过 RHI 实现.
 add_library(imgui STATIC
     imgui/imgui.cpp
     imgui/imgui_draw.cpp

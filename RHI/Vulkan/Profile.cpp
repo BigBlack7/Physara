@@ -3,6 +3,7 @@
 /// @file
 /// @brief 按全局, 实例和设备三层解析入口. 将物理设备查询与可选的窗口查询保存在同一候选中.
 /// 请求通过复核后才组装原生创建链, 设备交付前的清理仍由创建方负责.
+/// 在判定支持条件处标出能力缺项. 解析, 枚举或创建中断保留原操作的错误, 不在 RHI 内选择替代设备.
 
 #include <algorithm>
 #include <bit>
@@ -113,7 +114,7 @@ namespace Physara::RHI::Vulkan
         // 至少一个族支持该 surface 才能查询能力, 格式和呈现模式. 同族要求留给队列选择.
         if (std::ranges::find(window.presentation, VK_TRUE) == window.presentation.end())
         {
-            return Failure{"surface.noPresentFamily"};
+            return Failure::Unsupported("surface.noPresentFamily");
         }
         const auto status = capabilities(gpu, window.surface, &window.capabilities);
         if (status != VK_SUCCESS)
@@ -188,7 +189,7 @@ namespace Physara::RHI::Vulkan
         const auto api = adapter.properties.apiVersion;
         if (VK_API_VERSION_VARIANT(api) != 0 || api < VK_API_VERSION_1_3)
         {
-            return Failure{"physical.apiVersion", VK_SUCCESS, VK_API_VERSION_1_3, api};
+            return Failure::Unsupported("physical.apiVersion", VK_API_VERSION_1_3, api);
         }
         // pNext 暂时指向快照内的另一成员. 查询后立即拆链, 防止按值交付时仍指向原对象.
         adapter.identity.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
@@ -322,11 +323,12 @@ namespace Physara::RHI::Vulkan
         }
         if (window.failure)
         {
+            // 先交回原查询结果. 失败后尚未填充的格式或模式列表不能证明设备缺少对应能力.
             return window.failure;
         }
         if (!Supports(adapter, VK_KHR_SWAPCHAIN_EXTENSION_NAME))
         {
-            return Failure{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+            return Failure::Unsupported(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         }
         // 格式和色彩空间必须由同一条记录支持, 否则窗口写入的编码合同无法成立.
         if (!std::ranges::any_of(window.formats, [](const auto &pair)
@@ -334,7 +336,7 @@ namespace Physara::RHI::Vulkan
                 return pair.format == VK_FORMAT_R8G8B8A8_SRGB && pair.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
             }))
         {
-            return Failure{"surface.R8G8B8A8_SRGB/SRGB_NONLINEAR"};
+            return Failure::Unsupported("surface.R8G8B8A8_SRGB/SRGB_NONLINEAR");
         }
         // 直连窗口图像同时承担颜色合成, 截图读回和初始化清除.
         constexpr VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
@@ -342,11 +344,11 @@ namespace Physara::RHI::Vulkan
         const auto actual = window.capabilities.supportedUsageFlags;
         if ((actual & usage) != usage)
         {
-            return Failure{"surface.supportedUsageFlags", VK_SUCCESS, usage, actual};
+            return Failure::Unsupported("surface.supportedUsageFlags", usage, actual);
         }
         if (window.modes.empty())
         {
-            return Failure{"surface.presentModes"};
+            return Failure::Unsupported("surface.presentModes");
         }
         return {};
     }
@@ -364,41 +366,41 @@ namespace Physara::RHI::Vulkan
         if (needs.maintenance != SwapchainMaintenance::None &&
             (!needs.window || needs.maintenance != adapter.maintenance || !adapter.swapchainMaintenance1))
         {
-            return Failure{"supported.swapchainMaintenance1"};
+            return Failure::Unsupported("supported.swapchainMaintenance1");
         }
         // 只读物理支持. 版本达标仍可能缺少具体功能, 请求遗漏则由 CheckRequest 单独诊断.
         if (!adapter.features12.timelineSemaphore)
         {
-            return Failure{"supported.timelineSemaphore"};
+            return Failure::Unsupported("supported.timelineSemaphore");
         }
         if (!adapter.features13.dynamicRendering)
         {
-            return Failure{"supported.dynamicRendering"};
+            return Failure::Unsupported("supported.dynamicRendering");
         }
         if (!adapter.features13.synchronization2)
         {
-            return Failure{"supported.synchronization2"};
+            return Failure::Unsupported("supported.synchronization2");
         }
         if (!adapter.features.multiDrawIndirect)
         {
-            return Failure{"supported.multiDrawIndirect"};
+            return Failure::Unsupported("supported.multiDrawIndirect");
         }
         if (!adapter.features.drawIndirectFirstInstance)
         {
-            return Failure{"supported.drawIndirectFirstInstance"};
+            return Failure::Unsupported("supported.drawIndirectFirstInstance");
         }
         if (!adapter.features.independentBlend)
         {
-            return Failure{"supported.independentBlend"};
+            return Failure::Unsupported("supported.independentBlend");
         }
         // 关闭深度裁剪的光栅状态要求核心 depthClamp. 仅创建资源或只用深度裁剪的消费者可不请求.
         if (needs.depthClamp && !adapter.features.depthClamp)
         {
-            return Failure{"supported.depthClamp"};
+            return Failure::Unsupported("supported.depthClamp");
         }
         if (needs.extendedStorageFormats && !adapter.features.shaderStorageImageExtendedFormats)
         {
-            return Failure{"supported.shaderStorageImageExtendedFormats"};
+            return Failure::Unsupported("supported.shaderStorageImageExtendedFormats");
         }
 
         // Graphics 和 Compute 隐含基本传输操作, 无需另选传输族或强求独立 TRANSFER 位.
@@ -425,7 +427,7 @@ namespace Physara::RHI::Vulkan
                     .depthClamp = needs.depthClamp};
             }
         }
-        return Failure{needs.window ? "queue.graphicsComputePresent" : "queue.graphicsCompute"};
+        return Failure::Unsupported(needs.window ? "queue.graphicsComputePresent" : "queue.graphicsCompute");
     }
 
     /// @brief 宿主传回的请求是独立值. 按本次需求重算选择, 再核对身份, 队列族及请求位.

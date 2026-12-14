@@ -5,8 +5,8 @@ Physara 是面向静态场景、带轻量编辑器的物理渲染器。由维护
 <a id="document-boundaries"></a>
 ## 文档入口
 
-- 当前执行入口为[初始开发总表](Docs/Developments/Developments.md#current-stage)，使用 `Dxx-Txx`。D18 为 Vulkan。回看早期的 D18/D19 时，按[旧编号对照](Docs/Developments/D18-D19-Extensions.md)识别原主题。
-- 后续迭代从[迭代封面](Docs/Iteration.md#current-stage)进入，使用 `Ixx-Dxx-Txx`。C 与维护者讨论，确认后按[规划规则](Docs/Iteration/Workflow.md#planning)写入计划并交回维护者。计划登记不启动开发。
+- 当前执行入口为[迭代封面](Docs/Iteration.md#current-stage)，使用 `Ixx-Dxx-Txx`。C 与维护者讨论，确认后按[规划规则](Docs/Iteration/Workflow.md#planning)写入计划并交回维护者。计划登记不启动开发。
+- [初始开发总表](Docs/Developments/Developments.md#current-stage)已封存，保留 `Dxx-Txx` 编号。D18 为 Vulkan。回看早期的 D18/D19 时，按[旧编号对照](Docs/Developments/D18-D19-Extensions.md)识别原主题。
 - A 按维护者指定的 T 准备 OpenSpec 和实施，B 独立审查与复核。先读 T 的前置、已采纳规格及引用的架构章节。[Architecture.md](Docs/Architecture.md) 是唯一架构指南，仅在设计纠错或正式采纳长期方案时修改。
 - 核实上游事实时按主题查 [Filament](Docs/Reference/Filament_Rendering_Pipeline_Analysis.md) 或 [NVRHI](Docs/Reference/NVRHI_RHI_Vulkan_Analysis.md)。构建和运行入口见[构建说明](Docs/Build.md)。
 - 在对应 OpenSpec change 中细化可观察行为、设计取舍、实施任务与验收证据。开发计划记录确认的目标、范围、前置、验收边界、档位建议、状态和 change 引用。归档保留当时的决定。

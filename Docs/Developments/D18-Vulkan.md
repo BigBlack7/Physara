@@ -5,7 +5,7 @@
 <a id="dev-d18"></a>
 ## 在同一渲染器中接入 Vulkan
 
-**当前状态**　[D18-T01](#d18-t01)、[D18-T02](#d18-t02)、[D18-T03](#d18-t03) 已验收归档。[D18-T04](#d18-t04) 已验收归档。[D18-T05](#d18-t05) 已验收归档。[D18-T06](#d18-t06) 已验收归档。[D18-T07](#d18-t07) 已验收归档。下一项为 [D18-T08](#d18-t08)，待维护者调度。[D17 阶段出口与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已于 2026-12-12 通过。Vulkan 尚未交付。
+**当前状态**　2026-12-14 已完结。D18-T01 至 D18-T08 全部验收归档，[D18 出口](#d18-exit)通过。前置为 [D17 与 M4](D16-D17-EditorAndDelivery.md#d17-exit)。后续工作从[迭代封面](../Iteration.md#current-stage)进入。
 
 **范围**　复用 Scene、Shader、RenderGraph 与编辑器，保留 OpenGL 基线。依照[架构 7.8](../Architecture.md#vulkan)接入首个单 Graphics 队列的 Vulkan profile。按任务验证实际行为，未满足的硬件条件明确记录。可选高级特性归[迭代候选池](../Iteration/Backlog.md)，不作为本阶段前置或验收项。
 
@@ -117,17 +117,27 @@
 <a id="d18-t08"></a>
 ### D18-T08 · 完成 Vulkan 成本、部署与交付
 
-**职责位置：** Runtime、各模块 CMakeLists、ThirdParty、Docs。**前置：** [D18-T07](#d18-t07)。**架构依据：** [12.2](../Architecture.md#benchmark)、[7.8](../Architecture.md#vulkan)、[12.3](../Architecture.md#project-docs)。
+**职责位置：** Platform、Runtime、Editor 帧统计、各模块 CMakeLists、ThirdParty、Docs。**前置：** [D18-T07](#d18-t07)。**架构依据：** [12.2](../Architecture.md#benchmark)、[7.8](../Architecture.md#vulkan)、[12.3](../Architecture.md#project-docs)。
 
-- [ ] 在同场景/配置和可比设备上采集 CPU/GPU/提交/呈现/显存指标，解释 API/驱动差异。
-- [ ] 核对 Vulkan 依赖、许可、Shader 包、T06 的启动选择与错误诊断。按[产品交付合同](../../openspec/specs/project-baseline/spec.md)验证干净安装，复查 OpenGL 入口，更新用户说明及实际支持矩阵。
-- [ ] 核对两后端配置、性能比较条件和已知限制。长期设计变化按[文档职责](../Architecture.md#project-docs)处理。完成受影响行为的原生验证、规格同步与 change 归档。
+- [x] 在同场景/配置和可比设备上采集 CPU/GPU/提交/呈现/显存指标，解释 API/驱动差异。
+- [x] 核对 Vulkan 依赖、许可、Shader 包、T06 的启动选择与错误诊断。按[产品交付合同](../../openspec/specs/project-baseline/spec.md)验证干净安装，复查 OpenGL 入口，更新用户说明及实际支持矩阵。
+- [x] 核对两后端配置、性能比较条件和已知限制。长期设计变化按[文档职责](../Architecture.md#project-docs)处理。完成受影响行为的原生验证、规格同步与 change 归档。
 
 **完成条件：** Vulkan 后端成为同一 renderer 的受支持实现，后续优化建立独立 change 而不改写已有完成记录。
+
+**状态**　2026-12-14 已验收归档。B3 已签收全部 8 项整改。默认 OpenGL 与显式 OpenGL、Vulkan 均优先选择可核实的合格独显。RTX 4080 Laptop 已完成同卡测量、双配置搬移和两端编辑重开。实机、受控对照与未覆盖条件见[支持矩阵](../Build.md#backend-support)。
+
+[measure-and-deliver-vulkan-runtime](../../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/proposal.md) · [设计](../../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/design.md) · [B3 签收](../../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/review-signed.md#b3) · [同卡测量](../../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/tasks.md#a2-cost) · [最终验证](../../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/tasks.md#final-verify) · [主规格同步](../../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/tasks.md#spec-sync) · [归档](../../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/tasks.md#archive-close)
 
 <a id="d18-exit"></a>
 ## D18 出口与初始开发结束
 
-八个 T 全部验收且对应 change 已归档后，核对 Vulkan RHI 原生行为、窗口取得与呈现、取消和退休、整帧一致性及两后端实际支持范围。同一上层 Renderer 应能使用两个后端，保留各自真实的能力与限制。
+**2026-12-14 · D18 与 MV 双后端里程碑通过。** 8 个工作包的 8 份 change 均已归档，245 项 change 任务已完成，签收副本和对应主规格齐全。两端共用 Scene、RenderGraph、Renderer、Editor 和 Runtime，用户明确选择后端。默认仍为 OpenGL。
 
-最后由 A 按[初始开发封存步骤](../Iteration/Workflow.md#initial-close)更新总表与活动入口。封存只改变开发文档状态，不以发版、改版本号或创建 Git 标签为条件。
+| 验收范围 | 已确认结果与限制 |
+|---|---|
+| [设备](#d18-t01)、[资源和视图](#d18-t03)、[绑定与管线](#d18-t04)、[命令和退休](#d18-t05) | Vulkan 1.3 单 Graphics 队列。核对设备能力与启用、资源及附件、Shader 与管线、录制提交、查询、读回和按完成值退休。Intel 与 NVIDIA 的离屏结果不扩大产品窗口支持范围。非 coherent 主机内存维护采用受控对照。 |
+| [窗口](#d18-t02)与[编辑器整帧](#d18-t06) | NVIDIA KHR 路径验证取得、正常提交、呈现、取消、重建、安全 UI 和关闭。设备或表面丢失采用受控输入。Intel 当前驱动缺少窗口维护扩展，仅 EXT 路径未实测。 |
+| [画质](#d18-t07)与[产品交付](#d18-t08) | RTX 4080 Laptop 上核实两端实际选卡、三路径与三种 AA 的九组输出、六组同卡成本及可搬移产品。多独显及仅核显回退为受控对照。性能结果仅适用于登记场景和同步条件。 |
+
+[初始开发总表](Developments.md#current-stage)与本分卷留在原目录。按[封存流程](../Iteration/Workflow.md#initial-close)切换执行入口，未启动新任务或对外发布。

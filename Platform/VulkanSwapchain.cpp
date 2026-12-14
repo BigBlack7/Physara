@@ -22,6 +22,7 @@ namespace Physara::Platform::Detail
     }
 
     /// @brief 按真实表面限制选择直连格式和呈现参数, 不把逻辑槽数当成交换链图像数.
+    /// @note 首次建链和后续换代共用此检查. 返回能力缺项时仍由宿主按所处阶段决定如何处理.
     static WindowError DescribeChain(VulkanHostState &state, WindowExtent pixels, VkSwapchainCreateInfoKHR &desc)
     {
         const auto &adapter = state.adapter;
@@ -33,25 +34,28 @@ namespace Physara::Platform::Detail
         // 刷新后仍须由已经创建队列的那个族呈现. 其他族支持不允许当前设备原地换队列.
         if (!window.presentation[state.info.family])
         {
-            return VulkanFailure(state, "Selected queue family no longer supports the surface");
+            return VulkanFailure(state, RHI::Vulkan::Failure::Unsupported(
+                "Selected queue family no longer supports the surface"));
         }
         const auto &caps = window.capabilities;
         if (!caps.supportedCompositeAlpha)
         {
-            return VulkanFailure(state, "surface.supportedCompositeAlpha");
+            return VulkanFailure(state, RHI::Vulkan::Failure::Unsupported("surface.supportedCompositeAlpha"));
         }
         if (!caps.maxImageArrayLayers)
         {
-            return VulkanFailure(state, {"surface.maxImageArrayLayers", VK_SUCCESS, 1, caps.maxImageArrayLayers});
+            return VulkanFailure(state, RHI::Vulkan::Failure::Unsupported(
+                "surface.maxImageArrayLayers", 1, caps.maxImageArrayLayers));
         }
         if (!(caps.currentTransform & caps.supportedTransforms))
         {
             const auto required = static_cast<VkSurfaceTransformFlagsKHR>(caps.currentTransform);
-            return VulkanFailure(state, {"surface.currentTransform", VK_SUCCESS, required, caps.supportedTransforms});
+            return VulkanFailure(state, RHI::Vulkan::Failure::Unsupported(
+                "surface.currentTransform", required, caps.supportedTransforms));
         }
         if (std::ranges::find(window.modes, VK_PRESENT_MODE_FIFO_KHR) == window.modes.end())
         {
-            return VulkanFailure(state, "surface.presentModes.FIFO");
+            return VulkanFailure(state, RHI::Vulkan::Failure::Unsupported("surface.presentModes.FIFO"));
         }
         desc.surface = state.surface;
         // 槽数是期望的并行容量. maxImageCount 为零表示表面没有公布数量上限.
@@ -252,6 +256,7 @@ namespace Physara::Platform::Detail
             return {};
         }
         // 旧代已释放, oldSwapchain 保持为空. 创建期间再次失配时留给下一取得边界重查.
+        // 暂时过期不否定设备能力, 其它创建错误则保留实际 VkResult 交给宿主.
         VkSwapchainKHR chain{};
         const auto status = state.device.createSwapchain(state.device.device, &desc, nullptr, &chain);
         if (status == VK_ERROR_OUT_OF_DATE_KHR)

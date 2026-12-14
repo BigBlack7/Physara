@@ -124,12 +124,14 @@ if(PROJECT_IS_TOP_LEVEL)
             entt/LICENSE filament-display/LICENSE glad/LICENSE glfw/LICENSE.md glm/copying.txt glslang/LICENSE.txt
             imgui/LICENSE.txt imguizmo/LICENSE json/LICENSE.MIT nvrhi/LICENSE.txt spdlog/LICENSE
             spdlog/include/spdlog/fmt/bundled/fmt.license.rst spirv-cross/LICENSE spirv-headers/LICENSE
-            spirv-tools/LICENSE stb/LICENSE tinyexr/LICENSE tinyexr/NOTICE tinyexr/deps/miniz/LICENSE tinygltf/LICENSE)
+            spirv-tools/LICENSE stb/LICENSE tinyexr/LICENSE tinyexr/NOTICE tinyexr/deps/miniz/LICENSE tinygltf/LICENSE
+            vulkan-headers/LICENSE.md)
         get_filename_component(directory "${notice}" DIRECTORY)
         install(FILES "${PROJECT_SOURCE_DIR}/ThirdParty/${notice}" DESTINATION "Licenses/${directory}")
     endforeach()
     # 这些快照还将多份许可正文单独存放在 LICENSES 下, 随各自的总说明一起交付.
-    foreach(dependency IN ITEMS glad glslang spirv-cross)
+    # Vulkan C 头参与编译, 随包保留来源及许可. 设备驱动和系统加载器由运行环境提供.
+    foreach(dependency IN ITEMS glad glslang spirv-cross vulkan-headers)
         install(DIRECTORY "${PROJECT_SOURCE_DIR}/ThirdParty/${dependency}/LICENSES"
             DESTINATION "Licenses/${dependency}" FILES_MATCHING PATTERN "*.txt")
     endforeach()

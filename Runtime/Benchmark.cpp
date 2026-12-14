@@ -3,6 +3,7 @@
 /// @file
 /// @brief 使用当前帧接受回执推进固定输入采样, 并在原查询身份上结算 GPU 区间.
 /// 文档与首笔预热分别固定请求和实际工作. 采样行只在合格交换时追加, 计时可在后续轮次补齐.
+/// 停止采样后才查询本进程的显存记账, 不在帧循环中重新枚举设备.
 
 #include <algorithm>
 #include <cassert>
@@ -388,6 +389,7 @@ namespace Physara::Runtime
         {
             return; // 读取未完成或属于其他文档的颜色不能推进本次采样.
         }
+        // 场景可以已提交而未交换, 最近一次交换也可能来自安全 UI. 只让同轮同票据的提交和交换一起入样.
         if (statistics.host.sequence != m_Round || !frame.presented || !frame.presentWaitSeconds ||
             !statistics.latestPresent || statistics.latestPresent->ticket != ticket || !statistics.latestPresent->swapped)
         {
@@ -669,6 +671,8 @@ namespace Physara::Runtime
         {
             sample.gpuDeadline = sample.frame.gpu == Editor::GpuIntervalState::Pending;
         }
+        // 最后一行的票据界定采样终点. 即使还有 GPU 缺样, 仍可在设备释放前独立取得进程记账.
+        m_AdapterMemory = Platform::QueryAdapterMemory(m_Host->adapter);
         m_Phase = Phase::Complete;
     }
 

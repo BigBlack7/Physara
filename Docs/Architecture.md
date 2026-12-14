@@ -2,7 +2,7 @@
 
 > 本文规定 Physara 的技术路线、模块职责、流水线合同和实现约束。通用开发行为与编码风格见 [AGENTS.md](../AGENTS.md)。本文中的接口、类型和伪代码是待实现的设计合同，不表示仓库已具有相同 API。
 >
-> 本文默认保持稳定，修改边界见[文档职责规范](../AGENTS.md#document-boundaries)。当前执行入口见[初始开发总表](Developments/Developments.md#current-stage)，后续工作见[迭代封面](Iteration.md#current-stage)。实施与验收记录从对应任务追溯。
+> 本文默认保持稳定，修改边界见[文档职责规范](../AGENTS.md#document-boundaries)。当前执行入口见[迭代封面](Iteration.md#current-stage)。[初始开发总表](Developments/Developments.md#current-stage)已封存，实施与验收记录从对应任务追溯。
 >
 > 大纲中的“阶段”是数据在一次运行/一帧中的生产消费阶段，不是开发里程碑。CPU 先构造计划，再沿 RHI 发出命令；GPU 异步执行后文定义的各 Pass。OpenGL 即时列表使录制与原生发射交错，并不意味着构图时就绘制或 CPU 等待每个 GPU 阶段完成。
 

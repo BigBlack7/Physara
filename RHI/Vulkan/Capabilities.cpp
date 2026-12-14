@@ -133,20 +133,20 @@ namespace Physara::RHI::Vulkan
         }
         if (use.width > width)
         {
-            return Failure{"image.width", VK_SUCCESS, use.width, width};
+            return Failure::Unsupported("image.width", use.width, width);
         }
         if (use.height > height)
         {
-            return Failure{"image.height", VK_SUCCESS, use.height, height};
+            return Failure::Unsupported("image.height", use.height, height);
         }
         const auto layers = (std::min)(image.maxArrayLayers, limits.maxImageArrayLayers);
         if (use.layers > layers)
         {
-            return Failure{"image.layers", VK_SUCCESS, use.layers, layers};
+            return Failure::Unsupported("image.layers", use.layers, layers);
         }
         if (use.mips > image.maxMipLevels)
         {
-            return Failure{"image.mips", VK_SUCCESS, use.mips, image.maxMipLevels};
+            return Failure::Unsupported("image.mips", use.mips, image.maxMipLevels);
         }
 
         // 同一张图像的所有用途须共享样本数. 逐项求交, 保留整数取样与普通颜色取样的差别.
@@ -172,13 +172,14 @@ namespace Physara::RHI::Vulkan
         }
         if (!(samples & use.samples))
         {
-            return Failure{"image.sampleCounts", VK_SUCCESS, use.samples, samples};
+            return Failure::Unsupported("image.sampleCounts", use.samples, samples);
         }
         return {};
     }
 
     Result<VkImageFormatProperties> InspectImage(const Adapter &adapter, const ImageUse &use)
     {
+        // 无效描述和未接入的格式在调用驱动前拒绝. 换一台物理设备也不能使这种请求成立.
         const auto format = ConvertFormat(use.format);
         if (!ValidUse(use) || format == VK_FORMAT_UNDEFINED)
         {
@@ -191,7 +192,7 @@ namespace Physara::RHI::Vulkan
         const auto required = RequiredFeatures(use);
         if ((flags.optimalTilingFeatures & required) != required)
         {
-            return Failure{"image.optimalTilingFeatures", VK_SUCCESS, required, flags.optimalTilingFeatures};
+            return Failure::Unsupported("image.optimalTilingFeatures", required, flags.optimalTilingFeatures);
         }
 
         // 原生查询按整组 usage 和 flags 进行. 数组仍查 2D, cube 另需兼容标志, 层数留给 CheckShape.
@@ -213,7 +214,9 @@ namespace Physara::RHI::Vulkan
         const auto status = adapter.imageProperties(adapter.physical, &info, &image);
         if (status != VK_SUCCESS)
         {
-            return Failure{"vkGetPhysicalDeviceImageFormatProperties2", status};
+            // 只有不支持该组合能够证明能力不足. 分配失败等查询错误不能据此选择另一台设备.
+            return Failure{.operation = "vkGetPhysicalDeviceImageFormatProperties2", .result = status,
+                           .unsupported = status == VK_ERROR_FORMAT_NOT_SUPPORTED};
         }
         if (auto issue = CheckShape(use, image.imageFormatProperties, adapter.properties.limits))
         {

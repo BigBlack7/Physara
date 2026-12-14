@@ -37,6 +37,14 @@ glTF scene 0 的固定 `sourceVersion` 为 `19bc38d466634badb6be69ccd70f5be73d79
 | `stb` | 固定源码快照 / [a7d4c2175630e1ea5b6f8dd00ab96fed0b97b96d](https://github.com/nothings/stb/tree/a7d4c2175630e1ea5b6f8dd00ab96fed0b97b96d) | MIT 或公有领域，见 LICENSE |
 | `tinyexr` | v3.2.0 / [6f470c9ab24bf3992bc512ce07e8ecb00d9bf105](https://github.com/syoyo/tinyexr/tree/6f470c9ab24bf3992bc512ce07e8ecb00d9bf105) | BSD-3-Clause；miniz 为 MIT，见 LICENSE、NOTICE、源码头 |
 | `tinygltf` | v3.0.1 / [0d9ce1a9561688c6c6e7471430d15a50a0b15f1a](https://github.com/syoyo/tinygltf/tree/0d9ce1a9561688c6c6e7471430d15a50a0b15f1a) | MIT，见 LICENSE |
+| `vulkan-headers` | v1.4.357 / [e3b1eec08173d6b825cd3ac88c885a63b621504a](https://github.com/KhronosGroup/Vulkan-Headers/tree/e3b1eec08173d6b825cd3ac88c885a63b621504a) | Vulkan C 核心头、平台与视频传递头。见 LICENSE.md 和 LICENSES 下的 Apache-2.0.txt、MIT.txt，按各头文件的 SPDX 声明适用 |
+
+编译使用的 Vulkan-Headers 固定快照保留以下署名。
+
+- `vulkan/vulkan_core.h` 与传递包含的 `vk_video/*.h` 使用 Copyright 2015-2026 The Khronos Group Inc.
+- `vulkan/vk_platform.h` 使用 Copyright 2014-2026 The Khronos Group Inc.
+
+GLFW 的 Win32 入口导出混合显卡高性能偏好。Windows 提供 DXGI 等系统接口，OpenGL 与 Vulkan 的驱动、系统加载器和可选验证层由运行环境提供，均未随包复制。
 
 ## GLAD 生成代码与 Khronos 平台头
 

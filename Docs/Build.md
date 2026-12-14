@@ -1,13 +1,13 @@
 # 构建与运行
 
-[开发构建](#developer-build) · [运行参数](#run-options) · [交付安装](#runtime-install) · [采样](#runtime-benchmark) · [Shader 构建](#shader-build) · [导入](#asset-import) · [场景文件](#scene-files)
+[开发构建](#developer-build) · [运行参数](#run-options) · [实测范围](#backend-support) · [交付安装](#runtime-install) · [采样](#runtime-benchmark) · [Shader 构建](#shader-build) · [导入](#asset-import) · [场景文件](#scene-files)
 
 已取得运行包时，直接阅读[运行指南](../Runtime/Runtime.md)。本页面向从源码构建、诊断和测量产品的维护者。
 
 <a id="developer-build"></a>
 ## 构建
 
-需要 Windows x64、Visual Studio 2022 的 MSVC 桌面 C++ 组件、Windows SDK 和 CMake 3.24+。第一方代码使用 C++20。固定依赖和 Shader 生成源码快照随仓库提供，普通配置与构建不下载依赖，不需要 Python 或上游生成器。升级快照见[第三方来源](../ThirdParty/README.md#shader-固定生成源码)。
+需要 Windows x64、Visual Studio 2022 的 MSVC 桌面 C++ 组件、含 `dxgi1_6.h` 和 `dxcore.h` 的 Windows SDK 和 CMake 3.24+。第一方代码使用 C++20。固定依赖和 Shader 生成源码快照随仓库提供，普通配置与构建不下载依赖，不需要 Python 或上游生成器。升级快照见[第三方来源](../ThirdParty/README.md#shader-固定生成源码)。
 
 在仓库根目录运行 PowerShell。
 
@@ -23,13 +23,38 @@ cmake --build build --config Release --parallel
 
 普通构建同时生成 `PhysaraRHIVulkan` 静态库。直接原生消费者链接该目标并包含 `Vulkan.hpp`，通过固定 [Vulkan C 头](../ThirdParty/README.md) 与动态分发访问设备，无需 Vulkan SDK、导入库或网络。单独构建通用 `PhysaraRHI` 不引入原生依赖。`PhysaraPlatform` 私有接入 GLFW 的动态加载入口与[原生 Vulkan 宿主](../Platform/VulkanDeviceHost.hpp)。直接使用该内部宿主的原生消费者需同时链接 `PhysaraPlatform` 与 `PhysaraRHIVulkan`。
 
-Vulkan 探查需要系统 loader 与可用的 Vulkan 1.3 驱动。原生窗口另需 Win32 surface、同族 Graphics/Compute/Present、交换链和可安全退休的呈现路径。当前实现选择 FIFO 和 R8G8B8A8_SRGB / SRGB_NONLINEAR，要求实例支持 VK_KHR_get_surface_capabilities2 及配套 surface_maintenance1，设备支持相应的 KHR 或 EXT swapchain_maintenance1 扩展与特性、呈现 fence 和未用图像释放入口。仅通过设备基础检查的候选仍可能无法创建该窗口。开发诊断可用 Khronos 验证层。外部启用该层时，诊断可能与采样报告共用标准输出，自动读取前应分离层消息。系统运行时、驱动、SDK 和验证层均不从开发机复制进产品。缺加载入口、缺设备能力及窗口条件不符应按各自原因处理。详见 [RHI 能力边界](../RHI/README.md#vulkan-profile)。选择 Vulkan 时还要能为同一设备启用产品光栅状态需要的 depthClamp。多显卡时先尝试独立显卡，同类按驱动枚举顺序。没有合格独显时仍可使用满足全部条件的核显。类型决定尝试顺序，不保证特定型号或性能。设备选择或窗口准入失败时保留实际拒因，不会自动换到 OpenGL。
+Vulkan 探查需要系统 loader 与可用的 Vulkan 1.3 驱动。原生窗口另需 Win32 surface、同族 Graphics/Compute/Present、交换链和可安全退休的呈现路径。当前实现选择 FIFO 和 R8G8B8A8_SRGB / SRGB_NONLINEAR，要求实例支持 VK_KHR_get_surface_capabilities2 及配套 surface_maintenance1，设备支持相应的 KHR 或 EXT swapchain_maintenance1 扩展与特性、呈现 fence 和未用图像释放入口。仅通过设备基础检查的候选仍可能无法创建该窗口。开发诊断可用 Khronos 验证层。外部启用该层时，诊断可能与采样报告共用标准输出，自动读取前应分离层消息。系统运行时、驱动、SDK 和验证层均不从开发机复制进产品。缺加载入口、缺设备能力及窗口条件不符应按各自原因处理。详见 [RHI 能力边界](../RHI/README.md#vulkan-profile)。选择 Vulkan 时还要能为同一设备启用产品光栅状态需要的 depthClamp。Vulkan 使用原物理设备编号记录候选。仅在能力检查确认不支持时，释放已取得对象再沿优先级尝试下一项。查询出错、原生创建失败、设备或表面丢失均会停止。设备选择或窗口准入失败时保留实际拒因，不会自动换到 OpenGL。
 
 资源消费者在 `CreateProfileDevice` 成功后，将原 Adapter、创建记录和长寿命诊断回调传给 `RHI::Vulkan::CreateResourceDevice`。每台逻辑设备仅装配一个资源设备，按需用 `Validation::CreateValidationLayer` 包装。离屏分配和映射无需窗口扩展。原生宿主负责串行调用和收拢最后引用，在全部资源、包装和回调借用结束后销毁设备。资源工厂不会接管实例、队列、设备或交换链。
 
 离屏 Shader、绑定和管线准备使用同一个 Device，无需 surface。使用现有默认光栅状态（关闭深度裁剪）时，规划和创建设备均须显式指定 `Requirements.depthClamp=true`。通过 CMake 目标 `PhysaraRHIVulkan` 链接固定 SPIR-V 校验与反射实现。直接模块输入只需要公共 ShaderDesc 和 canonical 字节，消费现有编译包时另链接 `PhysaraShader`。GL 的 GLSL 转换与驱动链接仍属于 OpenGL 后端。支持范围见[绑定与管线](../RHI/README.md#vulkan-pipelines)。管线创建成功只表明静态准备完成。
 
 离屏执行在装配线程使用默认 Graphics 命令列表，按 Open、录制、Close、ExecuteCommandLists 的顺序推进。调用方在接纳非零提交值前先核对本次错误和持续锁存的 Fatal。读回先录入复制，成功提交后立即设置 Event，后续 Poll 成功再映射并按实际行距读取。由设备 owner 定期执行 RunGarbageCollection。正常退出先停止新录制，确认最后已接受的提交完成并解除所有持有，再销毁原生设备。发生设备丢失时不得等待失败编号，按[失效收拢协议](../RHI/README.md#vulkan-commands)处理。窗口宿主另行负责交换链与呈现退休。产品使用同一编辑器与图执行路径。Vulkan 在第一次取得前装配资源设备和公共校验层，每次合成和呈现使用当前取得的图像。
+
+<a id="gpu-selection"></a>
+### Windows 图形设备选择
+
+默认 GL、显式 GL/Vulkan、可见、隐藏与固定输入采样均优先使用硬件独显。同类候选能完整对应系统高性能列表时按偏好降序，平级或缺少可靠顺序时保留原枚举顺序。系统偏好不能保证某个场景的实际速度。没有独显或该后端全部独显均有明确准入拒因时，才允许满足相同要求的核显。CPU、软件实现和未核实设备不能作为退路。
+
+Platform 通过系统 DXGI 清单和可用的 DXCore 属性确认硬件。选择 Vulkan 时核对原生类型、可用的设备 LUID 和节点，按当前窗口执行完整准入。同一 LUID 的硬件分类冲突时，只有能确定排在冲突项之前的独显才可尝试。每次普通拒绝后对剩余候选重新判断。若冲突可能改变首选，包括因缺少名次而恢复原序，就停止并报告双方身份。静态 GLFW 为 exe 导出 NVIDIA 和 AMD 的高性能请求。OpenGL 仍需把当前 WGL 上下文关联到优先设备。优先查 Win32 扩展提供的 LUID 与节点，缺少扩展时只接受硬件像素格式与唯一的精确适配器名称匹配。选择 OpenGL 无需 Vulkan 运行时。
+
+若报 `OpenGL adapter not verified`，请检查失败操作、原生码及 Actual。Unconfirmed 表示未查明的候选可能改变首选，先检查驱动和系统图形组件。若 Required 与 Actual 的 LUID 不同，按下面的路径检查系统分配。在 Windows 设置的「系统 → 屏幕 → 图形」中为错误消息列出的程序选择高性能独显，重启程序。安装、搬移和切换 Debug / Release 会改变程序路径。宿主不改写系统偏好，无法证明高优先级设备不合格时不会直接在低档设备运行。
+
+<a id="backend-support"></a>
+### 双后端实测范围
+
+[D18-T08](Developments/D18-Vulkan.md#d18-t08) 在 Windows 11 x64、RTX 4080 Laptop、NVIDIA 621.01 上按以下范围核对。设备型号用于说明实测条件。运行时按能力、呈现条件与实际设备身份准入。
+
+| 范围 | OpenGL | Vulkan |
+|---|---|---|
+| 窗口门槛 | 4.6 Core、硬件加速、双缓冲、受支持的默认帧缓冲和资源格式。需要 DXGI 清单、DXCore 硬件分类和可核实的 WGL 上下文。 | 系统加载器、[1.3 能力下限](../RHI/README.md#vulkan-profile)、depthClamp、同族图形/计算/呈现与上列窗口扩展。FIFO、R8G8B8A8_SRGB、SRGB_NONLINEAR。 |
+| 搬移后的 Debug 与 Release | 无参数及显式 OpenGL，可见编辑器和隐藏窗口均实跑。 | 显式 Vulkan，可见编辑器和隐藏窗口均实跑。 |
+| Release 静态场景 | Forward、Forward+、Deferred 各配 None、FXAA、1:1 HDR TAA。三路 None 测量使用交换间隔 1。 | 相同九组均核对有效输出。三路 None 的同卡测量使用 FIFO。 |
+| Release 编辑 | 两端分别打开带环境的参考场景，切换物理受光，修改方向光、另存、退出及重开。 | 同左。 |
+| 拒绝与恢复 | 受控错误路由和身份不明均拒绝。受控缺 Vulkan 入口时仍可运行。 | 受控缺加载入口、要求关闭同步、无合格硬件或设备丢失时失败，保留原后端。 |
+| 资源故障 | 两端均验证缺 EditorUi 启动失败和缺场景角色时采样失败，GL 另验证另存拒写及重试。 | 同一安装合同，使用本配置的资源。 |
+
+九组使用参考场景的静态材质和三灯，移除环境以固定直接光输入。模型扩展、透明等更广的等价性边界见 [D18-T07](Developments/D18-Vulkan.md#d18-t07)。其历史 Intel GL 数据不参与同卡比较。安装配置拒绝和交互式改选恢复沿用 [D17](Developments/D16-D17-EditorAndDelivery.md#d17-exit) 中未改变的检查。仅核显、多个独显的排序和故障回退为受控对照。未在其它型号、仅 EXT 维护扩展的驱动或无开发环境的独立机器上实测，不据此承诺兼容性或速度。
 
 <a id="run-options"></a>
 ## 运行
@@ -67,7 +92,7 @@ Release 入口是 `build/bin/Release/Physara.exe`。可见与隐藏模式使用�
 | 2 | 参数语法错误, 在原生初始化前退出 |
 
 <a id="runtime-install"></a>
-## 构建可搬移的 OpenGL 运行包
+## 构建可搬移的双后端运行包
 
 在仓库根目录打开 PowerShell。另选空的构建目录，保留上面的开发构建。使用同一套 Windows x64、Visual Studio 2022 和 SDK，依赖与 Shader 输入均来自仓库。单引号让 PowerShell 原样传递按配置选择静态 MSVC 运行库的表达式。
 
@@ -81,7 +106,7 @@ cmake --install build/package/product --config Release --prefix build/package/st
 
 每个配置使用一个**新的空前缀**，不要覆盖已有工作区。可以只构建和安装所需配置。安装前先完成对应配置的构建，缺少任何正式包时按出现的文件名检查构建日志，重建该配置后换新前缀重试。安装入口仅接受该构建树实际生成的 Debug 或 Release 配置，拒绝普通开发树的动态 CRT。自定义程序输出目录若改变从 exe 到 Shader 的相对路径，请另建使用默认目录的交付树。开发构建仍可使用自己的输出目录。
 
-将整个 Release 前缀复制到用户可写的位置，从任意工作目录运行其中的 `bin/Release/Physara.exe`。Debug 前缀用于开发机验证，入口为 `bin/Debug/Physara.exe`。编译工具和旧缓存无需复制。系统仍须提供 Windows 图形环境和符合产品能力要求的 OpenGL 4.6 Core 驱动。
+将整个 Release 前缀复制到用户可写的位置，从任意工作目录运行其中的 `bin/Release/Physara.exe`。Debug 前缀用于开发机验证，入口为 `bin/Debug/Physara.exe`。编译工具和旧缓存无需复制。系统须提供 Windows 图形环境和符合所选后端要求的驱动。两种配置各自包含同一套后端入口。运行包使用 [Windows 设备选择](#gpu-selection)，显式 Vulkan 需系统加载器，普通启动使用 OpenGL。
 
 - 保持 `Shaders/<配置>` 相对程序的位置，目录内含 UI 及当前产品所有按需角色的 `.pshader`。启动缺 EditorUi 时查看标准错误。场景角色不可用时保持视口可见，打开 `Frame status` 查看请求路径和原因，恢复同次构建的完整目录。
 - `bin/<配置>/Assets` 随附[参考场景及三份依赖](../Assets/README.md#forward-参考场景)。从 `File > Open Scene` 输入 `Assets/Scenes/ForwardReference.scene.json`，选择 `Physical Lighting`，使用 `Save Scene As` 另存。写入失败时检查当前副本的场景目录权限。个人布局和截图保存在用户本地数据目录。
@@ -109,6 +134,12 @@ New-Item -ItemType Directory -Force ./build/artifacts/benchmark | Out-Null
 `scene.lights` 和 `loadedShaderContentHashes` 来自首次合格交换。运行失败时，`view.lastObserved` 记录最后一次匹配的交换票据、灯表、已装载程序及逐项体积退路。`inputsFromTicket` 标明实际取得这份灯和程序清单的交换票据，其中可以是经核对后复用的首次预热票据。已知零灯写为 `[]`，尚未观察到匹配交换时 `view.lastObserved` 为 `null`。`reason` 保留运行首因，`shutdown` 记录宿主创建、关闭完成、排空重试和最终清理错误。
 
 复测前核对[基准场景、质量判据和有效工作量](Performance/OpenGLQualityCostBaseline.md)。本节演示开发构建。若用安装副本，请替换 exe 路径并保留该安装目录的完整相对布局。
+
+双端比较时两份命令分别加 `--backend=opengl`、`--backend=vulkan`，均使用 `--benchmark-vsync=1`。GL 核对间隔 1，Vulkan 核对 `confirmedPresentMode=FIFO`，其 `confirmedSwapInterval` 为空。不要把上面关闭垂直同步的例子当作 Vulkan 同步对照。
+
+- `device.adapter` 记录本端首选及实际原编号、尝试序号、硬件类别、排序与回退依据。LUID 是本次 Windows 启动周期的十进制字符串，节点掩码和匹配来源用于辨别同名设备。不能仅凭显示器归属判断实际渲染 GPU。
+- 版本 1 新增 `samples[].submitMs` 与 `summary.submit`。只测主机提交已准备列表的调用，沿用有效数、median 及最近秩 p95。GL 即时执行的大部分工作可能已经发生在图执行阶段，Vulkan 提交还涉及同步。提交、图外准备和交换均不加进原 CPU 工作五项之和。窗口调用时间不代表呈现引擎归还图像。旧报告没有提交项时该数据不可用。
+- `adapterMemory` 在完成有界 GPU 结算、释放设备前，按末个采样票据标记观测阶段。DXGI 的 local、nonLocal 两组分别报告当前进程使用量与系统预算，单位 B。无法归属节点或查询失败时保留原因和空值。该时点的记账量、逻辑图存储和各池的高水位不能相加，也不能直接当作物理显存峰值。
 
 ### 分项计时与输出身份
 
@@ -221,7 +252,7 @@ Scene 可在 `environment.heightFog` 保存独立于环境源的高度雾介质,
 - [根工程](../CMakeLists.txt)组织第一方静态库及唯一产品 Physara。Scene 内部使用 EnTT 和 GLM。Editor 负责 ImGui 与场景 JSON，Runtime 还使用 JSON 输出采样报告。NVRHI 仅供参考。
 - [通用 RHI](../RHI/CMakeLists.txt)可独立消费。Platform 私有链接 PhysaraRHIOpenGL，在 Ready 前装配 raw Device 与 Validation，在释放 context 前收拢。普通消费者通过宿主借用设备。直接原生消费者链接 PhysaraRHIOpenGL 并包含 OpenGL.hpp。
 - [DeviceHost](../Platform/DeviceHost.hpp) · [输入](../Platform/Input.hpp) · [编辑会话](../Editor/Session/EditorSession.hpp) · [图编译](../Engine/Renderer/RenderGraph/GraphCompiler.hpp) · [图执行](../Engine/Renderer/RenderGraph/GraphExecutor.hpp)
-- [架构指南](Architecture.md) · [当前开发](Developments/Developments.md#current-stage) · [迭代规划](Iteration.md#current-stage) · [开发约定](../AGENTS.md)
+- [架构指南](Architecture.md) · [当前迭代](Iteration.md#current-stage) · [初始开发归档](Developments/Developments.md#current-stage) · [开发约定](../AGENTS.md)
 
 ## 历史本地检查
 

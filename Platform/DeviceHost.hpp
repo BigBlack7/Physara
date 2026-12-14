@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 发布窗口与输入事实及实时设置, 借出 RHI Device.
+/// @brief 发布创建时的设备选择, 窗口与输入事实及实时设置, 借出 RHI Device.
 /// 原生请求, 索引呈现和关闭均由宿主 owner 线程串行推进.
 
 #include <atomic>
@@ -82,12 +82,49 @@ namespace Physara::Platform
         SRGB
     };
 
+    /// @brief 产品窗口只接纳已确认的独显或核显. Unknown 表示尚未核实, 不能作为回退.
+    enum class AdapterKind : std::uint8_t { Unknown, Discrete, Integrated };
+
+    /// @brief 创建时的适配器选择事实. 只在同一次枚举内比较原编号, 跨后端另核对 LUID 和节点.
+    /// LUID 只在本次系统启动周期有效. GL 按名称匹配时可保留系统 LUID, 但未查明上下文节点.
+    struct AdapterSelection
+    {
+        AdapterKind kind{};
+        std::optional<std::uint64_t> luid;
+        std::uint32_t nodeMask{}; ///< 原生节点位集, 0 表示未知. 只有单位置位时才能归属进程显存读数.
+        std::uint32_t preferred{}; ///< 首选原编号. GL 取系统适配器编号, Vulkan 取物理设备枚举编号.
+        std::uint32_t selected{}; ///< 实际设备的原编号, 允许与首选不同.
+        std::uint32_t attempt{}; ///< 从 1 开始的硬件尝试序号.
+        bool performanceOrder{}; ///< 所选组按系统高性能偏好排序时为真, 否则保持原枚举顺序.
+        bool matchedByName{}; ///< GL 无可用 LUID 时仅接受硬件上下文与唯一适配器的精确匹配.
+    };
+
+    /// @brief 系统进程记账, 不是实际物理驻留量. 每组独立记录不可用原因.
+    struct AdapterMemoryGroup
+    {
+        std::uint64_t usageBytes{};
+        std::uint64_t budgetBytes{};
+        const char *unavailable = "no qualifying sample"; ///< 原因指向静态字符串, 有效读数时为空指针.
+    };
+
+    /// @brief 同一适配器节点的本地和非本地内存段. 仅当相应组的 unavailable 为空指针时可读取数值.
+    struct AdapterMemory
+    {
+        AdapterMemoryGroup local;
+        AdapterMemoryGroup nonLocal;
+    };
+
+    /// @brief 采样结束且设备仍有效时, 用本次 HostInfo 中的选择结果查询进程用量和预算.
+    /// @return 无法唯一定位适配器和节点时两组均不可用. 查询不等待队列完成, 结果可跨宿主关闭保留.
+    [[nodiscard]] AdapterMemory QueryAdapterMemory(const AdapterSelection &selection) noexcept;
+
     /// @brief 自持的创建快照. backend 区分两套设备信息, GL 上下文和默认后缓冲字段只由 GL 填充.
     /// @note 当前尺寸和缩放以 PollEvents 的 WindowState 为准, 呈现设置另查 GetWindowSettings.
     struct HostInfo
     {
         // Vulkan 的 vendor, renderer 和 version 来自同一候选, 缓冲范围与对齐均按该设备的实际限制填写.
         WindowId identity;
+        AdapterSelection adapter;
         HostPlatform platform = HostPlatform::Unknown;
         GraphicsBackend backend = GraphicsBackend::OpenGL;
         std::uint32_t glfwMajor = 0;
@@ -119,6 +156,7 @@ namespace Physara::Platform
         double creationSeconds = 0.0;
     };
 
+    /// @brief 失败所在的宿主操作阶段, 与错误原因和原生错误域分别记录.
     enum class HostStage : std::uint8_t
     {
         Validation,
@@ -140,6 +178,7 @@ namespace Physara::Platform
         Presentation
     };
 
+    /// @brief 供调用方处理的宿主原因. 关闭失败时还须查 IsStopped 确认是否继续保留所有者.
     enum class HostErrorReason : std::uint8_t
     {
         InvalidConfiguration,
@@ -151,7 +190,7 @@ namespace Physara::Platform
         WindowCreation,
         ContextActivation,
         EntryLoading,
-        UnsupportedContext,
+        UnsupportedContext, ///< 已查明的上下文或候选能力缺项. Vulkan 初次准入时仅这种拒绝允许换卡.
         EnvironmentQuery,
         SwapInterval,
         Cleanup,

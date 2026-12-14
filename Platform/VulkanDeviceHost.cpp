@@ -7,11 +7,10 @@
 
 #include <algorithm>
 #include <bit>
-#include <charconv>
 #include <cstring>
+#include <map>
 #include <new>
-#include <numeric>
-#include <string_view>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -19,6 +18,7 @@
 #include <Vulkan/Window.hpp>
 #include <Validation.hpp>
 
+#include "GraphicsAdapter.hpp"
 #include "HostOperation.hpp"
 #include "VulkanHostInternal.hpp"
 #include "VulkanLoader.hpp"
@@ -26,15 +26,6 @@
 namespace Physara::Platform::Detail
 {
     namespace VK = RHI::Vulkan;
-
-    /// @brief 将候选编号, 设备属性或能力差值按十进制追加到自持诊断, 不借用转换缓冲.
-    static void AppendField(Core::BoundedText &text, std::string_view label, std::uint64_t value)
-    {
-        char digits[24]{};
-        const auto end = std::to_chars(digits, digits + sizeof(digits), value).ptr;
-        text.Append(label);
-        text.Append({digits, static_cast<std::size_t>(end - digits)});
-    }
 
     HostError VulkanFailure(VulkanHostState &state, const char *operation, VkResult result)
     {
@@ -51,9 +42,9 @@ namespace Physara::Platform::Detail
             auto &text = error.context.description;
             text.Append(" on ");
             text.Append(properties.deviceName);
-            AppendField(text, " vendor=", properties.vendorID);
-            AppendField(text, " device=", properties.deviceID);
-            AppendField(text, " driverVersion=", properties.driverVersion);
+            AppendAdapterValue(text, " vendor=", properties.vendorID);
+            AppendAdapterValue(text, " device=", properties.deviceID);
+            AppendAdapterValue(text, " driverVersion=", properties.driverVersion);
             if (state.adapter.driver.driverInfo[0])
             {
                 text.Append(" driverInfo=");
@@ -61,7 +52,7 @@ namespace Physara::Platform::Detail
             }
             if (state.info.family != VK_QUEUE_FAMILY_IGNORED)
             {
-                AppendField(text, " family=", state.info.family);
+                AppendAdapterValue(text, " family=", state.info.family);
             }
         }
         if (result == VK_ERROR_DEVICE_LOST && !state.lost)
@@ -83,11 +74,17 @@ namespace Physara::Platform::Detail
     HostError VulkanFailure(VulkanHostState &state, const VK::Failure &failure)
     {
         auto error = VulkanFailure(state, failure.operation, failure.result);
+        // 只有首次准入可以据能力缺项换卡. 保留原生码, 例如格式组合不支持也有对应的 VkResult.
+        // 呈现期间的换代失败仍属于原窗口, 不再进入设备选择循环.
+        if (failure.unsupported && state.host.stage == HostStage::RhiCreation)
+        {
+            error.reason = HostErrorReason::UnsupportedContext;
+        }
         // 任一侧提供了数值就成对记录. 实得值为零也可能是缺少全部所需用途.
         if (failure.required || failure.available)
         {
-            AppendField(error.context.description, " required=", failure.required);
-            AppendField(error.context.description, " available=", failure.available);
+            AppendAdapterValue(error.context.description, " required=", failure.required);
+            AppendAdapterValue(error.context.description, " available=", failure.available);
         }
         return error;
     }
@@ -168,7 +165,8 @@ namespace Physara::Platform::Detail
         info.family = request.family;
         if (needs.maintenance == VK::SwapchainMaintenance::None)
         {
-            return VulkanFailure(state, "No matching surface and swapchain maintenance1 extensions");
+            return VulkanFailure(state, VK::Failure::Unsupported(
+                "No matching surface and swapchain maintenance1 extensions"));
         }
         const auto result = VK::CreateProfileDevice(state.adapter, needs, request);
         if (const auto *failure = std::get_if<VK::Failure>(&result))
@@ -255,9 +253,22 @@ namespace Physara::Platform::Detail
         return {};
     }
 
-    /// @brief 按独显优先的顺序尝试同一窗口的候选, 组内保留驱动枚举顺序.
-    /// @return 首个成功候选留在 state 中. 全部普通拒绝时返回尝试顺序中的首因.
-    /// @note 实例参数与 surface 在尝试之间共用. 设备或表面丢失立即终止选择并返回该次错误.
+    /// @brief 过滤时尚无创建设备的尝试序号. 保存原编号和物理属性, 不覆盖后续真实准入的拒因.
+    static HostError FilterFailure(VulkanHostState &state, const char *reason, std::uint32_t index,
+                                   const VkPhysicalDeviceProperties &properties)
+    {
+        auto error = VulkanFailure(state, reason);
+        auto &text = error.context.description;
+        AppendAdapterValue(text, " candidate=", index);
+        AppendAdapterValue(text, " deviceType=", properties.deviceType);
+        text.Append(" name=");
+        text.Append(properties.deviceName);
+        return error;
+    }
+
+    /// @brief 按独显优先的顺序尝试同一窗口的候选. 同组按完整的系统偏好排序, 否则沿用物理设备原序.
+    /// @return 首个成功候选留在 state 中. 全部普通拒绝时返回首因. 冲突影响当前首选时返回冲突并附已有首因.
+    /// @note 实例参数与 surface 在尝试之间共用. 仅已证实的能力缺项允许重试, 操作失败或丢失立即终止.
     static WindowError SelectDevice(VulkanHostState &state, const VkInstanceCreateInfo &creation)
     {
         const auto enumerate = std::bit_cast<PFN_vkEnumeratePhysicalDevices>(
@@ -270,48 +281,126 @@ namespace Physara::Platform::Detail
         auto status = enumerate(state.instance, &count, nullptr);
         if (status != VK_SUCCESS || !count)
         {
-            return VulkanFailure(state, "vkEnumeratePhysicalDevices(count)", status);
+            return VulkanFailure(state, status == VK_SUCCESS ? "vkEnumeratePhysicalDevices(count): no devices" :
+                "vkEnumeratePhysicalDevices(count)", status);
         }
         std::vector<VkPhysicalDevice> devices(count);
         status = enumerate(state.instance, &count, devices.data());
         if (status != VK_SUCCESS || !count)
         {
-            return VulkanFailure(state, "vkEnumeratePhysicalDevices", status);
+            return VulkanFailure(state, status == VK_SUCCESS ? "vkEnumeratePhysicalDevices: no devices" :
+                "vkEnumeratePhysicalDevices", status);
         }
-        // 只重排原下标, 使拒因仍能定位驱动的枚举项. 分组只读取设备类型, 不提前写入候选快照.
-        std::vector<std::uint32_t> order(count);
-        std::iota(order.begin(), order.end(), 0u);
-        if (count > 1)
+        // 这里只读取排序所需的物理事实. 保留句柄数组原序, 由有序表的 index 找回要验证的物理设备.
+        const auto properties = std::bit_cast<PFN_vkGetPhysicalDeviceProperties2>(
+            state.loader.resolve(state.instance, "vkGetPhysicalDeviceProperties2"));
+        if (!properties)
         {
-            const auto properties = std::bit_cast<PFN_vkGetPhysicalDeviceProperties>(
-                state.loader.resolve(state.instance, "vkGetPhysicalDeviceProperties"));
-            if (!properties)
-            {
-                return VulkanFailure(state, "vkGetPhysicalDeviceProperties");
-            }
-            std::stable_partition(order.begin(), order.end(), [&](std::uint32_t index)
-            {
-                VkPhysicalDeviceProperties info{};
-                properties(devices[index], &info);
-                return info.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-            });
+            return VulkanFailure(state, "vkGetPhysicalDeviceProperties2");
         }
+        const auto inventory = EnumerateHardware();
+        const auto *hardware = std::get_if<std::vector<AdapterCandidate>>(&inventory);
+        WindowError filtered;
+        // 冲突项也参与优先级判断. 按原物理编号单独保留它的两份身份, 排序不会改写诊断.
+        std::map<std::uint32_t, HostError> conflicts;
+        std::vector<AdapterCandidate> order;
+        for (std::uint32_t index = 0; index < count; ++index)
+        {
+            VkPhysicalDeviceIDProperties id{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
+            VkPhysicalDeviceProperties2 info{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &id};
+            properties(devices[index], &info);
+            const auto type = info.properties.deviceType;
+            if (type != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU && type != VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
+            {
+                if (!filtered)
+                {
+                    const char *reason = type == VK_PHYSICAL_DEVICE_TYPE_CPU ? "CPU is not a hardware GPU" :
+                        "Expected a discrete or integrated hardware GPU";
+                    filtered = FilterFailure(state, reason, index, info.properties);
+                }
+                continue;
+            }
+            AdapterCandidate entry;
+            entry.index = index;
+            entry.kind = type == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? AdapterKind::Discrete : AdapterKind::Integrated;
+            // 只有有效的 LUID 才能关联 DXGI 名次. 节点掩码来自物理设备, 不从排序或名称推断.
+            if (id.deviceLUIDValid)
+            {
+                entry.luid = std::bit_cast<std::uint64_t>(id.deviceLUID);
+                entry.nodeMask = id.deviceNodeMask;
+                if (hardware)
+                {
+                    const auto match = std::ranges::find(*hardware, entry.luid, &AdapterCandidate::luid);
+                    if (match != hardware->end())
+                    {
+                        if (match->kind != AdapterKind::Unknown && match->kind != entry.kind)
+                        {
+                            // 同一 LUID 的类别冲突不能当作独显缺席. 记录双方的编号和分类, 尚未准入就没有尝试序号.
+                            auto error = FilterFailure(state, "Conflicting adapter classes", index, info.properties);
+                            auto &text = error.context.description;
+                            AppendAdapterValue(text, " luid=", *entry.luid);
+                            text.Append(entry.kind == AdapterKind::Discrete ? " Vulkan=discrete" : " Vulkan=integrated");
+                            text.Append(match->kind == AdapterKind::Discrete ? " DXCore=discrete" : " DXCore=integrated");
+                            AppendAdapterValue(text, " DXGI index=", match->index);
+                            text.Append(" name=");
+                            text.Append(match->name);
+                            conflicts.emplace(index, std::move(error));
+                            entry.kind = AdapterKind::Unknown;
+                        }
+                        entry.rank = match->rank;
+                    }
+                }
+            }
+            order.push_back(std::move(entry));
+        }
+        if (order.empty())
+        {
+            // 枚举已确认非空. 只有全部条目都在类型检查时被排除, 才用首个过滤原因结束本次创建.
+            return filtered;
+        }
+        OrderHardware(order);
 
         // 进入下一轮前归还失败候选的全部设备对象. 诊断自持设备信息, 可跨越后续快照替换.
         WindowError first;
-        for (const auto i : order)
+        for (std::size_t position = 0; position < order.size(); ++position)
         {
+            // 已明确拒绝的前缀不再争夺首选. 剩余冲突只要可能改变当前首选, 就不能继续降档.
+            // Unknown 在此表中仅来自同一 LUID 的类别冲突, 不会作为硬件传入 OpenCandidate.
+            if (!conflicts.empty())
+            {
+                const auto remaining = std::span{order}.subspan(position);
+                if (const auto *blocked = UnresolvedPreference(remaining))
+                {
+                    auto error = std::move(conflicts.at(blocked->index));
+                    if (first)
+                    {
+                        error.context.description.Append(". Earlier rejection: ");
+                        error.context.description.Append(DescribeHostError(*first).View());
+                    }
+                    return error;
+                }
+            }
+            const auto i = order[position].index;
             auto error = OpenCandidate(state, creation, devices[i]);
             if (!error)
             {
+                // 原生窗口与产品共用同一次成功. 保存原编号及尝试位置, 不能用排序后的下标索引句柄.
                 state.info.candidate = i;
+                state.host.info.adapter = Selection(order, position);
+                // 已核实的首选在两种分类下都更优. 较低优先级的冲突仍可查, 不计作一次准入尝试.
+                for (const auto &conflict : conflicts)
+                {
+                    static_cast<void>(state.host.diagnostics.Write(Core::Severity::Warning,
+                                                                   conflict.second.context.description.View()));
+                }
                 return {};
             }
             ReleaseDevice(state);
             // 早于属性快照的失败也要能定位本次枚举中的候选.
-            AppendField(error->context.description, " candidate=", i);
-            if (state.lost || (error->context.nativeCode &&
-                error->context.nativeCode->value == VK_ERROR_SURFACE_LOST_KHR))
+            AppendAdapterValue(error->context.description, " candidate=", i);
+            AppendAdapterValue(error->context.description, " attempt=", position + 1);
+            // 操作失败无法证明更高优先级设备不合格. 回滚完成后只对明确的能力拒绝重试.
+            if (error->reason != HostErrorReason::UnsupportedContext)
             {
                 return error;
             }
@@ -436,11 +525,11 @@ namespace Physara::Platform::Detail
         const auto &limits = properties.limits;
         info.platform = HostPlatform::Win32;
         info.vendor = Core::BoundedText("Vulkan");
-        AppendField(info.vendor, " vendor=", properties.vendorID);
+        AppendAdapterValue(info.vendor, " vendor=", properties.vendorID);
         info.renderer = Core::BoundedText(properties.deviceName);
         info.version = Core::BoundedText(state.adapter.driver.driverName);
-        AppendField(info.version, " driver=", properties.driverVersion);
-        AppendField(info.version, " api=", properties.apiVersion);
+        AppendAdapterValue(info.version, " driver=", properties.driverVersion);
+        AppendAdapterValue(info.version, " api=", properties.apiVersion);
         info.shadingLanguageVersion = Core::BoundedText("SPIR-V");
         info.maxTextureSizePixels = limits.maxImageDimension2D;
         info.maxRenderbufferSizePixels = (std::min)(limits.maxFramebufferWidth, limits.maxFramebufferHeight);
@@ -455,13 +544,14 @@ namespace Physara::Platform::Detail
         InspectWindowSettings(host, desc);
         info.creationSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - host.started).count();
         Core::BoundedText message("Vulkan editor device ready: ");
-        AppendField(message, "candidate=", state.info.candidate);
+        AppendAdapterValue(message, "candidate=", state.info.candidate);
         message.Append(" ");
         message.Append(info.renderer.View());
         message.Append(" ");
         message.Append(info.version.View());
-        AppendField(message, " family=", state.info.family);
-        message.Append(" depthClamp=1 validation=1");
+        AppendAdapterValue(message, " family=", state.info.family);
+        message.Append(" depthClamp=1 validation=1 ");
+        message.Append(DescribeSelection(info.adapter).View());
         static_cast<void>(host.diagnostics.Write(Core::Severity::Info, message.View()));
         return {};
     }

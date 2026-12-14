@@ -1,13 +1,14 @@
 schema: spec-driven
 context: |
   Physara is a C++20 physically based renderer with an editor for static scenes.
-  Reference explains verified upstream behavior; Architecture selects the project contracts; Docs/Developments/Developments.md routes to the initial plan through D18 (Vulkan). Docs/Iteration.md routes to later iterations. AGENTS.md selects project skills.
+  Start current work at Docs/Iteration.md using Ixx-Dxx-Txx. Docs/Developments/Developments.md preserves the completed initial plan through D18 (Vulkan) with its original Dxx-Txx identifiers.
+  Reference explains verified upstream behavior. Architecture defines the project contracts. AGENTS.md selects project skills.
   The maintainer schedules separate sessions. C records maintainer-confirmed requirements and D/T scope in the iteration plan. A handles OpenSpec, implementation, corrections and final closeout. B independently reviews, annotates and rechecks. A plan entry alone does not start implementation.
   There is no animation playback, skeletal animation, skinning, morphing or dynamic deformation. Static render-content edits invalidate temporal histories; camera movement uses static depth reprojection.
   The current build uses Windows x64/MSVC and plain root/module CMakeLists.txt files.
   ThirdParty uses minimal fixed source snapshots, required transitive headers and licenses, organized explicitly by Physara CMake. Disabling upstream targets is not source trimming: omit unused implementations, tools, tests, examples and repository build/maintenance files. Record provenance, trimming and reproducible generated source snapshots in ThirdParty/README.md.
   Configuration does not download dependencies. ThirdParty/nvrhi is reference-only and never enters CMake.
-  Keep the complete NVRHI public contract while implementing only verified backend capabilities. OpenGL 4.6 comes first; Vulkan native dependencies arrive with that backend.
+  Keep the complete NVRHI public contract while implementing only verified backend capabilities. OpenGL 4.6 is the default backend. Explicit Vulkan 1.3 uses the same renderer and editor. See Docs/Build.md for verified hardware and window requirements.
   Model assets are read-only glTF/GLB in Assets/Models. Each editable scene is one JSON file in Assets/Scenes.
   Scene JSON stores Assets references, static entities and transforms, object/light parameters, instance material/texture overrides, and mainView camera plus requested render settings; it does not duplicate model bytes or rewrite sources.
   Scene owns typed entity/override state; View owns requested/effective settings. EditorSession serially handles JSON file operations and their combined restoration; JSON types stay at the file boundary.

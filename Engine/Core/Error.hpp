@@ -42,14 +42,16 @@ namespace Physara::Core
     {
         Glfw,
         OpenGL,
-        Vulkan
+        Vulkan,
+        Win32, ///< 系统接口的 GetLastError 数值.
+        HResult ///< DXGI 或 DXCore 返回的有符号 HRESULT.
     };
 
     /// @brief 由来源域解释的原生数值, 不同域的相同数值不表示同一错误.
     struct NativeErrorCode
     {
         NativeErrorDomain domain;
-        std::int64_t value; ///< 保留原始数值和符号, 包括 Vulkan 的负错误码.
+        std::int64_t value; ///< 保留原始数值和符号. Win32 错误按无符号值扩展, HRESULT 和 VkResult 保留负号.
     };
 
     /// @brief 携带独立正文, 可选原生错误及报告位置的冷路径上下文.

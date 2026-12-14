@@ -1,6 +1,6 @@
 # 旧 D18 / D19 编号对照
 
-> 本页保留早期计划的引用语义和当时的开发建议。执行新任务请查[初始开发总表](Developments.md#current-stage)。同名编号按所引用的文件及主题区分。
+> 本页保留早期计划的引用语义和当时的开发建议。执行新任务请查[迭代封面](../Iteration.md#current-stage)。初始任务保留在[已封存总表](Developments.md#current-stage)。同名编号按所引用的文件及主题区分。
 
 <a id="dev-d18"></a>
 ## 旧 D18 · 可选高级特性
@@ -23,7 +23,7 @@
 <a id="dev-d19"></a>
 ## 旧 D19 · Vulkan
 
-尚未实施的八项移入[初始开发 D18](D18-Vulkan.md#dev-d18)，T 顺序保持不变。
+原八项已按原顺序移入[初始开发 D18](D18-Vulkan.md#dev-d18)，验收结果见 [D18 出口](D18-Vulkan.md#d18-exit)。
 
 | 历史编号 | 当前编号与任务 |
 |---|---|

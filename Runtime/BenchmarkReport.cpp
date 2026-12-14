@@ -208,7 +208,7 @@ namespace Physara::Runtime
                 {"gbufferBytes", value.gbufferBytes}, {"readBytes", value.readBytes}, {"writeBytes", value.writeBytes}};
     }
 
-    /// @brief 只相加互不重叠的实测区间. ui 已含 uiAdvance, 诊断快照和宿主等待各自另列.
+    /// @brief 沿用五项 CPU 工作合计. ui 已含 uiAdvance, 提交调用, 诊断快照和宿主等待各自另列.
     static double CpuWork(const Editor::FrameCpuSeconds &value) noexcept
     {
         return value.ui + value.scenePreparation + value.graphDeclare + value.graphCompile + value.graphExecute;
@@ -225,7 +225,8 @@ namespace Physara::Runtime
                 {"diagnosticsSnapshotOutsideWorkMs", Ms(diagnosticSnapshot)}};
     }
 
-    /// @brief 记录图执行区间的 RHI 操作增量. 一次间接调用与该调用覆盖的表面数分别计量.
+    /// @brief 记录本图的 RHI 操作增量. 一次间接调用与该调用覆盖的表面数分别计量.
+    /// Vulkan 计入提交时补录的首用屏障. 上传块的分配和复用单列, 不计入普通缓冲存储新建数.
     static Json Native(const RHI::GraphicsOperationCounts &value)
     {
         return {{"draws", value.draws}, {"dispatches", value.dispatches}, {"bindings", value.bindings},
@@ -285,6 +286,32 @@ namespace Physara::Runtime
         return {{"count", count}, {"medianMs", median}, {"p95Ms", values[(95 * count + 99) / 100 - 1]}};
     }
 
+    /// @brief LUID 以十进制文本交付, 避免只支持双精度数字的读取端丢失身份位.
+    /// @pre 来自创建成功的宿主. 原编号只在该后端的本次枚举内有效, 跨端还须核对身份来源和节点.
+    static Json Adapter(const Platform::AdapterSelection &value)
+    {
+        const bool discrete = value.kind == Platform::AdapterKind::Discrete;
+        const auto fallback = value.attempt > 1 ? "earlier candidates rejected" :
+            (discrete ? "none" : "no discrete candidate");
+        return {{"kind", discrete ? "discrete" : "integrated"},
+                {"order", value.performanceOrder ? "high-performance" : "enumeration"},
+                {"preferred", value.preferred}, {"selected", value.selected}, {"attempt", value.attempt},
+                {"fallback", fallback}, {"luid", value.luid ? Json(std::to_string(*value.luid)) : Json(nullptr)},
+                {"identitySource", value.matchedByName ? "unique hardware name" :
+                    (value.luid ? "native LUID" : "native device type")},
+                {"nodeMask", value.nodeMask ? Json(value.nodeMask) : Json(nullptr)}};
+    }
+
+    /// @brief 保留各组的缺项和实测零值. 末帧票据只界定采样截止位置, 不是单帧的显存增量.
+    static Json MemoryGroup(const Platform::AdapterMemoryGroup &group)
+    {
+        if (group.unavailable)
+        {
+            return {{"usageBytes", nullptr}, {"budgetBytes", nullptr}, {"unavailable", group.unavailable}};
+        }
+        return {{"usageBytes", group.usageBytes}, {"budgetBytes", group.budgetBytes}, {"unavailable", nullptr}};
+    }
+
     /// @brief 保留所选设备的原始版本信息. 仅 GL 从已知版本串提取驱动号, Vulkan 沿用物理设备属性.
     static Json Device(const Platform::HostInfo &host)
     {
@@ -305,11 +332,11 @@ namespace Physara::Runtime
         }
         if (host.backend == Platform::GraphicsBackend::Vulkan)
         {
-            return {{"backend", "Vulkan"}, {"platform", "Win32 x64"}, {"vendor", host.vendor.View()},
+            return {{"backend", "Vulkan"}, {"adapter", Adapter(host.adapter)}, {"platform", "Win32 x64"}, {"vendor", host.vendor.View()},
                     {"renderer", host.renderer.View()}, {"nativeVersion", version},
                     {"driverVersionSource", "VkPhysicalDeviceProperties"}};
         }
-        return {{"backend", "OpenGL"}, {"platform", "Win32 x64"}, {"vendor", host.vendor.View()},
+        return {{"backend", "OpenGL"}, {"adapter", Adapter(host.adapter)}, {"platform", "Win32 x64"}, {"vendor", host.vendor.View()},
                 {"renderer", host.renderer.View()}, {"nativeVersion", version}, {"glslVersion", host.shadingLanguageVersion.View()},
                 {"coreProfile", host.coreProfile}, {"debugContext", host.debugContext}, {"doubleBuffered", host.doubleBuffered},
                 {"backBufferEncoding", host.defaultFramebufferEncoding}, {"driverVersion", driver},
@@ -414,13 +441,15 @@ namespace Physara::Runtime
             lastObserved["loadedShaderContentHashes"] = shaderHashes(inputs);
         }
 
-        // CPU 和交换取每一条合格行. GPU 只汇总已有读数, 失败及缺样仍参与状态计数.
+        // 每条合格行各贡献一次 CPU 工作, 主机提交和交换, 包括零耗时. GPU 只汇总已有读数.
+        // 没有合格行时四组分布均为空, 失败及缺样仍按实际 GPU 状态计数.
         Json rows = Json::array(), gpuStates = Json::object();
-        std::vector<double> cpu, gpu, present;
+        std::vector<double> cpu, gpu, submit, present;
         for (const auto &sample : m_Samples)
         {
             const auto &frame = sample.frame;
             cpu.push_back(Ms(CpuWork(frame.cpu)));
+            submit.push_back(Ms(frame.cpu.submit));
             assert(frame.presentWaitSeconds);
             present.push_back(Ms(*frame.presentWaitSeconds));
             if (sample.gpuSeconds)
@@ -434,13 +463,15 @@ namespace Physara::Runtime
                 {"contentRevision", frame.source.contentRevision}, {"viewRevision", frame.source.viewRevision},
                 {"frameSlot", frame.preparation.slot}, {"cpu", Cpu(frame.cpu, sample.diagnosticsSeconds)},
                 {"gpuState", state}, {"gpuMs", sample.gpuSeconds ? Json(Ms(*sample.gpuSeconds)) : Json(nullptr)},
-                {"presentWaitMs", present.back()}, {"taaSample", Nullable(sample.taaSample)}, {"livePasses", frame.livePasses},
+                {"submitMs", submit.back()}, {"presentWaitMs", present.back()},
+                {"taaSample", Nullable(sample.taaSample)}, {"livePasses", frame.livePasses},
                 {"native", Native(frame.native)}, {"opaque", Opaque(frame.opaque)}, {"shadows", Shadows(sample.shadows)},
                 {"uploadPool", UploadStorage(frame.uploadStorage)}, {"residency", Residency(frame.residency)},
                 {"graphPool", GraphPool(sample.graphPool)}});
         }
 
         // reason 保留运行首因. shutdown 分列停止状态和清理错误, 允许已停止的宿主同时报告错误.
+        // 只有收齐样本并结束结算后才有显存快照. 此时可以用最后一行标出测量截止票据.
         const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
         const Json report = {{"schemaVersion", 1}, {"status", Succeeded() ? "complete" : "failed"},
@@ -466,7 +497,13 @@ namespace Physara::Runtime
             {"view", {{"requested", m_Document ? RequestedView(m_ViewRequests, m_ShadowRequest) : Json(nullptr)},
                 {"fixed", m_Work ? work(*m_Work) : Json(nullptr)},
                 {"lastObserved", std::move(lastObserved)}}},
-            {"scopes", {{"editor", "normal compositor, default in-memory layout, fixed input"},
+            {"adapterMemory", m_AdapterMemory ? Json{
+                {"source", "DXGI process accounting after bounded GPU settlement, before shutdown"},
+                {"lastSampleTicket", m_Samples.back().frame.source.submission},
+                {"local", MemoryGroup(m_AdapterMemory->local)}, {"nonLocal", MemoryGroup(m_AdapterMemory->nonLocal)}} :
+                Json{{"unavailable", "sampling did not reach settlement"}}},
+            {"scopes", {{"submit", "host submission call only, outside cpuWork and presentWait"},
+                {"editor", "normal compositor, default in-memory layout, fixed input"},
                 {"viewportOverlay", m_Work ? Json("included") : Json(nullptr)},
                 {"native", "accepted graph operations including editor UI"},
                 {"gpu", "whole accepted graph including editor UI"}, {"present", "actual matching window swap"},
@@ -480,7 +517,7 @@ namespace Physara::Runtime
             {"hostRounds", std::move(rounds)}, {"gpuStates", std::move(gpuStates)},
             {"summary", {{"medianMethod", "middle value or mean of two middle values"}, {"p95Method", "nearest rank"},
                 {"cpuWork", Distribution(std::move(cpu))}, {"gpu", Distribution(std::move(gpu))},
-                {"presentWait", Distribution(std::move(present))}}}, {"samples", std::move(rows)}};
+                {"submit", Distribution(std::move(submit))}, {"presentWait", Distribution(std::move(present))}}}, {"samples", std::move(rows)}};
         // 完整序列化后才开始输出. 写入及刷新均须成功, 失败原因经调用方交给 stderr.
         auto text = report.dump(-1, ' ', false, Json::error_handler_t::replace);
         text.push_back('\n');

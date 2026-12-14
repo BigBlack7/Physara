@@ -3,9 +3,9 @@
 <a id="current-stage"></a>
 ## 当前阶段
 
-**D18 · Vulkan 后端。** [D17 与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 已验收。[D18-T01 · 源映射与设备基础](D18-Vulkan.md#d18-t01) 已验收归档。[D18-T02 · VulkanDeviceHost 与呈现生命周期](D18-Vulkan.md#d18-t02) 已验收归档。[D18-T03 · 迁移 Vulkan 资源与视图](D18-Vulkan.md#d18-t03) 已验收归档。[D18-T04 · 迁移 Vulkan 绑定、Shader 与 Pipeline](D18-Vulkan.md#d18-t04) 已验收归档。[D18-T05 · 迁移命令、上传、barrier 与完成退休](D18-Vulkan.md#d18-t05) 已验收归档。[D18-T06 · 接通整帧图、UI 与窗口呈现](D18-Vulkan.md#d18-t06) 已验收归档。[D18-T07 · 核对 OpenGL 与 Vulkan 的渲染与能力一致性](D18-Vulkan.md#d18-t07) 已验收归档。下一项为 [D18-T08 · 完成 Vulkan 成本、部署与交付](D18-Vulkan.md#d18-t08)，待维护者调度。Vulkan 尚未交付。
+**初始开发已于 2026-12-14 完结并封存。** D00–D18 的 19 个阶段、108 个工作包均已验收。[D17 与 M4](D16-D17-EditorAndDelivery.md#d17-exit) 完成 OpenGL 基线，[D18 与 MV](D18-Vulkan.md#d18-exit) 完成双后端验收。当前执行入口为[迭代封面](../Iteration.md#current-stage)。
 
-[阶段任务与前置](D18-Vulkan.md#dev-d18) · [A 开发建议](D18-Vulkan.md#d18-development-tier) · [审查问题单](../CodeReview.md) · [构建与安装](../Build.md) · [后续迭代规划](../Iteration.md#current-stage)
+[D18 各项验收](D18-Vulkan.md#dev-d18) · [交付范围](../Build.md#backend-support) · [构建与安装](../Build.md#runtime-install) · [运行指南](../../Runtime/Runtime.md) · [功能覆盖](Coverage.md)
 
 初始开发共 **19 个 D、108 个 T**。D00–D17 的 100 个 T 构成 OpenGL 基线，D18 的 8 个 T 接入 Vulkan。原可选高级特性保留在[候选池](../Iteration/Backlog.md)。查旧提案时按[旧编号对照](D18-D19-Extensions.md)识别主题。
 
@@ -23,6 +23,8 @@ Physara 面向静态场景，使用只读 glTF/GLB 模型和可继续编辑的 J
 | MV · 双后端验收 | D18 | 同一上层渲染器通过 Vulkan 原生、整帧一致性、呈现寿命和部署验收，保留 OpenGL 已声明范围 |
 
 M4 已于 2026-12-12 通过。[最终证据与限制](../../openspec/changes/archive/2026-12-12-deliver-rebuildable-opengl-runtime/tasks.md#m4-exit) · [运行指南](../../Runtime/Runtime.md) · [画质与成本基准](../Performance/OpenGLQualityCostBaseline.md)
+
+MV 已于 2026-12-14 通过。[D18 出口](D18-Vulkan.md#d18-exit) · [最终验证](../../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/tasks.md#final-verify) · [同卡成本与限制](../../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/tasks.md#a2-cost)
 
 目标 glTF 材质扩展属于基线。Deferred MSAA、bindless、GPU Froxel producer、异步多队列、heap aliasing、RT、mesh、sparse、自动曝光、运动模糊及其他显示输出需另行确认需求。游戏框架、脚本系统、任意材质图和自研 UI 工具包不属于既定产品范围。
 
@@ -72,8 +74,8 @@ D 表示一个可集成的阶段，T 表示可独立验收的工作包，包内�
 
 [覆盖索引](Coverage.md)按架构单元、glTF/profile 和工程目录列出初始任务。后续迭代在各自计划中登记受影响的合同。
 
-## 6. 实施过程中怎样维护本计划
+## 6. 封存与后续迭代
 
-A 启动、交接和完成任务时，更新相应 T 与顶部当前入口。近期状态只保留在用目标和下一动作。维护者手动调度独立会话，见[交接职责](../Iteration/Workflow.md#handoff)与[模型映射](AgentModels.md#model-mapping)。
+依照[初始开发封存步骤](../Iteration/Workflow.md#initial-close)，本表与各分卷按原目录、编号和锚点保留。查具体交付内容时按 T 进入当时的 change 和验收记录。旧 D18、D19 的引用按[原主题对照](D18-D19-Extensions.md)追溯。
 
-[D18 出口](D18-Vulkan.md#d18-exit)通过后，按[初始开发封存步骤](../Iteration/Workflow.md#initial-close)在原目录标明已完结，由 [Iteration.md](../Iteration.md#current-stage)接续。阶段分界不要求发布。
+后续工作由维护者与 C 确认范围后写入[迭代计划](../Iteration.md#current-stage)，使用 `Ixx-Dxx-Txx`。维护者另行调度 A、B 独立会话，见[交接职责](../Iteration/Workflow.md#handoff)和[模型映射](AgentModels.md#model-mapping)。

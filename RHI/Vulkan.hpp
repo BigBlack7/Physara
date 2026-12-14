@@ -30,6 +30,7 @@ namespace Physara::RHI::Vulkan
 
     /// @brief operation 指向静态诊断名. result 为 VK_SUCCESS 时仍可能缺入口, 缺功能或超限.
     /// @note 限额诊断按 operation 解释为数量, 位掩码或对齐要求与实际偏移. 候选和角色由调用方关联.
+    /// unsupported 表示已查明的能力缺项. 是否继续尝试下一候选还取决于窗口宿主所处的阶段.
     struct Failure
     {
         const char *operation;
@@ -39,6 +40,14 @@ namespace Physara::RHI::Vulkan
         ShaderType stage = ShaderType::None; ///< None 用于跨阶段合计或与阶段无关的检查.
         std::optional<LayoutLocation> location; ///< 只在能定位声明时填写, 不复用限额字段表示下标.
         std::optional<LayoutLocation> first; ///< 两处声明冲突时的首次声明位置.
+        bool unsupported = false; ///< 与原生码独立. 例如 VK_ERROR_FORMAT_NOT_SUPPORTED 仍保留原码和缺项标记.
+
+        /// @brief 标记已查明的能力缺项. 保留原诊断名和实际限额, 不从错误文本或 VK_SUCCESS 推断可否换卡.
+        [[nodiscard]] static Failure Unsupported(const char *name, std::uint64_t need = 0,
+                                                 std::uint64_t actual = 0) noexcept
+        {
+            return {.operation = name, .required = need, .available = actual, .unsupported = true};
+        }
     };
 
     /// @brief 产出值的操作只交付成功值或失败原因之一. 纯检查用空 Issue 表示通过.

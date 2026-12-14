@@ -39,7 +39,7 @@ namespace Physara::Runtime
     static constexpr std::size_t MainViewIndex = 0;
     static constexpr std::size_t OffscreenViewIndex = 1;
 
-    /// @brief 复制本次 CPU 规划的值摘要. 布局、Scene 相机及 View 文档版本也标记准备拒绝的来源.
+    /// @brief 复制本次 CPU 规划的值摘要. 布局, Scene 相机及 View 文档版本也标记准备拒绝的来源.
     /// 快照可以跨图尝试保留, 不借用槽中的计划和可见索引.
     static Editor::ViewShadowStatistics MeasureShadows(const PreparedView &prepared,
                                                        std::uint64_t sceneCameraRevision) noexcept
@@ -244,7 +244,7 @@ namespace Physara::Runtime
                     row.maxSampledLayers = row.SupportsShaderRead() ? 1u : 0u;
                 }
             };
-            // RGBA8、RGBA16F 和 R32_UINT 的 2D 行已登记, 补充 R32_FLOAT 和数组目标.
+            // RGBA8, RGBA16F 和 R32_UINT 的 2D 行已登记, 补充 R32_FLOAT 和数组目标.
             if (!depthHierarchy)
             {
                 addStorage(RHI::Format::R32_FLOAT, RHI::TextureDimension::Texture2D);
@@ -290,7 +290,7 @@ namespace Physara::Runtime
         Stopped
     };
 
-    /// @brief 可独立省去的当前编辑工作. 普通 UI、预览和场景工作沿原候选继续.
+    /// @brief 可独立省去的当前编辑工作. 普通 UI, 预览和场景工作沿原候选继续.
     struct EditorFallback
     {
         bool overlay = false;
@@ -309,13 +309,13 @@ namespace Physara::Runtime
         bool surfacePreviewPublished = false; ///< 仅在匹配普通主 View 的完整正常回执上成立.
         bool overlayPresented = false; ///< 当前正常 UI 实际使用叠加色.
         Editor::GizmoPresentation gizmo = Editor::GizmoPresentation::Absent;
-        bool sceneCapacityRejected = false; ///< 仅在 Open 前拒绝了场景图、资源池或上传容量.
+        bool sceneCapacityRejected = false; ///< 仅在 Open 前拒绝了场景图, 资源池或上传容量.
         Editor::SurfacePreviewIssue previewFallback = Editor::SurfacePreviewIssue::None;
         std::size_t effectFallbackView = ForwardViewCount;
         AmbientOcclusionReason effectFallbackReason = AmbientOcclusionReason::None;
         BloomFallbacks bloomFallback;
         EditorFallback editorFallback;
-        bool graphAdmitted = false; ///< 正常录制前已通过编译、上传和图池准入.
+        bool graphAdmitted = false; ///< 正常录制前已通过编译, 上传和图池准入.
         bool hardRejection = false; ///< 普通候选受到固定限制或合同拒绝, 仅在真正退回安全 UI 时影响窗口取源.
     };
 
@@ -720,6 +720,7 @@ namespace Physara::Runtime
     }
 
     /// @brief 继承本轮 CPU 准备事实, 图候选只补充自己实际执行的阶段.
+    /// 每次 TryFrame 按值接收准备结果, 重建不会累加先前候选的耗时. 只有统计发布目标由各次尝试共用.
     struct FrameMeasurements
     {
         FrameStatistics &statistics;
@@ -1013,7 +1014,11 @@ namespace Physara::Runtime
             return stopped("Frame.Presentation", "Window color handoff failed");
         }
         std::optional<Platform::HostError> hostError;
+        // 只测 SubmitPresentation 调用本身. GL 在此登记完成观察, Vulkan 在此处理队列同步.
+        // 收到取消或错误时丢弃局部耗时. 后续呈现单独计时, 不回填到本区间.
+        const auto submitStart = CpuClock::now();
         const auto receipt = host.SubmitPresentation(presentation.token, hostError);
+        measurements.cpu.submit = SecondsSince(submitStart);
         // 原生接受后的保活由宿主负责. 此处只采纳通过当前诊断和持久 Fatal 检查的回执.
         if (hostError || !handoffErrors.IsClear() || host.HasFatalGraphicsError())
         {
@@ -1213,6 +1218,7 @@ namespace Physara::Runtime
         }
         if (measuredSource)
         {
+            // 实际接受的场景图才有这份提交耗时. 固定输入采样还要核对同票据的成功交换.
             const auto index = measuredMain ? MainViewIndex : OffscreenViewIndex;
             // 上传账单汇总整张正常图. 几何工作量只取所选出口, 用其深度和颜色 Pass 的存活性分别计数.
             CompletePreparationStatistics(measurements.preparation, slot, declared, plan, measuredMain,
@@ -2499,7 +2505,7 @@ namespace Physara::Runtime
         const bool mainRequested = hasScene && editor.HasViewportSample(presentation.target.extentPixels);
         if (screenshots && editorFrame.viewport && !mainRequested && prepared.reason != ViewSettingReason::LayoutPending)
         {
-            // 已有当前准备结果时可断定测试图或占位. 帧槽、Shader 和环境准备的等待仍由后继图推进.
+            // 已有当前准备结果时可断定测试图或占位. 帧槽, Shader 和环境准备的等待仍由后继图推进.
             const auto reason = prepared.failure ? prepared.failure->View() :
                 prepared.reason != ViewSettingReason::None ? "The main viewport cannot prepare a lighting source" :
                 hasScene ? "The main viewport has no visible lighting image" :
@@ -3090,7 +3096,7 @@ namespace Physara::Runtime
                 slot.forward.AbandonGraphDeclaration();
                 if (index == MainViewIndex && canPreparePreview)
                 {
-                    // 中性方案重新核对普通表面、重画配方和附件. 新图根据新的活跃 UI 读取计量上传.
+                    // 中性方案重新核对普通表面, 重画配方和附件. 新图根据新的活跃 UI 读取计量上传.
                     previewAdmissionError.reset();
                     previewFallback = Editor::SurfacePreviewIssue::None;
                     preparePreview(aoFallback[index], contactFallback[index] != AmbientOcclusionReason::None,
