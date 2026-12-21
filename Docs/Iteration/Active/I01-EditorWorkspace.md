@@ -52,7 +52,7 @@
 | 任务 | 可观察结果与验收边界 | 前置 | 状态与 change |
 |---|---|---|---|
 | <a id="i01-d01-t01"></a>I01-D01-T01 | 普通启动时主窗口默认最大化。按上图分区，同时看见层级、视口和属性，资产有明确入口。支持自由还原与缩放、一键专注视口和恢复默认布局。验证停靠、显隐、重启、旧布局迁移和损坏配置恢复 | 无 | 已归档 · [establish-default-editor-workspace](../../../openspec/changes/archive/2026-12-21-establish-default-editor-workspace/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-21-establish-default-editor-workspace/review-signed.md#b3) |
-| <a id="i01-d01-t02"></a>I01-D01-T02 | 统一暗色面板、文字层级、间距、焦点、菜单、滚动和窄栏折行。中文名称与路径可读、可输入、可检索。切换 DPI 后文字与点击区一致 | I01-D01-T01 | 待启动 |
+| <a id="i01-d01-t02"></a>I01-D01-T02 | 统一暗色面板、文字层级、间距、焦点、菜单、滚动和窄栏折行。中文名称与路径可读、可输入、可检索。切换 DPI 后文字与点击区一致 | I01-D01-T01 | 已按[英文范围](../../../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision)归档 · [improve-editor-readability-and-dpi](../../../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/review-signed.md#b3-acceptance)。原中文专项已取消，正文待 C 同步 |
 | <a id="i01-d01-t03"></a>I01-D01-T03 | 接入项目 13 张图标及不同尺寸的清晰呈现。检查已有工具、菜单、层级与资源占位。文件夹与场景卡片随 I02-D01-T02 验收。开发构建、源码归档和搬移安装均可用 | I01-D01-T02 | 待启动 |
 | <a id="i01-d01-t04"></a>I01-D01-T04 | 统一菜单、工具栏、快捷键的可用性与状态反馈。当前进度、失败、旧图和已恢复历史可分辨。异步消息不挤动正在操作的控件，Vulkan 固定 FIFO 明示只读 | I01-D01-T03 | 待启动 |
 

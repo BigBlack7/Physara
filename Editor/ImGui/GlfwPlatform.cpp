@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdlib>
 #include <exception>
 #include <fstream>
@@ -250,6 +251,63 @@ namespace Physara::Editor::Detail
         }
     }
 
+    // 按整数逻辑字号复用样式. 字号和间距都从 100% 基准计算, 不累乘跨屏比例.
+    // ImGui 另按帧缓冲密度栅格化字形. 此处只缩放布局, 不变换 GLFW 的指针位置.
+    static void ApplyWorkspaceStyle(float contentScale)
+    {
+        constexpr float BaseSize = 16.f;
+        auto &style = ImGui::GetStyle();
+        const float size = std::round(BaseSize * std::clamp(contentScale, 0.75f, 5.f));
+        if (size == style.FontSizeBase)
+        {
+            return;
+        }
+        style = ImGuiStyle{};
+        style.FontSizeBase = size;
+        style.WindowPadding = {10, 9};
+        style.FramePadding = {6, 4};
+        style.ItemSpacing = {8, 5};
+        style.ItemInnerSpacing = {5, 4};
+        style.IndentSpacing = 16;
+        style.FrameRounding = style.GrabRounding = style.TabRounding = 3;
+        style.PopupRounding = 4;
+        style.ScrollbarSize = 13;
+        style.ScrollbarRounding = 4;
+        style.SeparatorTextPadding = {0, 5};
+        style.SeparatorTextBorderSize = 1;
+        style.TabBarOverlineSize = 2;
+        style.DisabledAlpha = 0.54f;
+        style.ScaleAllSizes(size / BaseSize);
+
+        // 颜色由 UI Shader 作一次 sRGB 解码. 弹层使用实底, 保留字形自身的覆盖率.
+        auto &c = style.Colors;
+        const ImVec4 accent{0.27f, 0.82f, 0.88f, 1};
+        const ImVec4 hover{0.17f, 0.31f, 0.35f, 1};
+        const ImVec4 down{0.10f, 0.38f, 0.44f, 1};
+        c[ImGuiCol_Text] = {0.91f, 0.93f, 0.95f, 1};
+        c[ImGuiCol_TextDisabled] = {0.61f, 0.66f, 0.70f, 1};
+        c[ImGuiCol_WindowBg] = {0.135f, 0.15f, 0.17f, 1};
+        c[ImGuiCol_PopupBg] = {0.17f, 0.19f, 0.215f, 1};
+        c[ImGuiCol_TitleBg] = c[ImGuiCol_MenuBarBg] = c[ImGuiCol_Tab] = c[ImGuiCol_TabDimmed] =
+            c[ImGuiCol_TitleBgCollapsed] = {0.085f, 0.098f, 0.115f, 1};
+        c[ImGuiCol_TabDimmedSelected] = c[ImGuiCol_TabSelected] = c[ImGuiCol_TitleBgActive] =
+            {0.20f, 0.23f, 0.26f, 1};
+        c[ImGuiCol_TabSelectedOverline] = c[ImGuiCol_NavCursor] = c[ImGuiCol_InputTextCursor] =
+            c[ImGuiCol_CheckMark] = c[ImGuiCol_SliderGrabActive] = c[ImGuiCol_SeparatorActive] = accent;
+        c[ImGuiCol_FrameBg] = c[ImGuiCol_ScrollbarBg] = {0.078f, 0.09f, 0.106f, 1};
+        c[ImGuiCol_Button] = {0.22f, 0.27f, 0.31f, 1};
+        c[ImGuiCol_Border] = c[ImGuiCol_Separator] = {0.26f, 0.29f, 0.33f, 1};
+        c[ImGuiCol_ScrollbarGrab] = {0.34f, 0.38f, 0.42f, 1};
+        c[ImGuiCol_Header] = {0.10f, 0.32f, 0.37f, 1};
+        c[ImGuiCol_FrameBgHovered] = c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] =
+            c[ImGuiCol_TabHovered] = hover;
+        c[ImGuiCol_HeaderActive] = c[ImGuiCol_ButtonActive] = c[ImGuiCol_FrameBgActive] = down;
+        c[ImGuiCol_SeparatorHovered] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_ScrollbarGrabHovered] =
+            c[ImGuiCol_TabDimmedSelectedOverline] = {0.28f, 0.61f, 0.67f, 1};
+        c[ImGuiCol_ScrollbarGrabActive] = accent;
+        c[ImGuiCol_TextSelectedBg] = c[ImGuiCol_DockingPreview] = {0.12f, 0.62f, 0.70f, 0.5f};
+    }
+
     std::optional<Core::BoundedText> GlfwPlatform::Attach(Platform::DeviceHost &host, bool interactive)
     {
         // 借用时记录宿主发布边界, 之后才创建 context 并将新回调接入本会话.
@@ -270,7 +328,10 @@ namespace Physara::Editor::Detail
         m_Context = ImGui::CreateContext();
         auto &io = ImGui::GetIO();
         // 布局和面板停靠限于主窗口. 禁用 ImGui 的当前目录读写, 由本机设置路径提供布局.
-        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard;
+        // 会话自行跟随宿主发布的内容缩放. 关闭 ImGui 的第二次缩放, 首次有效观察前使用基准样式.
+        io.ConfigDpiScaleFonts = false;
+        ApplyWorkspaceStyle(1.f);
         io.IniFilename = nullptr;
 
         // 宿主回调已安装. 官方 backend 负责串接和恢复, 保留宿主 user pointer.
@@ -353,12 +414,21 @@ namespace Physara::Editor::Detail
 
     void GlfwPlatform::BeginFrame(const Platform::WindowState &window, bool resumed)
     {
-        // 先让 backend 更新时钟和窗口相关状态, 再将帧尺寸统一到宿主发布.
-        ImGui_ImplGlfw_NewFrame();
+        // GLFW backend 会覆盖 IO 中的尺寸与像素比. 先保留上一帧布局的度量,
+        // 再让 backend 更新时间和窗口状态, 本轮布局最终采用宿主发布的值.
         auto &io = ImGui::GetIO();
+        const auto previousSize = io.DisplaySize;
+        const auto previousPixels = io.DisplayFramebufferScale;
+        const float previousFont = ImGui::GetStyle().FontSizeBase;
+        ImGui_ImplGlfw_NewFrame();
         const auto width = static_cast<float>(window.clientSizeLogical.width);
         const auto height = static_cast<float>(window.clientSizeLogical.height);
-        // 与业务命中使用同一次发布. 像素比例独立于 contentScale.
+        // 以纵向内容缩放决定行高和统一字号. 无效观察保留上次样式, 两轴像素比例仍按本轮尺寸更新.
+        const auto scale = window.contentScale.y;
+        if (std::isfinite(scale) && scale > 0)
+        {
+            ApplyWorkspaceStyle(scale);
+        }
         io.DisplaySize = {width, height};
         io.DisplayFramebufferScale = {
             width > 0.0f ? static_cast<float>(window.framebufferSizePixels.width) / width : 1.0f,
@@ -370,5 +440,20 @@ namespace Physara::Editor::Detail
         }
         // 使用 Session 已选定的 atlas 模式, 在布局之前推进固定 ImGui 的帧内状态.
         ImGui::NewFrame();
+
+        // 单行框保留的横向偏移按旧字号和框宽计算. 只在度量变化时从行首重新跟随插入点,
+        // 让 InputTextEx 用本轮实际框宽调整滚动, 保留字符, 选择方向和撤销栈.
+        if (previousFont != ImGui::GetStyle().FontSizeBase || previousSize.x != width || previousSize.y != height ||
+            previousPixels.x != io.DisplayFramebufferScale.x || previousPixels.y != io.DisplayFramebufferScale.y)
+        {
+            // NewFrame 已处理输入失效. 只借用仍与活动 ID 匹配的编辑状态, 不重新激活失焦的控件.
+            auto *input = ImGui::GetInputTextState(ImGui::GetActiveID());
+            if (input && !(input->Flags & ImGuiInputTextFlags_Multiline))
+            {
+                input->Scroll.x = 0.f;
+                input->CursorFollow = true;
+                input->CursorAnimReset();
+            }
+        }
     }
 }

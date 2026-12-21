@@ -34,7 +34,7 @@ namespace Physara::Editor::Detail
             std::vector<std::string> lines;
         };
 
-        /// @brief 先提交控件, 只在正文可见时刷新索引和绘制. 返回本轮是否需要日志快照.
+        /// @brief 提交过滤控件和日志内容. 等待提示, 摘要或列表任一可见时返回 true, 请求日志快照.
         [[nodiscard]] bool DrawLog(const WorkspaceState &state);
 
         std::array<TextCache, 3> m_Text;

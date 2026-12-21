@@ -65,6 +65,12 @@
 
 默认布局中央是 `Viewport`，右栏在 `Inspector` 和 `View Settings` 间切换。底部点击 `Assets`、`Log` 或 `Diagnostics` 打开资产、日志或帧统计，拖分隔线调高度，再点当前入口收起。其它诊断从 `View` 打开。窗口缩小时会先收起底区和左栏，可从底栏或 `View` 找回面板。
 
+工作区保持英文。切换显示器时，字号、控件间距和滚动条跟随当前屏幕缩放。青色边框标出键盘焦点，较暗的辅助文字显示最近结果。菜单和弹层盖住下方内容，操作前可先看当前选项、单位和禁用提示。
+
+收窄右栏后，较长的字段名会移到输入框上方。在层级和资产列表中，将指针停在显示不全的名称上可读完整内容。在 `Assets` 输入路径片段并选类型，在 `Log` 输入消息片段并选最低级别。清空输入框会保留类型或级别限制。很窄时底栏用 `Tree`、`Stats`、`Reset` 和 `Focus` 表示层级、统计、重置和专注。
+
+建议用英文命名场景和模型。保留 UTF-8 文件和路径，内置字体没有覆盖的字符可在名称预览中显示为 `\u{...}`。输入和保存使用原值，无须把预览中的码点写进文件。
+
 按 F11 或用 `View > Focus Viewport` 临时专注画面，再按 F11 或点 `Exit Focus` 回到原布局。用 `View > Viewport` 重新打开已关闭的主视口。底栏或 `View` 中的 `Reset Layout` 恢复默认分区和面板显隐，保留场景和选择。若重置时重新打开了视口，撤销只会再次隐藏它。
 
 `Requested` 是请求值，`Effective` 或 `Last accepted preview` 显示已生效的结果。等待资源时可能看到上次画面或带原因的占位。
@@ -76,7 +82,7 @@
 | 预览 | 默认 `Base Color` 用于材质检查。`Direct Lighting` 查看直接光与自发光。`Physical Lighting` 还可使用环境光照和天空，在 `Inspector` 中为环境指定 `Assets/Environments` 下的 EXR |
 | 缩放与抗锯齿 | `Render scale` 调节场景栅格，范围为 0.50 至 1.00。视口按面板物理像素显示。在物理受光模式选择 None、FXAA 或 TAA，诊断预览使用自身的显示设置 |
 | 颜色 | 修改调色值后按 Enter，或用 `Reset color grading` 恢复中性。物理画面使用 SDR sRGB 输出。`Pending acceptance` 表示新画面待确认，旧画面保留原提交票据与原因 |
-| 阴影 | 在 `Renderer` 开启 `Shadows`，调整 Hard/PCF、分辨率和预算。`Shadow diagnostic` 用色相区分级联权重或点光面，明暗表示可见性。退出诊断后恢复原预览 |
+| 阴影 | 在 `View Settings` 开启 `Shadows`，调整 Hard/PCF、分辨率和预算。`Shadow diagnostic` 用色相区分级联权重或点光面，明暗表示可见性。退出诊断后恢复原预览 |
 | 表面与反射 | `View > Surface Preview` 可检查深度、法线、粗糙度和屏幕环境遮蔽等。`View Settings` 可调 `Screen Ambient Occlusion`、`Contact shadows` 和 `Screen space reflections`。正交相机使用环境反射 |
 | 窗口同步 | `Window > VSync` 的勾选表示请求。OpenGL 看 `Effective interval` 确认生效的交换间隔。Vulkan 建链后显示 `Vulkan presentation: FIFO`。关闭同步会提示 `Vulkan supports FIFO presentation only`，实际仍为 FIFO。显示 `Presentation setting unavailable` 时尚无确认结果。 |
 | 窗口标题 | 在 `Window > Title` 输入标题并回车，核对请求和实际结果。字库缺字时，标题回执可显示 Unicode 码点 |

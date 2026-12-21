@@ -5,6 +5,7 @@
 /// 选择, 字段手势, 相机引用和物理参数在会话编辑边界提交, 面板不保存第二份 View 配置.
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <vector>
 
@@ -46,6 +47,7 @@ namespace Physara::Editor::Detail
             bool expanded = true;
         };
 
+        /// @brief 展开投影中的一行. node 索引当前 m_Nodes, depth 从根的 0 起算, 与屏幕缩进无关.
         struct Row
         {
             std::size_t node;
@@ -59,7 +61,9 @@ namespace Physara::Editor::Detail
             std::array<double, 3> angles;
         };
 
+        /// @brief 文档身份或版本变化时重建节点, 使旧行索引和对应深度失效.
         void RefreshHierarchy(const Scene::Scene &scene);
+        /// @brief 依当前展开状态一起重算行序与最大深度. 单独改变字号或栏宽时可复用这份投影.
         void RebuildVisibleRows();
 
         Scene::SceneId m_Scene;
@@ -67,6 +71,7 @@ namespace Physara::Editor::Detail
         std::vector<Node> m_Nodes;
         std::vector<std::size_t> m_Roots;
         std::vector<Row> m_Rows;
+        std::size_t m_MaxDepth{}; ///< 本次展开行的最大深度, 用于按栏宽分配统一缩进步长.
         bool m_RowsDirty = false;
         std::optional<RotationDraft> m_Rotation;
     };

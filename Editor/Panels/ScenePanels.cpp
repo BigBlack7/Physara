@@ -15,6 +15,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "PanelUi.hpp"
 #include "Workspace.hpp"
 
 namespace Physara::Editor::Detail
@@ -83,12 +84,14 @@ namespace Physara::Editor::Detail
             }
         };
         m_Rows.clear();
+        m_MaxDepth = 0;
         push(m_Roots, 0);
         while (!pending.empty())
         {
             const auto row = pending.back();
             pending.pop_back();
             m_Rows.push_back(row);
+            m_MaxDepth = std::max(m_MaxDepth, row.depth);
             const auto &node = m_Nodes[row.node];
             if (node.expanded)
             {
@@ -137,6 +140,11 @@ namespace Physara::Editor::Detail
             return;
         }
         ImGui::BeginDisabled(!allowActions);
+        // 在整棵展开树上统一压缩缩进. 扣除箭头后至少留出三分之二给名称和选择,
+        // 只滚动列表时步长不随裁剪范围变化.
+        const float labelSpace = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
+        const float steps = static_cast<float>(std::max(std::size_t{1}, m_MaxDepth));
+        const float step = std::min(ImGui::GetStyle().IndentSpacing, std::max(0.f, labelSpace) / (3.f * steps));
         ImGuiListClipper clipper;
         clipper.Begin(static_cast<int>(m_Rows.size()));
         while (clipper.Step())
@@ -145,7 +153,8 @@ namespace Physara::Editor::Detail
             {
                 const auto &row = m_Rows[static_cast<std::size_t>(i)];
                 auto &node = m_Nodes[row.node];
-                const float indent = static_cast<float>(row.depth) * ImGui::GetStyle().IndentSpacing;
+                const float indent = static_cast<float>(row.depth) * step;
+                // ImGui 把 Indent(0) 解释为使用默认步长. 根行和没有缩进余量的行都跳过这对调用.
                 if (indent > 0)
                 {
                     ImGui::Indent(indent);
@@ -162,16 +171,23 @@ namespace Physara::Editor::Detail
                     flags |= ImGuiTreeNodeFlags_Selected;
                 }
                 ImGui::SetNextItemOpen(node.expanded, ImGuiCond_Always);
-                const bool open = ImGui::TreeNodeEx("Entity", flags, "%s",
-                                                     node.name.empty() ? "(Unnamed)" : node.name.c_str());
+                // 固定 ID 配合实体作用域, 另传格式化正文. 名称里的井号和百分号都属于显示内容.
+                const auto name = PanelUi::Display(node.name.empty() ? "(Unnamed)" : node.name);
+                const bool open = ImGui::TreeNodeEx("Entity", flags, "%s", name.c_str());
                 if (allowActions && ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
                 {
                     frame.selection = node.handle;
                 }
                 if (allowActions && !node.children.empty() && open != node.expanded)
                 {
+                    // 裁剪器仍按本轮行数推进. 下一轮再按新的展开范围调整行序和整栏缩进.
                     node.expanded = open;
                     m_RowsDirty = true;
+                }
+                if (ImGui::CalcTextSize(name.c_str()).x + ImGui::GetTreeNodeToLabelSpacing() >
+                    ImGui::GetContentRegionAvail().x)
+                {
+                    PanelUi::Tooltip(name);
                 }
                 PopEntityId();
                 if (indent > 0)
@@ -212,7 +228,9 @@ namespace Physara::Editor::Detail
         bool changedCurrent = false;
         ImGui::BeginGroup();
         ImGui::PushID(label);
-        ImGui::PushMultiItemsWidths(3, ImGui::CalcItemWidth());
+        // 宽度包含三轴及其间距. 控件仍沿用字段和轴构成的 ID.
+        PanelUi::Label(label, 15.f);
+        ImGui::PushMultiItemsWidths(3, ImGui::GetContentRegionAvail().x);
         for (int axis = 0; axis < 3; ++axis)
         {
             if (axis != 0)
@@ -246,9 +264,6 @@ namespace Physara::Editor::Detail
             ImGui::PopItemWidth();
         }
         ImGui::PopID();
-        ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(label);
         ImGui::EndGroup();
         if (current)
         {
@@ -273,8 +288,9 @@ namespace Physara::Editor::Detail
             return;
         }
         const auto &value = entity->record.properties;
-        ImGui::TextUnformatted(value.name.empty() ? "(Unnamed)" : value.name.c_str());
-        ImGui::SeparatorText("Local Transform");
+        ImGui::TextColored({0.49f, 0.87f, 0.91f, 1}, "%s",
+                           value.name.empty() ? "(Unnamed)" : PanelUi::Display(value.name).c_str());
+        PanelUi::Section("Local Transform");
         PushEntityId(*selection);
         ImGui::BeginDisabled(!allowEdits);
         const auto &q = value.local.rotation;
@@ -316,7 +332,8 @@ namespace Physara::Editor::Detail
         }
         // 可往返的精度和显示单位下的同值判断, 避免只按 Enter 时重写领域长度.
         const auto initial = displayed;
-        if (ImGui::InputDouble(label, &displayed, 0.0, 0.0, "%.17g", ImGuiInputTextFlags_EnterReturnsTrue) &&
+        if (ImGui::InputDouble(PanelUi::Field(label).c_str(), &displayed, 0.0, 0.0, "%.17g",
+                               ImGuiInputTextFlags_EnterReturnsTrue) &&
             displayed != initial)
         {
             frame.physicalCamera = PhysicalCameraEdit{field, displayed / displayScale};
@@ -383,6 +400,7 @@ namespace Physara::Editor::Detail
             }
         }
 
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         const auto exposure = view.Exposure();
         // 当前值可以先于新场景帧生效. 最后渲染记录保留原场景归属, 不能把测试图当成曝光确认.
         ImGui::Text("Requested EV100 %.6g", exposure.ev100);
@@ -397,12 +415,13 @@ namespace Physara::Editor::Detail
         {
             ImGui::TextUnformatted("Last rendered pre-exposure: pending");
         }
+        ImGui::PopStyleColor();
     }
 
     void ScenePanels::DrawExposure(const Scene::Scene *scene, const Renderer::View &view, bool allowEdits,
                                    WorkspaceFrame &frame)
     {
-        ImGui::SeparatorText("Main View exposure");
+        PanelUi::Section("Main View exposure");
         DrawPhysicalCamera(scene, nullptr, view, allowEdits, frame, false);
     }
 
@@ -416,7 +435,7 @@ namespace Physara::Editor::Detail
         const char *label = !source ? "Navigation camera" : !entity ? "Camera unavailable" :
             entity->record.properties.name.empty() ? "(Unnamed camera)" : entity->record.properties.name.c_str();
         ImGui::BeginDisabled(!allowEdits || !scene);
-        if (ImGui::BeginCombo("Camera", label))
+        if (ImGui::BeginCombo(PanelUi::Field("Camera", 12.f).c_str(), nullptr))
         {
             if (ImGui::Selectable("Navigation camera", !source) && allowEdits)
             {
@@ -430,8 +449,8 @@ namespace Physara::Editor::Detail
                     {
                         PushEntityId(id);
                         const auto &name = candidate.record.properties.name;
-                        if (ImGui::Selectable(name.empty() ? "(Unnamed camera)" : name.c_str(),
-                                              source == candidate.record.id) && allowEdits)
+                        const auto display = PanelUi::Display(name.empty() ? "(Unnamed camera)" : name);
+                        if (PanelUi::SelectText(display, source == candidate.record.id) && allowEdits)
                         {
                             frame.camera = CameraSource{candidate.record.id};
                         }
@@ -441,6 +460,8 @@ namespace Physara::Editor::Detail
             }
             ImGui::EndCombo();
         }
+        // 弹层关闭后仍显示本轮快照的来源. 新选择经 View 接受后才会成为后续预览值.
+        PanelUi::ComboPreview(PanelUi::Display(label));
         ImGui::EndDisabled();
         const auto *projection = entity && entity->record.properties.camera ? &*entity->record.properties.camera :
             nullptr;

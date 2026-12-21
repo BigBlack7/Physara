@@ -133,7 +133,7 @@ foreach ($backend in 'opengl', 'vulkan') {
 - 再核对 `samples`、`hostRounds` 和 `summary`。CPU 工作、主机提交、整图 GPU、呈现调用分别统计，时间分布用毫秒。未取得的指标查状态，不能按零参与比较。
 - `adapterMemory` 在有界结算后、关闭前按进程采集。`shutdown` 保留退出情况，`reason` 给出运行首因。字段定义见[报告实现](../Runtime/BenchmarkReport.cpp)。
 
-采样使用内存中的默认停靠分区，隔离个人布局和编辑输入，仍绘制编辑器与视口叠加。先用短程采样核对 `window.fixed` 和 `view.fixed`。在上述参考场景、1280 × 720 客户区、100% 缩放下，新分区的一组实测显示与渲染画布均为 612 × 624，有效矩形为 `[0,82,612,459]`，叠加已合成，12 个可见 Primitive、3 盏灯。复测以本次报告的 `display`、`render`、`editorOverlayPresented`、`quality` 及工作量为准。窗口尺寸相同仍可能对应不同负载。
+采样使用内存中的默认停靠分区，隔离个人布局和编辑输入，仍绘制编辑器与视口叠加。先用短程采样核对 `window.fixed` 和 `view.fixed`。在上述参考场景、1280 × 720 客户区、100% 缩放下，按 16 像素基准字号和当前间距测得的显示与渲染画布均为 602 × 601，有效矩形为 `[0,75,602,451]`，叠加已合成，12 个可见 Primitive、3 盏灯。复测以本次报告的 `display`、`render`、`editorOverlayPresented`、`quality` 及工作量为准。窗口尺寸相同仍可能对应不同负载。
 
 [如何选对照](Architecture/Lifetime.md#benchmark) · [OpenGL 基准与配方](Performance/OpenGLQualityCostBaseline.md#replay) · [双端实测条件](../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/tasks.md#a2-cost)
 

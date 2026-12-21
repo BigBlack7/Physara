@@ -113,7 +113,7 @@ namespace Physara::Editor::Detail
             return issue == SurfacePreviewIssue::Omitted ? PreviewGeometry{} : previews[std::size_t(issue)];
         }
 
-        // 最终账单只有投影、顶点和索引三笔. 手柄共用后两笔, 每笔另记手柄实际贡献供上传试算.
+        // 上传分为投影, 顶点和索引三笔. 手柄共用后两笔, 每笔另记手柄实际贡献供上传试算.
         [[nodiscard]] std::array<std::size_t, 3> GeometryUploadBytes(SurfacePreviewIssue issue) const noexcept
         {
             const auto chosen = Preview(issue);
@@ -526,8 +526,10 @@ namespace Physara::Editor::Detail
         platform.DrawCallback_ResetRenderState = ResetRenderState;
         platform.Renderer_TextureMaxWidth = platform.Renderer_TextureMaxHeight = UiTextures::MaxTextureSize;
         renderer->m_Attached = true;
-        // 当前字体来自 ImGui 内置默认字体, 动态 atlas 只装入该字体可提供的字形.
-        if (io.Fonts->AddFontDefault() == nullptr || io.Fonts->TexData == nullptr || io.Fonts->TexData->Pixels == nullptr)
+        // 固定选用内置 ProggyForever, 不让启动字号决定是否使用位图字体.
+        // 这里只验证 CPU 图集. 首次成功上传由 Complete 确认, 失败返回时析构会撤回已登记的能力.
+        if (io.Fonts->AddFontDefaultVector() == nullptr || io.Fonts->TexData == nullptr ||
+            io.Fonts->TexData->Pixels == nullptr)
         {
             return Core::BoundedText("Editor base font initialization failed to create the default atlas");
         }
@@ -1194,6 +1196,7 @@ namespace Physara::Editor::Detail
     {
         assert(m_Pending == &frame && frame.batch);
         m_Textures.Finish(frame.batch->uploads, submission);
+        // 只记住会话曾接受基础字体. 后续字号触发的局部更新或换代仍逐请求确认, 取消后可重新准备.
         const auto *atlas = ImGui::GetIO().Fonts->TexData;
         m_BaseFontReady |= atlas && atlas->Status == ImTextureStatus_OK && m_Textures.HasManagedTexture(*atlas);
         m_Pending = nullptr;

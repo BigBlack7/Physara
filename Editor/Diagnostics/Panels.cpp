@@ -14,6 +14,7 @@
 #include <imgui_internal.h>
 
 #include "ImGui/AssetThumbnails.hpp"
+#include "Panels/PanelUi.hpp"
 #include "Panels/Workspace.hpp"
 
 namespace Physara::Editor::Detail
@@ -656,35 +657,29 @@ namespace Physara::Editor::Detail
         return {std::max(1.f, ImGui::GetContentRegionAvail().x), height - ImGui::GetStyle().ItemSpacing.y};
     }
 
-    // 只有可见列表才重建筛选索引. 返回值交给 Runtime 决定是否继续取得日志快照.
+    // 摘要和列表共用本轮借用的快照. Runtime 在布局结束后按需限频读取下一批, 不会在筛选时替换记录.
     bool DiagnosticsPanels::DrawLog(const WorkspaceState &state)
     {
         const auto &stats = *state.statistics;
-        m_LogFilterDirty |= ImGui::InputText("Filter", m_Filter.data(), m_Filter.size());
+        m_LogFilterDirty |= ImGui::InputText(PanelUi::Field("Filter").c_str(), m_Filter.data(), m_Filter.size());
         constexpr const char *levels[]{"Trace", "Debug", "Info", "Warning", "Error", "Critical"};
-        m_LogFilterDirty |= ImGui::Combo("Minimum severity", &m_Severity, levels, IM_ARRAYSIZE(levels));
-        const auto body = DiagnosticBodySize(1 + (stats.log ? m_LogSize : 0) + std::size_t(stats.logFailure.has_value()));
-        if (!ImGui::IsRectVisible(body))
-        {
-            ImGui::Dummy(body);
-            return false;
-        }
+        m_LogFilterDirty |= ImGui::Combo(PanelUi::Field("Minimum severity").c_str(), &m_Severity, levels,
+                                         IM_ARRAYSIZE(levels));
+        // 读取失败时 Runtime 保留上批自持记录. 本轮可同时显示失败原因和上批可筛选的正文.
         if (stats.logFailure)
         {
-            ImGui::TextUnformatted(stats.logFailure->View().data());
+            PanelUi::Issue(stats.logFailure->View());
         }
         if (!stats.log)
         {
             ImGui::TextUnformatted("Waiting for the diagnostic log");
-            return true;
+            return ImGui::IsItemVisible();
         }
         const auto &log = *stats.log;
-        const auto origin = ImGui::GetCursorScreenPos();
-        // 摘要可能单独露出. 以其下一行判断列表需求, 空结果也留一行供新记录到达后恢复筛选.
-        const auto list = DiagnosticBodySize(m_LogSize);
-        const auto firstRow = origin.y + ImGui::GetTextLineHeightWithSpacing();
-        const bool listVisible = ImGui::IsRectVisible({origin.x, firstRow}, {origin.x + list.x, firstRow + list.y});
-        if (listVisible && (m_LogFilterDirty || m_LastLogRead != stats.diagnostics.logReads))
+        // 匹配数决定摘要文字, 摘要高度又决定列表起点. 先判断是否排到可见区域,
+        // 即使最后只露出摘要, 也要用当前收到的快照和过滤条件算出匹配数.
+        const bool reached = ImGui::GetCursorScreenPos().y < ImGui::GetWindowDrawList()->GetClipRectMax().y;
+        if (reached && (m_LogFilterDirty || m_LastLogRead != stats.diagnostics.logReads))
         {
             // 快照被替换后, 相同行号可能已经指向别的记录. 先重建索引再交给裁剪器.
             m_LastLogRead = stats.diagnostics.logReads;
@@ -701,13 +696,20 @@ namespace Physara::Editor::Detail
                 }
             }
         }
-        ImGui::Text("%zu shown / %zu copied / %zu retained / %llu evicted / %llu truncated / %llu write failures",
+        ImGui::TextWrapped("%zu shown / %zu copied / %zu retained / %llu evicted / %llu truncated / "
+                           "%llu write failures",
             m_LogSize, log.records.size(), log.stats.retained, Count(log.stats.evicted), Count(log.stats.truncated),
             Count(log.stats.writeFailed));
+        // 首行消息被裁掉时, 仍可见的匹配数和保留量也需要新快照. Dummy 会覆盖摘要的可见状态.
+        const bool summaryVisible = ImGui::IsItemVisible();
+        // 摘要和失败说明都可能折行. 在排版后的实际位置裁剪等高列表.
+        // 零匹配也保留一行, 让滚动后露出的空列表仍能等到包含新匹配项的快照.
+        const auto list = DiagnosticBodySize(m_LogSize);
+        const bool listVisible = ImGui::IsRectVisible(list);
         if (!listVisible || m_LogSize == 0)
         {
-            ImGui::Dummy(DiagnosticBodySize(m_LogSize));
-            return listVisible;
+            ImGui::Dummy(list);
+            return summaryVisible || listVisible;
         }
         ImGuiListClipper clipper;
         clipper.Begin(static_cast<int>(m_LogSize), ImGui::GetTextLineHeightWithSpacing());
@@ -716,13 +718,17 @@ namespace Physara::Editor::Detail
             for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
             {
                 const auto &record = log.records[m_LogRows[static_cast<std::size_t>(i)]];
-                // 单行可裁剪. 悬停时保留带换行的完整正文.
+                // 匹配使用整条原文. 列表只画首行以保持固定步长, 悬停再预览全部内容, 换行显示为码点.
                 const auto message = record.payload.View();
                 const auto first = message.substr(0, message.find_first_of("\r\n"));
-                ImGui::Text("[%s] %.*s", levels[std::size_t(record.severity)], static_cast<int>(first.size()), first.data());
+                const auto level = std::size_t(record.severity);
+                const auto prefix = level >= 4 ? "[x]" : level == 3 ? "[!]" : "-";
+                const auto color = level >= 4 ? ImVec4{1, 0.56f, 0.60f, 1} :
+                    level == 3 ? ImVec4{0.97f, 0.86f, 0.46f, 1} : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+                ImGui::TextColored(color, "%s %s  %s", prefix, levels[level], PanelUi::Display(first).c_str());
                 if (ImGui::IsItemHovered())
                 {
-                    ImGui::SetTooltip("%s", message.data());
+                    PanelUi::Tooltip(PanelUi::Display(message));
                 }
             }
         }

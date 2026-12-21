@@ -10,6 +10,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "PanelUi.hpp"
 #include "Workspace.hpp"
 
 namespace Physara::Editor::Detail
@@ -93,7 +94,7 @@ namespace Physara::Editor::Detail
         if (document.path)
         {
             const auto text = document.path->generic_u8string();
-            ImGui::TextUnformatted(reinterpret_cast<const char *>(text.c_str()));
+            ImGui::TextUnformatted(PanelUi::Display(reinterpret_cast<const char *>(text.c_str())).c_str());
         }
         else
         {
@@ -114,7 +115,7 @@ namespace Physara::Editor::Detail
         }
         if (document.lastFailure)
         {
-            ImGui::TextUnformatted(document.lastFailure->View().data());
+            PanelUi::Issue(document.lastFailure->View());
         }
         // 从保存回执的固定源定位恢复入口, 工作区负责显隐, 会话负责变更选择.
         if (document.modelConflict && ImGui::MenuItem("Show conflicting model in Assets", nullptr, false, allowActions))
@@ -123,7 +124,7 @@ namespace Physara::Editor::Detail
         }
         if (failure)
         {
-            ImGui::TextUnformatted(failure->View().data());
+            PanelUi::Issue(failure->View());
         }
         if (document.operation != 0 && document.phase != SceneFilePhase::Cancelling &&
             ImGui::MenuItem("Cancel scene operation", nullptr, false, allowActions))
@@ -185,8 +186,9 @@ namespace Physara::Editor::Detail
         {
             ImGui::SetNextWindowPos(main->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
         }
-        // 路径框只在显示时为标签留出逻辑宽度. 窗口缩放不截断已有路径或另存草稿.
-        const float pathWidth = std::clamp(main->WorkSize.x - 14.f * ImGui::GetFontSize(), 64.f, 360.f);
+        // 按本轮字号为路径右侧的标签留出空间. 只调整显示宽度, 确认时仍从各自的 UTF-8 缓冲区取值.
+        const float em = ImGui::GetFontSize();
+        const float pathWidth = std::clamp(main->WorkSize.x - 16.f * em, 4.f * em, 25.f * em);
         if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
         {
             m_Action.reset();
@@ -231,6 +233,7 @@ namespace Physara::Editor::Detail
         }
         if (importing)
         {
+            ImGui::SetNextItemWidth(pathWidth);
             ImGui::InputText("Source scene (optional)", m_SourceScene.data(), m_SourceScene.size(),
                              ImGuiInputTextFlags_CharsDecimal);
             if (ImGui::Button("Import"))

@@ -9,11 +9,14 @@
 #include <filesystem>
 #include <numbers>
 #include <span>
+#include <string>
+#include <string_view>
 
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 
 #include "ConfirmNumber.hpp"
+#include "PanelUi.hpp"
 #include "Viewport/Viewport.hpp"
 #include "Workspace.hpp"
 
@@ -46,27 +49,27 @@ namespace Physara::Editor::Detail
     // 数值用浮点领域类型显示和提交, Enter 之前的文本由 ImGui 保存.
     static bool Input(const char *label, float &value)
     {
-        return ImGui::InputFloat(label, &value, 0.0f, 0.0f, "%.9g", Enter);
+        return ImGui::InputFloat(PanelUi::Field(label).c_str(), &value, 0.0f, 0.0f, "%.9g", Enter);
     }
 
     static bool Input(const char *label, double &value)
     {
-        return ImGui::InputDouble(label, &value, 0.0, 0.0, "%.17g", Enter);
+        return ImGui::InputDouble(PanelUi::Field(label).c_str(), &value, 0.0, 0.0, "%.17g", Enter);
     }
 
     static bool Input(const char *label, std::array<float, 2> &value)
     {
-        return ImGui::InputFloat2(label, value.data(), "%.9g", Enter);
+        return ImGui::InputFloat2(PanelUi::Field(label, 10.f).c_str(), value.data(), "%.9g", Enter);
     }
 
     static bool Input(const char *label, std::array<float, 3> &value)
     {
-        return ImGui::InputFloat3(label, value.data(), "%.9g", Enter);
+        return ImGui::InputFloat3(PanelUi::Field(label, 15.f).c_str(), value.data(), "%.9g", Enter);
     }
 
     static bool Input(const char *label, std::array<float, 4> &value)
     {
-        return ImGui::InputFloat4(label, value.data(), "%.9g", Enter);
+        return ImGui::InputFloat4(PanelUi::Field(label, 20.f).c_str(), value.data(), "%.9g", Enter);
     }
 
     static bool Input(const char *label, bool &value)
@@ -74,10 +77,18 @@ namespace Physara::Editor::Detail
         return ImGui::Checkbox(label, &value);
     }
 
-    /// @brief 为覆盖的单字段提供还原入口, 并明确当前数值来自源或实例.
+    /// @brief 紧随字段调用, 以刚提交的整项右边界判断是否并排显示继承状态或还原按钮.
+    /// @return 仅在已有覆盖且用户激活还原按钮时返回 true. 清除哪一项由调用者的字段目标决定.
     static bool RestoreInherited(const char *label, bool overridden)
     {
-        ImGui::SameLine();
+        const auto &style = ImGui::GetStyle();
+        const float edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        const float remaining = edge - ImGui::GetItemRectMax().x - style.ItemSpacing.x;
+        const float needed = ImGui::CalcTextSize(overridden ? "Reset override" : "Inherited").x;
+        if (remaining >= needed + 2 * style.FramePadding.x)
+        {
+            ImGui::SameLine();
+        }
         if (overridden)
         {
             ImGui::PushID(label);
@@ -239,7 +250,7 @@ namespace Physara::Editor::Detail
         {
             return value == Mask ? "MASK" : value == Blend ? "BLEND" : "OPAQUE";
         };
-        if (ImGui::BeginCombo(label, name(current)))
+        if (ImGui::BeginCombo(PanelUi::Field(label).c_str(), name(current)))
         {
             for (const auto choice : {Opaque, Mask, Blend})
             {
@@ -268,7 +279,8 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 当前路径用于初始化可编辑草稿; 光标激活期间, ImGui 保存未提交的输入.
+    /// @brief 从当前来源初始化路径草稿. 激活期间 ImGui 保存未确认的输入.
+    /// 悬停预览取已应用的来源. 只有确认非空草稿才交给会话校验路径和目标, 此处不启动加载.
     static void DrawSource(const char *hint, const std::filesystem::path *source, PhysicalResourceTarget target,
                            WorkspaceFrame &frame, std::optional<std::uint32_t> initialUv = {})
     {
@@ -281,9 +293,15 @@ namespace Physara::Editor::Detail
                 std::copy(utf8.begin(), utf8.end(), text.begin());
             }
         }
-        if (ImGui::InputTextWithHint("Source path", hint, text.data(), text.size(), Enter) && text[0] != '\0')
+        if (ImGui::InputTextWithHint(PanelUi::Field("Source path", 20.f).c_str(), hint, text.data(), text.size(),
+                                     Enter) && text[0] != '\0')
         {
             frame.physicalSource = PhysicalResourceIntent{target, text.data(), initialUv};
+        }
+        if (source && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        {
+            const auto path = source->generic_u8string();
+            PanelUi::Tooltip(PanelUi::Display(reinterpret_cast<const char *>(path.c_str())));
         }
     }
 
@@ -306,7 +324,7 @@ namespace Physara::Editor::Detail
         std::optional<std::uint32_t> override, WorkspaceFrame &frame)
     {
         const auto active = std::ranges::find(choices, effective.value_or(0), &SamplerChoice::value);
-        if (ImGui::BeginCombo(label, active == choices.end() ? "glTF default" : active->name))
+        if (ImGui::BeginCombo(PanelUi::Field(label).c_str(), active == choices.end() ? "glTF default" : active->name))
         {
             if (ImGui::Selectable("Inherit sampler field", !override) && override)
             {
@@ -338,13 +356,44 @@ namespace Physara::Editor::Detail
         }
     }
 
+    // TreeNode 不继承普通正文的换行. 在固定槽名中按当前字号插入换行, 让同一树项负责整块命中.
+    // 两个分支都用原槽名生成 ID. 返回 true 时已进入该槽的子作用域, 由 DrawTexture 配对 TreePop.
+    static bool TextureNode(const char *label)
+    {
+        const float width = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
+        if (ImGui::CalcTextSize(label).x <= width)
+        {
+            return ImGui::TreeNode(label);
+        }
+        const float size = ImGui::GetFontSize();
+        const auto text = std::string_view(label);
+        const char *end = label + text.size();
+        std::string wrapped;
+        for (const char *start = label; start < end;)
+        {
+            // 给断行器至少一个字号的宽度. 原槽名使用 ASCII, 换行处跳过分隔空格, 不修改源标签.
+            const char *next = ImGui::GetFont()->CalcWordWrapPosition(size, start, end, std::max(width, size));
+            if (!wrapped.empty())
+            {
+                wrapped.push_back('\n');
+            }
+            wrapped.append(start, next);
+            start = next;
+            while (start < end && *start == ' ')
+            {
+                ++start;
+            }
+        }
+        return ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_SpanAvailWidth, "%s", wrapped.c_str());
+    }
+
     /// @brief 只有源 Primitive 的实际 UV 可供选择. 继承图像也能保留自己的 sampler 和变换覆盖.
     static void DrawTexture(TextureTarget target, const Asset::ModelPrimitive &primitive,
         const std::optional<Scene::EffectiveTexture> &effective, const std::optional<Scene::TextureOverride> &sparse,
         WorkspaceFrame &frame)
     {
         const auto index = static_cast<std::size_t>(target.slot);
-        if (!ImGui::TreeNode(TextureNames[index]))
+        if (!TextureNode(TextureNames[index]))
         {
             return;
         }
@@ -366,7 +415,7 @@ namespace Physara::Editor::Detail
         if (effective)
         {
             const auto &slot = effective->slot;
-            if (ImGui::BeginCombo("UV set", slot.texCoord == 0 ? "UV0" : "UV1"))
+            if (ImGui::BeginCombo(PanelUi::Field("UV set").c_str(), slot.texCoord == 0 ? "UV0" : "UV1"))
             {
                 for (std::uint32_t i = 0; i < primitive.hasUv.size(); ++i)
                 {
@@ -442,7 +491,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 同时展示已接受的视口输出、当前 View 的准备状态和选中目标的正常颜色回执.
+    /// @brief 同时展示已接受的视口输出, 当前 View 的准备状态和选中目标的正常颜色回执.
     static void DrawMaterialDelivery(const Scene::Scene &scene, const Renderer::View &view,
                                      const Renderer::RenderedMaterialTarget &target)
     {
@@ -502,7 +551,7 @@ namespace Physara::Editor::Detail
             }
         }
 
-        // 跳过项属于实际接受的颜色计划. 路径请求的失败不改变它的目标、路径或票据归属.
+        // 跳过项属于实际接受的颜色计划. 路径请求的失败不改变它的目标, 路径或票据归属.
         if (matchesColorPlan && (!last || last->submission != current->submission))
         {
             ImGui::TextWrapped("This primitive did not participate in the accepted color plan. %s, frame %llu.",
@@ -735,7 +784,7 @@ namespace Physara::Editor::Detail
     static void DrawLight(Scene::EntityHandle target, const Scene::Light &light, WorkspaceFrame &frame)
     {
         using Kind = Asset::ModelLightKind;
-        ImGui::SeparatorText("Punctual light");
+        PanelUi::Section("Punctual light");
         const bool directional = light.type == Kind::Directional;
         const bool spot = light.type == Kind::Spot;
         ImGui::TextUnformatted(directional ? "Directional" : spot ? "Spot" : "Point");
@@ -767,7 +816,7 @@ namespace Physara::Editor::Detail
     /// @brief 环境与所选实体独立. 角度转为环境到世界的单位旋转, 灯光与天空单独提交.
     static void DrawEnvironment(const Scene::Scene &scene, WorkspaceFrame &frame)
     {
-        ImGui::SeparatorText("Scene environment");
+        PanelUi::Section("Scene environment");
         const auto &current = scene.Environment();
         DrawSource("Assets/Environments/...exr", current ? &current->source->source : nullptr, scene.Id(), frame);
         if (!current)
@@ -795,7 +844,8 @@ namespace Physara::Editor::Detail
         const auto euler = glm::degrees(glm::eulerAngles(glm::dquat(q[3], q[0], q[1], q[2])));
         const std::array previous{euler.x, euler.y, euler.z};
         auto angles = previous;
-        if (ImGui::InputScalarN("Environment rotation (deg)", ImGuiDataType_Double, angles.data(), 3,
+        if (ImGui::InputScalarN(PanelUi::Field("Environment rotation (deg)", 15.f).c_str(),
+                                ImGuiDataType_Double, angles.data(), 3,
                                 nullptr, nullptr, "%.17g", Enter) && angles != previous)
         {
             const glm::dquat rotation(glm::radians(glm::dvec3(angles[0], angles[1], angles[2])));
@@ -826,7 +876,7 @@ namespace Physara::Editor::Detail
     static void DrawHeightFogMedium(const Scene::Scene &scene, WorkspaceFrame &frame)
     {
         using Medium = Scene::HeightFogMedium;
-        ImGui::SeparatorText("Height fog medium");
+        PanelUi::Section("Height fog medium");
         const auto &current = scene.HeightFog();
         if (!current)
         {
@@ -895,7 +945,7 @@ namespace Physara::Editor::Detail
         }
         if (resource.phase == Failed)
         {
-            ImGui::TextWrapped("%s", resource.reason.View().data());
+            PanelUi::Issue(resource.reason.View());
         }
         if (resource.phase == Pending && ImGui::SmallButton("Cancel source edit"))
         {
@@ -928,6 +978,7 @@ namespace Physara::Editor::Detail
             current->sceneCameraRevision == scene.Versions().camera && current->cameraRevision == view.CameraRevision() &&
             current->camera == camera && (!cameraSource || camera) &&
             current->shadowRevision == view.ShadowRequestRevision();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         if (samePreparation && current->visible)
         {
             if (*current->visible)
@@ -954,8 +1005,11 @@ namespace Physara::Editor::Detail
             ImGui::Text("Last accepted light / ticket %llu / %s", accepted->ticket,
                         accepted->sampledShadow ? "shadow lookup bound" : "no shadow lookup for this light");
         }
+        ImGui::PopStyleColor();
     }
 
+    // 实体控件嵌在文档作用域内, 表面再按固定模型版本和源槽区分.
+    // 离开实体作用域后再画场景级字段, 切换选择不会改变环境和介质的控件身份.
     void DrawPhysicalInspector(const Scene::Scene &scene, std::optional<Scene::EntityHandle> selected,
                                const PhysicalResourceStatus &resource, bool allowEdits, WorkspaceFrame &frame,
                                const Renderer::View *view, const FrameStatistics *statistics,
@@ -984,7 +1038,7 @@ namespace Physara::Editor::Detail
                 {
                     PushIdentity(model.asset.generation);
                     PushIdentity(model.revision.value);
-                    ImGui::SeparatorText("Instance surfaces");
+                    PanelUi::Section("Instance surfaces");
                     for (const auto &primitive : model.meshes[*entity->sourceNode->mesh].primitives)
                     {
                         ImGui::PushID(static_cast<int>(primitive.sourceSlot));

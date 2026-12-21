@@ -1,5 +1,7 @@
 #include "Workspace.hpp"
 
+#include "PanelUi.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -90,8 +92,8 @@ namespace Physara::Editor::Detail
             ImGui::DockBuilderSetNodeSize(root, size);
             // 限制大屏侧栏占用, 在小屏仍给视口留出空间.
             const float em = ImGui::GetFontSize();
-            const float inspector = std::clamp(32.f * em / size.x, 0.22f, 0.42f);
-            const float hierarchy = std::clamp(18.f * em / (size.x * (1.f - inspector)), 0.16f, 0.30f);
+            const float inspector = std::clamp(26.f * em / size.x, 0.22f, 0.42f);
+            const float hierarchy = std::clamp(15.f * em / (size.x * (1.f - inspector)), 0.16f, 0.30f);
             ImGui::DockBuilderSplitNode(root, ImGuiDir_Right, inspector, &right, &middle);
             ImGui::DockBuilderSplitNode(middle, ImGuiDir_Down, 0.30f, &bottom, &middle);
             ImGui::DockBuilderSplitNode(middle, ImGuiDir_Left, hierarchy, &left, &middle);
@@ -358,9 +360,11 @@ namespace Physara::Editor::Detail
     {
         const auto size = ImGui::GetMainViewport()->Size;
         RecoverFloatingWindows();
+        // 宽度先触发底区收起, 再触发左栏收起. 单独降低窗口高度只影响底区.
+        // 保留尺寸分类和当前折叠状态两份信息, 使手动展开在同一尺寸区间内持续有效.
         const float em = ImGui::GetFontSize();
-        const bool narrow = size.x < 66.f * em;
-        const bool compact = size.x < 80.f * em || size.y < 40.f * em;
+        const bool narrow = size.x < 47.f * em;
+        const bool compact = size.x < 60.f * em || size.y < 35.f * em;
         if (m_ResetLayout || narrow != m_Narrow)
         {
             m_Narrow = m_FoldLeft = narrow;
@@ -409,17 +413,10 @@ namespace Physara::Editor::Detail
             }
             else
             {
+                // 短标签取决于空间, 即使用户重新展开左栏也不切回长标签.
                 if (m_Narrow)
                 {
-                    item(ToggleHierarchy, "Hierarchy");
-                    if (state.scene && state.selection)
-                    {
-                        if (const auto selected = state.scene->Get(*state.selection))
-                        {
-                            const auto &name = selected->record.properties.name;
-                            ImGui::TextUnformatted(name.empty() ? "(Unnamed)" : name.c_str());
-                        }
-                    }
+                    item(ToggleHierarchy, "Tree");
                 }
                 for (const auto &panel : Panels)
                 {
@@ -431,7 +428,8 @@ namespace Physara::Editor::Detail
                     const auto *window = ImGui::FindWindowByName(panel.window);
                     const bool active = window && window->WasActive && !window->Hidden && !BottomFolded() &&
                                         (!window->DockNode || window->DockNode->VisibleWindow == window);
-                    const auto *label = panel.action == ToggleStatistics ? "Diagnostics" : panel.menu;
+                    const auto *label = panel.action == ToggleStatistics ?
+                        (m_Narrow ? "Stats" : "Diagnostics") : panel.menu;
                     if (ImGui::MenuItem(label, nullptr, active, state.allowActions))
                     {
                         if (active)
@@ -444,8 +442,19 @@ namespace Physara::Editor::Detail
                         }
                     }
                 }
-                item(ResetLayout, "Reset Layout");
-                item(FocusViewport, "Focus Viewport (F11)");
+                item(ResetLayout, m_Narrow ? "Reset" : "Reset Layout");
+                item(FocusViewport, m_Narrow ? "Focus" : "Focus Viewport (F11)");
+                // 长名称放在固定动作之后, 不挤走找回面板的入口.
+                if (m_Narrow && state.scene && state.selection)
+                {
+                    if (const auto selected = state.scene->Get(*state.selection))
+                    {
+                        const auto &name = selected->record.properties.name;
+                        const auto display = PanelUi::Display(name.empty() ? "(Unnamed)" : name);
+                        ImGui::TextUnformatted(display.c_str());
+                        PanelUi::Tooltip(display);
+                    }
+                }
             }
             ImGui::EndMenuBar();
         }

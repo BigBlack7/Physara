@@ -12,6 +12,7 @@
 #include <Asset/ModelAsset.hpp>
 
 #include "ImGui/AssetThumbnails.hpp"
+#include "PanelUi.hpp"
 #include "Workspace.hpp"
 
 namespace Physara::Editor::Detail
@@ -83,6 +84,21 @@ namespace Physara::Editor::Detail
         return text;
     }
 
+    // 紧跟上一项调用, 用其右边界判断下一项能否同行. 可用宽度已扣除滚动条和窗口内边距.
+    // label 应与接下来绘制的固定文案一致. 纯文字不计按钮内边距, 空间不足时保留默认换行.
+    static void ContinueRow(const char *label, bool button = true)
+    {
+        const auto &style = ImGui::GetStyle();
+        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        const float width = ImGui::CalcTextSize(label).x + (button ? 2.f * style.FramePadding.x : 0.f);
+        if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right)
+        {
+            ImGui::SameLine();
+        }
+    }
+
+    // 列表取已发布目录, 详情取会话选择. 筛选只改变本轮索引, 被筛掉的已选项仍可查看和操作.
+    // 将动作和可见缩略图需求交回会话, 避免绘制中改变正在借用的目录或固定源.
     void AssetPanel::Draw(const WorkspaceState &state, WorkspaceFrame &frame)
     {
         if (!state.assets || !state.scene || !state.assetBrowser)
@@ -108,28 +124,37 @@ namespace Physara::Editor::Detail
         }
         if (catalog.state == Asset::AssetState::Loading)
         {
-            ImGui::SameLine();
+            ContinueRow("Cancel scan");
             if (ImGui::Button("Cancel scan"))
             {
                 intent(AssetBrowserAction::CancelCatalog);
             }
-            ImGui::SameLine();
+            ContinueRow("Scanning", false);
             ImGui::TextUnformatted("Scanning");
         }
         if (catalog.failure)
         {
-            ImGui::TextWrapped("%s", catalog.failure->description.View().data());
+            PanelUi::Issue(catalog.failure->description.View());
         }
         if (catalog.published && catalog.published->issue)
         {
-            ImGui::TextWrapped("Partial catalog. %s", catalog.published->issue->description.View().data());
+            PanelUi::Issue("Partial catalog. " + std::string(catalog.published->issue->description.View()), true);
         }
         if (browser.Issue())
         {
-            ImGui::TextWrapped("%s", browser.Issue()->View().data());
+            PanelUi::Issue(browser.Issue()->View());
         }
+        const float available = ImGui::GetContentRegionAvail().x;
+        const float typeWidth = ImGui::GetFontSize() * 12.f;
+        const bool inlineType = available > 2.4f * typeWidth;
+        ImGui::SetNextItemWidth(inlineType ? available - typeWidth - ImGui::GetStyle().ItemSpacing.x : -1.f);
         ImGui::InputTextWithHint("##assetPath", "Filter project paths", m_Filter.data(), m_Filter.size());
         constexpr const char *types[] = {"All", "Models", "Textures", "Environments"};
+        if (inlineType)
+        {
+            ImGui::SameLine();
+        }
+        ImGui::SetNextItemWidth(-ImGui::CalcTextSize("Type").x - ImGui::GetStyle().ItemInnerSpacing.x);
         ImGui::Combo("Type", &m_Kind, types, IM_ARRAYSIZE(types));
         // 过滤只读取已发布路径. 行裁剪后才收集实际可见的预览需求.
         if (catalog.published)
@@ -152,10 +177,15 @@ namespace Physara::Editor::Detail
                     filtered.push_back(i);
                 }
             }
-            constexpr float thumb = 40;
+            // 缩略图和路径共用一行. 裁剪步长含行间距, 传给选择控件的是内容高度, 预览像素不决定布局.
+            const float thumb = ImGui::GetFontSize() * 2.5f;
             const auto row = thumb + ImGui::GetStyle().ItemSpacing.y;
             if (ImGui::BeginChild("Assets##entries", {0, row * 5.f}, ImGuiChildFlags_Borders))
             {
+                if (filtered.empty())
+                {
+                    ImGui::TextDisabled("No matching assets");
+                }
                 ImGuiListClipper clipper;
                 clipper.Begin(int(filtered.size()), row);
                 while (clipper.Step())
@@ -171,7 +201,9 @@ namespace Physara::Editor::Detail
                         {
                             target.scene = selection->scene;
                         }
-                        ImGui::PushID(i);
+                        // 路径按完整字节散列, 不让 ### 改变 ID 种子, 过滤重排后也不复用行号.
+                        const auto path = DisplayPath(target.path);
+                        ImGui::PushID(static_cast<int>(ImHashData(path.data(), path.size())));
                         ImTextureData *texture = nullptr;
                         if (frame.thumbnailDemand.size() < 32 && ImGui::IsRectVisible({thumb, thumb}))
                         {
@@ -198,8 +230,7 @@ namespace Physara::Editor::Detail
                                 ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
                         }
                         ImGui::SameLine();
-                        const auto path = DisplayPath(target.path);
-                        if (ImGui::Selectable(path.c_str(), selected, 0, {0, thumb}))
+                        if (PanelUi::SelectText(PanelUi::Display(path), selected, thumb))
                         {
                             intent(AssetBrowserAction::Select, std::move(target));
                         }
@@ -230,8 +261,8 @@ namespace Physara::Editor::Detail
         if (selection)
         {
             const auto &target = *selection;
-            ImGui::SeparatorText("Selected asset");
-            ImGui::TextWrapped("%s", DisplayPath(target.path).c_str());
+            PanelUi::Section("Selected asset");
+            ImGui::TextWrapped("%s", PanelUi::Display(DisplayPath(target.path)).c_str());
             ImGui::BeginDisabled(!state.allowActions);
             if (target.kind == Asset::CatalogKind::Model)
             {
@@ -245,7 +276,8 @@ namespace Physara::Editor::Detail
                 if (target.scene)
                 {
                     auto sceneIndex = *target.scene;
-                    if (ImGui::InputScalar("Source scene", ImGuiDataType_U32, &sceneIndex, nullptr, nullptr, "%u",
+                    if (ImGui::InputScalar(PanelUi::Field("Source scene").c_str(), ImGuiDataType_U32,
+                                           &sceneIndex, nullptr, nullptr, "%u",
                                            ImGuiInputTextFlags_EnterReturnsTrue))
                     {
                         source.scene = sceneIndex;
@@ -304,12 +336,12 @@ namespace Physara::Editor::Detail
             {
                 intent(AssetBrowserAction::Load, target);
             }
-            ImGui::SameLine();
+            ContinueRow("Refresh source");
             if (ImGui::Button("Refresh source"))
             {
                 intent(AssetBrowserAction::Refresh, target);
             }
-            ImGui::SameLine();
+            ContinueRow("Unload");
             ImGui::BeginDisabled(!id.IsValid());
             if (ImGui::Button("Unload"))
             {

@@ -1,7 +1,6 @@
 #include "Workspace.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -12,6 +11,7 @@
 
 #include "ConfirmNumber.hpp"
 #include "ImGui/UiTextures.hpp"
+#include "PanelUi.hpp"
 #include "PhysicalInspector.hpp"
 #include "Session/ActionRouter.hpp"
 
@@ -113,13 +113,20 @@ namespace Physara::Editor::Detail
         return "";
     }
 
-    /// @brief 用名称及灯型显示选择, 由实体 handle 单独标识同名灯.
+    /// @brief 用灯型和名称生成预览. 同名灯由调用处的实体身份区分, 空名称改用文档 ID.
     static std::string ShadowLightLabel(const Scene::EntityRecord &record, Asset::ModelLightKind kind)
     {
         std::string label(kind == Asset::ModelLightKind::Directional ? "Directional light" : LocalShadowPreviewName(kind));
         label.append(" - ");
-        label.append(record.properties.name.empty() ? record.id : record.properties.name);
+        label.append(PanelUi::Display(record.properties.name.empty() ? record.id : record.properties.name));
         return label;
+    }
+
+    // 常量选项沿用 ImGui 的下拉选择行为, 项数来自调用方的数组.
+    template <std::size_t Count>
+    static bool Choice(const char *label, int &index, const char *const (&options)[Count])
+    {
+        return ImGui::Combo(PanelUi::Field(label).c_str(), &index, options, static_cast<int>(Count));
     }
 
     /// @brief 在当前请求的副本上编辑过滤和预算等字段. 调用者在帧边界一次提交, 保留未显示的级联和距离设置.
@@ -128,14 +135,14 @@ namespace Physara::Editor::Detail
         const char *filters[] = {"Hard", "PCF 3x3"};
         int filter = settings.filter == Renderer::ShadowFilter::Hard ? 0 : 1;
         ImGui::Checkbox("Shadows", &settings.enabled);
-        if (ImGui::Combo("Shadow filter", &filter, filters, IM_ARRAYSIZE(filters)))
+        if (Choice("Shadow filter", filter, filters))
         {
             settings.filter = filter == 0 ? Renderer::ShadowFilter::Hard : Renderer::ShadowFilter::Pcf;
         }
         constexpr std::array<std::uint32_t, 3> Edges{1024, 512, 256};
         const char *edgeNames[] = {"1024 texels", "512 texels", "256 texels"};
         int edge = static_cast<int>(std::ranges::find(Edges, settings.edge) - Edges.begin());
-        if (ImGui::Combo("Shadow resolution", &edge, edgeNames, IM_ARRAYSIZE(edgeNames)))
+        if (Choice("Shadow resolution", edge, edgeNames))
         {
             settings.edge = Edges[edge];
         }
@@ -143,7 +150,7 @@ namespace Physara::Editor::Detail
         constexpr std::array Budgets{4 * MiB, 8 * MiB, 16 * MiB, 32 * MiB};
         const char *budgetNames[] = {"4 MiB", "8 MiB", "16 MiB", "32 MiB"};
         int budget = static_cast<int>(std::ranges::find(Budgets, settings.byteBudget) - Budgets.begin());
-        if (ImGui::Combo("Shadow budget per view", &budget, budgetNames, IM_ARRAYSIZE(budgetNames)))
+        if (Choice("Shadow budget per view", budget, budgetNames))
         {
             settings.byteBudget = Budgets[budget];
         }
@@ -184,7 +191,7 @@ namespace Physara::Editor::Detail
         const auto requested = view.DocumentRequests().screenSpaceReflections;
         int quality = static_cast<int>(requested);
         ImGui::BeginDisabled(!allowEdits || !scene);
-        const bool changed = ImGui::Combo("Screen space reflections", &quality, names, IM_ARRAYSIZE(names));
+        const bool changed = Choice("Screen space reflections", quality, names);
         ImGui::EndDisabled();
         if (scene && changed)
         {
@@ -234,7 +241,7 @@ namespace Physara::Editor::Detail
         const auto requested = view.DocumentRequests().contactShadows;
         int quality = static_cast<int>(requested);
         ImGui::BeginDisabled(!allowEdits || !scene);
-        const bool changed = ImGui::Combo("Contact shadows", &quality, names, IM_ARRAYSIZE(names));
+        const bool changed = Choice("Contact shadows", quality, names);
         ImGui::EndDisabled();
         if (changed && scene)
         {
@@ -312,7 +319,7 @@ namespace Physara::Editor::Detail
         {
             frame.shadowSettings = ShadowSettingsIntent{view.Id(), shadows};
         }
-        if (ImGui::BeginCombo("Shadow diagnostic", label.c_str()))
+        if (ImGui::BeginCombo(PanelUi::Field("Shadow diagnostic").c_str(), nullptr))
         {
             if (ImGui::Selectable("Off", !local && !cascades))
             {
@@ -332,7 +339,7 @@ namespace Physara::Editor::Detail
                         const LocalShadowSelection option{handle, light->type};
                         const auto name = ShadowLightLabel(candidate.record, light->type);
                         ImGui::PushID(static_cast<int>(handle.index));
-                        if (ImGui::Selectable(name.c_str(), local && *local == option))
+                        if (PanelUi::SelectText(name, local && *local == option))
                         {
                             frame.shadowDiagnostic = ShadowDiagnosticIntent{view.Id(), option};
                         }
@@ -342,6 +349,7 @@ namespace Physara::Editor::Detail
             }
             ImGui::EndCombo();
         }
+        PanelUi::ComboPreview(label);
         ImGui::EndDisabled();
 
         if (const auto &last = view.LastShadowDiagnostic(); last && state.scene && last->scene == state.scene->Id())
@@ -440,7 +448,7 @@ namespace Physara::Editor::Detail
         constexpr const char *names[]{"Single IOR", "RGB"};
         int quality = static_cast<int>(view.DocumentRequests().dispersionQuality);
         ImGui::BeginDisabled(!allowEdits || !scene);
-        const bool changed = ImGui::Combo("Dispersion quality", &quality, names, IM_ARRAYSIZE(names));
+        const bool changed = Choice("Dispersion quality", quality, names);
         ImGui::EndDisabled();
         if (changed && scene)
         {
@@ -492,18 +500,19 @@ namespace Physara::Editor::Detail
         const char *qualities[]{"Low", "Medium", "High"};
         auto request = view.DocumentRequests().ambientOcclusion;
         int quality = static_cast<int>(request.quality);
-        ImGui::SeparatorText("Screen Ambient Occlusion");
+        PanelUi::Section("Screen Ambient Occlusion");
         ImGui::BeginDisabled(!allowEdits || !scene);
         bool changed = ImGui::Checkbox("Enable screen AO", &request.enabled);
-        changed |= ImGui::Combo("AO quality", &quality, qualities, IM_ARRAYSIZE(qualities));
+        changed |= Choice("AO quality", quality, qualities);
         const double minRadius = std::max(0.01, 2.0 * request.biasMeters);
         constexpr double maxRadius = 5.0, zero = 0.0, maxIntensity = 2.0;
-        changed |= ImGui::SliderScalar("AO radius [m]", ImGuiDataType_Double, &request.radiusMeters,
+        changed |= ImGui::SliderScalar(PanelUi::Field("AO radius [m]").c_str(), ImGuiDataType_Double,
+            &request.radiusMeters,
             &minRadius, &maxRadius, "%.3f", ImGuiSliderFlags_NoInput);
         const double maxBias = 0.5 * request.radiusMeters;
-        changed |= ImGui::SliderScalar("AO bias [m]", ImGuiDataType_Double, &request.biasMeters,
+        changed |= ImGui::SliderScalar(PanelUi::Field("AO bias [m]").c_str(), ImGuiDataType_Double, &request.biasMeters,
             &zero, &maxBias, "%.3f", ImGuiSliderFlags_NoInput);
-        changed |= ImGui::SliderScalar("AO intensity", ImGuiDataType_Double, &request.intensity,
+        changed |= ImGui::SliderScalar(PanelUi::Field("AO intensity").c_str(), ImGuiDataType_Double, &request.intensity,
             &zero, &maxIntensity, "%.2f", ImGuiSliderFlags_NoInput);
         ImGui::EndDisabled();
         if (changed && scene)
@@ -564,7 +573,7 @@ namespace Physara::Editor::Detail
         const auto status = view.OpaqueSettings(scene);
         int path = static_cast<int>(status.requested);
         ImGui::BeginDisabled(!allowEdits || !scene.IsValid());
-        const bool changed = ImGui::Combo("Requested opaque path", &path, names, IM_ARRAYSIZE(names));
+        const bool changed = Choice("Requested opaque path", path, names);
         ImGui::EndDisabled();
         if (changed)
         {
@@ -601,7 +610,7 @@ namespace Physara::Editor::Detail
         const auto requested = view.DocumentRequests().heightFog;
         int quality = static_cast<int>(requested);
         ImGui::BeginDisabled(!allowEdits || !scene);
-        const bool changed = ImGui::Combo("Height fog", &quality, names, IM_ARRAYSIZE(names));
+        const bool changed = Choice("Height fog", quality, names);
         ImGui::EndDisabled();
         if (!scene)
         {
@@ -655,7 +664,7 @@ namespace Physara::Editor::Detail
         constexpr const char *names[]{"Off", "Physical"};
         int quality = static_cast<int>(view.DocumentRequests().depthOfField);
         ImGui::BeginDisabled(!allowEdits || !scene);
-        const bool changed = ImGui::Combo("Depth of field", &quality, names, IM_ARRAYSIZE(names));
+        const bool changed = Choice("Depth of field", quality, names);
         ImGui::EndDisabled();
         if (!scene)
         {
@@ -714,7 +723,7 @@ namespace Physara::Editor::Detail
         ImGui::PushID(static_cast<int>(sceneId.generation));
         ImGui::PushID(static_cast<int>(sceneId.generation >> 32));
         ImGui::BeginDisabled(!allowEdits || !scene);
-        if (ImGui::Combo("Bloom quality", &quality, qualities, IM_ARRAYSIZE(qualities)))
+        if (Choice("Bloom quality", quality, qualities))
         {
             settings.quality = static_cast<BloomQuality>(quality);
         }
@@ -827,10 +836,11 @@ namespace Physara::Editor::Detail
     /// 滑块展示请求值, 下方尺寸取自最近接受的画布, 两者可能处在不同的布局代.
     static void DrawViewSettings(const Renderer::ViewSettings &view, bool allowEdits, WorkspaceFrame &frame)
     {
-        constexpr char scaleLabel[] = "Render scale";
+        // 查询活动项和提交滑块必须使用同一隐藏标签, 否则释放帧无法归还给原手势.
+        const auto scaleLabel = PanelUi::Field("Render scale");
         auto scale = view.requestedScale;
         const auto &context = *ImGui::GetCurrentContext();
-        const auto slider = ImGui::GetID(scaleLabel);
+        const auto slider = ImGui::GetID(scaleLabel.c_str());
         const bool sampleRelease = allowEdits && context.ActiveId == slider &&
                                    context.ActiveIdSource == ImGuiInputSource_Mouse &&
                                    ImGui::IsMouseReleased(ImGuiMouseButton_Left) && ImGui::IsMousePosValid();
@@ -842,7 +852,7 @@ namespace Physara::Editor::Detail
             mouseDown = true;
         }
         ImGui::BeginDisabled(!allowEdits);
-        const bool changed = ImGui::SliderFloat(scaleLabel, &scale, Renderer::MinRenderScale,
+        const bool changed = ImGui::SliderFloat(scaleLabel.c_str(), &scale, Renderer::MinRenderScale,
                                                 Renderer::MaxRenderScale, "%.2fx", ImGuiSliderFlags_NoInput);
         ImGui::EndDisabled();
         if (sampleRelease)
@@ -892,38 +902,6 @@ namespace Physara::Editor::Detail
         ImGui::TextUnformatted(ViewStatus(view.reason));
     }
 
-    /// @brief 为缺字和控制码生成可核对的预览, 转义原有反斜杠. 编辑及提交仍使用原始 UTF-8.
-    static std::string DisplayWindowTitle(std::string_view title)
-    {
-        std::string display;
-        display.reserve(title.size());
-        auto *font = ImGui::GetFont();
-        for (auto it = title.data(), end = it + title.size(); it != end;)
-        {
-            unsigned int codepoint = 0;
-            const auto bytes = ImTextCharFromUtf8(&codepoint, it, end);
-            if (codepoint == '\\')
-            {
-                display += "\\\\";
-            }
-            else if (codepoint >= 0x20 && !(codepoint >= 0x7f && codepoint <= 0x9f) &&
-                     font->IsGlyphInFont(static_cast<ImWchar>(codepoint)))
-            {
-                display.append(it, bytes);
-            }
-            else
-            {
-                char digits[6]; // Unicode 标量至多需要六位十六进制数字.
-                const auto converted = std::to_chars(digits, digits + sizeof(digits), codepoint, 16);
-                display += "\\u{";
-                display.append(digits, converted.ptr);
-                display += '}';
-            }
-            it += bytes;
-        }
-        return display;
-    }
-
     // 菜单勾选表示同步请求, 实际区间或呈现模式另行显示. 标题和同步意图均携带原窗口身份.
     void Workspace::DrawWindowMenu(const Platform::WindowSettings *window, WorkspaceFrame &frame, bool allowActions)
     {
@@ -964,7 +942,7 @@ namespace Physara::Editor::Detail
                 std::ranges::copy(window->requestedTitle, m_TitleDraft.begin());
             }
         }
-        ImGui::SetNextItemWidth(240.0f);
+        ImGui::SetNextItemWidth(std::min(17.f * ImGui::GetFontSize(), ImGui::GetMainViewport()->Size.x * 0.65f));
         if (ImGui::InputText("Title", m_TitleDraft.data(), m_TitleDraft.size(), ImGuiInputTextFlags_EnterReturnsTrue) &&
             allowActions)
         {
@@ -972,21 +950,22 @@ namespace Physara::Editor::Detail
         }
         m_TitleEditing = allowActions && ImGui::IsItemActive();
         // 草稿需要转义时补一行可核对的预览. 草稿预览和宿主回执采用同一显示规则.
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 280.0f);
+        const float limit = std::min(20.f * ImGui::GetFontSize(), ImGui::GetMainViewport()->Size.x * 0.8f);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + limit);
         if (m_TitleEditing)
         {
             const std::string_view draft(m_TitleDraft.data());
-            const auto display = DisplayWindowTitle(draft);
+            const auto display = PanelUi::Display(draft);
             if (display != draft)
             {
                 ImGui::TextUnformatted("Draft title");
                 ImGui::TextUnformatted(display.c_str());
             }
         }
-        ImGui::Text("Requested title %s", DisplayWindowTitle(window->requestedTitle).c_str());
+        ImGui::Text("Requested title %s", PanelUi::Display(window->requestedTitle).c_str());
         if (window->effectiveTitle)
         {
-            ImGui::Text("Effective title %s", DisplayWindowTitle(*window->effectiveTitle).c_str());
+            ImGui::Text("Effective title %s", PanelUi::Display(*window->effectiveTitle).c_str());
         }
         else
         {
@@ -995,7 +974,7 @@ namespace Physara::Editor::Detail
         ImGui::PopTextWrapPos();
         if (window->titleFailure)
         {
-            ImGui::TextUnformatted(window->titleFailure->View().data());
+            PanelUi::Issue(window->titleFailure->View());
         }
         ImGui::EndMenu();
     }
@@ -1135,6 +1114,8 @@ namespace Physara::Editor::Detail
             return;
         }
         const auto &snapshot = *state.screenshots;
+        const float limit = std::min(38.f * ImGui::GetFontSize(), ImGui::GetMainViewport()->Size.x * 0.8f);
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + limit);
         const bool hasView = state.scene && state.view && state.edits.viewportVisible &&
                              Renderer::IsLitPreview(state.view->Preview());
         // 已显示的诊断只用于提示. 本次图可能因灯或场景变化恢复普通受光, 最终资格由实际生产者给出.
@@ -1171,7 +1152,7 @@ namespace Physara::Editor::Detail
         }
         if (snapshot.rejection)
         {
-            ImGui::TextUnformatted(snapshot.rejection->View().data());
+            PanelUi::Issue(snapshot.rejection->View());
         }
         for (std::size_t i = 0; i < snapshot.active.size(); ++i)
         {
@@ -1208,6 +1189,7 @@ namespace Physara::Editor::Detail
                 ImGui::TextUnformatted(result.detail.View().data());
             }
         }
+        ImGui::PopTextWrapPos();
         ImGui::EndMenu();
     }
 
@@ -1283,23 +1265,23 @@ namespace Physara::Editor::Detail
                 "World normal", "Perceptual roughness", "Metallic", "Pre-exposed emission", "Surface route",
                 "Reverse-Z hierarchy", "Screen AO", "TAA Validity", "Environment Face", "Directional Shadow Layer"};
             ImGui::BeginDisabled(!state.allowActions);
-            ImGui::Combo("Channel", &m_SurfaceChannel, Channels, IM_ARRAYSIZE(Channels));
+            Choice("Channel", m_SurfaceChannel, Channels);
             const auto mode = static_cast<Renderer::SurfacePreviewMode>(m_SurfaceChannel);
             std::uint32_t subresource = 0;
             if (mode == DepthHierarchy)
             {
-                ImGui::InputInt("Mip", &m_SurfaceMip);
+                ImGui::InputInt(PanelUi::Field("Mip").c_str(), &m_SurfaceMip);
                 m_SurfaceMip = std::max(0, m_SurfaceMip);
             }
             else if (mode == EnvironmentFace)
             {
                 constexpr const char *faces[]{"+X", "-X", "+Y", "-Y", "+Z", "-Z"};
-                ImGui::Combo("Cube face", &m_EnvironmentFace, faces, IM_ARRAYSIZE(faces));
+                Choice("Cube face", m_EnvironmentFace, faces);
                 subresource = static_cast<std::uint32_t>(m_EnvironmentFace);
             }
             else if (mode == DirectionalShadowLayer)
             {
-                ImGui::InputInt("Cascade", &m_ShadowCascade);
+                ImGui::InputInt(PanelUi::Field("Cascade").c_str(), &m_ShadowCascade);
                 m_ShadowCascade = std::max(0, m_ShadowCascade);
                 subresource = static_cast<std::uint32_t>(m_ShadowCascade);
             }
@@ -1377,10 +1359,15 @@ namespace Physara::Editor::Detail
         int operation = static_cast<int>(tool.operation);
         int space = tool.local ? 1 : 0;
         ImGui::BeginDisabled(!allowEdits || state.gizmoActive || !state.selection);
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
+        const float toolWidth = ImGui::GetFontSize() * 5.5f;
+        const float available = ImGui::GetContentRegionAvail().x;
+        ImGui::SetNextItemWidth(std::min(available, toolWidth));
         const bool operationChanged = ImGui::Combo("##GizmoOperation", &operation, "Move\0Rotate\0Scale\0");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
+        if (available >= toolWidth * 2 + ImGui::GetStyle().ItemSpacing.x)
+        {
+            ImGui::SameLine();
+        }
+        ImGui::SetNextItemWidth(std::min(available, toolWidth));
         const bool spaceChanged = ImGui::Combo("##GizmoSpace", &space, "World\0Local\0");
         ImGui::EndDisabled();
         if (operationChanged || spaceChanged)
@@ -1389,17 +1376,17 @@ namespace Physara::Editor::Detail
         }
         if (state.gizmoError)
         {
-            // 原因在工具栏同一行显示, 活动手势继续使用当前拟合矩形.
+            // 保持工具栏高度, 以免诊断本身改变活动手势使用的拟合矩形.
             ImGui::SameLine();
-            ImGui::TextUnformatted(state.gizmoError->View().data());
-            ImGui::SetItemTooltip("%s", state.gizmoError->View().data());
+            ImGui::TextColored({1, 0.56f, 0.60f, 1}, "[x] %s", state.gizmoError->View().data());
+            PanelUi::Tooltip(state.gizmoError->View());
         }
         if (state.scene && state.view && state.selection && state.view->DocumentRequests().cameraEntityId)
         {
             const auto camera = state.scene->FindCamera(*state.view->DocumentRequests().cameraEntityId);
             if (camera && state.scene->ContainsInHierarchy(*state.selection, camera->entity))
             {
-                ImGui::TextUnformatted("Switch view camera to transform this selection");
+                ImGui::TextWrapped("Switch view camera to transform this selection");
             }
         }
         frame.viewport = viewport.Draw();
@@ -1442,7 +1429,7 @@ namespace Physara::Editor::Detail
                         recovery == FrameRecovery::Cancelled ? "Frame cancelled - retrying on the next iteration" :
                                                               "Rendering stopped");
                     ImGui::Separator();
-                    ImGui::TextUnformatted(frameDiagnostic->primary.View().data());
+                    PanelUi::Issue(frameDiagnostic->primary.View(), recovery == FrameRecovery::Normal);
                     if (frameDiagnostic->additional)
                     {
                         ImGui::TextUnformatted(frameDiagnostic->additional->View().data());
@@ -1517,7 +1504,7 @@ namespace Physara::Editor::Detail
         {
             if (state.editError)
             {
-                ImGui::TextWrapped("%s", state.editError->View().data());
+                PanelUi::Issue(state.editError->View());
             }
         };
         if (m_Focused)
@@ -1576,6 +1563,8 @@ namespace Physara::Editor::Detail
                     inspectorWindow = panel.window;
                     break;
                 case ActionId::ToggleViewSettings:
+                    // 详情正文沿当前页的内容边界折行. 组合框预览在自己的裁剪范围内单独排版.
+                    ImGui::PushTextWrapPos(0.f);
                     if (state.overlayReason)
                     {
                         ImGui::TextWrapped("Editor overlay: %s", state.overlayReason->View().data());
@@ -1591,7 +1580,7 @@ namespace Physara::Editor::Detail
                         // 选择框说明当前请求的着色方式. 本次实际合成的模式由视口按颜色代读取.
                         int preview = static_cast<int>(settings.preview);
                         ImGui::BeginDisabled(!state.allowActions);
-                        const bool changed = ImGui::Combo("Preview", &preview, PreviewNames, IM_ARRAYSIZE(PreviewNames));
+                        const bool changed = Choice("Preview", preview, PreviewNames);
                         ImGui::EndDisabled();
                         if (changed)
                         {
@@ -1604,8 +1593,7 @@ namespace Physara::Editor::Detail
                         DrawReflections(*state.view, state.scene, allowEdits, frame);
                         int antiAliasing = static_cast<int>(settings.requestedAa);
                         ImGui::BeginDisabled(!allowEdits);
-                        const bool aaChanged = ImGui::Combo("Anti-aliasing", &antiAliasing, AaNames,
-                                                           IM_ARRAYSIZE(AaNames));
+                        const bool aaChanged = Choice("Anti-aliasing", antiAliasing, AaNames);
                         ImGui::EndDisabled();
                         if (aaChanged)
                         {
@@ -1658,6 +1646,7 @@ namespace Physara::Editor::Detail
                         DrawContactShadows(*state.view, state.scene, allowEdits, frame);
                         drawEditError();
                     }
+                    ImGui::PopTextWrapPos();
                     break;
                 default:
                     break;
@@ -1677,6 +1666,7 @@ namespace Physara::Editor::Detail
             inspectorDrawn = ImGui::Begin(inspectorWindow);
             if (inspectorDrawn)
             {
+                ImGui::PushTextWrapPos(0.f);
                 m_ScenePanels.DrawInspector(state.scene, state.selection, allowEdits, frame);
                 if (state.scene)
                 {
@@ -1698,6 +1688,7 @@ namespace Physara::Editor::Detail
                     ScenePanels::DrawExposure(state.scene, *state.view, allowEdits, frame);
                 }
                 drawEditError();
+                ImGui::PopTextWrapPos();
             }
             ImGui::End();
         }

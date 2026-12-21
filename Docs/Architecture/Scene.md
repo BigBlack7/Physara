@@ -25,6 +25,8 @@
 
 [EditorSession](../../Editor/Session/EditorSession.cpp) 持有停靠工作区、活动文档、选择、交互和编辑历史。面板读取快照并提交意图。[ActionRouter](../../Editor/Session/ActionRouter.cpp) 根据模态窗口、文本输入、活动手柄、相机捕获和当前命中决定动作归属。
 
+[平台适配](../../Editor/ImGui/GlfwPlatform.cpp)在开始 UI 帧前按当前内容缩放从基准样式生成字号、间距和滚动尺寸。鼠标命中仍使用同一份窗口观察中的逻辑坐标。面板按实际剩余宽度放置字段，[显示辅助](../../Editor/Panels/PanelUi.cpp)将原始名称和路径与控件身份分开。缺字预览、截短和折行只影响展示，过滤与文件操作沿用原文。
+
 | 交互 | 接收方 | 结果 |
 |---|---|---|
 | 在强度框里输入数字 | [物理属性面板](../../Editor/Panels/PhysicalInspector.hpp) | 提交类型化灯光编辑 |
