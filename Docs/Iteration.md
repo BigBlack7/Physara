@@ -1,6 +1,6 @@
 # Physara · 持续迭代
 
-[协作流程](Iteration/Workflow.md) · [调度表](Iteration/AgentModels.md) · [问题单](CodeReview.md) · [架构目录](Architecture.md) · [行为规格](../openspec/specs/) · [构建与运行](Build.md)
+[协作流程](Iteration/Workflow.md) · [A/B 提示词](Iteration/Prompts.md) · [调度表](Iteration/AgentModels.md) · [问题单](CodeReview.md) · [架构目录](Architecture.md) · [行为规格](../openspec/specs/) · [构建与运行](Build.md)
 
 <a id="current-stage"></a>
 ## 当前工作
@@ -9,26 +9,28 @@
 
 | 执行中的任务 | 已指定的下一项 | 活动 change | 下一步 |
 |---|---|---|---|
-| 无 | 无 | 无 | 维护者与 C 在新会话讨论[两项优先优化](#optimization) |
+| [I01-D01-T01](Iteration/Active/I01-EditorWorkspace.md#i01-d01-t01) · 提案就绪 | 无 | [establish-default-editor-workspace](../openspec/changes/establish-default-editor-workspace/proposal.md) | 维护者审阅[设计](../openspec/changes/establish-default-editor-workspace/design.md)与[任务](../openspec/changes/establish-default-editor-workspace/tasks.md)，待授权实施 |
 
 已确认的计划见[迭代索引](#index)。维护者指定完整的 `Ixx-Dxx-Txx` 后才启动 A。审查期间从[本轮交接](CodeReview.md#handoff)查候选版本、轮次与责任人。
 
 <a id="candidates"></a>
-## 候选方向
+## 方向与优先级
 
 [Optimization · 优化](#optimization) · [Features · 功能](#features) · [分类与立项](Iteration/Workflow.md#planning)
 
-以下方向均未立项。维护者与 C 逐项讨论，确认方案和范围后登记计划。<a id="legacy-candidates"></a>早期条目的来源见[旧 D18 编号对照](History/Initial.md#legacy)。
+已立项的方向从[迭代索引](#index)进入。其余为候选，确认方案和范围后再登记。<a id="legacy-candidates"></a>早期条目的来源见[旧 D18 编号对照](History/Initial.md#legacy)。
 
 <a id="optimization"></a>
-### 优化候选
+### 优化顺序
 
-**渲染器与编辑器两项优化并列最高优先级，均先于功能开发。**
+<a id="candidate-editor-ux"></a>
+**先完成编辑器界面美化与功能优化。** 按 [I01 工作区](#i01) → [I02 项目与资产](#i02) → [I03 默认世界与出图](#i03) 交付。用同一次创作检验布局、导入、打光、取景和保存。完成 I03-D02 整体验收后再讨论渲染器性能深度优化与工程精简。两项均优先于独立 Features。
+
+以下优化尚未立项。
 
 | 优先级 | 方向 | 使用场景与改善目标 |
 |---|---|---|
 | 最高 | <a id="candidate-renderer-optimization"></a>[渲染器性能深度优化与工程精简](Architecture/Lifetime.md#benchmark) | 面向个人使用，后续功能与优化聚焦 NVIDIA 高性能显卡，非 NVIDIA 显卡不纳入支持规划。用[固定负载](Build.md#runtime-benchmark)在同等画质下定位 CPU、GPU 和显存瓶颈，梳理可精简的抽象与兼容分支。讨论硬件范围调整对[现有选卡规则](Build.md#gpu-selection)和双后端的影响。 |
-| 最高 | <a id="candidate-editor-ux"></a>[编辑器界面美化与功能优化](Architecture/Scene.md#editor-input) | 参考 Unity 与 Unreal Engine（UE）的工作区布局和交互习惯，统一视觉层级、配色与间距。沿导入、选择、属性编辑和视口预览流程，简化重复操作，改善功能入口与操作反馈。 |
 | 待定 | <a id="candidate-ssr-hi-z"></a>[SSR 追踪性能优化（Hi-Z 遍历）](Architecture/Shading.md#surface-effects) | 在同等画质和分辨率下减少反射追踪耗时。现有层级只保存代表深度，需评估如何安全跳过空区间。与当前投影步进对比时计入建层成本，检查薄几何、粗糙表面、屏幕边缘的漏交与误交，以及历史失效后的回退。 |
 
 <a id="features"></a>
@@ -60,4 +62,12 @@
 <a id="index"></a>
 ## 迭代索引
 
-尚无已确认的迭代计划。立项与归档沿用[同一索引](Iteration/Workflow.md#iteration-close)，每份计划只登记一次。
+下列三份计划同属[编辑器界面美化与功能优化](#candidate-editor-ux)，于 2026-12-15 由维护者授权 C 统筹登记。状态与 change 记在对应 T。[归档](Iteration/Workflow.md#iteration-close)时保留原编号和锚点。
+
+表中先后是建议的交付顺序。跨 D 的前置指前一工作包已整体验收。A 在指定范围内按[真实消费者与验收边界](Iteration/Workflow.md#change-scope)确定 change，按需调整既有规格。计划描述的是目标行为，现行说明和主规格随实现验收更新。
+
+| 计划 | 整体交付 | 启动前置 |
+|---|---|---|
+| <a id="i01"></a>[I01 · 编辑器工作区](Iteration/Active/I01-EditorWorkspace.md) | D01 默认布局与视觉识别，D02 场景编辑与可视化检查 | 无 |
+| <a id="i02"></a>[I02 · 项目资产与作品管理](Iteration/Active/I02-ProjectAssets.md) | D01 从项目浏览、预览和放置资源，D02 刷新、保存、重开与导出 | I01-D02 整体验收 |
+| <a id="i03"></a>[I03 · 默认世界与视口交付](Iteration/Active/I03-EditorRendering.md) | D01 日光、大气天空与环境贴图，D02 画质兑现和编辑器全流程验收 | I02-D02 整体验收 |
