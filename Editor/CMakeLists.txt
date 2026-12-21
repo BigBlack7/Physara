@@ -5,6 +5,8 @@ physara_add_shader_program(EditorUi EditorUi "../Shaders/UI/EditorUi.json" "../S
 
 # Editor 拥有 UI 会话, 编辑历史, 工作区, 原生输入适配及公共 RHI 绘制入口.
 # Commands 随会话编译, 通过 Scene/View 的领域入口应用和重放事务.
+# WorkspaceLayout 负责面板分区, WorkspaceIni 供 GLFW 适配在导入前检查本机配置.
+# 两者均随 Editor 编译, Runtime 只通过会话选择交互或固定布局.
 # Session 组合文档与资产工作, JSON 只在私有编解码边界出现.
 # 资产面板, 采用会话和缩略图沿同一 Editor 目标编译, ImGui 纹理准备留在私有实现.
 # Diagnostics 通过 Session 值类型读取统计并回传可见需求. 原生查询和图资源的寿命由 Runtime 管理.
@@ -33,6 +35,7 @@ add_library(PhysaraEditor STATIC
     Session/AssetBrowser.hpp Session/AssetBrowser.cpp
     Panels/Workspace.hpp
     Panels/Workspace.cpp
+    Panels/WorkspaceLayout.cpp
     Panels/AssetPanel.hpp Panels/AssetPanel.cpp
     Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp
     Panels/ScenePanels.hpp Panels/ScenePanels.cpp
@@ -45,6 +48,7 @@ add_library(PhysaraEditor STATIC
     Viewport/ViewportNavigation.hpp Viewport/ViewportNavigation.cpp
     ImGui/GlfwPlatform.hpp
     ImGui/GlfwPlatform.cpp
+    ImGui/WorkspaceIni.hpp ImGui/WorkspaceIni.cpp
     ImGui/UiRenderer.hpp
     ImGui/UiRenderer.cpp
     ImGui/UiTextures.hpp
@@ -59,7 +63,7 @@ set_property(TARGET PhysaraEditor PROPERTY PHYSARA_UI_PACKAGE_TARGET "${EditorUi
 target_include_directories(PhysaraEditor PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
     PRIVATE "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>")
 # Session 公开 Platform 输入, RHI 绘制值和 Renderer 的 View 请求. Shader 加载及 ImGui/GLFW 留在私有实现.
-# 场景 JSON、ImGuizmo 与相机/Inspector 的 GLM 数学辅助均留在 Editor 私有实现.
+# 场景 JSON, ImGuizmo 与相机/Inspector 的 GLM 数学辅助均留在 Editor 私有实现.
 target_link_libraries(PhysaraEditor PUBLIC PhysaraPlatform PhysaraRHI PhysaraRenderer
     PRIVATE PhysaraShader imgui imguizmo glfw glm nlohmann_json)
 target_compile_definitions(PhysaraEditor PRIVATE GLFW_INCLUDE_NONE)

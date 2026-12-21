@@ -22,6 +22,8 @@
 #include <GlfwAccess.hpp>
 #include <Input.hpp>
 
+#include "WorkspaceIni.hpp"
+
 /// @file
 /// @brief 接合官方 GLFW backend, 同步窗口事实并推进 ImGui 的帧准备.
 /// Session 在平台接入后选择字体准备方式. 析构先恢复原生回调, 再销毁借用宿主窗口的 UI context.
@@ -70,7 +72,7 @@ namespace Physara::Editor::Detail
     }
 
     /// @brief 在首次同步导入时记录 Window 节实际提供的有效 Pos.
-    /// 分节、窗口标识和其余值沿用 ImGui 处理器. 标记按窗口 ID 保存到停靠树恢复完成,
+    /// 分节, 窗口标识和其余值沿用 ImGui 处理器. 标记按窗口 ID 保存到停靠树恢复完成,
     /// 避免后续窗口记录扩容使已借用的条目地址失效. 导入作用域结束即归还原回调.
     class WorkspaceWindowReader final
     {
@@ -145,12 +147,18 @@ namespace Physara::Editor::Detail
         {
             return;
         }
+        // ImGui 会在导入时直接链接并裁剪节点. 在此之前区分损坏的树和完整旧缺省,
+        // 两者都留给 Workspace 首次分区, 文件本身直到正常退出才可能被替换.
+        if (!ValidDockTree(bytes) || OriginalWorkspace(bytes))
+        {
+            return;
+        }
         auto *windowHandler = ImGui::FindSettingsHandler("Window");
         assert(windowHandler);
         WorkspaceWindowReader reader(*windowHandler);
         ImGui::LoadIniSettingsFromMemory(bytes.data(), bytes.size());
         // 已恢复的叶节点可接纳面板. 清理失效的停靠引用, 避免 ImGui 为残缺记录再建浮动节点.
-        // 既无节点也无显式位置时, 让窗口以 FirstUseEver 使用默认停靠.
+        // 既无节点也无显式位置时标记删除, 使 BuildLayout 查不到这条记录并尝试补位.
         auto &windows = ImGui::GetCurrentContext()->SettingsWindows;
         for (auto *settings = windows.begin(); settings; settings = windows.next_chunk(settings))
         {
@@ -211,8 +219,12 @@ namespace Physara::Editor::Detail
         try
         {
             std::size_t size = 0;
+            // 返回的字节借自当前 context. 先在独立副本中追加版本节, 写入上限覆盖完整文件.
             const auto *data = ImGui::SaveIniSettingsToMemory(&size);
-            if (size > 0 && size <= WorkspaceByteLimit && WriteWorkspaceLayout(m_WorkspacePath, {data, size}))
+            // 布局版本和 ImGui 记录一起发布. 用户再次主动叠放四页也不会被当成旧缺省.
+            constexpr std::string_view marker = "[Physara][Workspace]\nVersion=1\n";
+            if (size > 0 && size <= WorkspaceByteLimit - marker.size() &&
+                WriteWorkspaceLayout(m_WorkspacePath, std::string(data, size).append(marker)))
             {
                 return std::nullopt;
             }

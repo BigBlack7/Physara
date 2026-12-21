@@ -35,6 +35,7 @@ namespace Physara::Editor::Detail
     [[nodiscard]] const char *ShadowFilterName(Renderer::ShadowFilter filter) noexcept;
 
     /// @brief 菜单及快捷键的共享动作. 主视口之前的序号索引本地面板展示状态.
+    /// 从 ToggleStatistics 到 ToggleViewport 之前为底区动作, 与菜单中的展示次序无关.
     enum class ActionId : std::uint8_t
     {
         ToggleHierarchy,
@@ -46,6 +47,8 @@ namespace Physara::Editor::Detail
         ToggleRenderGraph,
         ToggleResources,
         ToggleViewport,
+        FocusViewport,
+        ResetLayout,
         NewScene,
         OpenScene,
         SaveScene,
@@ -255,6 +258,8 @@ namespace Physara::Editor::Detail
         void ApplyShortcut(const Platform::InputEvent &event, const InputClaims &claims, const WorkspaceState &state,
                            WorkspaceFrame &frame);
         void EndRotationInput() noexcept { m_ScenePanels.EndRotationInput(); }
+        /// @brief 普通工作区至少完成过一次建树或恢复. 退出时据此区分未布局和临时专注.
+        [[nodiscard]] bool HasLayout() const noexcept { return m_LayoutReady; }
         /// @brief 文件模态共用快捷键门控. HasWindowClose 只覆盖提示阶段, 保存跟进另由文件操作持有.
         [[nodiscard]] bool HasFileDialog() const noexcept { return m_Documents.HasDialog(); }
         [[nodiscard]] bool HasWindowClose() const noexcept { return m_Documents.HasWindowClose(); }
@@ -264,6 +269,62 @@ namespace Physara::Editor::Detail
         void ConfirmSurfacePreview(const SurfacePreviewStatus &status) noexcept { m_SurfaceStatus = status; }
 
     private:
+        /// @brief 菜单, 停靠恢复和首启分区共用的窗口身份. window 的 ### 后缀也是本机配置键.
+        struct Panel
+        {
+            ActionId action;
+            const char *menu;
+            const char *window;
+            const char *shortcut;
+        };
+
+        static constexpr std::array Panels{
+            Panel{ActionId::ToggleHierarchy, "Hierarchy", "Hierarchy###Physara.Hierarchy", nullptr},
+            Panel{ActionId::ToggleInspector, "Inspector", "Inspector###Physara.Inspector", "Ctrl+Shift+I"},
+            Panel{ActionId::ToggleViewSettings, "View Settings", "View Settings###Physara.ViewSettings", nullptr},
+            Panel{ActionId::ToggleAssets, "Assets", "Assets###Physara.Assets", nullptr},
+            Panel{ActionId::ToggleLog, "Log", "Log###Physara.Log", nullptr},
+            Panel{ActionId::ToggleStatistics, "Frame Statistics", "Frame Statistics###Physara.FrameStatistics", nullptr},
+            Panel{ActionId::ToggleRenderGraph, "Render Graph", "Render Graph###Physara.RenderGraph", nullptr},
+            Panel{ActionId::ToggleResources, "Resources", "Resources###Physara.Resources", nullptr},
+            Panel{ActionId::ToggleViewport, "Viewport", "Viewport###Physara.Viewport", nullptr}};
+        static constexpr auto SurfaceWindow = "Surface Preview###Physara.SurfacePreview";
+
+        /// @brief 在本帧入口处理上轮动作. 专注资格取自会话已应用的主视口显隐.
+        void BeginLayout(const WorkspaceState &state);
+        /// @brief 在已扣除上下菜单栏的逻辑宽高内首次分区或重置.
+        /// @pre Draw 已确认空间足以容纳三列两行及分隔线.
+        /// @param reset 为真时重新指定全部面板的去向, 否则保留可用的已有记录.
+        void BuildLayout(bool reset, float width, float height);
+        /// @brief 先收集主菜单和文件对话框意图. 空间不足以分区时仍可处理文件操作.
+        void DrawMenus(const WorkspaceState &state, WorkspaceFrame &frame);
+        /// @brief 在本轮停靠尺寸生效期间提交面板. 普通容器和专注容器只由其中一个测量主视口.
+        /// @param reveal 上轮请求打开的面板, 有值且实际提交该窗口时才请求焦点.
+        void DrawPanels(const WorkspaceState &state, const Viewport &viewport, const Platform::WindowState &window,
+                        std::optional<ActionId> reveal, WorkspaceFrame &frame);
+        /// @brief 提供底区切换及布局动作. 在专注状态下只保留返回入口.
+        void DrawLayoutBar(const WorkspaceState &state, WorkspaceFrame &frame);
+        /// @brief 在当前可见容器内测量工具栏后的画布, 将绘制借用交给当轮会话封存.
+        void DrawViewport(const WorkspaceState &state, const Viewport &viewport, bool allowEdits, WorkspaceFrame &frame);
+        /// @brief 判断本轮是否跳过普通面板. 临时不提交窗口不产生显隐编辑.
+        [[nodiscard]] bool Suppressed(ActionId action) const noexcept;
+        /// @brief 解除目标区的折叠并登记下一轮要聚焦的面板.
+        void Reveal(ActionId action);
+        /// @brief 用户主动收起和空间不足都会暂停底区内容. 放大窗口只解除后者.
+        [[nodiscard]] bool BottomFolded() const noexcept { return m_BottomClosed || m_FoldBottom; }
+
+        bool m_LayoutReady = false;
+        bool m_ResetLayout = false;
+        bool m_ToggleFocus = false; ///< 待消费的一次切换, 菜单与快捷键共用.
+        bool m_Focused = false; ///< 当前使用临时视口容器, 与原生窗口的输入焦点无关.
+        // 仅在尺寸分类切换或重置时重算临时折叠, 使用户在窄窗中也能重新展开面板.
+        bool m_Narrow = false;
+        bool m_Compact = false;
+        bool m_FoldLeft = false;
+        bool m_FoldBottom = false;
+        bool m_BottomClosed = false; ///< 用户收起整个底区, 跨尺寸分类和专注往返保留.
+        std::optional<ActionId> m_Reveal; ///< 下一轮提交窗口前消费, 同轮最后一次打开决定焦点.
+
         /// @brief 普通面板取本地显隐值, 主视口的显隐改动通过编辑历史提交.
         [[nodiscard]] bool Visible(ActionId action, EditState edits) const noexcept;
         void SetVisible(ActionId action, bool visible, WorkspaceFrame &frame);

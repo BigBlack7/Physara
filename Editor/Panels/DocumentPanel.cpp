@@ -178,6 +178,15 @@ namespace Physara::Editor::Detail
             ImGui::OpenPopup(title);
         }
         m_OpenNext = false;
+        // 同名模态在上次关闭后可能已移到更小的客户区. 每次打开都按当前工作区定位.
+        const auto *main = static_cast<ImGuiViewportP *>(ImGui::GetMainViewport());
+        const auto *previous = ImGui::FindWindowByName(title);
+        if (opening || (previous && !main->GetWorkRect().Contains(previous->Rect())))
+        {
+            ImGui::SetNextWindowPos(main->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        }
+        // 路径框只在显示时为标签留出逻辑宽度. 窗口缩放不截断已有路径或另存草稿.
+        const float pathWidth = std::clamp(main->WorkSize.x - 14.f * ImGui::GetFontSize(), 64.f, 360.f);
         if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
         {
             m_Action.reset();
@@ -217,7 +226,7 @@ namespace Physara::Editor::Detail
         ImGui::BeginDisabled(!allowActions || busy);
         if (importing || (file && (*file == SceneFileAction::Open || *file == SceneFileAction::SaveAs)))
         {
-            ImGui::SetNextItemWidth(360.0f);
+            ImGui::SetNextItemWidth(pathWidth);
             ImGui::InputText("Project-relative path", m_Path.data(), m_Path.size());
         }
         if (importing)
@@ -238,7 +247,7 @@ namespace Physara::Editor::Detail
             }
             if (!document->path)
             {
-                ImGui::SetNextItemWidth(360.0f);
+                ImGui::SetNextItemWidth(pathWidth);
                 ImGui::InputText("Save to", m_SavePath.data(), m_SavePath.size());
             }
             ImGui::BeginDisabled(refreshed);

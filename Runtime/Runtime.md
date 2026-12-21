@@ -25,6 +25,8 @@
 
 程序默认打开空场景和停靠式编辑器。从其他工作目录启动时也以 **Physara.exe 所在目录** 为项目根。正常运行无需源码、编译工具或旧 Shader 缓存。
 
+普通可见窗口每次启动都最大化。用系统标题栏还原、移动或再次最大化。要以窗口方式启动，可指定 `--width=1280` 或 `--height=720`，省略的宽或高分别取 1280、720。隐藏和固定采样均保留窗口化尺寸。
+
 如需确认实际用卡，可在安装目录运行下面的短检查。把 `opengl` 改成 `vulkan` 可检查另一后端。等待参考场景完成后，在报告中查看 `device.renderer` 和 `device.adapter`。其中 `kind` 为 `discrete` 表示独显，`integrated` 表示核显，`fallback` 说明是否回退。该检查会打开隐藏窗口，需有可用的图形桌面。
 
 ```powershell
@@ -36,7 +38,7 @@
 
 1. 选择 `File > Open Scene` 或按 Ctrl+O。输入 `Assets/Scenes/ForwardReference.scene.json`，确认后等待模型和环境就绪。
 2. 在 `View Settings` 中将 `Preview` 设为 `Physical Lighting`。视口应显示材质球、灰板、彩色标记和环境。可在 `Requested opaque path` 切换 Forward、Forward+ 或 Deferred，核对 `Effective opaque path`。单样本支持 None、FXAA 和 1:1 HDR TAA。
-3. 在 `Hierarchy` 中选择 `Directional 96 lux`，将灯光的 `Intensity (lux)` 改成 48 并确认。
+3. 在左侧 `Hierarchy` 中选择 `Directional 96 lux`，切回右侧 `Inspector`，将灯光的 `Intensity (lux)` 改成 48 后按 Enter。中央画面可直接观察照度变化。
 4. 用 `File > Save Scene As` 或 Ctrl+Shift+S 另存为 `Assets/Scenes/MyLighting.scene.json`。确认保存成功后退出，再次启动并打开这个新文件，检查灯光强度。保留原始参考文件可随时对照。
 
 项目使用只读的静态 glTF/GLB 模型。模型及其外部文件放在 `Assets/Models`，环境放在 `Assets/Environments`，场景 JSON 只保存引用与编辑结果。不要拆散模型与它引用的文件。动画播放、蒙皮和形变不在支持范围内。
@@ -61,7 +63,11 @@
 <a id="view"></a>
 ## 画面设置
 
-将 `Viewport` 和 `View Settings` 停靠在不同区域，可同时看图与参数。`Requested` 是请求值，`Effective` 或 `Last accepted preview` 显示已生效的结果。等待资源时可能看到上次画面或带原因的占位。使用 `View > Viewport` 恢复隐藏的主视口。
+默认布局中央是 `Viewport`，右栏在 `Inspector` 和 `View Settings` 间切换。底部点击 `Assets`、`Log` 或 `Diagnostics` 打开资产、日志或帧统计，拖分隔线调高度，再点当前入口收起。其它诊断从 `View` 打开。窗口缩小时会先收起底区和左栏，可从底栏或 `View` 找回面板。
+
+按 F11 或用 `View > Focus Viewport` 临时专注画面，再按 F11 或点 `Exit Focus` 回到原布局。用 `View > Viewport` 重新打开已关闭的主视口。底栏或 `View` 中的 `Reset Layout` 恢复默认分区和面板显隐，保留场景和选择。若重置时重新打开了视口，撤销只会再次隐藏它。
+
+`Requested` 是请求值，`Effective` 或 `Last accepted preview` 显示已生效的结果。等待资源时可能看到上次画面或带原因的占位。
 
 | 操作 | 位置与效果 |
 |---|---|
@@ -75,7 +81,7 @@
 | 窗口同步 | `Window > VSync` 的勾选表示请求。OpenGL 看 `Effective interval` 确认生效的交换间隔。Vulkan 建链后显示 `Vulkan presentation: FIFO`。关闭同步会提示 `Vulkan supports FIFO presentation only`，实际仍为 FIFO。显示 `Presentation setting unavailable` 时尚无确认结果。 |
 | 窗口标题 | 在 `Window > Title` 输入标题并回车，核对请求和实际结果。字库缺字时，标题回执可显示 Unicode 码点 |
 
-主窗口停靠布局保存在 `%LOCALAPPDATA%\Physara\imgui.ini`。缺少可用的配置时采用默认布局。新会话不会恢复先前的选择或撤销记录。
+正常退出时，主窗口的停靠位置、分组和浮窗保存在 `%LOCALAPPDATA%\Physara\imgui.ini`。新会话恢复普通布局，按缺省显隐打开面板，选择和撤销记录为空。旧版原始四页叠放会升级，无法确定的布局保留，想改用新分区可点 `Reset Layout`。缺少可用配置时采用默认布局。布局写入失败时保留原文件，不影响场景保存。
 
 <a id="capture"></a>
 ## 截图

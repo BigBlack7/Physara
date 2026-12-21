@@ -4,6 +4,7 @@
 #include <charconv>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 #include <imgui.h>
@@ -21,27 +22,6 @@
 
 namespace Physara::Editor::Detail
 {
-    /// @brief 面板菜单项及固定的 ImGui 窗口身份.
-    struct Panel
-    {
-        ActionId action;
-        const char *menu;
-        const char *window;
-        const char *shortcut;
-    };
-
-    // 稳定 ID 保留隐藏前的停靠关系. 首次停靠组选择最后加入的 Viewport 页.
-    static constexpr std::array Panels{
-        Panel{ActionId::ToggleHierarchy, "Hierarchy", "Hierarchy###Physara.Hierarchy", nullptr},
-        Panel{ActionId::ToggleInspector, "Inspector", "Inspector###Physara.Inspector", "Ctrl+Shift+I"},
-        Panel{ActionId::ToggleViewSettings, "View Settings", "View Settings###Physara.ViewSettings", nullptr},
-        Panel{ActionId::ToggleStatistics, "Frame Statistics", "Frame Statistics###Physara.FrameStatistics", nullptr},
-        Panel{ActionId::ToggleAssets, "Assets", "Assets###Physara.Assets", nullptr},
-        Panel{ActionId::ToggleLog, "Log", "Log###Physara.Log", nullptr},
-        Panel{ActionId::ToggleRenderGraph, "Render Graph", "Render Graph###Physara.RenderGraph", nullptr},
-        Panel{ActionId::ToggleResources, "Resources", "Resources###Physara.Resources", nullptr},
-        Panel{ActionId::ToggleViewport, "Viewport", "Viewport###Physara.Viewport", nullptr}};
-
     constexpr auto Control = static_cast<unsigned>(Platform::Modifier::Control);
     constexpr auto Shift = static_cast<unsigned>(Platform::Modifier::Shift);
     constexpr auto ShortcutModifiers = Control | Shift | static_cast<unsigned>(Platform::Modifier::Alt) |
@@ -310,7 +290,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 记录本 View 的选择意图, 同时区分当前 CPU 计划、显示退路和最后接受的诊断.
+    /// @brief 记录本 View 的选择意图, 同时区分当前 CPU 计划, 显示退路和最后接受的诊断.
     static void DrawViewShadows(const WorkspaceState &state, const Renderer::RenderedScene *accepted,
                                 bool allowEdits, WorkspaceFrame &frame)
     {
@@ -420,7 +400,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 用调用方选定的场景请求或已接受帧显示同一路径可对照的源代、查询参数和角色.
+    /// @brief 用调用方选定的场景请求或已接受帧显示同一路径可对照的源代, 查询参数和角色.
     static void DrawEnvironmentSummary(const char *label, const Scene::SceneEnvironment &environment)
     {
         const auto source = environment.source->source.generic_u8string();
@@ -1029,6 +1009,10 @@ namespace Physara::Editor::Detail
     // 菜单与面板关闭共享此入口. 主视口操作交由帧边界的历史应用处理.
     void Workspace::SetVisible(ActionId action, bool visible, WorkspaceFrame &frame)
     {
+        if (visible)
+        {
+            Reveal(action);
+        }
         if (action == ActionId::ToggleViewport)
         {
             frame.edits.emplace_back(SetViewportVisibility{visible});
@@ -1039,7 +1023,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    // 文件操作、历史和删除统一使用当前快照的启用条件. 实际应用仍由 owner 核对身份.
+    // 文件操作, 历史和删除统一使用当前快照的启用条件. 实际应用仍由 owner 核对身份.
     bool Workspace::CanActivate(ActionId action, const WorkspaceState &state) noexcept
     {
         if (!state.allowActions)
@@ -1050,6 +1034,10 @@ namespace Physara::Editor::Detail
         {
         case ActionId::Undo: return state.edits.canUndo && !state.navigating;
         case ActionId::Redo: return state.edits.canRedo && !state.navigating;
+        case ActionId::FocusViewport:
+            return state.edits.viewportVisible && !state.navigating && !state.gizmoActive;
+        case ActionId::ResetLayout:
+            return !state.navigating && !state.gizmoActive;
         case ActionId::DeleteSelection:
             return state.scene && state.view && state.selection && !state.frozen &&
                    !state.navigating && !state.gizmoActive;
@@ -1066,7 +1054,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    // 从统一身份生成布局、历史或文件意图. 菜单和快捷键对相同快照遵循同一入口.
+    // 从统一身份生成布局, 历史或文件意图. 菜单和快捷键对相同快照遵循同一入口.
     void Workspace::Activate(ActionId action, const WorkspaceState &state, WorkspaceFrame &frame)
     {
         if (!CanActivate(action, state))
@@ -1085,7 +1073,18 @@ namespace Physara::Editor::Detail
         case ToggleRenderGraph:
         case ToggleResources:
         case ToggleViewport:
-            SetVisible(action, !Visible(action, state.edits), frame);
+            SetVisible(action, !Visible(action, state.edits) || (action != ToggleViewport && Suppressed(action)), frame);
+            break;
+        case FocusViewport:
+            m_ToggleFocus = true;
+            break;
+        case ResetLayout:
+            // 重建停靠不清空编辑历史. 只有主视口原本关闭时才额外提交一次显隐编辑.
+            m_ResetLayout = true;
+            if (!state.edits.viewportVisible)
+            {
+                SetVisible(ToggleViewport, true, frame);
+            }
             break;
         case NewScene: m_Documents.Request(SceneFileAction::New, *state.document, frame); break;
         case OpenScene: m_Documents.Request(SceneFileAction::Open, *state.document, frame); break;
@@ -1128,7 +1127,7 @@ namespace Physara::Editor::Detail
         return "";
     }
 
-    /// @brief 收集来源选择、按身份取消和最近交付. 菜单开合不改变作业寿命.
+    /// @brief 收集来源选择, 按身份取消和最近交付. 菜单开合不改变作业寿命.
     static void DrawScreenshots(const WorkspaceState &state, ScreenshotActions &actions)
     {
         if (!state.screenshots || !ImGui::BeginMenu("Capture Screenshot"))
@@ -1239,14 +1238,30 @@ namespace Physara::Editor::Detail
         {
             for (const auto &panel : Panels)
             {
-                const bool visible = Visible(panel.action, state.edits);
+                const bool visible = Visible(panel.action, state.edits) &&
+                                     (panel.action == ActionId::ToggleViewport || !Suppressed(panel.action));
                 if (ImGui::MenuItem(panel.menu, panel.shortcut, visible, CanActivate(panel.action, state)))
                 {
                     Activate(panel.action, state, frame);
                 }
             }
-            ImGui::MenuItem("Surface Preview", nullptr, &m_SurfaceVisible,
-                            state.allowActions && state.surfacePreviewToken.IsValid());
+            if (ImGui::MenuItem("Surface Preview", nullptr, m_SurfaceVisible && !BottomFolded() && !m_Focused,
+                                state.allowActions && state.surfacePreviewToken.IsValid()))
+            {
+                // 预览拥有独立的显隐开关. 底区收起或正在专注时, 点击菜单表示返回普通布局并展示预览.
+                m_SurfaceVisible = !m_SurfaceVisible || BottomFolded() || m_Focused;
+                m_BottomClosed = m_FoldBottom = false;
+                m_ToggleFocus = m_Focused;
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Focus Viewport", "F11", m_Focused, CanActivate(ActionId::FocusViewport, state)))
+            {
+                Activate(ActionId::FocusViewport, state, frame);
+            }
+            if (ImGui::MenuItem("Reset Layout", nullptr, false, CanActivate(ActionId::ResetLayout, state)))
+            {
+                Activate(ActionId::ResetLayout, state, frame);
+            }
             ImGui::EndMenu();
         }
     }
@@ -1255,12 +1270,12 @@ namespace Physara::Editor::Detail
     /// 本轮能否采样和如何适配画布由 UI 准备决定. 只有实际接受后才会更新历史回执.
     void Workspace::DrawSurfacePreview(const WorkspaceState &state, WorkspaceFrame &frame)
     {
-        if (!m_SurfaceVisible || !state.surfacePreviewToken.IsValid())
+        if (!m_SurfaceVisible || BottomFolded() || m_Focused || !state.surfacePreviewToken.IsValid())
         {
             return;
         }
         ImGui::SetNextWindowSize({360.f, 320.f}, ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Surface Preview###Physara.SurfacePreview", &m_SurfaceVisible,
+        if (ImGui::Begin(SurfaceWindow, &m_SurfaceVisible,
                          ImGuiWindowFlags_NoFocusOnAppearing) && m_SurfaceVisible)
         {
             using enum Renderer::SurfacePreviewMode;
@@ -1354,11 +1369,45 @@ namespace Physara::Editor::Detail
         ImGui::End();
     }
 
-    // 先用同一份快照绘制菜单和各面板. Workspace 可立即调整面板显隐, 领域变更留到 UI 封存后.
-    WorkspaceFrame Workspace::Draw(const WorkspaceState &state, const Viewport &viewport,
-                                   const Platform::WindowState &window)
+    // 普通停靠和临时专注共用同一份视口工具及图像生产请求.
+    void Workspace::DrawViewport(const WorkspaceState &state, const Viewport &viewport, bool allowEdits,
+                                 WorkspaceFrame &frame)
     {
-        WorkspaceFrame frame;
+        auto tool = state.gizmo;
+        int operation = static_cast<int>(tool.operation);
+        int space = tool.local ? 1 : 0;
+        ImGui::BeginDisabled(!allowEdits || state.gizmoActive || !state.selection);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
+        const bool operationChanged = ImGui::Combo("##GizmoOperation", &operation, "Move\0Rotate\0Scale\0");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
+        const bool spaceChanged = ImGui::Combo("##GizmoSpace", &space, "World\0Local\0");
+        ImGui::EndDisabled();
+        if (operationChanged || spaceChanged)
+        {
+            frame.gizmo = GizmoSettings{static_cast<TransformField>(operation), space == 1};
+        }
+        if (state.gizmoError)
+        {
+            // 原因在工具栏同一行显示, 活动手势继续使用当前拟合矩形.
+            ImGui::SameLine();
+            ImGui::TextUnformatted(state.gizmoError->View().data());
+            ImGui::SetItemTooltip("%s", state.gizmoError->View().data());
+        }
+        if (state.scene && state.view && state.selection && state.view->DocumentRequests().cameraEntityId)
+        {
+            const auto camera = state.scene->FindCamera(*state.view->DocumentRequests().cameraEntityId);
+            if (camera && state.scene->ContainsInHierarchy(*state.selection, camera->entity))
+            {
+                ImGui::TextUnformatted("Switch view camera to transform this selection");
+            }
+        }
+        frame.viewport = viewport.Draw();
+    }
+
+    // 文件状态与本轮诊断取自同一份只读快照.
+    void Workspace::DrawMenus(const WorkspaceState &state, WorkspaceFrame &frame)
+    {
         const auto *acceptedPreview = state.view ? state.view->AcceptedScenePreview() : nullptr;
         const auto &frameDiagnostic = state.frameDiagnostic;
         if (ImGui::BeginMainMenuBar())
@@ -1370,7 +1419,7 @@ namespace Physara::Editor::Detail
                 m_Documents.DrawStatus(*state.document, state.model, state.fileError, state.allowActions, frame);
             }
             const bool degraded = acceptedPreview && acceptedPreview->degradation.has_value();
-            // 默认停靠时, 切到 View Settings 会隐藏视口. 菜单允许在视口仍可见时查看准备报告.
+            // 自定义停靠时, 即使设置页被遮挡也可由菜单查看准备报告.
             // detail 借自 View, 仅在这次布局内读取. 准备报告标记清除后, 旧正文不能单独证明本轮失败.
             const auto path = state.view && state.scene ? state.view->OpaqueSettings(state.scene->Id()) :
                 Renderer::OpaquePathSettings{};
@@ -1455,6 +1504,14 @@ namespace Physara::Editor::Detail
             SetVisible(ActionId::ToggleAssets, true, frame);
             ImGui::SetWindowFocus("Assets###Physara.Assets");
         }
+    }
+
+    // 临时专注容器和普通窗口共用面板快照. 仅实际展开的内容发布本帧需求.
+    void Workspace::DrawPanels(const WorkspaceState &state, const Viewport &viewport,
+                               const Platform::WindowState &window, std::optional<ActionId> reveal,
+                               WorkspaceFrame &frame)
+    {
+        const auto *acceptedPreview = state.view ? state.view->AcceptedScenePreview() : nullptr;
         const bool allowEdits = state.allowActions && !state.frozen && !state.navigating;
         const auto drawEditError = [&]()
         {
@@ -1463,53 +1520,38 @@ namespace Physara::Editor::Detail
                 ImGui::TextWrapped("%s", state.editError->View().data());
             }
         };
-        // 面板显隐由本轮快照决定. 每个可见窗口用稳定 ID 恢复停靠, 首次出现时才请求主停靠区.
-        const auto dock = ImGui::DockSpaceOverViewport();
+        if (m_Focused)
+        {
+            const auto *main = ImGui::GetMainViewport();
+            ImGui::SetNextWindowPos(main->WorkPos);
+            ImGui::SetNextWindowSize(main->WorkSize);
+            if (ImGui::Begin("###Physara.Focus", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                             ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings))
+            {
+                DrawViewport(state, viewport, allowEdits, frame);
+            }
+            ImGui::End();
+        }
         const char *inspectorWindow = nullptr;
         for (const auto &panel : Panels)
         {
             bool visible = Visible(panel.action, state.edits);
-            if (!visible)
+            if (!visible || Suppressed(panel.action))
             {
                 continue;
             }
-            ImGui::SetNextWindowDockID(dock, ImGuiCond_FirstUseEver);
+            if (reveal == panel.action)
+            {
+                ImGui::SetNextWindowFocus();
+            }
+            // 停靠组内未选中的标签仍需配对 Begin 和 End. 只让展开的页面登记缩略图和诊断需求.
             if (ImGui::Begin(panel.window, &visible) && visible)
             {
                 switch (panel.action)
                 {
                 case ActionId::ToggleViewport:
                 {
-                    auto tool = state.gizmo;
-                    int operation = static_cast<int>(tool.operation);
-                    int space = tool.local ? 1 : 0;
-                    ImGui::BeginDisabled(!allowEdits || state.gizmoActive || !state.selection);
-                    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
-                    const bool operationChanged = ImGui::Combo("##GizmoOperation", &operation, "Move\0Rotate\0Scale\0");
-                    ImGui::SameLine();
-                    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
-                    const bool spaceChanged = ImGui::Combo("##GizmoSpace", &space, "World\0Local\0");
-                    ImGui::EndDisabled();
-                    if (operationChanged || spaceChanged)
-                    {
-                        frame.gizmo = GizmoSettings{static_cast<TransformField>(operation), space == 1};
-                    }
-                    if (state.gizmoError)
-                    {
-                        // 原因在工具栏同一行显示, 活动手势继续使用当前拟合矩形.
-                        ImGui::SameLine();
-                        ImGui::TextUnformatted(state.gizmoError->View().data());
-                        ImGui::SetItemTooltip("%s", state.gizmoError->View().data());
-                    }
-                    if (state.scene && state.view && state.selection && state.view->DocumentRequests().cameraEntityId)
-                    {
-                        const auto camera = state.scene->FindCamera(*state.view->DocumentRequests().cameraEntityId);
-                        if (camera && state.scene->ContainsInHierarchy(*state.selection, camera->entity))
-                        {
-                            ImGui::TextUnformatted("Switch view camera to transform this selection");
-                        }
-                    }
-                    frame.viewport = viewport.Draw();
+                    DrawViewport(state, viewport, allowEdits, frame);
                     break;
                 }
                 case ActionId::ToggleHierarchy:
@@ -1664,7 +1706,6 @@ namespace Physara::Editor::Detail
             EndRotationInput();
         }
         DrawSurfacePreview(state, frame);
-        return frame;
     }
 
     // 只派发有资格的 Press. 事件次序来自会话, 文件输入和控件不在这里重新消费.
@@ -1694,7 +1735,11 @@ namespace Physara::Editor::Detail
             }
             return false;
         };
-        if (modifiers == (Control | Shift) && key.key == Platform::Key::I)
+        if (modifiers == 0 && key.key == Platform::Key::F11)
+        {
+            Activate(ActionId::FocusViewport, state, frame);
+        }
+        else if (modifiers == (Control | Shift) && key.key == Platform::Key::I)
         {
             Activate(ActionId::ToggleInspector, state, frame);
         }

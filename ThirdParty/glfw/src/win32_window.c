@@ -858,8 +858,9 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
         {
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
+            const GLFWbool entering = !window->win32.cursorTracked;
 
-            if (!window->win32.cursorTracked)
+            if (entering)
             {
                 TRACKMOUSEEVENT tme;
                 ZeroMemory(&tme, sizeof(tme));
@@ -885,6 +886,16 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
                 _glfwInputCursorPos(window,
                                     window->virtualCursorPosX + dx,
                                     window->virtualCursorPosY + dy);
+            }
+            else if (entering && window->cursorMode == GLFW_CURSOR_NORMAL &&
+                     window->virtualCursorPosX == x && window->virtualCursorPosY == y)
+            {
+                // Physara local change: on re-entry the client coordinates may
+                // equal the cached pair even though the window moved. Deliver
+                // this WM_MOUSEMOVE before the next button message. The shared
+                // input path would discard this pair as a duplicate.
+                if (window->callbacks.cursorPos)
+                    window->callbacks.cursorPos((GLFWwindow*) window, x, y);
             }
             else
                 _glfwInputCursorPos(window, x, y);

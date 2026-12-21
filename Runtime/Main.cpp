@@ -52,6 +52,8 @@ namespace Physara::Runtime
         "Benchmark frame counts are 1..10000. Reports use UTF-8 JSON on stdout.\n"
         "Dimensions are unsigned 32-bit logical units. Poll limit is a positive unsigned 64-bit value.\n"
         "OpenGL is the default. Vulkan requires a compatible device and presentation surface.\n"
+        "Visible editors start maximized unless --width or --height is supplied.\n"
+        "Hidden and benchmark runs keep windowed sizing. Omitted dimensions default to 1280 x 720.\n"
         "Visible and hidden modes use the same editor session and selected graphics device.\n"
         "Renderable frames compose the editor through RHI and present the window color.\n";
 
@@ -79,7 +81,7 @@ namespace Physara::Runtime
         return result.ec == std::errc{} && result.ptr == text.data() + text.size();
     }
 
-    /// @brief 将 Windows 参数严格转换为 UTF-8, 供选项解析、诊断和报告. 文件路径继续使用原生宽字符.
+    /// @brief 将 Windows 参数严格转换为 UTF-8, 供选项解析, 诊断和报告. 文件路径继续使用原生宽字符.
     static std::optional<std::string> Utf8Argument(std::wstring_view argument)
     {
         if (argument.empty())
@@ -115,6 +117,7 @@ namespace Physara::Runtime
         constexpr unsigned sceneOption = 1u << 7, warmupOption = 1u << 8;
         constexpr unsigned samplesOption = 1u << 9, vsyncOption = 1u << 10;
         constexpr auto benchmarkOptions = sceneOption | warmupOption | samplesOption | vsyncOption;
+        constexpr unsigned widthOption = 4, heightOption = 8;
         unsigned seen = 0;
         for (int index = 1; index < argc; ++index)
         {
@@ -147,12 +150,12 @@ namespace Physara::Runtime
             }
             else if (argument.starts_with("--width="))
             {
-                bit = 4;
+                bit = widthOption;
                 valid = ParseUnsigned(argument.substr(8), options.host.clientWidthLogical);
             }
             else if (argument.starts_with("--height="))
             {
-                bit = 8;
+                bit = heightOption;
                 valid = ParseUnsigned(argument.substr(9), options.host.clientHeightLogical);
             }
             else if (argument.starts_with("--poll-limit="))
@@ -234,6 +237,9 @@ namespace Physara::Runtime
             options.benchmark.emplace(BenchmarkOptions{std::move(*scene), std::move(requestedScene), warmup, samples,
                                                         vsync});
         }
+        // 显式传入缺省宽或高也表示窗口化. 采样有独立的停止条件和固定的尺寸语义.
+        options.host.startMaximized = options.host.visible && !options.benchmark &&
+                                      (seen & (widthOption | heightOption)) == 0;
         return options;
     }
 
@@ -531,7 +537,7 @@ namespace Physara::Runtime
                 const std::span requests(&*frame.hostRequest, 1);
                 if (auto error = host.ApplyDeferredRequests(requests))
                 {
-                    // 焦点可在输入发布后、捕获生效前丢失. 已收拢光标时由下一次输入发布终止手势.
+                    // 输入发布后到捕获生效前可能失焦. 已收拢光标时由下一次输入发布终止手势.
                     const bool rejectedCapture = cursor && cursor->mode == Platform::CursorMode::Relative &&
                         error->reason == Platform::HostErrorReason::RequestRejected && !error->cleanupError;
                     if (!rejectedCapture)
@@ -714,6 +720,7 @@ namespace Physara::Runtime
         {
             return RuntimeFailure(benchmark, Core::BoundedText("Cannot allocate the main view identity"));
         }
+        // 隐藏只改变窗口可见性. 只有固定采样才隔离本机布局和交互输入, 两种模式都走正式合成.
         const auto mode = benchmark ? Editor::WorkspaceMode::Fixed : Editor::WorkspaceMode::Interactive;
         auto created = Editor::EditorSession::Create(host, {*host.GetDevice(), resources.editorUiPackage, view->Id()}, mode);
         if (const auto *error = std::get_if<Core::BoundedText>(&created))

@@ -9,7 +9,7 @@
 
 | 执行中的任务 | 已指定的下一项 | 活动 change | 下一步 |
 |---|---|---|---|
-| [I01-D01-T01](Iteration/Active/I01-EditorWorkspace.md#i01-d01-t01) · 提案就绪 | 无 | [establish-default-editor-workspace](../openspec/changes/establish-default-editor-workspace/proposal.md) | 维护者审阅[设计](../openspec/changes/establish-default-editor-workspace/design.md)与[任务](../openspec/changes/establish-default-editor-workspace/tasks.md)，待授权实施 |
+| 无 | 无 | 无 | [I01-D01-T01 已归档](../openspec/changes/archive/2026-12-21-establish-default-editor-workspace/tasks.md#archive-result)。[I01-D01-T02](Iteration/Active/I01-EditorWorkspace.md#i01-d01-t02) 前置已满足，待维护者指定 |
 
 已确认的计划见[迭代索引](#index)。维护者指定完整的 `Ixx-Dxx-Txx` 后才启动 A。审查期间从[本轮交接](CodeReview.md#handoff)查候选版本、轮次与责任人。
 

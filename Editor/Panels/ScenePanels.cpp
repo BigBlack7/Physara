@@ -1,7 +1,7 @@
 #include "ScenePanels.hpp"
 
 /// @file
-/// @brief 将 Scene 的身份、父链接和展示名投影到可裁剪行, 直接读取选中实体的本地字段.
+/// @brief 将 Scene 的身份, 父链接和展示名投影到可裁剪行, 直接读取选中实体的本地字段.
 /// View 面板从同一 owner 读取物理请求和渲染记录, 单位换算后只提交字段意图.
 /// 欧拉角只用于活动控件, 领域入口消费 xyzw 四元数; 所有写入均留给 Session 的编辑边界.
 
@@ -133,7 +133,7 @@ namespace Physara::Editor::Detail
         }
         if (m_Rows.empty())
         {
-            ImGui::TextUnformatted("Empty scene. Use File > Import Model.");
+            ImGui::TextWrapped("Empty scene. Use File > Import Model.");
             return;
         }
         ImGui::BeginDisabled(!allowActions);
@@ -323,7 +323,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 渲染 View 的物理请求及对应的当前、已接受场景曝光. 几何来源由当前相机选择决定.
+    /// @brief 展示 View 的物理请求, 当前曝光和已接受的场景曝光. 几何来源由当前相机选择决定.
     static void DrawPhysicalCamera(const Scene::Scene *scene, const Scene::Camera *projection,
                                    const Renderer::View &view, bool allowEdits, WorkspaceFrame &frame,
                                    bool showLens)

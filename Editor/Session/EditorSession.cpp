@@ -187,7 +187,7 @@ namespace Physara::Editor
         }
 
         /// @brief 直接替换及保存后继续都在这里处理旧文档的输入和待提交工作.
-        /// Open 开始冻结时撤销挂起意图. 成功安装后清除旧文档的导入展示、选择及命中映射.
+        /// Open 开始冻结时撤销挂起意图. 成功安装后清除旧文档的导入展示, 选择及命中映射.
         void ObserveDocumentReplacement(Scene::SceneId previous, bool wasFrozen) noexcept
         {
             const bool installed = documents->Active().Id() != previous;
@@ -254,7 +254,7 @@ namespace Physara::Editor
             pickSubmitted = false;
         }
 
-        /// @brief 只有当前画布、文档及请求仍匹配时才借用已接受图像的矩形.
+        /// @brief 只有当前画布, 文档及请求仍匹配时才使用已接受图像的矩形.
         [[nodiscard]] std::optional<Renderer::ViewImageLayout> MatchImage(const Scene::Scene *scene,
                                                                          const Renderer::View *view) const noexcept
         {
@@ -644,7 +644,8 @@ namespace Physara::Editor
 
     std::optional<Core::BoundedText> EditorSession::SaveWorkspaceLayout() const noexcept
     {
-        return m_State->platform.SaveWorkspaceLayout();
+        // 首轮可能只有菜单或尚未开始绘制. 未建立普通工作区时直接保留磁盘上的布局.
+        return m_State->workspace.HasLayout() ? m_State->platform.SaveWorkspaceLayout() : std::nullopt;
     }
 
     // UTF-8 草稿在提交边界转成路径. 路径范围和物理落点继续由文件与资产入口校验.
@@ -848,6 +849,8 @@ namespace Physara::Editor
         }
         if (renderable)
         {
+            // 普通光标重入时, Win32 适配在按钮前向宿主和 ImGui 发布当时的客户区位置.
+            // 追加批末位置只会更新后续事件, 无法修正已排队的按钮, 也不能替代宿主封存的按下坐标.
             state.platform.BeginFrame(input.window, state.suspended);
             state.gizmo.BeginFrame();
             constexpr auto allPopups = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
@@ -1172,7 +1175,7 @@ namespace Physara::Editor
                     {
                         continue;
                     }
-                    // 新捕获必须同时命中当前正常图像与顶层窗口, 不能只看事件批次末的指针位置.
+                    // 按下后可能在同批内移到另一物体. 拾取和手势都用按下时的坐标核对当前图像与顶层窗口.
                     const auto layout = state.MatchImage(scene, view);
                     const auto cursor = press->positionLogical;
                     const auto uv = layout ? state.viewportRegion->ImageUv(*layout, cursor.x, cursor.y) : std::nullopt;
@@ -1347,6 +1350,7 @@ namespace Physara::Editor
         {
             state.acceptedImage.reset();
         }
+        // 专注或重排可在窗口度量不变时改变画布. 旧映射在 Runtime 轮询迟到拾取前就须失效.
         state.imageInput = state.MatchImage(ActiveScene(), view);
         if (!state.imageInput || discard || escapePressed || claims.blockingPopup || state.workspace.HasFileDialog() ||
             (state.documents && state.documents->Frozen()))

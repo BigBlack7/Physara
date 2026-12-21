@@ -138,6 +138,8 @@ namespace Physara::Platform::Detail
         glfwDefaultWindowHints();
         glfwWindowHint(GLFW_CLIENT_API, api == WindowApi::OpenGL ? GLFW_OPENGL_API : GLFW_NO_API);
         glfwWindowHint(GLFW_VISIBLE, desc.visible ? GLFW_TRUE : GLFW_FALSE);
+        // 在首显前交由系统最大化, 保留标题栏, 工作区边界和还原能力.
+        glfwWindowHint(GLFW_MAXIMIZED, desc.visible && desc.startMaximized ? GLFW_TRUE : GLFW_FALSE);
         if (api == WindowApi::OpenGL)
         {
             glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);

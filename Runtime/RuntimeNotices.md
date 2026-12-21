@@ -44,7 +44,7 @@ glTF scene 0 的固定 `sourceVersion` 为 `19bc38d466634badb6be69ccd70f5be73d79
 - `vulkan/vulkan_core.h` 与传递包含的 `vk_video/*.h` 使用 Copyright 2015-2026 The Khronos Group Inc.
 - `vulkan/vk_platform.h` 使用 Copyright 2014-2026 The Khronos Group Inc.
 
-GLFW 的 Win32 入口导出混合显卡高性能偏好。Windows 提供 DXGI 等系统接口，OpenGL 与 Vulkan 的驱动、系统加载器和可选验证层由运行环境提供，均未随包复制。
+GLFW 的 Win32 入口导出混合显卡高性能偏好。Physara 修改了 Win32 窗口过程，在普通光标重新进入客户区时保留与缓存坐标相同的首次位置通知。Windows 提供 DXGI 等系统接口，OpenGL 与 Vulkan 的驱动、系统加载器和可选验证层由运行环境提供，均未随包复制。
 
 ## GLAD 生成代码与 Khronos 平台头
 

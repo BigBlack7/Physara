@@ -2,7 +2,7 @@
 
 ## Why
 
-首次使用时，Hierarchy、Inspector、View Settings 与 Viewport 叠在同一停靠组，切页调灯会让主视口失去可绘制区域。[I01-D01-T01](../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t01) 无前置，先让用户打开已有场景就能同时选灯、改照度和观察受光面，为后续视觉调整提供稳定布局。
+首次使用时，Hierarchy、Inspector、View Settings 与 Viewport 叠在同一停靠组，切页调灯会让主视口失去可绘制区域。[I01-D01-T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t01) 无前置，先让用户打开已有场景就能同时选灯、改照度和观察受光面，为后续视觉调整提供稳定布局。
 
 ## What Changes
 
@@ -26,5 +26,5 @@
 ## Impact
 
 - Runtime 解析启动参数，Platform 创建 GLFW 窗口，EditorSession 协调 Workspace、ImGui 设置和既有显隐历史。视口请求、拾取、UI 合成、诊断、截图和采样继续消费实际布局与已有回执。无新增依赖、命令行选项或场景格式变化。
-- 用 [ForwardReference](../../../Assets/Scenes/ForwardReference.scene.json) 手动切换 Physical Lighting，无需拖动面板即可调灯、观察结果、打开资产与诊断。另验首显例外、窄窗、专注、重启、迁移和固定采样。同步开发与随包操作说明。
+- 用 [ForwardReference](../../../../Assets/Scenes/ForwardReference.scene.json) 手动切换 Physical Lighting，无需拖动面板即可调灯、观察结果、打开资产与诊断。另验首显例外、窄窗、专注、重启、迁移和固定采样。同步开发与随包操作说明。
 - 本项止于布局和恢复。字体与主题、图标、统一动作及状态反馈留给 T02–T04。保留现有预览缺省、属性入口、资产操作和渲染预算。D01 整体验收仍待后续任务。

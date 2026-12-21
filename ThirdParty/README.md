@@ -35,6 +35,8 @@
 
 ## 使用约定
 
+- GLFW 的 [Win32 窗口过程](glfw/src/win32_window.c)保留一处 Physara 本地修改。普通光标重新进入客户区且坐标等于 GLFW 缓存时，仍在进入回调之后发布这条 `WM_MOUSEMOVE` 的位置。宿主与 ImGui 都在后续按钮消息前收到同一位置。其余移动的去重和相对光标路径保持上游行为。版本、原始归档校验值与 Zlib 许可沿用本页登记。
+
 2026-11-06 为 D03-T02 从同一固定 commit 的 raw 源补入原样 `spirv_glsl.cpp` (SHA256 `7f211747e8e879700119baa7bdd05dc2103e70b5aec297bf751ecc5a3ba3e1c5`) 与 `spirv_glsl.hpp` (`c3580710895edfabda19e4e70efa818b42a71460451ca024b747ebfd335ca43b`). 其 Windows include 闭包完全使用已保留的 core、GLSL 枚举和标准库头; 无新的生成步骤或本地上游源码改动. GL 4.6 builtin 规则在第一方适配中实现.
 
 - stb 的图像读取实现位于 [ImageDecode.cpp](../Engine/Asset/ImageDecode.cpp)，PNG 写出实现在 [ScreenshotEncoding.cpp](../Runtime/ScreenshotEncoding.cpp)。实现宏只在各自实现文件定义。

@@ -66,6 +66,7 @@ namespace Physara::Platform
         bool debugContext = false;
         std::size_t presentationSlotCount = 1; ///< Runtime 传入其固定帧槽数, 须位于 [1, MaxPresentationSlots].
         GraphicsBackend backend = GraphicsBackend::OpenGL;
+        bool startMaximized = false; ///< 仅可见窗口首显使用. 逻辑宽高仍是还原尺寸请求.
     };
 
     enum class HostPlatform : std::uint8_t
