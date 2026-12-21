@@ -761,6 +761,25 @@ namespace Physara::Platform
         });
     }
 
+    std::optional<HostError> DeviceHost::ApplyWindowIcon(std::span<unsigned char> small,
+                                                        std::span<unsigned char> large) noexcept
+    {
+        return RunHostOperation(*m_State, HostStage::RequestApplication, [&]() -> std::optional<HostError>
+        {
+            if (small.size() != 16 * 16 * 4 || large.size() != 32 * 32 * 4)
+            {
+                return Detail::MakeError(m_State, HostErrorReason::RequestRejected, HostStage::RequestApplication,
+                                         "Expected 16 and 32 pixel RGBA window icons");
+            }
+            // 两种后端都向既有窗口设置图标. GLFW 在调用内复制像素, 可写指针只用于适配 GLFWimage.
+            // 本次原生错误单独取回, 调用方据此报告标志设置失败.
+            const GLFWimage images[]{{16, 16, small.data()}, {32, 32, large.data()}};
+            Detail::BeginNativeOperation(*m_State);
+            glfwSetWindowIcon(m_State->window, 2, images);
+            return Detail::TakeNativeError(*m_State, HostErrorReason::RequestRejected, HostStage::RequestApplication);
+        });
+    }
+
     std::optional<HostError> DeviceHost::ApplyWindowVSync(SetWindowVSync request) noexcept
     {
         return RunHostOperation(*m_State, HostStage::RequestApplication, [&]() -> std::optional<HostError>

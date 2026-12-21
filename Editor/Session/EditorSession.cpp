@@ -836,11 +836,14 @@ namespace Physara::Editor
         EditorFrame frame;
         Detail::WorkspaceFrame workspace;
         auto document = view ? SceneStatus(*view) : std::nullopt;
+        // 面板只在 Draw 期间借用工作区图集. 封存命令中的纹理引用由 renderer 保活,
+        // 与拾取使用的场景叠加图标分开, 不进入 PickImage.
         Detail::WorkspaceState snapshot{scene, state.selection, view, history.Snapshot(frozen), window,
             document ? &*document : nullptr, state.modelImport.Status(), state.physicalEdits.Status(),
             state.editError, state.fileError,
             state.frameDiagnostic, statistics, !discard, frozen, wasNavigating, state.surfacePreviewToken,
-            assets, &state.assetBrowser, &state.thumbnails, state.gizmo.settings, wasManipulating, state.overlayReason,
+            assets, &state.assetBrowser, &state.thumbnails, state.renderer ? &state.renderer->Icons() : nullptr,
+            state.gizmo.settings, wasManipulating, state.overlayReason,
             gizmoCapacity.empty() ? state.gizmoError : std::optional{Core::BoundedText(gizmoCapacity)}, screenshots};
         Detail::InputClaims claims{.gizmoActive = wasManipulating, .cursorMode = input.state.cursorMode};
         if (discard && state.platform.Interactive())

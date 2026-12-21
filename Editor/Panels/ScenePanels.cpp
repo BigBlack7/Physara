@@ -16,6 +16,7 @@
 #include <imgui_internal.h>
 
 #include "PanelUi.hpp"
+#include "ImGui/EditorIcons.hpp"
 #include "Workspace.hpp"
 
 namespace Physara::Editor::Detail
@@ -122,7 +123,7 @@ namespace Physara::Editor::Detail
 
     // 先刷新有版本的树投影, 再只绘制展开分支中的可见行; 选择意图保留运行期完整身份.
     void ScenePanels::DrawHierarchy(const Scene::Scene *scene, const std::optional<Scene::EntityHandle> &selection,
-                                    bool allowActions, WorkspaceFrame &frame)
+                                    bool allowActions, WorkspaceFrame &frame, EditorIcons *icons)
     {
         if (!scene)
         {
@@ -173,7 +174,21 @@ namespace Physara::Editor::Detail
                 ImGui::SetNextItemOpen(node.expanded, ImGuiCond_Always);
                 // 固定 ID 配合实体作用域, 另传格式化正文. 名称里的井号和百分号都属于显示内容.
                 const auto name = PanelUi::Display(node.name.empty() ? "(Unnamed)" : node.name);
-                const bool open = ImGui::TreeNodeEx("Entity", flags, "%s", name.c_str());
+                // 叶节点借用空箭头列, 高 DPI 下也给名称后缀留足空间. 有子项时保留独立的展开箭头.
+                const auto entity = scene->Get(node.handle);
+                auto start = ImGui::GetCursorScreenPos();
+                const float spacing = ImGui::GetTreeNodeToLabelSpacing();
+                const bool leaf = node.children.empty();
+                const float gap = leaf ? 0.f : ImGui::CalcTextSize("   ").x;
+                const bool light = icons && entity && entity->record.properties.light &&
+                    (leaf || ImGui::GetContentRegionAvail().x >= spacing + gap + 4 * ImGui::GetFontSize());
+                const bool open = ImGui::TreeNodeEx("Entity", flags, "%s%s", light && !leaf ? "   " : "", name.c_str());
+                // Draw 只追加绘制命令. 后续点击, 展开状态和完整名称提示仍查询同一树节点.
+                if (light && ImGui::IsItemVisible())
+                {
+                    start.x += leaf ? std::floor((spacing - ImGui::GetFontSize()) * 0.5f) : spacing;
+                    icons->Draw(Icon::Light, start, ImGui::GetFontSize());
+                }
                 if (allowActions && ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
                 {
                     frame.selection = node.handle;
@@ -184,7 +199,7 @@ namespace Physara::Editor::Detail
                     node.expanded = open;
                     m_RowsDirty = true;
                 }
-                if (ImGui::CalcTextSize(name.c_str()).x + ImGui::GetTreeNodeToLabelSpacing() >
+                if (ImGui::CalcTextSize(name.c_str()).x + spacing + (light ? gap : 0.f) >
                     ImGui::GetContentRegionAvail().x)
                 {
                     PanelUi::Tooltip(name);

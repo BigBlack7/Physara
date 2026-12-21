@@ -722,7 +722,10 @@ namespace Physara::Runtime
         }
         // 隐藏只改变窗口可见性. 只有固定采样才隔离本机布局和交互输入, 两种模式都走正式合成.
         const auto mode = benchmark ? Editor::WorkspaceMode::Fixed : Editor::WorkspaceMode::Interactive;
-        auto created = Editor::EditorSession::Create(host, {*host.GetDevice(), resources.editorUiPackage, view->Id()}, mode);
+        // 图标属于当前程序副本, 其查找独立于可编辑文档的项目根.
+        const Editor::UiIconSource icons{resources.executable.parent_path() / "Resources/Editor", diagnostics};
+        auto created = Editor::EditorSession::Create(
+            host, {*host.GetDevice(), resources.editorUiPackage, view->Id(), &icons}, mode);
         if (const auto *error = std::get_if<Core::BoundedText>(&created))
         {
             return RuntimeFailure(benchmark, *error);

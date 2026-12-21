@@ -9,6 +9,7 @@ physara_add_shader_program(EditorUi EditorUi "../Shaders/UI/EditorUi.json" "../S
 # 两者均随 Editor 编译, Runtime 只通过会话选择交互或固定布局.
 # Session 组合文档与资产工作, JSON 只在私有编解码边界出现.
 # PanelUi 由面板和诊断共用. 排版依赖固定版本的 ImGui 内部接口, 不向 Runtime 传递该依赖.
+# EditorIcons 私用 Asset 内存解码和 ImGui 纹理协议. PNG 部署由持有程序目录的 Runtime 目标负责.
 # 资产面板, 采用会话和缩略图沿同一 Editor 目标编译, ImGui 纹理准备留在私有实现.
 # Diagnostics 通过 Session 值类型读取统计并回传可见需求. 原生查询和图资源的寿命由 Runtime 管理.
 # Panels 只收集展示意图, ViewportNavigation 生成相机字段手势; 两者通过 Session/Commands 写领域 owner.
@@ -55,6 +56,7 @@ add_library(PhysaraEditor STATIC
     ImGui/UiRenderer.cpp
     ImGui/UiTextures.hpp
     ImGui/UiTextures.cpp
+    ImGui/EditorIcons.hpp ImGui/EditorIcons.cpp
     ImGui/AssetThumbnails.hpp ImGui/AssetThumbnails.cpp
 )
 # UI 与编辑合成分别消费自己的生成接口. UI 包由本目标接入, 合成及遮罩包随 Renderer 部署.
@@ -67,7 +69,7 @@ target_include_directories(PhysaraEditor PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
 # Session 公开 Platform 输入, RHI 绘制值和 Renderer 的 View 请求. Shader 加载及 ImGui/GLFW 留在私有实现.
 # 场景 JSON, ImGuizmo 与相机/Inspector 的 GLM 数学辅助均留在 Editor 私有实现.
 target_link_libraries(PhysaraEditor PUBLIC PhysaraPlatform PhysaraRHI PhysaraRenderer
-    PRIVATE PhysaraShader imgui imguizmo glfw glm nlohmann_json)
+    PRIVATE PhysaraAsset PhysaraShader imgui imguizmo glfw glm nlohmann_json)
 target_compile_definitions(PhysaraEditor PRIVATE GLFW_INCLUDE_NONE)
 target_compile_features(PhysaraEditor PUBLIC cxx_std_20)
 set_target_properties(PhysaraEditor PROPERTIES CXX_EXTENSIONS OFF)

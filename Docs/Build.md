@@ -84,10 +84,12 @@ New-Item -ItemType Directory -Force ./build | Out-Null
 git archive --format=zip --prefix=Physara/ -o build/Physara-source.zip HEAD
 ```
 
-交付前核对压缩包中的[资产范围](../Assets/README.md#distribution)。直接复制工作树或共享 Git 历史会包含额外素材。
+交付前核对压缩包中的[资产范围](../Assets/README.md#distribution)。`Assets/Editor/` 应包含清单中的 13 张 PNG。直接复制工作树或共享 Git 历史会包含额外素材。
 
 <a id="runtime-install"></a>
 ## 生成可搬移运行包
+
+构建 `Physara` 同时部署 `bin/<配置>/Resources/Editor/`。安装前先构建对应配置，搬移时保留该目录。按[通知](../Runtime/RuntimeNotices.md)核对每张原图与副本的摘要。更新图标需同步通知，增减角色还需核对导出清单和构建依赖。缺项的目录不可交付。
 
 安装采用单独的静态 MSVC 运行库构建树。PowerShell 单引号保留配置表达式。每个配置选一个新的空前缀。
 

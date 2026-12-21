@@ -53,7 +53,7 @@
 |---|---|---|---|
 | <a id="i01-d01-t01"></a>I01-D01-T01 | 普通启动时主窗口默认最大化。按上图分区，同时看见层级、视口和属性，资产有明确入口。支持自由还原与缩放、一键专注视口和恢复默认布局。验证停靠、显隐、重启、旧布局迁移和损坏配置恢复 | 无 | 已归档 · [establish-default-editor-workspace](../../../openspec/changes/archive/2026-12-21-establish-default-editor-workspace/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-21-establish-default-editor-workspace/review-signed.md#b3) |
 | <a id="i01-d01-t02"></a>I01-D01-T02 | 统一暗色面板、文字层级、间距、焦点、菜单、滚动和窄栏折行。中文名称与路径可读、可输入、可检索。切换 DPI 后文字与点击区一致 | I01-D01-T01 | 已按[英文范围](../../../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision)归档 · [improve-editor-readability-and-dpi](../../../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/review-signed.md#b3-acceptance)。原中文专项已取消，正文待 C 同步 |
-| <a id="i01-d01-t03"></a>I01-D01-T03 | 接入项目 13 张图标及不同尺寸的清晰呈现。检查已有工具、菜单、层级与资源占位。文件夹与场景卡片随 I02-D01-T02 验收。开发构建、源码归档和搬移安装均可用 | I01-D01-T02 | 待启动 |
+| <a id="i01-d01-t03"></a>I01-D01-T03 | 接入项目 13 张图标及不同尺寸的清晰呈现。检查已有工具、菜单、层级与资源占位。文件夹与场景卡片随 I02-D01-T02 验收。开发构建、源码归档和搬移安装均可用 | I01-D01-T02 | 已归档 · [integrate-editor-icons](../../../openspec/changes/archive/2026-12-21-integrate-editor-icons/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-21-integrate-editor-icons/review-signed.md#b3-acceptance) |
 | <a id="i01-d01-t04"></a>I01-D01-T04 | 统一菜单、工具栏、快捷键的可用性与状态反馈。当前进度、失败、旧图和已恢复历史可分辨。异步消息不挤动正在操作的控件，Vulkan 固定 FIFO 明示只读 | I01-D01-T03 | 待启动 |
 
 ### 交付时看这些细节
@@ -63,7 +63,7 @@
 - **布局有记忆。** 在[现有停靠入口](../../../Editor/Panels/Workspace.cpp)处理首启与恢复。有效的自定义布局继续使用，旧版未调整的全叠页布局升级到新默认。无法可靠识别时保留用户布局并提供显眼的重置。屏幕变化后能找回漂出窗口的面板。布局不改场景、选择和文档保存状态。
 - **画布要能核对。** [正式采样](../../Build.md#runtime-benchmark)继续隔离个人布局和输入，报告实际画布、有效栅格、叠加和工作量。默认布局改变会改像素数，应同步固定场景的复测方式。不可把相同窗口尺寸直接当作相同负载，也不能为采样绕开正式 UI。
 - **视觉有轻重。** 用中性深灰衬托画面，较亮面板分隔层级。青色呼应项目图标，橙色保留给视口选择，警告和错误配文字与形状。菜单背景不透出后一层文字。正文、分组标题、辅助值、禁用态可区分，主操作不靠悬停发现。实际读图检查中文、英文、数字、符号及相近名称。缺字给可辨认的退路，字体有可核对的使用依据，不把系统字体直接打进安装包。
-- **图标有明确位置。** `physara` 用于应用标识，`folder/file/scene/mesh/texture` 用于目录、文件和资产类型，`light` 标灯，`translate/rotation/scale` 标变换，`panel/shortcut/info` 用于窗口、快捷键和帮助。已有清晰内容预览时让出主图。保留文字、提示和选中态。1254² 的原图需在小尺寸检查轮廓、透明边和对齐，避免每帧缩解原图。原图已有授权，当前[导出规则](../../../Assets/.gitattributes)只放行其中的标志，随包补齐[安装与通知](../../Build.md#runtime-install)。换用户项目后工具图标依然有效。
+- **图标有明确位置。** `physara` 用于应用标识，`folder/file/scene/mesh/texture` 用于目录、文件和资产类型，`light` 标灯，`translate/rotation/scale` 标变换，`panel/shortcut/info` 用于窗口、快捷键和帮助。已有清晰内容预览时让出主图。保留文字、提示和选中态。1254² 的原图需在小尺寸检查轮廓、透明边和对齐，避免每帧缩解原图。13 张授权原图已逐项列入[导出规则](../../../Assets/.gitattributes)和[安装与通知](../../Build.md#runtime-install)。换用户项目后工具图标依然有效。
 - **交互连续。** 展开阴影下拉菜单时反复出现等待、成功和失败，指针下选项不移动。错误可定位、复制和重试，恢复后不再报警。OpenGL 仍区分请求与实际交换间隔。文字输入、组合输入、模态、手柄和导航各自消费一次事件。失焦不继续拖动。
 
 **整体验收**　新配置启动即最大化，打开[参考场景](../../../Assets/Scenes/ForwardReference.scene.json)，不拖任何面板就能选灯、改照度、看结果、打开资产区和诊断。还原并缩放后继续编辑，以小窗口退出再启动，主窗口重新最大化，自定义停靠布局仍能恢复。另查显式尺寸、隐藏运行和固定输入采样。对照 1280×720、最大化及 100% / 150% 缩放的代表组合，保留同尺度原生画面，检查菜单遮挡、图标、中文、键盘焦点和命中位置。小窗口仍能打开场景和恢复视口。

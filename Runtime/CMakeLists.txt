@@ -11,6 +11,22 @@ add_executable(Physara Main.cpp Frame.hpp Frame.cpp FrameStatistics.hpp FrameSta
     ScreenshotReadbacks.hpp ScreenshotReadbacks.cpp ScreenshotEncoding.hpp ScreenshotEncoding.cpp
     Benchmark.hpp Benchmark.cpp BenchmarkReport.cpp)
 
+# 图标是程序输入, 不进入项目 Assets 目录. 逐项声明让单图变化和缺失输出也能触发复制.
+set(iconDirectory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/Resources/Editor")
+set(editorIcons "")
+foreach(role IN ITEMS file folder info light mesh panel physara rotation scale scene shortcut texture translate)
+    set(original "${PROJECT_SOURCE_DIR}/Assets/Editor/icon_${role}.png")
+    set(deployed "${iconDirectory}/icon_${role}.png")
+    add_custom_command(OUTPUT "${deployed}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${iconDirectory}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${original}" "${deployed}"
+        DEPENDS "${original}"
+        VERBATIM)
+    list(APPEND editorIcons "${deployed}")
+endforeach()
+add_custom_target(PhysaraEditorIcons DEPENDS ${editorIcons})
+add_dependencies(Physara PhysaraEditorIcons)
+
 # 从唯一包 target 取得配置产物, 生成相对实际 exe 目录的路径, 不固化本机绝对资源根.
 get_target_property(editorUiPackage PhysaraEditor PHYSARA_UI_PACKAGE)
 get_target_property(editorUiPackageTarget PhysaraEditor PHYSARA_UI_PACKAGE_TARGET)
@@ -109,6 +125,8 @@ if(PROJECT_IS_TOP_LEVEL)
     set(runtimeDirectory "bin/$<CONFIG>")
     install(TARGETS Physara RUNTIME DESTINATION "${runtimeDirectory}")
     install(FILES ${runtimePackages} DESTINATION "Shaders/$<CONFIG>")
+    # 从所选配置的部署结果安装. 缺图时让安装失败, 不从源码目录补入未经本次构建的副本.
+    install(FILES ${editorIcons} DESTINATION "${runtimeDirectory}/Resources/Editor")
 
     # 仅安装已有随项目分发授权的参考文档及其原始依赖. 用户项目根始终为 exe 目录.
     set(assets "${PROJECT_SOURCE_DIR}/Assets")

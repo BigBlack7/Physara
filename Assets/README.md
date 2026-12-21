@@ -2,20 +2,20 @@
 
 [运行参考场景](../Runtime/Runtime.md#example) · [导入模型](../Runtime/Runtime.md#import) · [资产发布](../Docs/Architecture/Scene.md#asset-types) · [场景持久化](../Docs/Architecture/Scene.md#asset-persistence)
 
-运行时从 exe 所在目录解析以下路径。源码目录中的素材不会因为执行普通编译而自动进入开发版资源树。安装版附带[已授权的参考输入](#forward-参考场景)。
+运行时从 exe 所在目录解析下列项目路径。普通编译不复制项目素材，安装版附带[已授权的参考输入](#forward-参考场景)。[工作区图标](#项目图标)由程序单独部署。
 
 | 相对目录 | 内容与边界 |
 |---|---|
 | `Assets/Scenes` | 每份可编辑场景一个 UTF-8 `*.scene.json`。保存引用、实例覆盖与主视图请求 |
 | `Assets/Models` | 只读 glTF 2.0 / GLB，保留外部 buffer 和贴图的相对位置。静态导入和扩展范围见[导入规格](../openspec/specs/static-gltf-import/spec.md) |
-| `Assets/Textures`、`Assets/Editor` | 辅助纹理与图标。独立图像解码接受受支持的 PNG 和 JPEG，按用途解释颜色与 alpha |
+| `Assets/Textures` | 独立图像解码接受受支持的 PNG 和 JPEG，按用途解释颜色与 alpha |
 | `Assets/Environments` | 环境输入。当前 [EXR 解码](../Engine/Asset/EnvironmentDecode.cpp)支持单 part、2:1、scanline RGB(A) HALF/FLOAT。未声明单位白时保留相对亮度 |
 
 <a id="distribution"></a>
 ## 资产用途与交付范围
 
-- **运行包**　[安装规则](../Runtime/CMakeLists.txt)只收录下方四项参考输入。[随包通知](../Runtime/RuntimeNotices.md)保留授权和内容摘要。
-- **源码归档**　[Git 导出清单](.gitattributes)仅放行参考输入、首页标志和[静态导入验收](../openspec/changes/archive/2026-11-16-import-static-gltf-models/tasks.md)直接引用的 Camera、Gallinera Table 及其依赖。新增文件默认不导出。[打包方法](../Docs/Build.md#source-archive)
+- **运行包**　[安装规则](../Runtime/CMakeLists.txt)将四项参考输入装入项目，13 张程序图标单独装入 exe 旁的 `Resources/Editor/`。[随包通知](../Runtime/RuntimeNotices.md)保留授权和内容摘要。
+- **源码归档**　[Git 导出清单](.gitattributes)仅放行参考输入、下列 13 张图标和[静态导入验收](../openspec/changes/archive/2026-11-16-import-static-gltf-models/tasks.md)直接引用的 Camera、Gallinera Table 及其依赖。新增文件默认不导出。[打包方法](../Docs/Build.md#source-archive)
 - **个人场景**　维护者保留自行下载的素材用于个人非商业渲染。原文件能否随项目分发按各自来源核对。上述导出规则不改变本地文件、Git 克隆或既有提交。
 
 ### 项目图标

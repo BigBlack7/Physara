@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief CPU 资产请求、拥有型版本及图片采样语义. 主线程掌管请求与发布.
+/// @brief CPU 资产请求, 拥有型版本及图片采样语义. 主线程掌管请求与发布.
 
 #include <cstddef>
 #include <cstdint>
@@ -98,6 +98,15 @@ namespace Physara::Asset
         [[nodiscard]] std::size_t RowBytes() const noexcept { return static_cast<std::size_t>(width) * 4; }
         [[nodiscard]] std::span<const unsigned char> Pixels() const noexcept { return {storage.get(), byteCount}; }
     };
+
+    /// @brief 从已限长的内存快照解码单张程序图片. 像素自持, 不登记项目资产.
+    /// @param bytes 仅在调用内借用. 按签名识别 PNG 或 JPEG, 具体角色要求由调用者核对.
+    /// 程序 PNG 逐块核对 CRC 直至 IEND. 项目图像的共享额度入口保持原来的格式合同.
+    /// @param imageLimit 单图解码后的 RGBA8 字节上限, 源文件长度由调用者限制.
+    /// @return 成功时返回顶部行在前的完整像素, 格式或额度不符时返回 AssetFailure.
+    /// @note 每次调用独立记账. C++ 分配异常由加载边界处理.
+    [[nodiscard]] std::variant<Rgba8Image, AssetFailure>
+    DecodeImage(std::span<const std::byte> bytes, std::size_t imageLimit);
 
     /// @brief 成功发布的完整记录. source 是项目资源根相对路径, 指纹覆盖实际解码的源字节.
     /// @note manager 仅交付 const 共享引用; 后续替换或 manager 析构不使已持有的版本失效.
@@ -273,7 +282,7 @@ namespace Physara::Asset
 
     enum class CatalogKind { Model, Image, Environment };
 
-    /// @brief 浏览目录项只描述项目相对文件, 不持有导入、像素或设备资源.
+    /// @brief 浏览目录项只描述项目相对文件, 不持有导入结果, 像素或设备资源.
     struct CatalogEntry
     {
         std::filesystem::path source;
@@ -312,7 +321,7 @@ namespace Physara::Asset
     struct ImportLimits
     {
         std::uint32_t assetCount = 256; ///< 同时登记的不同来源及导入配置数.
-        std::uint32_t pendingJobs = 8; ///< 排队、运行与完成待取共同占用此额度.
+        std::uint32_t pendingJobs = 8; ///< 排队中, 运行中与完成待取的作业共同占用此额度.
         std::uint32_t workerCount = 2;
         std::size_t sourceBytes = 32 * 1024 * 1024;
         std::size_t imageBytes = 64 * 1024 * 1024;
@@ -378,7 +387,7 @@ namespace Physara::Asset
         [[nodiscard]] std::optional<AssetFailure> Unload(AssetId asset) noexcept;
 
         /// @brief 取消 identity 仍匹配的请求. 合并请求的观察者共享这一次取消.
-        /// 已发布、过期或未知请求不变; 未发布载荷由作业交接或关闭释放, 此调用不等待 worker.
+        /// 已发布, 过期或未知请求不变. 未发布载荷由作业交接或关闭释放, 此调用不等待 worker.
         void Cancel(AssetRequest request) noexcept;
 
         /// @brief 返回自持状态. 未登记身份返回 Unloaded, 已持有的旧版本独立有效.
@@ -390,7 +399,7 @@ namespace Physara::Asset
         [[nodiscard]] EnvironmentStatus StatusEnvironment(AssetId asset) const noexcept;
 
         /// @brief 主线程在继续的 CPU 输入轮次调用. 仅处理已经交接的结果.
-        /// @return 本次实际发布的新内容版本数, 不计失败、取消、过期与相同内容.
+        /// @return 本次实际发布的新内容版本数, 不计失败, 取消, 过期与相同内容.
         /// @note 单批最多处理 pendingJobs 个完成槽, 不等待仍在执行的任务.
         std::size_t PublishCompleted() noexcept;
 

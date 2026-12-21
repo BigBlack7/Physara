@@ -28,6 +28,7 @@ namespace Physara::Editor::Detail
 {
     struct InputClaims;
     class AssetThumbnails;
+    class EditorIcons;
 
     /// @brief 将 View 的准备和拒绝状态转换为设置面板与 Inspector 共用的标签.
     [[nodiscard]] const char *ViewStatus(Renderer::ViewSettingReason reason) noexcept;
@@ -237,6 +238,7 @@ namespace Physara::Editor::Detail
         const Asset::AssetManager *assets;
         const AssetBrowser *assetBrowser;
         const AssetThumbnails *thumbnails;
+        EditorIcons *icons; ///< CPU 会话为空. 图形会话借用当前 renderer 的图集.
         GizmoSettings gizmo;
         bool gizmoActive;
         const std::optional<Core::BoundedText> &overlayReason;

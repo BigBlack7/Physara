@@ -13,6 +13,27 @@
 
 glTF scene 0 的固定 `sourceVersion` 为 `19bc38d466634badb6be69ccd70f5be73d79dfe9c0bda7f5c5a51d6ef1495700`。文本输入按 LF 固定；工程所用 SHA-256 基于实际开出的文件字节。
 
+## 工作区与窗口图标
+
+下列 13 张 PNG 由 ChatGPT 生成。维护者确认有权授权，允许随 Physara 及其衍生版本使用、复制、修改和分发。
+源码位于 `Assets/Editor/`，安装版位于程序同目录下的 `Resources/Editor/`，按原始字节核对。
+
+| 文件 | SHA-256 |
+|---|---|
+| `icon_file.png` | `054089ed191e5f0375819689136b44c5a8dc8122ce1468890cfa683fdd86e6a1` |
+| `icon_folder.png` | `23215660a8b3901ef34ed9a889b0b86cdb88f48534bd00f73de1c16055e26c96` |
+| `icon_info.png` | `dcfaa4d811efda9e18917ee15239b60a0dffb7e9c02f8f95c18a1354ef703207` |
+| `icon_light.png` | `e683c29840efe15d9e4e6b65d2a3084337f05b97af62e7c68315adcf2f1a9d1c` |
+| `icon_mesh.png` | `7c2d7e48b67019fb04779a26cd26b656be160b075e5ab33b8c4053abd446aaba` |
+| `icon_panel.png` | `909510407f185f01949045fb1dc1c71f54cd7f226bcd58ff367792a6311c2689` |
+| `icon_physara.png` | `c73312ebd41389c12dc471272776ed8fc55bccacc125d884337f45b316ee1075` |
+| `icon_rotation.png` | `5760a18327324a8e68844b734e13b6f88d93a75d7478ad5c7789ee297e433cdd` |
+| `icon_scale.png` | `4fb2ac2f832da8040d66e9ed94bc5ef261472420f1db318b0c83c93418b6bce6` |
+| `icon_scene.png` | `f1c8a3d5ab0e001c56cc9106c0453a62660f54d457e0cbfa7838f23946ceefd4` |
+| `icon_shortcut.png` | `8718d6e875e06805a41bba037900f5be4db835b5cab318d4343bd1759c04ee42` |
+| `icon_texture.png` | `bc2b032e9c2aae47a458426f6cc6f8f7732ffe729ffffe9c2c98ca1dbf6f61e4` |
+| `icon_translate.png` | `4b04893c187dd3a9d5c8f5c2fd18001a26ff70bd8ace904ad76014de66a3d634` |
+
 ## 上游来源和随附文件
 
 下表目录相对本文件所在的 `Licenses`。可离线阅读各许可文件，版本链接供追溯上游来源。源码头中的补充通知列在下文。Physara 的 RHI 移植沿用 NVIDIA 原始声明，未将 NVRHI 参考工程作为程序库链接。

@@ -13,6 +13,7 @@
 
 #include "ImGui/AssetThumbnails.hpp"
 #include "PanelUi.hpp"
+#include "ImGui/EditorIcons.hpp"
 #include "Workspace.hpp"
 
 namespace Physara::Editor::Detail
@@ -118,9 +119,18 @@ namespace Physara::Editor::Detail
             frame.asset = AssetBrowserIntent{action, document, std::move(target), candidate};
         };
         ImGui::BeginDisabled(!state.allowActions);
-        if (ImGui::Button("Refresh catalog"))
+        // 装饰与正文共用原按钮. 窄栏让出图槽时保留按钮身份和所在行.
+        const auto padding = ImGui::GetStyle().FramePadding;
+        const bool folder = state.icons && ImGui::GetContentRegionAvail().x >=
+            ImGui::CalcTextSize("   Refresh catalog").x + 2 * padding.x;
+        if (ImGui::Button(folder ? "   Refresh catalog###RefreshCatalog" : "Refresh catalog###RefreshCatalog"))
         {
             intent(AssetBrowserAction::RefreshCatalog);
+        }
+        if (folder && ImGui::IsItemVisible())
+        {
+            const auto pos = ImGui::GetItemRectMin();
+            state.icons->Draw(Icon::Folder, {pos.x + padding.x, pos.y + padding.y}, ImGui::GetFontSize());
         }
         if (catalog.state == Asset::AssetState::Loading)
         {
@@ -205,34 +215,47 @@ namespace Physara::Editor::Detail
                         const auto path = DisplayPath(target.path);
                         ImGui::PushID(static_cast<int>(ImHashData(path.data(), path.size())));
                         ImTextureData *texture = nullptr;
+                        // 按可见方框登记当前来源, 再查已完成的版本. 类型图只参与展示, 不占作业名额.
                         if (frame.thumbnailDemand.size() < 32 && ImGui::IsRectVisible({thumb, thumb}))
                         {
                             frame.thumbnailDemand.push_back(target);
                             texture = state.thumbnails->Find(assets, target);
                         }
                         const auto origin = ImGui::GetCursorScreenPos();
-                        ImGui::Dummy({thumb, thumb});
+                        const char *label = entry.kind == Asset::CatalogKind::Model ? "3D" :
+                            entry.kind == Asset::CatalogKind::Environment ? "EXR" : "IMG";
+                        const auto role = entry.kind == Asset::CatalogKind::Model ? Icon::Mesh : Icon::Texture;
+                        const bool typeIcon = !texture && state.icons && state.icons->Available(role);
+                        auto display = PanelUi::Display(path);
+                        if (typeIcon)
+                        {
+                            // 上传延后时主图框可能留空, 路径前的类型缩写仍可见. 筛选和动作身份沿用原始路径.
+                            display = std::string(label) + "  " + display;
+                        }
+                        // 先提交覆盖主图与路径的唯一选择行, 再把预览或退路画在同一高亮背景上.
+                        if (PanelUi::SelectText(display, selected, thumb, thumb + ImGui::GetStyle().ItemSpacing.x))
+                        {
+                            intent(AssetBrowserAction::Select, std::move(target));
+                        }
                         if (texture)
                         {
+                            // 匹配预览独占主图框. 模型在这里展示材质基色图, 加载状态仍从登记查询.
                             const float scale = thumb / float(std::max(texture->Width, texture->Height));
                             const ImVec2 size{float(texture->Width) * scale, float(texture->Height) * scale};
                             const ImVec2 start{origin.x + (thumb - size.x) * 0.5f, origin.y + (thumb - size.y) * 0.5f};
                             ImGui::GetWindowDrawList()->AddImage(texture->GetTexRef(), start,
                                                                  {start.x + size.x, start.y + size.y});
                         }
+                        else if (typeIcon)
+                        {
+                            state.icons->Draw(role, origin, thumb);
+                        }
                         else
                         {
-                            const char *label = entry.kind == Asset::CatalogKind::Model ? "3D" :
-                                entry.kind == Asset::CatalogKind::Environment ? "EXR" : "IMG";
                             const auto size = ImGui::CalcTextSize(label);
                             ImGui::GetWindowDrawList()->AddText(
                                 {origin.x + (thumb - size.x) * 0.5f, origin.y + (thumb - size.y) * 0.5f},
                                 ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
-                        }
-                        ImGui::SameLine();
-                        if (PanelUi::SelectText(PanelUi::Display(path), selected, thumb))
-                        {
-                            intent(AssetBrowserAction::Select, std::move(target));
                         }
                         ImGui::PopID();
                     }

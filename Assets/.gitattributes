@@ -1,9 +1,21 @@
-# git archive 默认排除素材. 只放行源码文档和实际引用, 包括 glTF 依赖.
+# git archive 默认排除素材. 项目图标和 glTF 依赖均逐名放行.
 * export-ignore
 /.gitattributes -export-ignore
 /README.md -export-ignore
 /Editor -export-ignore
+/Editor/icon_file.png -export-ignore
+/Editor/icon_folder.png -export-ignore
+/Editor/icon_info.png -export-ignore
+/Editor/icon_light.png -export-ignore
+/Editor/icon_mesh.png -export-ignore
+/Editor/icon_panel.png -export-ignore
 /Editor/icon_physara.png -export-ignore
+/Editor/icon_rotation.png -export-ignore
+/Editor/icon_scale.png -export-ignore
+/Editor/icon_scene.png -export-ignore
+/Editor/icon_shortcut.png -export-ignore
+/Editor/icon_texture.png -export-ignore
+/Editor/icon_translate.png -export-ignore
 
 # 运行包的四项参考输入. 文本换行参与固定源的内容身份.
 /Scenes -export-ignore

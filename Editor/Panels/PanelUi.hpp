@@ -27,9 +27,10 @@ namespace Physara::Editor::Detail::PanelUi
     void Tooltip(std::string_view display);
 
     /// @brief 在调用者的稳定 ID 作用域内绘制等高选择行. 文本可含字面双井号.
-    /// @param height 行内容的逻辑高度, 至少一行文字高, 不含行间距.
+    /// @param height 行内容的逻辑高度, 不含行间距. 默认值和不足一行的值均按一行文字高处理.
+    /// @param leadingWidth 行内前置图像及间距的逻辑宽度. 正文右移, 整行共用同一选择目标.
     /// @return 本轮是否激活该行. 选择值和业务目标仍由调用者持有.
-    [[nodiscard]] bool SelectText(std::string_view display, bool selected, float height = 0.f);
+    [[nodiscard]] bool SelectText(std::string_view display, bool selected, float height = 0.f, float leadingWidth = 0.f);
 
     /// @brief 紧接预览值为空指针的组合框绘制当前名称. 展开时先结束弹层, 收起时也要调用.
     /// @pre 选项中不嵌套其它组合框, 以免覆盖 ImGui 暂存的预览矩形.

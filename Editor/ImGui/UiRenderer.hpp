@@ -14,6 +14,7 @@
 #include <Input.hpp>
 
 #include "Session/UiFrame.hpp"
+#include "EditorIcons.hpp"
 #include "UiTextures.hpp"
 
 namespace Physara::Platform
@@ -38,6 +39,9 @@ namespace Physara::Editor::Detail
         /// desc.device 为 host 借出的 Device, 录制使用同一宿主的错误区间.
         [[nodiscard]] static CreateResult Create(Platform::DeviceHost &host, const UiRendererDesc &desc);
         ~UiRenderer();
+
+        /// @brief 会话在面板排版期间借用. 图集在 renderer 解除托管关联后才析构.
+        [[nodiscard]] EditorIcons &Icons() noexcept { return m_Icons; }
 
         /// @brief 检查封存列表中是否有指定 token 的普通绘制命令, 且命令的像素裁剪框非空.
         /// @pre drawData 来自本次 ImGui::Render, token 为当前会话注册的颜色角色.
@@ -104,6 +108,7 @@ namespace Physara::Editor::Detail
         RHI::Device &m_Device; ///< 借用宿主的就绪 Device, 销毁 renderer 后才关闭宿主.
         Platform::DeviceHost &m_Host; ///< 只用于准备期的 Fatal 门控, 与 Device 共享同一 owner 寿命.
         UiTextures m_Textures;
+        EditorIcons m_Icons;
         RHI::GraphicsPipelineHandle m_Pipeline;
         std::string m_ProgramContent;
         RHI::BufferHandle m_VertexBuffer;

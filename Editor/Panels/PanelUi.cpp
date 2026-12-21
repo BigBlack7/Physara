@@ -106,9 +106,11 @@ namespace Physara::Editor::Detail::PanelUi
     }
 
     // 选择和键盘定位都由原控件处理, 单独绘制标签以保留字面后缀和稳定行高.
-    bool SelectText(std::string_view display, bool selected, float height)
+    bool SelectText(std::string_view display, bool selected, float height, float leadingWidth)
     {
-        const auto pos = ImGui::GetCursorScreenPos();
+        // 只偏移正文的绘制起点. 保留布局光标, 让 Selectable 从前置图像左侧开始命中.
+        auto pos = ImGui::GetCursorScreenPos();
+        pos.x += leadingWidth;
         const float line = ImGui::GetTextLineHeight();
         height = std::max(height, line);
         const bool clicked = ImGui::Selectable("##row", selected, 0, {0, height});

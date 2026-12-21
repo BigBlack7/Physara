@@ -168,7 +168,8 @@ namespace Physara::Editor::Detail
     }
 
     // 先消费逻辑删除, 再按驻留和上传两种预算规划 create/update; 尚不分配原生纹理.
-    std::optional<Core::BoundedText> UiTextures::PlanUploads(const ImDrawData &drawData, UiTextureUploads &uploads)
+    std::optional<Core::BoundedText> UiTextures::PlanUploads(const ImDrawData &drawData,
+        UiTextureUploads &uploads, ImTextureData *icons, bool usesIcons)
     {
         if (drawData.Textures == nullptr)
         {
@@ -185,6 +186,7 @@ namespace Physara::Editor::Detail
         auto remainingResident = ResidentBudget - m_ManagedBytes;
         for (auto *source : *drawData.Textures)
         {
+            // ImGui 只枚举字体与动态缩略图. 固定图集由 renderer 单独传入.
             if (source->Status == ImTextureStatus_WantCreate || source->Status == ImTextureStatus_WantUpdates)
             {
                 if (auto error = PlanUpload(*source, uploads, remainingResident))
@@ -192,6 +194,26 @@ namespace Physara::Editor::Detail
                     return error;
                 }
             }
+        }
+        // 固定图集只需首次整图创建. 普通请求扣完上传和驻留字节后, 再判断能否容纳装饰.
+        // 无读者时不参与本批. 字节, 注册槽或代号不足时只略过图标命令, 保持 WantCreate 供后续重试.
+        if (icons && usesIcons && icons->Status == ImTextureStatus_WantCreate)
+        {
+            // 普通创建要到 PrepareUploads 才取得槽和代. 先为它们留出身份, 更新沿用已有身份.
+            // 这里只让装饰延后, 普通请求自身超限仍由 Register 报告.
+            const auto creates = std::ranges::count_if(uploads.items,
+                [](const UiTextureUpload &upload) { return !upload.Updates(); });
+            const auto freeSlots = std::ranges::count_if(m_Entries,
+                [](const Entry &entry) { return !entry.id.IsValid(); });
+            const auto generations = std::numeric_limits<std::uint32_t>::max() - LastTextureGeneration;
+            const auto bytes = static_cast<std::size_t>(icons->GetSizeInBytes());
+            if (bytes > UploadBudget - uploads.bytes || bytes > remainingResident ||
+                creates >= freeSlots || static_cast<std::size_t>(creates) >= generations)
+            {
+                uploads.deferredIcons = icons;
+                return std::nullopt;
+            }
+            return PlanUpload(*icons, uploads, remainingResident);
         }
         return std::nullopt;
     }
@@ -623,6 +645,7 @@ namespace Physara::Editor::Detail
     }
 
     // 会话销毁前结束纹理协议关联. 已发工作需要的绑定和纹理由原提交包保活.
+    // 按托管条目解除身份, 也能覆盖未列入 ImGui 用户纹理列表的固定图集. 此时图集成员仍然存活.
     void UiTextures::Detach() noexcept
     {
         for (auto &entry : m_Entries)

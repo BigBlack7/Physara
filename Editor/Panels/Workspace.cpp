@@ -10,6 +10,7 @@
 #include <imgui_internal.h>
 
 #include "ConfirmNumber.hpp"
+#include "ImGui/EditorIcons.hpp"
 #include "ImGui/UiTextures.hpp"
 #include "PanelUi.hpp"
 #include "PhysicalInspector.hpp"
@@ -1193,6 +1194,24 @@ namespace Physara::Editor::Detail
         ImGui::EndMenu();
     }
 
+    // 使用固定 ImGui 的菜单图标列, 不改变正文 ID, 快捷键和勾选列.
+    // 空格参与列宽量测. 首次展开或跨屏后, 上轮列宽尚未容纳当前字号时略过装饰.
+    static bool IconMenuItem(EditorIcons *icons, Icon icon, const char *label, const char *shortcut,
+                             bool selected, bool enabled)
+    {
+        const auto origin = ImGui::GetCursorScreenPos();
+        const auto &columns = ImGui::GetCurrentWindow()->DC.MenuColumns;
+        const bool pressed = ImGui::MenuItemEx(label, "   ", shortcut, selected, enabled);
+        const float edge = ImGui::GetFontSize();
+        if (icons && ImGui::IsItemVisible() && float(columns.OffsetLabel - columns.OffsetIcon) >= edge)
+        {
+            ImGui::BeginDisabled(!enabled);
+            icons->Draw(icon, {origin.x + columns.OffsetIcon, origin.y}, edge);
+            ImGui::EndDisabled();
+        }
+        return pressed;
+    }
+
     // 使用动作表生成菜单, 由状态快照统一控制可用性.
     void Workspace::DrawActions(const WorkspaceState &state, WorkspaceFrame &frame)
     {
@@ -1202,7 +1221,13 @@ namespace Physara::Editor::Detail
             {
                 for (const auto &item : items)
                 {
-                    if (ImGui::MenuItem(item.label, item.shortcut, false, CanActivate(item.action, state)))
+                    const bool enabled = CanActivate(item.action, state);
+                    const bool decorated = item.action == ActionId::OpenScene || item.action == ActionId::SaveSceneAs;
+                    const bool activated = decorated ?
+                        IconMenuItem(state.icons, item.action == ActionId::OpenScene ? Icon::Scene : Icon::File,
+                                     item.label, item.shortcut, false, enabled) :
+                        ImGui::MenuItem(item.label, item.shortcut, false, enabled);
+                    if (activated)
                     {
                         Activate(item.action, state, frame);
                     }
@@ -1222,7 +1247,8 @@ namespace Physara::Editor::Detail
             {
                 const bool visible = Visible(panel.action, state.edits) &&
                                      (panel.action == ActionId::ToggleViewport || !Suppressed(panel.action));
-                if (ImGui::MenuItem(panel.menu, panel.shortcut, visible, CanActivate(panel.action, state)))
+                if (IconMenuItem(state.icons, Icon::Panel, panel.menu, panel.shortcut, visible,
+                                 CanActivate(panel.action, state)))
                 {
                     Activate(panel.action, state, frame);
                 }
@@ -1236,7 +1262,8 @@ namespace Physara::Editor::Detail
                 m_ToggleFocus = m_Focused;
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("Focus Viewport", "F11", m_Focused, CanActivate(ActionId::FocusViewport, state)))
+            if (IconMenuItem(state.icons, Icon::Shortcut, "Focus Viewport", "F11", m_Focused,
+                             CanActivate(ActionId::FocusViewport, state)))
             {
                 Activate(ActionId::FocusViewport, state, frame);
             }
@@ -1351,6 +1378,76 @@ namespace Physara::Editor::Detail
         ImGui::End();
     }
 
+    // 展开与预览使用同一组图文. 选择仍由组合框独占, 只在当前值确实变化时发布设置.
+    static bool ChooseOperation(EditorIcons *icons, int &operation)
+    {
+        static constexpr const char *Names[]{"Move", "Rotate", "Scale"};
+        static constexpr Icon Images[]{Icon::Translate, Icon::Rotation, Icon::Scale};
+        const float edge = ImGui::GetFontSize();
+        const auto &style = ImGui::GetStyle();
+        const float gap = edge + style.ItemInnerSpacing.x;
+        // 按布局时的可用位留槽. 后续上传即使延后, 也只略过图形命令, 文字和选择范围保持原位.
+        const auto label = [&](int i, ImVec2 pos, bool decorated)
+        {
+            if (decorated && icons)
+            {
+                icons->Draw(Images[i], pos, edge);
+                pos.x += gap;
+            }
+            ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), Names[i]);
+        };
+        // 弹层进入时的选中项决定默认焦点. 新选择只更新预览和本轮意图.
+        const int previous = operation;
+        // 可选行使用隐藏 ID, 手绘文字不参与弹层的自动宽度. 弹层独立容纳最长项,
+        // 不扩大窄浮窗中的组合框. 极窄时先让出图槽, 再以悬停提示补足正文.
+        const float popupWidth = ImGui::CalcTextSize("Rotate").x + gap + 2.f * style.FramePadding.x;
+        ImGui::SetNextWindowSizeConstraints({popupWidth, 0.f}, {FLT_MAX, FLT_MAX});
+        if (ImGui::BeginCombo("##GizmoOperation", nullptr))
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                const auto pos = ImGui::GetCursorScreenPos();
+                ImGui::PushID(i);
+                if (ImGui::Selectable("##tool", i == operation))
+                {
+                    operation = i;
+                }
+                if (ImGui::IsItemVisible())
+                {
+                    const float width = ImGui::CalcTextSize(Names[i]).x;
+                    const float space = ImGui::GetContentRegionAvail().x;
+                    label(i, pos, icons && icons->Available(Images[i]) && space >= width + gap);
+                    if (space < width)
+                    {
+                        PanelUi::Tooltip(Names[i]);
+                    }
+                }
+                if (i == previous)
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        const float space = ImGui::GetItemRectSize().x - ImGui::GetFrameHeight() -
+                            2.f * ImGui::GetStyle().FramePadding.x;
+        const auto width = ImGui::CalcTextSize(Names[operation]).x;
+        if (space < width)
+        {
+            PanelUi::Tooltip(Names[operation]);
+        }
+        if (ImGui::BeginComboPreview())
+        {
+            const bool decorated = icons && icons->Available(Images[operation]) && space >= width + gap;
+            label(operation, ImGui::GetCursorScreenPos(), decorated);
+            // 告知组合框实际内容宽度, 以便窄预览保留裁剪并避开右侧箭头.
+            ImGui::Dummy({width + (decorated ? gap : 0.f), edge});
+            ImGui::EndComboPreview();
+        }
+        return operation != previous;
+    }
+
     // 普通停靠和临时专注共用同一份视口工具及图像生产请求.
     void Workspace::DrawViewport(const WorkspaceState &state, const Viewport &viewport, bool allowEdits,
                                  WorkspaceFrame &frame)
@@ -1361,9 +1458,13 @@ namespace Physara::Editor::Detail
         ImGui::BeginDisabled(!allowEdits || state.gizmoActive || !state.selection);
         const float toolWidth = ImGui::GetFontSize() * 5.5f;
         const float available = ImGui::GetContentRegionAvail().x;
-        ImGui::SetNextItemWidth(std::min(available, toolWidth));
-        const bool operationChanged = ImGui::Combo("##GizmoOperation", &operation, "Move\0Rotate\0Scale\0");
-        if (available >= toolWidth * 2 + ImGui::GetStyle().ItemSpacing.x)
+        // 最长项 Rotate 仍应同时容纳图标和箭头. 以字号量测后的固定宽度避免换项推动空间框.
+        const auto &style = ImGui::GetStyle();
+        const float operationWidth = ImGui::CalcTextSize("Rotate").x + ImGui::GetFontSize() +
+            style.ItemInnerSpacing.x + ImGui::GetFrameHeight() + 2.f * style.FramePadding.x;
+        ImGui::SetNextItemWidth(std::min(available, operationWidth));
+        const bool operationChanged = ChooseOperation(state.icons, operation);
+        if (available >= operationWidth + toolWidth + ImGui::GetStyle().ItemSpacing.x)
         {
             ImGui::SameLine();
         }
@@ -1542,7 +1643,7 @@ namespace Physara::Editor::Detail
                     break;
                 }
                 case ActionId::ToggleHierarchy:
-                    m_ScenePanels.DrawHierarchy(state.scene, state.selection, state.allowActions, frame);
+                    m_ScenePanels.DrawHierarchy(state.scene, state.selection, state.allowActions, frame, state.icons);
                     break;
                 case ActionId::ToggleStatistics:
                     m_Diagnostics.Draw(DiagnosticPanel::Statistics, state, frame);
@@ -1574,6 +1675,12 @@ namespace Physara::Editor::Detail
                         m_ScenePanels.DrawCamera(state.scene, *state.view, allowEdits, frame);
                         if (!state.view->DocumentRequests().cameraEntityId)
                         {
+                            if (state.icons && ImGui::GetContentRegionAvail().x >= 8.f * ImGui::GetFontSize())
+                            {
+                                state.icons->Draw(Icon::Info, ImGui::GetCursorScreenPos(), ImGui::GetFontSize());
+                                ImGui::Dummy({ImGui::GetFontSize(), ImGui::GetFontSize()});
+                                ImGui::SameLine();
+                            }
                             ImGui::TextWrapped("Right mouse + WASD/QE: Fly. Alt + left mouse: Orbit. Middle mouse: Pan.");
                         }
                         const auto settings = state.view->Settings();

@@ -35,6 +35,7 @@ namespace Physara::Editor::Detail
     {
         std::vector<UiTextureUpload> items = std::vector<UiTextureUpload>(0);
         std::size_t bytes = 0;
+        const ImTextureData *deferredIcons = nullptr; ///< 额度不足时本批仅略过该装饰图集的命令.
         bool usesPlaceholder = false;
         bool reportedPlaceholder = false; ///< 本批首个纹理解析失败是否已触发告警. 有效预览沿独立的状态标签路径处理.
         Renderer::GraphTextureWrite placeholder;
@@ -96,8 +97,12 @@ namespace Physara::Editor::Detail
         /// @brief 为有效 View 的指定输出角色分配会话 token. 图像换代时沿用该 token, 帧内解析当次纹理版本.
         [[nodiscard]] UiTextureResult RegisterView(Renderer::ViewId view, Renderer::ViewOutputRole role);
         /// @brief 校验全部请求并结束逻辑销毁, 未使用上传仍可在后续图中裁剪.
+        /// @pre 使用当前上下文封存的绘制数据. 非空 icons 独立传入, 不得同时出现在 drawData.Textures 中.
+        /// @param icons 当前 renderer 的不可变装饰图集, 仅在有实际消费且其它请求已准入后规划.
+        /// @param usesIcons 首次创建时是否有非空像素裁剪的图标命令. 复用已接受的图集时无需置位.
+        /// @note 推迟时只在本批借用图集地址, 请求与原像素留给后续帧.
         [[nodiscard]] std::optional<Core::BoundedText> PlanUploads(const ImDrawData &drawData,
-                                                                  UiTextureUploads &uploads);
+            UiTextureUploads &uploads, ImTextureData *icons, bool usesIcons);
         /// @brief 只复制像素并安装临时逻辑身份, 原生纹理留到图执行时创建.
         [[nodiscard]] std::optional<Core::BoundedText> PrepareUploads(UiTextureUploads &uploads,
                                                                      Core::FrameArena &arena);
@@ -120,7 +125,7 @@ namespace Physara::Editor::Detail
             std::span<const UiResidentSnapshot> residents);
         /// @brief 只确认同一成功执行中存活的终结写. 取消和裁剪均撤销尚未发布的 token.
         /// @pre 非空 submission 已由 PreparedUiFrame 核对整图成功, 非零票据及有效 outputs.
-        /// @note 空回执只取消本轮协议借用, 不撤销已发 GPU 写入; 原请求像素仍由 ImGui 留存重试.
+        /// @note 空回执撤回临时身份, 不撤销已发 GPU 写入. 重试所需像素由各自的字体, 缩略图或图标对象保留.
         void Finish(const UiTextureUploads &uploads, const UiSubmission *submission) noexcept;
         /// @brief 在 ImGui context 销毁前清除全部托管元数据关联, GPU 引用仍沿原提交退休.
         void Detach() noexcept;

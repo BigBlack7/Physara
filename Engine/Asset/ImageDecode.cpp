@@ -11,6 +11,9 @@
 #include <string_view>
 #include <utility>
 
+#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
+#include <miniz.h>
+
 namespace Physara::Asset
 {
     struct DecodeWorkspace;
@@ -93,23 +96,35 @@ namespace Physara::Asset
         return std::nullopt;
     }
 
-    /// @brief 沿真实块边界查找 stb 可识别的 CgBI. 该变体不能直接交付直通 RGBA.
-    /// @pre 已识别 PNG 签名. 块内容与像素校验仍由解码器执行.
-    /// 只比较块类型, 不把元数据中的同名文字当成编码; 截断结构返回 InvalidImage.
-    static std::optional<AssetFailure> CheckPngProfile(std::span<const unsigned char> bytes) noexcept
+    // 调用者已确认至少有四字节. PNG 的长度和 CRC 都按大端存储.
+    static std::uint32_t PngWord(const unsigned char *p) noexcept
     {
-        constexpr std::size_t ChunkOverhead = 12; // 长度、类型和 CRC.
+        return (std::uint32_t{p[0]} << 24) | (std::uint32_t{p[1]} << 16) | (std::uint32_t{p[2]} << 8) | p[3];
+    }
+
+    /// @brief 沿真实块边界查找 stb 可识别的 CgBI. 该变体不能直接交付直通 RGBA.
+    /// @pre 已识别 PNG 签名. 仅以块类型识别变体, 不匹配元数据中的同名文字.
+    /// @param verifyCrc 程序图片逐块核对 CRC, 项目资产沿用原解码规则.
+    /// @return 块序列截断或校验不符返回 InvalidImage. 通过后仍需解码像素.
+    static std::optional<AssetFailure> CheckPngProfile(std::span<const unsigned char> bytes, bool verifyCrc) noexcept
+    {
+        constexpr std::size_t ChunkOverhead = 12; // 长度, 类型和 CRC 各占 4 字节.
         bytes = bytes.subspan(PngSignature.size());
         // stb 在 IDAT 后仍可识别 CgBI, 因此扫描到 IEND, 不能在首个像素块处提前放行.
         while (bytes.size() >= ChunkOverhead)
         {
-            const auto length = (static_cast<std::size_t>(bytes[0]) << 24) |
-                (static_cast<std::size_t>(bytes[1]) << 16) | (static_cast<std::size_t>(bytes[2]) << 8) | bytes[3];
+            const std::size_t length = PngWord(bytes.data());
             if (length > bytes.size() - ChunkOverhead)
             {
                 break;
             }
 
+            // stb 跳过 CRC. 程序图片在交给解码器之前核对类型和载荷, 包括 IDAT 和 IEND.
+            if (verifyCrc && mz_crc32(MZ_CRC32_INIT, bytes.data() + 4, length + 4) !=
+                                 PngWord(bytes.data() + length + 8))
+            {
+                return AssetFailure{AssetError::InvalidImage, Core::BoundedText("PNG chunk CRC mismatch")};
+            }
             const std::string_view type(reinterpret_cast<const char *>(bytes.data() + 4), 4);
             if (type == "CgBI")
             {
@@ -144,7 +159,7 @@ namespace Physara::Asset
 
             const auto type = *marker;
             bytes = bytes.subspan(static_cast<std::size_t>(marker - bytes.begin()) + 1);
-            // 跳过带长度的头段. 到达扫描数据、结束或无长度标记时停止寻找帧头.
+            // 跳过带长度的头段. 遇到扫描数据, 结束标记或无长度标记时停止寻找帧头.
             if (type <= 0x01 || (type >= 0xd0 && type <= 0xda) || bytes.size() < 2)
             {
                 return false;
@@ -175,8 +190,9 @@ namespace Physara::Asset
         return static_cast<std::size_t>(width) * 4 * static_cast<std::size_t>(height);
     }
 
-    std::variant<Rgba8Image, AssetFailure>
-    DecodeImage(std::span<const std::byte> bytes, std::size_t imageLimit, const std::shared_ptr<PixelBudget> &budget)
+    // 两个入口共用格式探测, 单图上限和 RGBA8 输出. 调用者提供有效额度对象并指定 PNG 校验策略.
+    static std::variant<Rgba8Image, AssetFailure> DecodePixels(std::span<const std::byte> bytes,
+        std::size_t imageLimit, const std::shared_ptr<PixelBudget> &budget, bool verifyPngCrc)
     {
         // 先按实际字节选择格式并查询头, 在像素分配前拒绝位深和不可表示的输出尺寸.
         if (bytes.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
@@ -195,7 +211,7 @@ namespace Physara::Asset
 
         if (*encoding == ImageEncoding::Png)
         {
-            if (const auto failure = CheckPngProfile(input))
+            if (const auto failure = CheckPngProfile(input, verifyPngCrc))
             {
                 return *failure;
             }
@@ -225,7 +241,7 @@ namespace Physara::Asset
             return AssetFailure{AssetError::ImageByteLimit, Core::BoundedText("Image exceeds the decoded byte limit")};
         }
 
-        // 将预留额度交给局部 RAII owner. 后续解码失败、取消或异常都会沿同一析构归还.
+        // 将预留额度交给局部 RAII owner. 后续解码失败, 取消或异常都会沿同一析构归还.
         auto pixels = std::make_shared<DecodedPixels>();
         if (!budget->TryReserve(*size))
         {
@@ -237,7 +253,7 @@ namespace Physara::Asset
         // 标准 PNG/JPEG 沿库默认顶部行序输出. CgBI 已在分配前拒绝, 无需额外通道或 alpha 转换.
         int decodedWidth = 0;
         int decodedHeight = 0;
-        // 留出行标记、交错行及库按倍数扩容的空间. 输入和输出均已小于等于 int 上限.
+        // 留出行标记, 交错行及库按倍数扩容的空间. 输入和输出均已小于等于 int 上限.
         DecodeWorkspace workspace(2 * std::max(*size + static_cast<std::size_t>(height), bytes.size()) + 16384);
         pixels->data = stbi_load_from_memory(raw, length, &decodedWidth, &decodedHeight, &channels, STBI_rgb_alpha);
         if (workspace.exhausted)
@@ -253,6 +269,18 @@ namespace Physara::Asset
         const auto *data = pixels->data;
         return Rgba8Image{*encoding, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
                          channels == 2 || channels == 4, *size, {std::move(pixels), data}};
+    }
+
+    // 单张程序图片没有跨作业共享额度. 仍走同一份解码前校验和受控分配.
+    std::variant<Rgba8Image, AssetFailure> DecodeImage(std::span<const std::byte> bytes, std::size_t imageLimit)
+    {
+        return DecodePixels(bytes, imageLimit, std::make_shared<PixelBudget>(imageLimit), true);
+    }
+
+    std::variant<Rgba8Image, AssetFailure>
+    DecodeImage(std::span<const std::byte> bytes, std::size_t imageLimit, const std::shared_ptr<PixelBudget> &budget)
+    {
+        return DecodePixels(bytes, imageLimit, budget, false);
     }
 
     std::optional<ImageSampling> DescribeImageSampling(ImageUse use, bool hasSourceAlpha) noexcept

@@ -407,6 +407,12 @@ namespace Physara::Platform
         /// @pre 由宿主 owner 线程在本轮 CPU 请求边界调用, 目标身份来自活动窗口.
         /// @return RequestRejected 表示字段拒绝, 宿主仍可用. 其它失败沿宿主合同处理.
         [[nodiscard]] std::optional<HostError> ApplyWindowTitle(const SetWindowTitle &request) noexcept;
+
+        /// @brief 在宿主线程应用 16 和 32 像素窗口图标. 左上起紧密直通 RGBA8, 仅借用到调用返回.
+        /// @pre 宿主已就绪, 在原生回调和其它宿主操作之外调用.
+        /// @return 尺寸不符或 GLFW 报错时返回 RequestRejected. 不重建或主动显示窗口, 其它错误沿宿主合同处理.
+        [[nodiscard]] std::optional<HostError> ApplyWindowIcon(std::span<unsigned char> small,
+                                                              std::span<unsigned char> large) noexcept;
         /// @brief 按当前宿主确认垂直同步请求. WGL 回读区间, Vulkan 只支持 FIFO.
         /// @see ApplyWindowTitle
         [[nodiscard]] std::optional<HostError> ApplyWindowVSync(SetWindowVSync request) noexcept;

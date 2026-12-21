@@ -212,24 +212,17 @@ namespace Physara::Editor::Detail
         return draw.ElemCount != 0 && clip.Width() > 0 && clip.Height() > 0;
     }
 
-    bool UiRenderer::HasViewSample(const ImDrawData &drawData, Platform::WindowExtent extent,
-                                   ImTextureID token) noexcept
+    // 首次上传前托管图集还没有 token. 按元数据地址找真实读者, 视口则按已有 token 匹配.
+    static bool HasTextureSample(const ImDrawData &drawData, Platform::WindowExtent extent,
+                                 ImTextureID token, const ImTextureData *managed) noexcept
     {
-        UiShader::UiProjection projection;
-        if (token == ImTextureID_Invalid || !drawData.Valid ||
-            extent.width > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
-            extent.height > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
-            !PrepareProjection(drawData, projection))
-        {
-            return false;
-        }
         for (const auto *list : drawData.CmdLists)
         {
             // 同一视口 token 可被多个 Image 使用. 任一普通绘制有非空像素裁剪, 就应为该 View 保留准备机会.
             for (const auto &draw : list->CmdBuffer)
             {
                 const auto &ref = draw.TexRef;
-                if (!draw.UserCallback && !ref._TexData && ref._TexID == token)
+                if (!draw.UserCallback && ref._TexData == managed && (managed || ref._TexID == token))
                 {
                     const auto clip = ClipRect(draw.ClipRect, drawData, extent);
                     if (clip && HasVisibleIndices(draw, *clip))
@@ -240,6 +233,16 @@ namespace Physara::Editor::Detail
             }
         }
         return false;
+    }
+
+    bool UiRenderer::HasViewSample(const ImDrawData &drawData, Platform::WindowExtent extent,
+                                   ImTextureID token) noexcept
+    {
+        UiShader::UiProjection projection;
+        return token != ImTextureID_Invalid && drawData.Valid &&
+            extent.width <= static_cast<std::uint32_t>(std::numeric_limits<int>::max()) &&
+            extent.height <= static_cast<std::uint32_t>(std::numeric_limits<int>::max()) &&
+            PrepareProjection(drawData, projection) && HasTextureSample(drawData, extent, token, nullptr);
     }
 
     /// @brief 当前栅格拟合后的逻辑边界及可见裁剪, 两者共用同一次像素判断.
@@ -361,6 +364,12 @@ namespace Physara::Editor::Detail
             if (!HasValidDrawRange(list, draw))
             {
                 return Core::BoundedText("Editor UI prepare rejected an out-of-range indexed draw");
+            }
+            // 装饰使用独立的纹理命令. 省去该命令时仍原样复制列表, 保留后续文字的索引基址.
+            // 此批没有为图集安装临时身份, 不能让它进入普通的失效占位路径.
+            if (batch.uploads.deferredIcons && draw.TexRef._TexData == batch.uploads.deferredIcons)
+            {
+                continue;
             }
             auto binding = textures.Resolve(draw, batch.uploads, bindings);
             if (!binding)
@@ -532,6 +541,10 @@ namespace Physara::Editor::Detail
             io.Fonts->TexData->Pixels == nullptr)
         {
             return Core::BoundedText("Editor base font initialization failed to create the default atlas");
+        }
+        if (desc.icons)
+        {
+            renderer->m_Icons.Load(host, *desc.icons);
         }
         return renderer;
     }
@@ -906,7 +919,10 @@ namespace Physara::Editor::Detail
                 size->commands += combined.commands - ordinary.commands;
             }
             // 生成标签后才读取纹理请求. 路径转义只使用封存前已准备的 ASCII 字形, 不触发 atlas 换代.
-            if (auto error = m_Textures.PlanUploads(drawData, batch.uploads))
+            auto *icons = m_Icons.Texture();
+            const bool usesIcons = icons && icons->Status == ImTextureStatus_WantCreate &&
+                HasTextureSample(drawData, extent, ImTextureID_Invalid, icons);
+            if (auto error = m_Textures.PlanUploads(drawData, batch.uploads, icons, usesIcons))
             {
                 return TexturePreparationError(*error, m_BaseFontReady);
             }

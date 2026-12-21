@@ -16,6 +16,11 @@
 #include <Core/Identity.hpp>
 #include <Renderer/View.hpp>
 
+namespace Physara::Core
+{
+    class Diagnostics;
+}
+
 namespace Physara::Editor
 {
     namespace Detail
@@ -24,12 +29,21 @@ namespace Physara::Editor
         class UiRenderer;
     }
 
+    /// @brief 从运行模块定位的程序资源. 路径和诊断仅在创建期间借用.
+    /// @pre directory 为从实际程序位置取得的绝对图标目录. 会话不查找项目中的同名文件.
+    struct UiIconSource
+    {
+        std::filesystem::path directory;
+        Core::Diagnostics &diagnostics;
+    };
+
     /// @brief 设备由宿主持有, 包路径只在创建期间借用, mainView 为稳定逻辑身份.
     struct UiRendererDesc
     {
         RHI::Device &device;
         const std::filesystem::path &packagePath;
         Renderer::ViewId mainView;
+        const UiIconSource *icons = nullptr; ///< 未提供时使用原文字界面.
     };
 
     struct UiTextureTag;

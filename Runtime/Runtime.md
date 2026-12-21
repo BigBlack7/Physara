@@ -5,6 +5,8 @@
 <a id="start"></a>
 ## 打开编辑器
 
+系统标题栏显示 Physara 标志。菜单、变换工具和灯光行保留英文文字，按菜单右侧实际键名操作。Assets 中类型图标表示资源类别，有内容预览后优先显示预览。若标志或图标缺失，查看 Log 中的角色与原因，核对程序旁的 `Resources/Editor/` 和 `Licenses/RuntimeNotices.md`，恢复同一版本的完整安装后重启。不要将图标放入场景项目替代缺件。
+
 请使用 Windows x64 桌面环境和当前显卡驱动。MSVC 运行库已静态链接。每个配置只有一份程序，双击默认为 OpenGL。在安装目录用 PowerShell 运行下列命令也可明确选择后端。
 
 ```powershell

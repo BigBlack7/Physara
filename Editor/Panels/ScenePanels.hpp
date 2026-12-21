@@ -14,6 +14,7 @@
 namespace Physara::Editor::Detail
 {
     struct WorkspaceFrame;
+    class EditorIcons;
 
     /// @brief 只拥有层级展示投影和旋转输入草稿, 不拥有可写 Scene 或编辑历史.
     /// @note 在当前 ImGui 帧同步借用领域数据, 返回的意图由 Session 封存后应用.
@@ -21,8 +22,9 @@ namespace Physara::Editor::Detail
     {
     public:
         /// @brief 显示活动文档的可见层级行, 按存活实体身份生成选择意图.
+        /// @param icons 本轮借用的图集, 可为空. 灯标记按实体当前组件判断, 不参与展开或身份计算.
         void DrawHierarchy(const Scene::Scene *scene, const std::optional<Scene::EntityHandle> &selection,
-                           bool allowActions, WorkspaceFrame &frame);
+                           bool allowActions, WorkspaceFrame &frame, EditorIcons *icons);
         /// @brief 同步借用所选实体并生成局部 TRS 手势, 不保留 Scene 记录.
         /// @note 平移使用米, 旋转控件使用 XYZ 欧拉角的度数, 提交为 xyzw 单位四元数.
         /// 非有限数和传播失败由 Scene 拒绝, 后续展示重新读取已接受值.
