@@ -9,6 +9,22 @@
 
 namespace Physara::Editor::Detail::PanelUi
 {
+    /// @brief 为只读回执预留固定行数. 预览和展开的完整正文取同一轮值, 作用域内不放操作控件.
+    class Report final
+    {
+    public:
+        /// @pre id 在当前面板的 ID 作用域内唯一且跨帧稳定, rows 为正的文本行数.
+        /// @note 在对象的生命周期内提交正文. 析构时结束预览或弹层, 外层布局始终占用预留高度.
+        Report(const char *id, int rows);
+        ~Report();
+        Report(const Report &) = delete;
+        Report &operator=(const Report &) = delete;
+
+    private:
+        float m_Height{};
+        bool m_Expanded{};
+    };
+
     /// @brief 分组标题在窄于文字时改用换行标题.
     void Section(const char *label);
 

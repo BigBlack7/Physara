@@ -304,7 +304,9 @@ namespace Physara::Runtime
     {
         AttemptStatus status;
         ViewSettingReason viewportReason = ViewSettingReason::None; ///< 移除视口生产者时传给占位或旧图, 区分等待和硬拒绝.
-        bool viewportPublished = false; ///< 仅完整正常图采样并实际发布时确认输入映射.
+        bool viewportPublished = false; ///< 正常图实际采样并发布主 View 颜色. 此时窗口可能尚未交换.
+        bool swapped = false; ///< 与 viewportPublished 同时成立才交出输入映射, 不代表设备执行完毕.
+        bool usedViewport = false; ///< 包括安全 UI 实际采样的只读旧色.
         ViewId rejectedView; ///< 私有 Pass 失败或单路图容量拒绝所对应的 View.
         bool surfacePreviewPublished = false; ///< 仅在匹配普通主 View 的完整正常回执上成立.
         bool overlayPresented = false; ///< 当前正常 UI 实际使用叠加色.
@@ -1042,6 +1044,7 @@ namespace Physara::Runtime
         const bool accepted = recorded && receipt.colorValid;
         measurements.statistics.GraphReceipt(receipt.ticket, accepted);
         ReportTicket(diagnostics, "Window Graphics submission accepted", receipt.ticket);
+        // Finish 会消费 UI 准备值. 先取裁剪后实际读取的角色, 安全图对旧色的读取也计在内.
         const bool usedViewport = prepared && prepared->UsesViewOutput();
         const auto gizmo = prepared ? prepared->Gizmo() : Editor::GizmoPresentation::Absent;
         // 确认只消费当前图实际执行的 UI 请求. 安全图可以确认自己的上传, 但永不发布旧 View 快照.
@@ -1267,6 +1270,7 @@ namespace Physara::Runtime
             }
         }
         return {.status = AttemptStatus::Succeeded, .viewportPublished = published,
+                .swapped = result.swapped, .usedViewport = usedViewport,
                 .surfacePreviewPublished = published && declared.surfacePreview.IsValid(),
                 .overlayPresented = published && declared.editorOverlay.IsValid(), .gizmo = gizmo};
     }
@@ -2411,11 +2415,19 @@ namespace Physara::Runtime
         }
         std::optional<Core::BoundedText> primary;
         std::optional<Core::BoundedText> additional;
+        using FailureSource = Editor::FrameFailureSource;
+        auto recoverySource = FailureSource::Window;
         // 首个错误单独持有, 后续原因按出现顺序纳入一个有界摘要. 日志各记一条.
-        const auto remember = [&](const std::optional<Core::BoundedText> &error)
+        const auto remember = [&](const std::optional<Core::BoundedText> &error,
+                                  FailureSource source = FailureSource::Window)
         {
             if (error)
             {
+                // 同轮还有真实主图错误时, 即使首因属于 UI, 也必须等待匹配画面.
+                if (source == FailureSource::Viewport)
+                {
+                    recoverySource = source;
+                }
                 if (additional)
                 {
                     additional->Append("\n");
@@ -2428,6 +2440,26 @@ namespace Physara::Runtime
                 static_cast<void>(diagnostics.Write(Core::Severity::Error, error->View()));
             }
         };
+        // 只有通过身份校验的独立出口才能报告目标. 其拒因仍写日志, 不并入窗口首错或附因.
+        const OffscreenViewRequest *peer = nullptr;
+        std::optional<Core::BoundedText> peerFailure;
+        const auto rememberPeer = [&](const std::optional<Core::BoundedText> &error)
+        {
+            if (error)
+            {
+                if (!peerFailure)
+                {
+                    peerFailure = error;
+                }
+                static_cast<void>(diagnostics.Write(Core::Severity::Error, error->View()));
+            }
+        };
+        const auto report = [&](Editor::FrameRecovery recovery, Editor::FrameDisplay display)
+        {
+            editor.ReportOffscreenOutcome(view, peer && peer->layout ? &*peer->layout : nullptr,
+                peer ? peer->submission : 0, peerFailure);
+            editor.ReportFrameOutcome(view, recovery, display, primary, additional, recoverySource);
+        };
         // 有些准备阶段只通过宿主回调报告错误. 没有已保存的主因时, 在关闭重开捕获前取走当前正文.
         // 此处撤销交互映射, 已经接受的 View 颜色和在途包仍归各自的持有者.
         const auto stop = [&]() -> std::variant<FrameStatus, Core::BoundedText>
@@ -2437,7 +2469,11 @@ namespace Physara::Runtime
                 remember(host.FirstGraphicsError());
             }
             editor.SetAcceptedViewport(nullptr, view);
-            editor.ReportFrameOutcome(Editor::FrameRecovery::Stopped, primary, additional);
+            report(Editor::FrameRecovery::Stopped, {});
+            if (!primary && peerFailure)
+            {
+                return *peerFailure;
+            }
             return primary.value_or(Core::BoundedText("Graphics work requires controlled shutdown"));
         };
         if (host.HasFatalGraphicsError())
@@ -2465,7 +2501,7 @@ namespace Physara::Runtime
         const auto mainPrepareSeconds = SecondsSince(prepareStart);
         editor.SetPreparedViewport(&prepared);
         // 局部 View 失败仍进入诊断占位和基础 UI, 这里记录原因而不撤销其它可用 UI.
-        remember(prepared.failure);
+        remember(prepared.failure, FailureSource::Viewport);
         std::variant<PreparedViewOutput, Core::BoundedText> candidate;
         const bool physical = prepared.preview == PreviewMode::PhysicalLighting;
         const bool hasScene = HasSceneOutput(prepared);
@@ -2569,6 +2605,7 @@ namespace Physara::Runtime
             return stop();
         }
         auto offscreen = PlanOffscreen(host, forward, slot, shared, view, offscreenRequests, shadowLimits);
+        peer = offscreen.request;
         if (offscreen.request)
         {
             // 附加路可能换成另一 View. 先从其 owner 读取自己的接受历史, 即使本轮布局已被拒绝.
@@ -2605,7 +2642,7 @@ namespace Physara::Runtime
             FinishOffscreen(host, forward, slot, offscreen, sceneBuffers);
             if (host.HasFatalGraphicsError())
             {
-                remember(offscreen.error);
+                rememberPeer(offscreen.error);
                 return stop();
             }
         }
@@ -2634,7 +2671,8 @@ namespace Physara::Runtime
                 if (reason != ViewSettingReason::EnvironmentPending && reason != ViewSettingReason::ShaderPending)
                 {
                     statistics.PublishFroxels(MainViewIndex, &prepared, failure->description);
-                    remember(DescribeFrameFailure(host, "Frame.ScenePrepare", failure->description.View()));
+                    remember(DescribeFrameFailure(host, "Frame.ScenePrepare", failure->description.View()),
+                             FailureSource::Viewport);
                     // 驻留暂忙也有帧诊断, 已受理的截图仍可等旧资源退休后再取源.
                     if (screenshots && reason != ViewSettingReason::SceneResidencyPending)
                     {
@@ -2804,7 +2842,7 @@ namespace Physara::Runtime
         {
             statistics.PublishFroxels(OffscreenViewIndex, &offscreen.prepared, offscreen.error);
         }
-        remember(offscreen.error);
+        rememberPeer(offscreen.error);
         if (host.HasFatalGraphicsError())
         {
             return stop();
@@ -2817,7 +2855,8 @@ namespace Physara::Runtime
         {
             if (const auto failure = forward.ObserveModelTable(*extracted))
             {
-                remember(DescribeFrameFailure(host, "Frame.SceneResidency", failure->description.View()));
+                remember(DescribeFrameFailure(host, "Frame.SceneResidency", failure->description.View()),
+                             FailureSource::Viewport);
             }
         }
         // 正常 View 已冻结. 候选只追加静态上传, 等图获接受后才交回驻留资格.
@@ -3090,7 +3129,14 @@ namespace Physara::Runtime
                 auto &fallback = dropReflection ? reflectionFallback : dropContact ? contactFallback : aoFallback;
                 assert(index < fallback.size() && fallback[index] == AmbientOcclusionReason::None &&
                        slot.lastSubmission == 0 && attempt.effectFallbackReason != AmbientOcclusionReason::None);
-                remember(messages.error);
+                if (index == OffscreenViewIndex)
+                {
+                    rememberPeer(messages.error);
+                }
+                else
+                {
+                    remember(messages.error, FailureSource::Viewport);
+                }
                 fallback[index] = attempt.effectFallbackReason;
                 bloomFallback = {};
                 slot.forward.AbandonGraphDeclaration();
@@ -3131,7 +3177,7 @@ namespace Physara::Runtime
                 reflectionFallback = {};
                 bloomFallback = {};
                 offscreen.error = messages.error;
-                remember(offscreen.error);
+                rememberPeer(offscreen.error);
                 selectedOffscreen = nullptr;
                 combinedAdmissionReason = attempt.viewportReason;
                 slot.forward.AbandonGraphDeclaration();
@@ -3154,7 +3200,7 @@ namespace Physara::Runtime
                     contactFallback = {};
                     reflectionFallback = {};
                     bloomFallback = {};
-                    remember(messages.error);
+                    remember(messages.error, FailureSource::Viewport);
                     rejectPreviewSource(messages);
                     UseLastAcceptedViewport(view, outputs, mode, attempt.viewportReason);
                     rejectWindowOnSafeUi(hardFailure);
@@ -3228,8 +3274,19 @@ namespace Physara::Runtime
                 previewAdmissionError.reset();
                 previewFallback = Editor::SurfacePreviewIssue::None;
             }
-            remember(messages.error);
-            remember(messages.additional);
+            if (peer && attempt.rejectedView == peer->view.Id())
+            {
+                rememberPeer(messages.error);
+                rememberPeer(messages.additional);
+            }
+            else
+            {
+                // 纯 UI 准备和窗口合成与实际的主图拒绝分开, 即使此时恰好存在画布请求.
+                const bool mainRejected = attempt.rejectedView == view.Id() ||
+                    attempt.status == AttemptStatus::RebuildWithoutViewport;
+                remember(messages.error, mainRejected ? FailureSource::Viewport : FailureSource::Window);
+                remember(messages.additional);
+            }
             if (attempt.status == AttemptStatus::Stopped || host.HasFatalGraphicsError())
             {
                 return stop();
@@ -3258,8 +3315,10 @@ namespace Physara::Runtime
                 const bool safe = mode == Editor::UiFrameMode::SafeUi &&
                     (!offscreen.request || offscreen.request->submission == 0);
                 // 准备值可用不等于已显示. 只有正常合成实际采样且 View 已接受, 才交回导航命中依据.
-                editor.SetAcceptedViewport(attempt.viewportPublished ? &prepared : nullptr, view, attempt.gizmo,
-                    attempt.overlayPresented ? overlay->TakePickIcons() : std::vector<PickIcon>{});
+                // 交换链过期时 View 可已发布. 保留渲染历史, 同时撤销未显示画面及旧映射的交互资格.
+                const bool interactive = attempt.viewportPublished && attempt.swapped;
+                editor.SetAcceptedViewport(interactive ? &prepared : nullptr, view, attempt.gizmo,
+                    interactive && attempt.overlayPresented ? overlay->TakePickIcons() : std::vector<PickIcon>{});
                 if (attempt.viewportPublished && overlayFailure)
                 {
                     ReportTicket(diagnostics, "Editor overlay omitted", slot.lastSubmission,
@@ -3270,8 +3329,18 @@ namespace Physara::Runtime
                 {
                     ReportTicket(diagnostics, "Viewport gizmo omitted", slot.lastSubmission, gizmoCapacity);
                 }
-                editor.ReportFrameOutcome(safe ? Editor::FrameRecovery::SafeUi : Editor::FrameRecovery::Normal,
-                                          primary, additional);
+                // 离屏提交可以使本轮不计为纯安全图. 工作区只关心主窗口实际消费的颜色.
+                // 主图发布先于呈现. 未交换时不向工作区交出窗口票据, 保留 View 自身的提交记录.
+                Editor::FrameDisplay display;
+                if (attempt.swapped)
+                {
+                    using enum Editor::FrameImage;
+                    display.ticket = slot.lastSubmission;
+                    display.image = attempt.viewportPublished ? (view.HasAcceptedTestPattern() ? TestPattern : Current) :
+                        attempt.usedViewport ? Retained : editorFrame.viewport ? Placeholder : NoViewport;
+                }
+                report(mode == Editor::UiFrameMode::SafeUi ? Editor::FrameRecovery::SafeUi :
+                    Editor::FrameRecovery::Normal, display);
                 if (benchmark && attempt.viewportPublished)
                 {
                     // 此时图已交回提交和交换结果, ReleasePayload 只结束上传等临时借用.
@@ -3292,10 +3361,7 @@ namespace Physara::Runtime
                     return stop();
                 }
             }
-            if (primary)
-            {
-                editor.ReportFrameOutcome(Editor::FrameRecovery::Cancelled, primary, additional);
-            }
+            report(Editor::FrameRecovery::Cancelled, {});
             return attempt.status == AttemptStatus::UploadPending ? FrameStatus::UploadPending : FrameStatus::Cancelled;
         }
     }

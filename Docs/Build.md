@@ -108,7 +108,7 @@ cmake --install build/package/product --config Release --prefix build/package/st
 <a id="scene-files"></a>
 ### 检查安装结果
 
-从无关工作目录启动可写副本。用 `File > Open Scene` 打开 `Assets/Scenes/ForwardReference.scene.json`，选择 `Physical Lighting`，核对实际路径，修改灯光后另存并重开。资源错误看 `Frame status`、`Scene status` 与标准错误。
+从无关工作目录启动可写副本。用 `File > Open Scene` 打开 `Assets/Scenes/ForwardReference.scene.json`，选择 `Physical Lighting`，核对实际路径，修改灯光后另存并重开。从底栏 `Details` 查看文件与主视口的请求、故障和恢复情况，或从顶栏 `Scene status`、`Frame status` 直达。核对原场景和失败目标，复制原因后修正路径，通过原文件对话框重新确认。启动失败查标准错误。
 
 [模型导入](../Runtime/Runtime.md#import) · [资产格式](../Assets/README.md) · [场景文件与保存](Architecture/Scene.md#asset-persistence) · [窗口失败与关闭](Architecture/Lifetime.md#shutdown)
 

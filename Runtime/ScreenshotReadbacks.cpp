@@ -51,7 +51,7 @@ namespace Physara::Runtime
         }
     }
 
-    // 活动项按值复制. 最近结果和拒因仍借用本对象, 在推进请求前由 UI 消费.
+    // 活动项按值复制. 最近结果, 各来源的未解决失败及拒因仍借用本对象, 在推进请求前由 UI 消费.
     Editor::ScreenshotSnapshot ScreenshotReadbacks::Snapshot() const noexcept
     {
         Editor::ScreenshotSnapshot result;
@@ -63,6 +63,14 @@ namespace Physara::Runtime
         }
         result.recent = std::span(m_Recent).first(m_RecentCount);
         result.rejection = m_Rejection ? &*m_Rejection : nullptr;
+        result.rejected = m_Rejected;
+        for (std::size_t i = 0; i < m_Latest.size(); ++i)
+        {
+            if (m_Latest[i].activity.phase == ScreenshotPhase::Failed)
+            {
+                result.issues[i] = &m_Latest[i];
+            }
+        }
         return result;
     }
 
@@ -125,7 +133,10 @@ namespace Physara::Runtime
             }
             if (slot.activity.id == actions.cancel)
             {
-                m_Rejection.reset();
+                if (m_Rejected.id == actions.cancel)
+                {
+                    m_Rejection.reset();
+                }
                 Cancel(slot, ScreenshotPhase::Cancelled);
                 continue;
             }
@@ -147,6 +158,12 @@ namespace Physara::Runtime
         if (actions.capture && !host.HasFatalGraphicsError())
         {
             Accept(*actions.capture, currentView, currentWindow);
+            // 缺少合格画布时 currentView 可能为空. 即时拒绝仍归属发起操作时的文档.
+            if (m_Rejection && m_Rejected.source == *actions.capture && !m_Rejected.id &&
+                *actions.capture != ScreenshotSource::FrameOutput && scene)
+            {
+                m_Rejected.scene = scene->Id();
+            }
         }
     }
 
@@ -154,25 +171,38 @@ namespace Physara::Runtime
     void ScreenshotReadbacks::Accept(ScreenshotSource source, const std::optional<ViewTarget> &view,
                                      const WindowTarget &window) noexcept
     {
-        m_Rejection.reset();
+        const auto reject = [&](const char *reason)
+        {
+            m_Rejected = {0, source, ScreenshotPhase::Failed};
+            m_Rejection.emplace(reason);
+        };
         if (m_Directory.empty())
         {
-            m_Rejection.emplace("The local screenshot directory is unavailable");
+            reject("The local screenshot directory is unavailable");
             return;
         }
         if (source == ScreenshotSource::FrameOutput ?
             (!window.window.IsValid() || !window.extent.width || !window.extent.height) : !view)
         {
-            m_Rejection.emplace("The requested screenshot source is unavailable");
+            reject("The requested screenshot source is unavailable");
             return;
         }
         auto found = std::ranges::find_if(m_Slots, [](const Slot &slot) { return !slot.activity.id; });
         if (found == m_Slots.end() || !Core::AdvanceGeneration(m_LastId))
         {
-            m_Rejection.emplace("Screenshot queue has no room for a new request");
+            reject("Screenshot queue has no room for a new request");
             return;
         }
         found->activity = {m_LastId, source, ScreenshotPhase::Queued};
+        // 从受理起由新编号接管该来源. 此时只用编号排除旧回执, 真正失败时再从槽中取完整文档身份.
+        auto &latest = m_Latest[static_cast<std::size_t>(source)];
+        latest.activity = found->activity;
+        latest.detail = {};
+        // 新受理只解除同来源的入队拒因. 另一笔正在提交文件的取消拒因等原请求结束后清理.
+        if (m_Rejected.source == source && !m_Rejected.id)
+        {
+            m_Rejection.reset();
+        }
         if (source == ScreenshotSource::FrameOutput)
         {
             found->target = window;
@@ -180,6 +210,7 @@ namespace Physara::Runtime
         else
         {
             found->target = *view;
+            found->activity.scene = view->scene;
         }
     }
 
@@ -192,6 +223,7 @@ namespace Physara::Runtime
             if (state == ScreenshotPhase::Cancelled)
             {
                 m_Rejection.emplace("The file is already committing");
+                m_Rejected = slot.activity;
             }
             return;
         }
@@ -209,6 +241,18 @@ namespace Physara::Runtime
     void ScreenshotReadbacks::Finish(Slot &slot, Editor::ScreenshotResult result) noexcept
     {
         assert(result.activity.id == slot.activity.id);
+        // 终态按文件作业的实际结果报告. 对该编号的晚到取消不再占用当前拒因.
+        if (m_Rejected.id == slot.activity.id)
+        {
+            m_Rejection.reset();
+        }
+        // 旧任务可迟于重试返回. 无论完成顺序如何, 它只进入历史, 不可恢复已解除的告警.
+        auto &latest = m_Latest[static_cast<std::size_t>(result.activity.source)];
+        if (result.activity.phase == ScreenshotPhase::Failed && latest.activity.id == result.activity.id)
+        {
+            latest.activity = result.activity;
+            latest.detail = result.detail;
+        }
         m_Failed += result.activity.phase == ScreenshotPhase::Failed;
         m_RecentCount = std::min(m_Recent.size(), m_RecentCount + 1);
         std::move_backward(m_Recent.begin(), m_Recent.begin() + m_RecentCount - 1,

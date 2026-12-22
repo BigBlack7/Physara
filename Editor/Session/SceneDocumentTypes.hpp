@@ -67,6 +67,8 @@ namespace Physara::Editor
         /// @brief 校验 Scenes 目录及非空文件名的 .scene.json 后缀, 失败返回路径诊断.
         [[nodiscard]] static std::variant<SceneDocumentPath, Core::ResourceFailure>
             Parse(const std::filesystem::path &reference);
+        /// @brief 只读的规范化目标, 用于保存后继续打开未获受理时的定位.
+        [[nodiscard]] const std::filesystem::path &Relative() const noexcept { return m_Path.Relative(); }
         /// @brief 消费已验证的路径, 将规范化后的资源名移交给文件作业.
         [[nodiscard]] Core::ResourcePath TakeResource() && noexcept { return std::move(m_Path); }
 
@@ -85,19 +87,31 @@ namespace Physara::Editor
         std::optional<SceneDocumentVersion> discard; ///< 只放弃该版本, 更晚编辑需要重新处理.
     };
 
+    /// @brief 最近受理的文件任务. 目标只用于展示, 不能用作下一次保存授权或确认路径.
+    /// @note id 为零时其余字段无意义. target 为有界的项目相对路径, 完整路径由文件操作持有.
+    struct SceneFileActivity
+    {
+        std::uint64_t id{};
+        SceneFileAction action{};
+        Core::BoundedText target;
+        bool cancelled{};
+        bool continuationDeclined{}; ///< 文件已保存, lastFailure 只解释随后的替换或退出为何没有开始.
+    };
+
     /// @brief 本轮文件操作和未保存状态. 空路径表示尚未保存的内存文档.
     struct SceneDocumentStatus
     {
         SceneDocumentVersion version;
         std::optional<std::filesystem::path> path;
         SceneFilePhase phase = SceneFilePhase::Idle;
-        std::uint64_t operation{};
+        std::uint64_t operation{}; ///< 仅活动文件槽提供取消目标. 槽释放后回到零, activity 仍可供查看.
         bool modified{};
-        std::optional<Core::BoundedText> lastFailure;
+        std::optional<Core::BoundedText> lastFailure; ///< 含保存后的跟进拒因, 需结合 activity 判断哪一步失败.
         // 保存冲突指向该次快照中实际固定的模型来源及所选场景.
         std::optional<ModelSource> modelConflict;
         /// 成功 Open 时解析的文件字节摘要, 后续内存编辑不改写它. 新建或保存成功后为空.
         std::optional<Core::Sha256Digest> openedSourceHash;
+        SceneFileActivity activity; ///< 最近受理的打开或保存. 请求在准入前被拒时不分配新记录.
     };
 
     /// @brief 单次实例意图的阶段. CpuReady 可以等待活动手势结束, Instantiated 仅确认 Scene 事务成功.

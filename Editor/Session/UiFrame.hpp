@@ -54,22 +54,69 @@ namespace Physara::Editor
         SafeUi ///< 失败主图未 Open 时的独立图, 只读旧输出且没有 View 发布资格.
     };
 
-    /// @brief 最近失败当前处于哪种恢复状态, Normal 表示后继正常帧已经恢复.
-    enum class FrameRecovery : std::uint8_t
+    /// @brief 只描述最近一次窗口交接, 不用离屏输出推断主视口可见.
+    enum class FrameImage : std::uint8_t
     {
-        Normal,
-        SafeUi,
-        Cancelled,
-        Stopped
+        Unconfirmed, NoViewport, Placeholder, Retained, TestPattern, Current
     };
 
-    /// @brief 会话保留的一份有界失败快照, 不借用帧 arena, GraphId 或原生资源.
-    /// 主错与一个附加摘要分别拥有正文; recovery 随后继成功/取消更新, 不保存逐帧队列.
+    /// @brief Runtime 在本轮呈现结算后交给工作区的值. 未确认交换时使用缺省值.
+    struct FrameDisplay
+    {
+        FrameImage image = FrameImage::Unconfirmed;
+        std::uint64_t ticket{}; ///< 本轮成功交换的窗口票据. 显示旧色时, 原生产票据另从 View 读取.
+    };
+
+    /// @brief 普通尝试仍可能带首错. 作为故障记录时, Normal 表示后续已恢复, Failed 表示仍待确认.
+    enum class FrameRecovery : std::uint8_t
+    {
+        Normal, SafeUi, Cancelled, Stopped, Superseded, PreviousDocument, Failed
+    };
+
+    /// @brief 按失败发生的阶段决定恢复条件. UI 准备失败不要求主视口产生场景色.
+    enum class FrameFailureSource : std::uint8_t { Window, Viewport };
+
+    /// @brief 独立出口的最近失败. 只有同一请求的发布票据能确认恢复, 撤回或修改请求只使它退出活动提示.
+    struct OffscreenDiagnostic
+    {
+        Scene::SceneId scene;
+        Renderer::ViewportRequest request;
+        Core::BoundedText detail;
+        Core::BoundedText document;
+        FrameRecovery recovery = FrameRecovery::Failed;
+        std::uint64_t submission{}; ///< 仅在同一离屏请求恢复后记录对应的出口票据.
+        std::uint64_t record{}; ///< 会话内的故障记录号, 标题与恢复状态不参与复制操作的身份.
+    };
+
+    /// @brief 主视口请求的来源. 仅布局代不足以区分另一个文档或同一布局下的编辑.
+    struct FrameSubject
+    {
+        Scene::SceneId scene;
+        Renderer::ViewId view;
+        // content 取自 Scene 渲染内容代. 其余依次为 View 比例请求代, 相机代, 文档代和阴影请求代.
+        std::uint64_t content{}, layout{}, camera{}, settings{}, shadows{};
+        Renderer::PreviewMode preview{};
+        bool operator==(const FrameSubject &) const = default;
+    };
+
+    /// @brief 保留最近失败的原始正文及来源, 不借用帧内资源. 正常恢复只更新处置状态.
     struct FrameDiagnostic
     {
         Core::BoundedText primary;
         std::optional<Core::BoundedText> additional;
-        FrameRecovery recovery = FrameRecovery::Cancelled;
+        FrameRecovery recovery;
+        FrameSubject subject;
+        Core::BoundedText document; ///< 首错发生时的路径或未命名标识. 文档判等使用 subject.scene.
+        bool needsViewport{}; ///< 为真时, 仅窗口交换还不足以解除此故障.
+        std::uint64_t ticket{}; ///< 首错当轮的窗口票据, 可属于安全 UI. 未确认时为零.
+        std::uint64_t record{}; ///< 新故障取得独立记录号. 未提交的故障也可有相同正文和零票据.
+
+        /// @brief 历史保留可查, 不再占用当前状态栏. 停止原因不能由后续界面帧解除.
+        [[nodiscard]] bool Historical() const noexcept
+        {
+            return recovery == FrameRecovery::Normal || recovery == FrameRecovery::PreviousDocument ||
+                   recovery == FrameRecovery::Superseded;
+        }
     };
 
     /// @brief 本会话的槽位和不复用的代, 与当前图的资源身份及原生纹理名无关.

@@ -7,6 +7,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include <DeviceHost.hpp>
@@ -229,8 +230,12 @@ namespace Physara::Editor::Detail
         const PhysicalResourceStatus &physicalResource;
         const std::optional<Core::BoundedText> &editError;
         const std::optional<Core::BoundedText> &fileError;
+        const std::optional<Core::BoundedText> &importError;
         const std::optional<FrameDiagnostic> &frameDiagnostic;
+        const std::optional<OffscreenDiagnostic> &offscreenDiagnostic;
         const FrameStatistics *statistics;
+        Platform::GraphicsBackend backend;
+        const FrameDisplay &display;
         bool allowActions;
         bool frozen;
         bool navigating;
@@ -277,19 +282,18 @@ namespace Physara::Editor::Detail
             ActionId action;
             const char *menu;
             const char *window;
-            const char *shortcut;
         };
 
         static constexpr std::array Panels{
-            Panel{ActionId::ToggleHierarchy, "Hierarchy", "Hierarchy###Physara.Hierarchy", nullptr},
-            Panel{ActionId::ToggleInspector, "Inspector", "Inspector###Physara.Inspector", "Ctrl+Shift+I"},
-            Panel{ActionId::ToggleViewSettings, "View Settings", "View Settings###Physara.ViewSettings", nullptr},
-            Panel{ActionId::ToggleAssets, "Assets", "Assets###Physara.Assets", nullptr},
-            Panel{ActionId::ToggleLog, "Log", "Log###Physara.Log", nullptr},
-            Panel{ActionId::ToggleStatistics, "Frame Statistics", "Frame Statistics###Physara.FrameStatistics", nullptr},
-            Panel{ActionId::ToggleRenderGraph, "Render Graph", "Render Graph###Physara.RenderGraph", nullptr},
-            Panel{ActionId::ToggleResources, "Resources", "Resources###Physara.Resources", nullptr},
-            Panel{ActionId::ToggleViewport, "Viewport", "Viewport###Physara.Viewport", nullptr}};
+            Panel{ActionId::ToggleHierarchy, "Hierarchy", "Hierarchy###Physara.Hierarchy"},
+            Panel{ActionId::ToggleInspector, "Inspector", "Inspector###Physara.Inspector"},
+            Panel{ActionId::ToggleViewSettings, "View Settings", "View Settings###Physara.ViewSettings"},
+            Panel{ActionId::ToggleAssets, "Assets", "Assets###Physara.Assets"},
+            Panel{ActionId::ToggleLog, "Log", "Log###Physara.Log"},
+            Panel{ActionId::ToggleStatistics, "Frame Statistics", "Frame Statistics###Physara.FrameStatistics"},
+            Panel{ActionId::ToggleRenderGraph, "Render Graph", "Render Graph###Physara.RenderGraph"},
+            Panel{ActionId::ToggleResources, "Resources", "Resources###Physara.Resources"},
+            Panel{ActionId::ToggleViewport, "Viewport", "Viewport###Physara.Viewport"}};
         static constexpr auto SurfaceWindow = "Surface Preview###Physara.SurfacePreview";
 
         /// @brief 在本帧入口处理上轮动作. 专注资格取自会话已应用的主视口显隐.
@@ -304,12 +308,54 @@ namespace Physara::Editor::Detail
         /// @param reveal 上轮请求打开的面板, 有值且实际提交该窗口时才请求焦点.
         void DrawPanels(const WorkspaceState &state, const Viewport &viewport, const Platform::WindowState &window,
                         std::optional<ActionId> reveal, WorkspaceFrame &frame);
-        /// @brief 提供底区切换及布局动作. 在专注状态下只保留返回入口.
+        /// @brief 提供底区切换及布局动作. 专注时仍保留退出, 状态摘要和详情入口.
         void DrawLayoutBar(const WorkspaceState &state, WorkspaceFrame &frame);
+        /// @brief 详情页的顺序与弹层页签一致. 每轮都从各自的快照读取正文.
+        enum class Page : std::uint8_t { Scene, Frame, Capture, Window };
+        /// @brief 在底栏消费本轮打开请求. 异步消息只更新摘要, 不切换已打开的页.
+        void DrawFeedback(const WorkspaceState &state, WorkspaceFrame &frame);
+        /// @brief 展示文件与导入两个独立进度. 重试只打开新草稿, 取消意图携带当前操作号.
+        void DrawSceneFeedback(const WorkspaceState &state, WorkspaceFrame &frame);
+        /// @brief 菜单和详情共用的截图快照与取消入口. 只有文件菜单可以发起新截图.
+        void DrawCaptureFeedback(const WorkspaceState &state, WorkspaceFrame &frame);
+        void DrawScreenshots(const WorkspaceState &state, WorkspaceFrame &frame);
+        Page m_Page = Page::Scene;
+        std::optional<Page> m_OpenDetails; ///< 顶栏和底栏在同一弹层作用域打开指定页, 消费后清空.
+        const char *m_CopyResult = nullptr; ///< 仅指向静态结果文案, 不保存剪贴板内容.
+        /// @brief 展示按长度借用的诊断原文, 用户请求复制后在本页反馈读回结果.
+        /// @note 调用方为不同目标提供独立的 ID 作用域. 稳定字段名和正文摘要参与身份, 展示标题可变.
+        /// @return Copy 是否正在接收本次激活, 供动态列表保持当前行序.
+        bool Explain(const char *field, std::string_view reason, const char *caption = nullptr);
+
+        /// @brief 保存从列表起点到当前复制目标的行序. id 为零代表未受理或取消拒因.
+        struct CaptureRow
+        {
+            std::uint64_t id;
+            float height; ///< 当前字号下含行间距的高度. 目标消失后用来为后续行占位.
+        };
+        std::vector<CaptureRow> m_CaptureRows; ///< 上限为最近三条, 三种来源各一项和一条拒因.
+        unsigned m_CaptureCopy{}; ///< 当前 Copy 的 ImGui ID. 不持有上一帧的正文及请求.
+
+        /// @brief 场景或帧详情中按住的字段及所属诊断组. 只保留身份和随滚动移动的内容坐标.
+        struct FeedbackAnchor
+        {
+            unsigned field{}; ///< 在当前 ID 栈中取得的字段键. Copy 按钮的最终 ID 还包含正文摘要.
+            float top{}; ///< 操作行相对详情子窗口的内容坐标, 单位为 ImGui 逻辑像素.
+            std::uint64_t record{}; ///< 帧故障记录号或场景详情中的分组键, 零表示无分组.
+            float groupTop{}; ///< record 非零时记录所属诊断组标题的内容坐标.
+        };
+        /// @brief 在 Scene 或 Frame 的正文子窗口内使用. 析构前须提交本页全部内容, 以便结算滚动范围.
+        class FeedbackLayout;
+        /// @brief 绘制详情时取走上一轮的锚点. 仅本轮仍活动的正文按钮可以续存位置.
+        FeedbackAnchor m_FeedbackAnchor;
+
+        /// @brief 分列窗口交接, View 接受与首错的原始目标. 查看历史不改变图像输入资格.
+        void DrawFrameFeedback(const WorkspaceState &state);
         /// @brief 在当前可见容器内测量工具栏后的画布, 将绘制借用交给当轮会话封存.
         void DrawViewport(const WorkspaceState &state, const Viewport &viewport, bool allowEdits, WorkspaceFrame &frame);
-        /// @brief 判断本轮是否跳过普通面板. 临时不提交窗口不产生显隐编辑.
-        [[nodiscard]] bool Suppressed(ActionId action) const noexcept;
+        /// @brief 判断在指定专注状态下是否跳过普通面板. 临时不提交窗口不产生显隐编辑.
+        /// @param focused 本轮绘制传实际容器状态, 连续动作判断传前一动作留下的目标状态.
+        [[nodiscard]] bool Suppressed(ActionId action, bool focused) const noexcept;
         /// @brief 解除目标区的折叠并登记下一轮要聚焦的面板.
         void Reveal(ActionId action);
         /// @brief 用户主动收起和空间不足都会暂停底区内容. 放大窗口只解除后者.
@@ -317,7 +363,7 @@ namespace Physara::Editor::Detail
 
         bool m_LayoutReady = false;
         bool m_ResetLayout = false;
-        bool m_ToggleFocus = false; ///< 待消费的一次切换, 菜单与快捷键共用.
+        bool m_FocusRequested = false; ///< 已消费动作的目标状态, 供同批后续动作判断. 布局开始时才切换容器.
         bool m_Focused = false; ///< 当前使用临时视口容器, 与原生窗口的输入焦点无关.
         // 仅在尺寸分类切换或重置时重算临时折叠, 使用户在窄窗中也能重新展开面板.
         bool m_Narrow = false;
@@ -325,17 +371,18 @@ namespace Physara::Editor::Detail
         bool m_FoldLeft = false;
         bool m_FoldBottom = false;
         bool m_BottomClosed = false; ///< 用户收起整个底区, 跨尺寸分类和专注往返保留.
-        std::optional<ActionId> m_Reveal; ///< 下一轮提交窗口前消费, 同轮最后一次打开决定焦点.
+        std::optional<ActionId> m_Reveal; ///< 普通面板下次可见时消费, 同轮最后一次打开决定焦点.
 
         /// @brief 普通面板取本地显隐值, 主视口的显隐改动通过编辑历史提交.
         [[nodiscard]] bool Visible(ActionId action, EditState edits) const noexcept;
         void SetVisible(ActionId action, bool visible, WorkspaceFrame &frame);
-        /// @brief 菜单与快捷键共用文档冻结, 文件忙和手势占用条件. 领域动作交给会话应用.
-        [[nodiscard]] static bool CanActivate(ActionId action, const WorkspaceState &state) noexcept;
+        /// @brief 菜单与快捷键共用文档冻结, 文件忙和手势占用条件.
+        /// @return 可用时返回空指针, 否则返回可直接显示的静态原因. 领域动作仍由会话复验.
+        [[nodiscard]] static const char *DisabledReason(ActionId action, const WorkspaceState &state) noexcept;
         void Activate(ActionId action, const WorkspaceState &state, WorkspaceFrame &frame);
         /// @brief 绘制文件, 编辑及面板入口. 窗口参数另向宿主提交, 预览只交出本帧的采样需求.
         void DrawActions(const WorkspaceState &state, WorkspaceFrame &frame);
-        void DrawWindowMenu(const Platform::WindowSettings *window, WorkspaceFrame &frame, bool allowActions);
+        void DrawWindowMenu(const WorkspaceState &state, WorkspaceFrame &frame);
         void DrawSurfacePreview(const WorkspaceState &state, WorkspaceFrame &frame);
 
         std::array<bool, static_cast<std::size_t>(ActionId::ToggleViewport)> m_Visible{true, true, true};

@@ -58,7 +58,7 @@ namespace Physara::Runtime
         /// @brief 分别统计活动请求, 在途复制和两份字节预算. 空闲端点仍占 staging, 编码时仍保留 CPU 额度.
         [[nodiscard]] Editor::ScreenshotCapacityStatistics Statistics() const noexcept;
 
-        /// @brief 借用有界状态. Advance 或帧处理前结束借用.
+        /// @brief 按值返回活动槽与被拒目标, 借出最近结果和拒因. 在下一次修改队列前结束借用.
         [[nodiscard]] Editor::ScreenshotSnapshot Snapshot() const noexcept;
 
         /// @brief 先应用来源失效和取消, 再轮询完成, 与是否取得新呈现槽无关.
@@ -144,7 +144,10 @@ namespace Physara::Runtime
         std::array<Slot, Capacity> m_Slots;
         std::array<Editor::ScreenshotResult, Capacity> m_Recent;
         std::size_t m_RecentCount{};
+        // 每种来源独立跟踪最后受理号, 只保存该号的失败正文. 不扩大请求槽或最近完成列表.
+        std::array<Editor::ScreenshotResult, 3> m_Latest;
         std::optional<Core::BoundedText> m_Rejection;
+        Editor::ScreenshotActivity m_Rejected; ///< 仅在 m_Rejection 有值时记录拒绝针对的来源或取消编号.
         std::uint64_t m_LastId{};
         std::uint64_t m_Deferred{}, m_Failed{};
         std::filesystem::path m_Directory;

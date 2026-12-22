@@ -43,6 +43,8 @@
 <a id="i01-d01"></a>
 ## I01-D01 · 默认工作区、视觉识别与 DPI 适配
 
+**2026-12-22 · 已完成。** T01 至 T04 均已归档。[整体验收](../../../openspec/changes/archive/2026-12-22-unify-editor-actions-and-feedback/tasks.md#d01-acceptance)覆盖双后端、照度编辑、重启恢复、DPI 和状态反馈。按[英文范围](../../../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision)验收，原中文专项已取消，相关计划文字待 C 同步。应用标识只验运行窗口。
+
 **问题与方案**　试用版把最常用的四页叠在一起。切到设置页可能让视口失去布局，改完还得回去看图。小字、长串数字和诊断信息抢占操作空间，中文名称显示成问号。先让同一幅画面、操作目标和编辑控件同时可见，再统一文字、图标和反馈。
 
 **前置与范围**　首项无前置。交付工作区外观、布局恢复、常用动作和反馈位置。此包用已有场景验收。新建世界的内容由 [I03-D01](../../Iteration.md#i03)交付，不制作临时天空或伪造场景帧。
@@ -54,7 +56,7 @@
 | <a id="i01-d01-t01"></a>I01-D01-T01 | 普通启动时主窗口默认最大化。按上图分区，同时看见层级、视口和属性，资产有明确入口。支持自由还原与缩放、一键专注视口和恢复默认布局。验证停靠、显隐、重启、旧布局迁移和损坏配置恢复 | 无 | 已归档 · [establish-default-editor-workspace](../../../openspec/changes/archive/2026-12-21-establish-default-editor-workspace/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-21-establish-default-editor-workspace/review-signed.md#b3) |
 | <a id="i01-d01-t02"></a>I01-D01-T02 | 统一暗色面板、文字层级、间距、焦点、菜单、滚动和窄栏折行。中文名称与路径可读、可输入、可检索。切换 DPI 后文字与点击区一致 | I01-D01-T01 | 已按[英文范围](../../../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision)归档 · [improve-editor-readability-and-dpi](../../../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/review-signed.md#b3-acceptance)。原中文专项已取消，正文待 C 同步 |
 | <a id="i01-d01-t03"></a>I01-D01-T03 | 接入项目 13 张图标及不同尺寸的清晰呈现。检查已有工具、菜单、层级与资源占位。文件夹与场景卡片随 I02-D01-T02 验收。开发构建、源码归档和搬移安装均可用 | I01-D01-T02 | 已归档 · [integrate-editor-icons](../../../openspec/changes/archive/2026-12-21-integrate-editor-icons/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-21-integrate-editor-icons/review-signed.md#b3-acceptance) |
-| <a id="i01-d01-t04"></a>I01-D01-T04 | 统一菜单、工具栏、快捷键的可用性与状态反馈。当前进度、失败、旧图和已恢复历史可分辨。异步消息不挤动正在操作的控件，Vulkan 固定 FIFO 明示只读 | I01-D01-T03 | 待启动 |
+| <a id="i01-d01-t04"></a>I01-D01-T04 | 统一菜单、工具栏、快捷键的可用性与状态反馈。当前进度、失败、旧图和已恢复历史可分辨。异步消息不挤动正在操作的控件，Vulkan 固定 FIFO 明示只读 | I01-D01-T03 | 已归档 · [unify-editor-actions-and-feedback](../../../openspec/changes/archive/2026-12-22-unify-editor-actions-and-feedback/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-22-unify-editor-actions-and-feedback/review-signed.md#b5-acceptance) |
 
 ### 交付时看这些细节
 
@@ -70,6 +72,8 @@
 
 <a id="i01-d02"></a>
 ## I01-D02 · 联动视口、Inspector 与场景诊断
+
+**2026-12-22 · 前置已满足，待维护者指定。** A 建议[开发 M 档](../AgentModels.md#development-tier)（GPT-6.3 Astra，`xhigh`）。预览模式、已呈现图像、拾取回执和当前选择需要对应同一个对象。还要让层级、手柄和 Inspector 的编辑事务、撤销及诊断在切换文档或失焦时保持一致。首项为 [I01-D02-T01](#i01-d02-t01)。
 
 **问题与方案**　默认查看基色时网格不可点，原来选中的灯却能被手柄旋转。改粗糙度时小数过长，点下一栏可能丢草稿。相机、灯和环境挤在同一页。让当前编辑对象、数值的作用范围和最终图像在操作中保持对应。
 

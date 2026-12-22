@@ -54,18 +54,17 @@ namespace Physara::Editor::Detail
     class DocumentPanel final
     {
     public:
-        /// @brief 在确认无需额外输入时直接产生文件意图, 其它动作先创建路径或确认草稿.
+        /// @brief 已有路径的保存和干净文档的新建或关闭可直接交出意图, 其它动作先创建模态草稿.
+        /// @pre 调用者已按当前文档检查文件槽和输入归属.
+        /// @note 替换动作记录提示所对应的文档版本. 路径草稿不授予放弃权限.
         void Request(SceneFileAction action, const SceneDocumentStatus &document, WorkspaceFrame &frame);
         /// @brief 在下一次可布局时显示指定文档版本的关闭提示. 同一提示已待处理时保留当前输入.
         void RequestWindowClose(SceneDocumentVersion version);
         /// @brief 为当前文档打开模型路径草稿, 不取消已有共享资产工作.
         void RequestImport(Scene::SceneId scene);
-        /// @brief 显示当前文档、在途操作及导入诊断, 为当前操作号提供取消入口.
-        void DrawStatus(const SceneDocumentStatus &document, const SceneImportStatus &model,
-                        const std::optional<Core::BoundedText> &failure, bool allowActions, WorkspaceFrame &frame) const;
         /// @brief 在正常工作区层级收集当前文档的路径和处置选择, 模态期间屏蔽全局快捷键.
-        /// @note 窗口提示遇到同一文档的版本变化时保留路径, 本轮不接受保存或放弃.
-        /// 文档替换使提示失效并通知会话. 用户取消则只收起提示.
+        /// @note 替换场景或退出时, 同一文档换版会保留路径并撤销原确认, 刷新当轮不能提交.
+        /// Scene 换代使弹窗失效. 仅原生关闭提示需另行通知会话, 用户取消则只收起提示.
         void DrawDialog(const SceneDocumentStatus *document, bool allowActions, WorkspaceFrame &frame);
         [[nodiscard]] bool HasDialog() const noexcept { return m_Action.has_value(); }
         [[nodiscard]] bool HasWindowClose() const noexcept;
@@ -81,9 +80,9 @@ namespace Physara::Editor::Detail
 
         Scene::SceneId m_Scene;
         std::optional<std::variant<SceneFileAction, AuxiliaryDialog>> m_Action;
-        // 仅窗口提示使用. 每次换版都要废弃旧交互, 提示文字保留到下一次独立的关闭请求.
-        SceneDocumentVersion m_CloseVersion{};
-        bool m_CloseVersionChanged = false;
+        // 窗口关闭和场景替换共用. 每次换版都要废弃旧交互, 提示文字保留到下一次独立请求.
+        SceneDocumentVersion m_ConfirmVersion{};
+        bool m_ConfirmVersionChanged = false;
         bool m_OpenNext = false;
         std::array<char, 2048> m_Path{};
         std::array<char, 2048> m_SavePath{};

@@ -256,12 +256,22 @@ namespace Physara::Editor::Detail
                                    const Platform::WindowState &window)
     {
         WorkspaceFrame frame;
+        const bool wasFocused = m_Focused;
         BeginLayout(state);
         // 先取走上轮请求. 本轮菜单可能再次请求重置或切页, 留给下一次布局统一消费.
         const bool reset = m_ResetLayout;
-        const auto reveal = std::exchange(m_Reveal, std::nullopt);
+        // 退出专注的第一轮先提交整组停靠窗口. 新标签会触发 ImGui 的自动选页,
+        // 恢复普通停靠树后再交出显式选页请求, 防止后加入的同组标签覆盖它.
+        const auto reveal = m_Focused || wasFocused ? std::nullopt : std::exchange(m_Reveal, std::nullopt);
         DrawMenus(state, frame);
         DrawLayoutBar(state, frame);
+        // 详情中定位模型时先解除过滤. 实际选择在会话应用本帧意图时更新.
+        if (frame.focusAsset)
+        {
+            m_Assets.ClearFilter();
+            SetVisible(ActionId::ToggleAssets, true, frame);
+            ImGui::SetWindowFocus("Assets###Physara.Assets");
+        }
 
         const auto size = static_cast<ImGuiViewportP *>(ImGui::GetMainViewport())->GetBuildWorkRect().GetSize();
         const auto &style = ImGui::GetStyle();
@@ -314,12 +324,14 @@ namespace Physara::Editor::Detail
             // 显式打开同时解除两种收起原因, 仍沿用各页的显隐和停靠记录.
             m_BottomClosed = m_FoldBottom = false;
         }
+        // 显式打开面板的动作在这里退出专注. 后来的 F11 可以再次进入, 不由下一帧覆盖.
+        m_FocusRequested = false;
         m_Reveal = action;
     }
 
-    bool Workspace::Suppressed(ActionId action) const noexcept
+    bool Workspace::Suppressed(ActionId action, bool focused) const noexcept
     {
-        return m_Focused || (action == ActionId::ToggleHierarchy && m_FoldLeft) ||
+        return focused || (action == ActionId::ToggleHierarchy && m_FoldLeft) ||
                (BottomPanel(action) && BottomFolded());
     }
 
@@ -373,15 +385,12 @@ namespace Physara::Editor::Detail
         {
             m_Compact = m_FoldBottom = compact;
         }
-        if (std::exchange(m_ToggleFocus, false))
+        // 显隐历史也能在专注期间关闭主视口. 本轮先确定绘制容器, 菜单与快捷键再更新下轮目标.
+        if (!state.edits.viewportVisible || m_ResetLayout)
         {
-            m_Focused = !m_Focused;
+            m_FocusRequested = false;
         }
-        // 显隐历史也能在专注期间关闭主视口. 重置和打开普通面板均需回到原停靠树.
-        if (!state.edits.viewportVisible || m_ResetLayout || m_Reveal)
-        {
-            m_Focused = false;
-        }
+        m_Focused = m_FocusRequested;
         if (m_ResetLayout)
         {
             m_Visible = {true, true, true};
@@ -401,61 +410,98 @@ namespace Physara::Editor::Detail
         {
             const auto item = [&](ActionId action, const char *title)
             {
-                if (ImGui::MenuItem(title, nullptr, false, CanActivate(action, state)))
+                const auto *reason = DisabledReason(action, state);
+                if (ImGui::MenuItem(title, nullptr, false, !reason))
                 {
                     Activate(action, state, frame);
                 }
+                if (reason)
+                {
+                    PanelUi::Tooltip(reason);
+                }
             };
             using enum ActionId;
+            // 先按字号为状态和当前选择留出空间. 把面板动作收进同一菜单, 不随故障正文或选择变化重排.
+            const float width = ImGui::GetWindowWidth() / ImGui::GetFontSize();
+            const bool grouped = width < 39.f;
+            const bool tight = width < 26.f;
+            // 低于完整短摘要所需的宽度时, 重置也移入菜单. 文件操作仍在顶栏.
+            const bool minimal = width < 20.5f;
             if (m_Focused)
             {
-                item(FocusViewport, "Exit Focus (F11)");
+                item(FocusViewport, tight ? "Exit" : "Exit Focus (F11)");
             }
             else
             {
-                // 短标签取决于空间, 即使用户重新展开左栏也不切回长标签.
-                if (m_Narrow)
+                if (!grouped || ImGui::BeginMenu(minimal ? "UI" : "Panels"))
                 {
-                    item(ToggleHierarchy, "Tree");
-                }
-                for (const auto &panel : Panels)
-                {
-                    if (panel.action != ToggleAssets && panel.action != ToggleLog && panel.action != ToggleStatistics)
+                    if (minimal)
                     {
-                        continue;
+                        item(ResetLayout, "Reset Layout");
+                        ImGui::Separator();
                     }
-                    // 底栏先于本轮面板提交. 用上轮实际显示的标签区分切页和收起整区.
-                    const auto *window = ImGui::FindWindowByName(panel.window);
-                    const bool active = window && window->WasActive && !window->Hidden && !BottomFolded() &&
-                                        (!window->DockNode || window->DockNode->VisibleWindow == window);
-                    const auto *label = panel.action == ToggleStatistics ?
-                        (m_Narrow ? "Stats" : "Diagnostics") : panel.menu;
-                    if (ImGui::MenuItem(label, nullptr, active, state.allowActions))
+                    // 短标签取决于空间, 即使用户重新展开左栏也不切回长标签.
+                    if (m_Narrow)
                     {
-                        if (active)
+                        item(ToggleHierarchy, "Tree");
+                    }
+                    for (const auto &panel : Panels)
+                    {
+                        if (panel.action != ToggleAssets && panel.action != ToggleLog &&
+                            panel.action != ToggleStatistics)
                         {
-                            m_BottomClosed = true;
+                            continue;
                         }
-                        else
+                        // 底栏先于本轮面板提交. 用上轮实际显示的标签区分切页和收起整区.
+                        const auto *window = ImGui::FindWindowByName(panel.window);
+                        const bool active = window && window->WasActive && !window->Hidden && !BottomFolded() &&
+                                            (!window->DockNode || window->DockNode->VisibleWindow == window);
+                        const auto *label = panel.action == ToggleStatistics ?
+                            (m_Narrow ? "Stats" : "Diagnostics") : panel.menu;
+                        if (ImGui::MenuItem(label, nullptr, active, !DisabledReason(panel.action, state)))
                         {
-                            SetVisible(panel.action, true, frame);
+                            if (active)
+                            {
+                                m_BottomClosed = true;
+                            }
+                            else
+                            {
+                                SetVisible(panel.action, true, frame);
+                            }
                         }
+                    }
+                    if (grouped)
+                    {
+                        if (tight)
+                        {
+                            item(FocusViewport, "Focus (F11)");
+                        }
+                        if (minimal && state.scene && state.selection)
+                        {
+                            if (const auto selected = state.scene->Get(*state.selection))
+                            {
+                                const auto &name = selected->record.properties.name;
+                                const auto text = PanelUi::Display(name.empty() ? "(Unnamed)" : name);
+                                const float limit = ImGui::GetMainViewport()->Size.x * 0.7f;
+                                ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + limit);
+                                ImGui::TextDisabled("Selected: %s", text.c_str());
+                                ImGui::PopTextWrapPos();
+                            }
+                        }
+                        ImGui::EndMenu();
                     }
                 }
-                item(ResetLayout, m_Narrow ? "Reset" : "Reset Layout");
-                item(FocusViewport, m_Narrow ? "Focus" : "Focus Viewport (F11)");
-                // 长名称放在固定动作之后, 不挤走找回面板的入口.
-                if (m_Narrow && state.scene && state.selection)
+                if (!minimal)
                 {
-                    if (const auto selected = state.scene->Get(*state.selection))
-                    {
-                        const auto &name = selected->record.properties.name;
-                        const auto display = PanelUi::Display(name.empty() ? "(Unnamed)" : name);
-                        ImGui::TextUnformatted(display.c_str());
-                        PanelUi::Tooltip(display);
-                    }
+                    item(ResetLayout, m_Narrow ? "Reset" : "Reset Layout");
+                }
+                if (!tight)
+                {
+                    item(FocusViewport, m_Narrow ? "Focus" : "Focus Viewport (F11)");
                 }
             }
+            // 两种布局共用这一行. 先确定固定动作的占宽, 再把剩余空间交给摘要.
+            DrawFeedback(state, frame);
             ImGui::EndMenuBar();
         }
         ImGui::End();

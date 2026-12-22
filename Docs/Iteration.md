@@ -9,7 +9,7 @@
 
 | 执行中的任务 | 已指定的下一项 | 活动 change | 下一步 |
 |---|---|---|---|
-| 无 | 无 | 无 | [I01-D01-T03 已归档](../openspec/changes/archive/2026-12-21-integrate-editor-icons/tasks.md#archive-result)。[I01-D01-T04](Iteration/Active/I01-EditorWorkspace.md#i01-d01-t04) 前置已满足，待维护者指定。C 待同步[英文验收范围](../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision) |
+| 无 | 无 | 无 | [I01-D01-T04 已归档](../openspec/changes/archive/2026-12-22-unify-editor-actions-and-feedback/tasks.md#archive-result)，[D01 整体验收通过](../openspec/changes/archive/2026-12-22-unify-editor-actions-and-feedback/tasks.md#d01-acceptance)。[I01-D02-T01](Iteration/Active/I01-EditorWorkspace.md#i01-d02-t01) 可调度，待维护者指定。[D02 建议 M 档](Iteration/Active/I01-EditorWorkspace.md#i01-d02)。C 待同步[英文验收范围](../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision) |
 
 已确认的计划见[迭代索引](#index)。维护者指定完整的 `Ixx-Dxx-Txx` 后才启动 A。审查期间从[本轮交接](CodeReview.md#handoff)查候选版本、轮次与责任人。
 

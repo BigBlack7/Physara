@@ -11,6 +11,46 @@
 
 namespace Physara::Editor::Detail::PanelUi
 {
+    // 同一段正文每轮只绘制一次. 展开时改向弹层输出, 预览按钮留在原面板.
+    Report::Report(const char *id, int rows)
+    {
+        ImGui::PushID(id);
+        if (ImGui::SmallButton("..."))
+        {
+            ImGui::OpenPopup("Details");
+        }
+        Tooltip("Show full status");
+        ImGui::SameLine();
+        m_Height = ImGui::GetTextLineHeightWithSpacing() * rows - ImGui::GetStyle().ItemSpacing.y;
+        const auto em = ImGui::GetFontSize();
+        const auto extent = ImGui::GetMainViewport()->Size;
+        ImGui::SetNextWindowSize({std::min(27.f * em, extent.x * 0.9f), std::min(13.f * em, extent.y * 0.8f)});
+        m_Expanded = ImGui::BeginPopup("Details", ImGuiWindowFlags_NoResize);
+        if (!m_Expanded)
+        {
+            // 预览只裁剪正文. 滚轮和手势仍交给外层面板, 长文在独立弹层内滚动.
+            ImGui::BeginChild("Preview", {0.f, m_Height}, 0, ImGuiWindowFlags_NoInputs |
+                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+        }
+        ImGui::PushTextWrapPos(0.f);
+    }
+
+    Report::~Report()
+    {
+        ImGui::PopTextWrapPos();
+        if (m_Expanded)
+        {
+            ImGui::EndPopup();
+            // 弹层有独立的布局光标. 在外层补回预览所占的高度, 防止后续字段上移.
+            ImGui::Dummy({0.f, m_Height});
+        }
+        else
+        {
+            ImGui::EndChild();
+        }
+        ImGui::PopID();
+    }
+
     // 带文字的分隔线只排一行. 标题过长时让普通文本负责折行, 保留相同的分组颜色.
     void Section(const char *label)
     {

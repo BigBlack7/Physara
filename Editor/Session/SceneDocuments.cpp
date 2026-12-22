@@ -272,6 +272,7 @@ namespace Physara::Editor::Detail
         std::optional<Core::BoundedText> failure;
         std::optional<ModelSource> modelConflict;
         std::optional<ActiveFileOperation> active;
+        SceneFileActivity activity;
         std::unique_ptr<FileQueue> queue;
         std::uint64_t serial{};
         bool stopped{};
@@ -316,6 +317,10 @@ namespace Physara::Editor::Detail
         {
             failure = error ? std::optional(*error) : std::nullopt;
             modelConflict.reset();
+            if (active && active->phase == SceneFilePhase::Cancelling)
+            {
+                activity.cancelled = true;
+            }
             active.reset();
         }
     };
@@ -355,7 +360,7 @@ namespace Physara::Editor::Detail
         const auto current = state.Current(view);
         return {current, state.path, state.active ? state.active->phase : SceneFilePhase::Idle,
                 state.active ? state.active->id : 0, current != state.saved, state.failure, state.modelConflict,
-                state.openedSourceHash};
+                state.openedSourceHash, state.activity};
     }
 
     std::optional<Core::BoundedText> SceneDocuments::Begin(const SceneFileRequest &request, Renderer::View &view,
@@ -387,6 +392,7 @@ namespace Physara::Editor::Detail
                 }
                 state.Install({std::get<std::unique_ptr<Scene::Scene>>(std::move(created)), {}, std::nullopt},
                               std::nullopt, view, history);
+                state.activity = {};
                 state.Finish();
                 return std::nullopt;
             }
@@ -429,6 +435,8 @@ namespace Physara::Editor::Detail
             ActiveFileOperation started{state.serial, opening ? SceneFilePhase::Reading : SceneFilePhase::Saving,
                 state.Current(view), path, path.Relative(), std::stop_source{},
                 std::make_shared<Core::ResourceCommit>(), {}, {}};
+            // 转换路径可能抛出异常. 先取展示用的字节, 避免作业入队后因生成回执失败而失去槽记录.
+            const auto targetText = started.nextPath.generic_u8string();
             if (opening)
             {
                 state.Submit(started, ReadDocument{state.scene->PinnedModels()});
@@ -439,6 +447,8 @@ namespace Physara::Editor::Detail
                                                     state.scene->Environment(), state.scene->HeightFog()});
             }
             state.active.emplace(std::move(started));
+            state.activity = {state.serial, request.action,
+                Core::BoundedText({reinterpret_cast<const char *>(targetText.data()), targetText.size()})};
             state.failure.reset();
             state.modelConflict.reset();
             return std::nullopt;
@@ -508,6 +518,8 @@ namespace Physara::Editor::Detail
         // 等资产阶段没有文件作业, 已共享的 Asset 作业由其自己的请求继续.
         if (active.phase == SceneFilePhase::LoadingAssets)
         {
+            // 此处直接释放文件槽, 不经过有 worker 在途时的 Cancelling 阶段.
+            state.activity.cancelled = true;
             state.Finish();
         }
         else
@@ -515,6 +527,22 @@ namespace Physara::Editor::Detail
             active.phase = SceneFilePhase::Cancelling;
         }
         return std::nullopt;
+    }
+
+    // 保存已落盘. 跟进动作仍须重新准入, 被拒时不借用保存号或把保存路径当作打开目标.
+    static Core::BoundedText ContinuationError(const SceneFileRequest *request, std::string_view reason) noexcept
+    {
+        const auto action = !request ? "Window close" : request->action == SceneFileAction::New ? "New" :
+            request->action == SceneFileAction::Close ? "Close Scene" : "Open";
+        Core::BoundedText error(action);
+        error.Append(" not started: ");
+        error.Append(reason);
+        if (request && request->action == SceneFileAction::Open)
+        {
+            const auto *path = std::get_if<std::filesystem::path>(&request->path);
+            return PathError(path ? *path : std::get<SceneDocumentPath>(request->path).Relative(), error.View());
+        }
+        return error;
     }
 
     bool SceneDocuments::Advance(Asset::AssetManager &assets, Renderer::View &view, EditHistory &history)
@@ -586,14 +614,20 @@ namespace Physara::Editor::Detail
                         return false;
                     }
                     // 磁盘和另存路径已经生效. 新编辑只使后续替换或退出失效, 仍相对刚保存的版本显示修改.
+                    const auto *replacement = std::get_if<SceneFileRequest>(&afterSave);
                     if (state.Current(view) != state.saved)
                     {
-                        state.failure.emplace("Scene changed during save. Retry the original scene action.");
+                        state.activity.continuationDeclined = true;
+                        state.failure = ContinuationError(replacement, "Scene changed during save. Confirm again.");
                         return false;
                     }
-                    if (const auto *replacement = std::get_if<SceneFileRequest>(&afterSave))
+                    if (replacement)
                     {
-                        state.failure = Begin(*replacement, view, history);
+                        if (const auto error = Begin(*replacement, view, history))
+                        {
+                            state.activity.continuationDeclined = true;
+                            state.failure = ContinuationError(replacement, error->View());
+                        }
                         return false;
                     }
                     return true;

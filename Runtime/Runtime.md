@@ -55,7 +55,7 @@
 <a id="edit"></a>
 ## 编辑与保存
 
-- **场景文件**　在 `File` 中新建、打开、保存、另存的快捷键分别为 Ctrl+N、Ctrl+O、Ctrl+S、Ctrl+Shift+S。首次保存请填写项目相对路径，例如 `Assets/Scenes/Example.scene.json`，并确认目标目录已存在。`Close Scene` 回到空白未命名场景。通过 `Scene status` 核对路径、进度和失败原因。
+- **场景文件**　在 `File` 中新建、打开、保存、另存的快捷键分别为 Ctrl+N、Ctrl+O、Ctrl+S、Ctrl+Shift+S。首次保存请填写项目相对路径，例如 `Assets/Scenes/Example.scene.json`，并确认目标目录已存在。`Close Scene` 回到空白未命名场景。通过 `Scene status` 核对路径、进度和失败原因。确认期间如有新编辑，原来的放弃操作会失效。检查内容后重新确认。`After save` 表示保存已经完成，后续打开、替换或关闭未能开始。
 - **选择与变换**　在 `Hierarchy` 选择实体，或在 `Direct Lighting`、`Physical Lighting` 场景图像中点击。拾取结果在 GPU 完成后更新。灯和相机图标优先，普通透明混合表面可点击穿透，写入深度的透射面可选。点击背景清空选择。
 - **操作手柄**　用 `Viewport` 工具栏的 `Move`、`Rotate`、`Scale` 和 `World`、`Local` 切换工具与轴向。左键拖动，松开提交一次编辑，Esc 或失焦取消。也可在 `Inspector > Local Transform` 调节数值或 Ctrl+单击输入。旋转用 XYZ 度数，缩放保留符号。编辑取景相机或其祖先前先切换相机。父变换导致无法表达本地变换时查看面板提示。
 - **历史记录**　Delete 删除所选子树，Ctrl+Z 撤销，Ctrl+Y 重做。主视口显隐与比例也可通过 `Edit` 撤销。
@@ -69,11 +69,19 @@
 
 工作区保持英文。切换显示器时，字号、控件间距和滚动条跟随当前屏幕缩放。青色边框标出键盘焦点，较暗的辅助文字显示最近结果。菜单和弹层盖住下方内容，操作前可先看当前选项、单位和禁用提示。
 
-收窄右栏后，较长的字段名会移到输入框上方。在层级和资产列表中，将指针停在显示不全的名称上可读完整内容。在 `Assets` 输入路径片段并选类型，在 `Log` 输入消息片段并选最低级别。清空输入框会保留类型或级别限制。很窄时底栏用 `Tree`、`Stats`、`Reset` 和 `Focus` 表示层级、统计、重置和专注。
+收窄右栏后，较长的字段名会移到输入框上方。在层级和资产列表中，将指针停在显示不全的名称上可读完整内容。在 `Assets` 输入路径片段并选类型，在 `Log` 输入消息片段并选最低级别。清空输入框会保留类型或级别限制。窄窗底栏用 `Tree`、`Stats`、`Reset` 和 `Focus` 表示层级、统计、重置和专注。空间不足时，面板入口收进 `Panels`，更窄时 `Focus` 也在其中。极窄时从底栏 `UI` 找到 `Reset Layout`、面板和当前选择。悬停选中对象的短名称或详情按钮可读全名。
 
 建议用英文命名场景和模型。保留 UTF-8 文件和路径，内置字体没有覆盖的字符可在名称预览中显示为 `\u{...}`。输入和保存使用原值，无须把预览中的码点写进文件。
 
+在 `View` 里切换面板。Ctrl+Shift+I 可切换 `Inspector`。输入框、确认弹窗、活动手柄和相机导航会占用各自的输入。先完成或取消当前操作，再使用工作区快捷键。正在打开场景时暂停场景编辑。保存期间仍能继续编辑，新修改需要再次保存。
+
 按 F11 或用 `View > Focus Viewport` 临时专注画面，再按 F11 或点 `Exit Focus` 回到原布局。用 `View > Viewport` 重新打开已关闭的主视口。底栏或 `View` 中的 `Reset Layout` 恢复默认分区和面板显隐，保留场景和选择。若重置时重新打开了视口，撤销只会再次隐藏它。
+
+底栏 `Details`（极窄时为 `...`）旁的摘要优先显示故障、降级、进行中的操作，再显示就绪状态。`+N` 表示还有其它提示。点击进入对应页，或用顶栏 `Scene status`、`Frame status` 直达。`Scene status *` 表示有未保存修改。按 Esc 收起详情，文件作业继续。设置旁的 `...` 可展开完整回执。
+
+- `Scene` 分列当前文件与本次操作目标。打开或另存失败后，核对目标、目录与权限，用 `Open...` 或 `Save As...` 重新输入并确认。导入失败用 `Import...`。仅 CPU 准备好时还需等待实例化，再到 `Assets` 查看固定模型是否已参绘。`Copy` 复制该条原因，无法确认剪贴板时仍可阅读正文。
+- `Frame` 分列当前输出、请求、最近接受的画面和故障。`Old image` 只供查看。可恢复的问题会自动重试，匹配输出后在 `Frame history` 保留首错及恢复结果。`Previous document` 和 `Request replaced` 指向原目标。
+- `Capture` 按请求号追踪截图。`Window` 核对同步策略、确认结果和拒因。
 
 `Requested` 是请求值，`Effective` 或 `Last accepted preview` 显示已生效的结果。等待资源时可能看到上次画面或带原因的占位。
 
@@ -86,7 +94,7 @@
 | 颜色 | 修改调色值后按 Enter，或用 `Reset color grading` 恢复中性。物理画面使用 SDR sRGB 输出。`Pending acceptance` 表示新画面待确认，旧画面保留原提交票据与原因 |
 | 阴影 | 在 `View Settings` 开启 `Shadows`，调整 Hard/PCF、分辨率和预算。`Shadow diagnostic` 用色相区分级联权重或点光面，明暗表示可见性。退出诊断后恢复原预览 |
 | 表面与反射 | `View > Surface Preview` 可检查深度、法线、粗糙度和屏幕环境遮蔽等。`View Settings` 可调 `Screen Ambient Occlusion`、`Contact shadows` 和 `Screen space reflections`。正交相机使用环境反射 |
-| 窗口同步 | `Window > VSync` 的勾选表示请求。OpenGL 看 `Effective interval` 确认生效的交换间隔。Vulkan 建链后显示 `Vulkan presentation: FIFO`。关闭同步会提示 `Vulkan supports FIFO presentation only`，实际仍为 FIFO。显示 `Presentation setting unavailable` 时尚无确认结果。 |
+| 窗口同步 | OpenGL 中 `Window > VSync` 的勾选表示请求。用 `Effective interval` 看生效值，失败时保留上次确认或标明未确认，可再次请求。Vulkan 固定 FIFO，只读。`Presentation not confirmed` 表示尚无当前交换链确认，确认后显示 `Vulkan presentation: FIFO`。 |
 | 窗口标题 | 在 `Window > Title` 输入标题并回车，核对请求和实际结果。字库缺字时，标题回执可显示 Unicode 码点 |
 
 正常退出时，主窗口的停靠位置、分组和浮窗保存在 `%LOCALAPPDATA%\Physara\imgui.ini`。新会话恢复普通布局，按缺省显隐打开面板，选择和撤销记录为空。旧版原始四页叠放会升级，无法确定的布局保留，想改用新分区可点 `Reset Layout`。缺少可用配置时采用默认布局。布局写入失败时保留原文件，不影响场景保存。
@@ -94,7 +102,7 @@
 <a id="capture"></a>
 ## 截图
 
-在 `File > Capture Screenshot` 选择输出。可在同一菜单查看进度、取消、查看路径或失败原因。截图写入 `%LOCALAPPDATA%\Physara\Screenshots`。
+在 `File > Capture Screenshot` 选择输出。也可在 `Details > Capture` 查看进度、取消和最近结果。两处列表在窄窗下优先显示请求号和阶段。悬停该行文字或 `Cancel` 可查看完整来源、阶段和旧文档提示。三槽全满时请等待。其它来源的成功记录不会消除当前来源的故障。超出最近三条后可查看 `Unresolved capture`，用同一来源重新申请截图。取消只针对对应编号，进入文件提交后可能仍会保存。检查最终状态及成功路径。更换文档或调整画布后，失效的请求需重新发起。隐藏视口仍可选择 `FrameOutput`。截图写入 `%LOCALAPPDATA%\Physara\Screenshots`。
 
 - `SceneHDR (.exr)` 导出有效场景区域的线性 HDR，已去除预曝光。
 - `ViewOutput (.png)` 保存干净的视口画布和留边。

@@ -118,6 +118,8 @@ namespace Physara::Editor::Detail
         {
             frame.asset = AssetBrowserIntent{action, document, std::move(target), candidate};
         };
+        // 过滤文字由面板保留. 文档换代后, 原列表的活动控件不能把释放操作交给新场景.
+        ImGui::PushID(static_cast<int>(ImHashData(&document.generation, sizeof(document.generation))));
         ImGui::BeginDisabled(!state.allowActions);
         // 装饰与正文共用原按钮. 窄栏让出图槽时保留按钮身份和所在行.
         const auto padding = ImGui::GetStyle().FramePadding;
@@ -132,27 +134,36 @@ namespace Physara::Editor::Detail
             const auto pos = ImGui::GetItemRectMin();
             state.icons->Draw(Icon::Folder, {pos.x + padding.x, pos.y + padding.y}, ImGui::GetFontSize());
         }
-        if (catalog.state == Asset::AssetState::Loading)
+        ContinueRow("Cancel scan");
+        const bool scanning = catalog.state == Asset::AssetState::Loading;
+        ImGui::BeginDisabled(!scanning);
+        if (ImGui::Button("Cancel scan"))
         {
-            ContinueRow("Cancel scan");
-            if (ImGui::Button("Cancel scan"))
+            intent(AssetBrowserAction::CancelCatalog);
+        }
+        ImGui::EndDisabled();
+        {
+            PanelUi::Report report("Catalog", 1);
+            if (scanning)
             {
-                intent(AssetBrowserAction::CancelCatalog);
+                ImGui::TextUnformatted("Scanning");
             }
-            ContinueRow("Scanning", false);
-            ImGui::TextUnformatted("Scanning");
-        }
-        if (catalog.failure)
-        {
-            PanelUi::Issue(catalog.failure->description.View());
-        }
-        if (catalog.published && catalog.published->issue)
-        {
-            PanelUi::Issue("Partial catalog. " + std::string(catalog.published->issue->description.View()), true);
-        }
-        if (browser.Issue())
-        {
-            PanelUi::Issue(browser.Issue()->View());
+            if (catalog.failure)
+            {
+                PanelUi::Issue(catalog.failure->description.View());
+            }
+            if (catalog.published && catalog.published->issue)
+            {
+                PanelUi::Issue("Partial catalog. " + std::string(catalog.published->issue->description.View()), true);
+            }
+            if (browser.Issue())
+            {
+                PanelUi::Issue(browser.Issue()->View());
+            }
+            if (!scanning && !catalog.failure && !browser.Issue() && catalog.published && !catalog.published->issue)
+            {
+                ImGui::TextUnformatted("Catalog ready");
+            }
         }
         const float available = ImGui::GetContentRegionAvail().x;
         const float typeWidth = ImGui::GetFontSize() * 12.f;
@@ -263,27 +274,40 @@ namespace Physara::Editor::Detail
             }
             ImGui::EndChild();
         }
+        else
+        {
+            // 首份目录仍在扫描时, 先按有目录时的五行高度占位.
+            ImGui::Dummy({0.f, (ImGui::GetFontSize() * 2.5f + ImGui::GetStyle().ItemSpacing.y) * 5.f});
+        }
         ImGui::EndDisabled();
 
         // 固定源列表从 Scene 读取. 对已从目录消失的路径仍可追到当前实际版本.
         const auto pinned = state.scene->PinnedModels();
-        for (const auto &model : pinned)
-        {
-            BrowserAsset source{model->source, Asset::CatalogKind::Model, model->sourceScene};
-            if (browser.Missing(source))
-            {
-                ImGui::TextWrapped("Missing source, fixed in scene %u. %s",
-                    model->sourceScene, DisplayPath(model->source).c_str());
-            }
-        }
         const bool allowEdits = state.allowActions && !state.frozen && !state.navigating;
-        if (state.frozen)
         {
-            ImGui::TextUnformatted("Asset edits are paused while opening a scene");
+            PanelUi::Report report("Sources", 1);
+            for (const auto &model : pinned)
+            {
+                BrowserAsset source{model->source, Asset::CatalogKind::Model, model->sourceScene};
+                if (browser.Missing(source))
+                {
+                    ImGui::TextWrapped("Missing source, fixed in scene %u. %s",
+                        model->sourceScene, DisplayPath(model->source).c_str());
+                }
+            }
+            if (state.frozen)
+            {
+                ImGui::TextUnformatted("Asset edits are paused while opening a scene");
+            }
         }
         if (selection)
         {
             const auto &target = *selection;
+            const auto path = target.path.generic_u8string();
+            ImGui::PushID(static_cast<int>(ImHashData(path.data(), path.size())));
+            ImGui::PushID(static_cast<int>(target.kind));
+            // 未指定源 scene 和显式选择 0 可以指向不同场景, 不共用同一份输入草稿.
+            ImGui::PushID(target.scene ? std::to_string(*target.scene).c_str() : "default");
             PanelUi::Section("Selected asset");
             ImGui::TextWrapped("%s", PanelUi::Display(DisplayPath(target.path)).c_str());
             ImGui::BeginDisabled(!state.allowActions);
@@ -310,49 +334,52 @@ namespace Physara::Editor::Detail
             }
             ImGui::EndDisabled();
             const auto id = AssetBrowser::Registered(assets, target);
-            const auto showState = [](const auto &loaded)
             {
-                ImGui::Text("CPU %s", AssetPhase(loaded.state));
-                if (loaded.published)
+                PanelUi::Report report("Registered", 3);
+                const auto showState = [](const auto &loaded)
                 {
-                    ImGui::Text("Last CPU revision %llu", static_cast<unsigned long long>(loaded.published->revision.value));
-                }
-                if (loaded.failure)
-                {
-                    ImGui::TextWrapped("%s", loaded.failure->description.View().data());
-                }
-            };
-            switch (target.kind)
-            {
-            case Asset::CatalogKind::Model:
-            {
-                const auto loaded = assets.StatusModel(id);
-                showState(loaded);
-                if (loaded.published)
-                {
-                    ImGui::Text("Resolved scene %u, source %s", loaded.published->sourceScene,
-                                SourcePrefix(loaded.published->sourceVersion).data());
-                    ImGui::TextWrapped("%s", loaded.published->supportReport.View().data());
-                }
-                // 优先用已枚举文件的规则定位活动固定记录, 目录缺少证据时沿用记录的查找规则.
-                const auto *observed = catalog.published ? catalog.published->FindModel(target.path) : nullptr;
-                for (const auto &model : pinned)
-                {
-                    const auto name = model->SourceName();
-                    const auto matches = observed ? observed->Name().Matches(model->source) : name.Matches(target.path);
-                    if (matches && (!target.scene || *target.scene == model->sourceScene))
+                    ImGui::TextUnformatted(AssetPhase(loaded.state));
+                    if (loaded.published)
                     {
-                        ImGui::Text("Scene %u, fixed source %s, CPU %llu", model->sourceScene,
-                            SourcePrefix(model->sourceVersion).data(), static_cast<unsigned long long>(model->revision.value));
-                        ImGui::TextUnformatted(
-                            DrewModel(state.view, *state.scene, *model) ? "drawn in the accepted viewport" :
-                                "waiting for a matching draw");
+                        ImGui::Text("Last CPU revision %llu", static_cast<unsigned long long>(loaded.published->revision.value));
                     }
+                    if (loaded.failure)
+                    {
+                        ImGui::TextWrapped("%s", loaded.failure->description.View().data());
+                    }
+                };
+                switch (target.kind)
+                {
+                case Asset::CatalogKind::Model:
+                {
+                    const auto loaded = assets.StatusModel(id);
+                    showState(loaded);
+                    if (loaded.published)
+                    {
+                        ImGui::Text("Resolved scene %u, source %s", loaded.published->sourceScene,
+                                    SourcePrefix(loaded.published->sourceVersion).data());
+                        ImGui::TextWrapped("%s", loaded.published->supportReport.View().data());
+                    }
+                    // 优先用已枚举文件的规则定位活动固定记录, 目录缺少证据时沿用记录的查找规则.
+                    const auto *observed = catalog.published ? catalog.published->FindModel(target.path) : nullptr;
+                    for (const auto &model : pinned)
+                    {
+                        const auto name = model->SourceName();
+                        const auto matches = observed ? observed->Name().Matches(model->source) : name.Matches(target.path);
+                        if (matches && (!target.scene || *target.scene == model->sourceScene))
+                        {
+                            ImGui::Text("Scene %u, fixed source %s, CPU %llu", model->sourceScene,
+                                SourcePrefix(model->sourceVersion).data(), static_cast<unsigned long long>(model->revision.value));
+                            ImGui::TextUnformatted(
+                                DrewModel(state.view, *state.scene, *model) ? "drawn in the accepted viewport" :
+                                    "waiting for a matching draw");
+                        }
+                    }
+                    break;
                 }
-                break;
-            }
-            case Asset::CatalogKind::Image: showState(assets.Status(id)); break;
-            case Asset::CatalogKind::Environment: showState(assets.StatusEnvironment(id)); break;
+                case Asset::CatalogKind::Image: showState(assets.Status(id)); break;
+                case Asset::CatalogKind::Environment: showState(assets.StatusEnvironment(id)); break;
+                }
             }
             ImGui::BeginDisabled(!allowEdits);
             if (ImGui::Button("Load"))
@@ -381,18 +408,25 @@ namespace Physara::Editor::Detail
                 ImGui::EndDisabled();
             }
             ImGui::EndDisabled();
+            ImGui::PopID();
+            ImGui::PopID();
+            ImGui::PopID();
         }
         const auto &status = browser.Status();
         if (status.phase != ModelChangePhase::Idle && status.target)
         {
+            ImGui::PushID(std::to_string(status.candidate).c_str());
             ImGui::SeparatorText("Model refresh");
             ImGui::TextWrapped("%s", DisplayPath(status.target->path).c_str());
-            ImGui::TextUnformatted(AdoptionPhase(status.phase));
-            if (status.revision.value)
             {
-                ImGui::Text("Candidate CPU revision %llu", static_cast<unsigned long long>(status.revision.value));
+                PanelUi::Report report("Candidate", 2);
+                ImGui::TextUnformatted(AdoptionPhase(status.phase));
+                if (status.revision.value)
+                {
+                    ImGui::Text("Candidate CPU revision %llu", static_cast<unsigned long long>(status.revision.value));
+                }
+                ImGui::TextWrapped("%s", status.detail.View().data());
             }
-            ImGui::TextWrapped("%s", status.detail.View().data());
             // 确认动作绑定当前候选序号. 重新实例化时额外展示删除闭包及每条记录的覆盖数量.
             const auto *replacement = browser.ReplacementPlan();
             if (replacement)
@@ -436,6 +470,8 @@ namespace Physara::Editor::Detail
                 intent(AssetBrowserAction::Cancel, {}, status.candidate);
             }
             ImGui::EndDisabled();
+            ImGui::PopID();
         }
+        ImGui::PopID();
     }
 }

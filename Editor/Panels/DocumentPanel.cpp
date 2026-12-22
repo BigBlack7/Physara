@@ -2,7 +2,7 @@
 
 /// @file
 /// @brief 将 File 动作和窗口关闭请求转为路径输入与处置选择.
-/// DrawStatus 展示文件和导入各自的进度. DrawDialog 只向当轮工作区交回自持值.
+/// DrawDialog 只向当轮工作区交回自持值. 操作进度由工作区统一展示.
 
 #include <algorithm>
 #include <cstring>
@@ -38,6 +38,8 @@ namespace Physara::Editor::Detail
             return;
         }
         m_Action = action == SceneFileAction::Save ? SceneFileAction::SaveAs : action;
+        m_ConfirmVersion = document.version;
+        m_ConfirmVersionChanged = false;
         Open(document.version.scene, "Assets/Scenes/");
     }
 
@@ -53,8 +55,8 @@ namespace Physara::Editor::Detail
         if (!HasWindowClose())
         {
             m_Action = AuxiliaryDialog::WindowClose;
-            m_CloseVersion = version;
-            m_CloseVersionChanged = false;
+            m_ConfirmVersion = version;
+            m_ConfirmVersionChanged = false;
             Open(version.scene, "Assets/Scenes/");
         }
     }
@@ -80,86 +82,6 @@ namespace Physara::Editor::Detail
         case SceneFileAction::Close: return "Close Scene###SceneFileDialog";
         default: return "New Scene###SceneFileDialog";
         }
-    }
-
-    // 当前路径和操作状态分别来自文档 owner, 模型状态由导入 owner 独立推进.
-    void DocumentPanel::DrawStatus(const SceneDocumentStatus &document, const SceneImportStatus &model,
-        const std::optional<Core::BoundedText> &failure, bool allowActions, WorkspaceFrame &frame) const
-    {
-        if (!ImGui::BeginMenu(document.modified ? "Scene status *###SceneStatus" : "Scene status###SceneStatus"))
-        {
-            return;
-        }
-        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 36.0f * ImGui::GetFontSize());
-        if (document.path)
-        {
-            const auto text = document.path->generic_u8string();
-            ImGui::TextUnformatted(PanelUi::Display(reinterpret_cast<const char *>(text.c_str())).c_str());
-        }
-        else
-        {
-            ImGui::TextUnformatted("Untitled scene");
-        }
-        if (document.modified)
-        {
-            ImGui::TextUnformatted("Unsaved changes");
-        }
-        switch (document.phase)
-        {
-        case SceneFilePhase::Idle: break;
-        case SceneFilePhase::Reading: ImGui::TextUnformatted("Reading scene file"); break;
-        case SceneFilePhase::LoadingAssets: ImGui::TextUnformatted("Loading referenced assets"); break;
-        case SceneFilePhase::Validating: ImGui::TextUnformatted("Validating scene"); break;
-        case SceneFilePhase::Saving: ImGui::TextUnformatted("Saving scene"); break;
-        case SceneFilePhase::Cancelling: ImGui::TextUnformatted("Cancelling scene file operation"); break;
-        }
-        if (document.lastFailure)
-        {
-            PanelUi::Issue(document.lastFailure->View());
-        }
-        // 从保存回执的固定源定位恢复入口, 工作区负责显隐, 会话负责变更选择.
-        if (document.modelConflict && ImGui::MenuItem("Show conflicting model in Assets", nullptr, false, allowActions))
-        {
-            frame.focusAsset = document.modelConflict;
-        }
-        if (failure)
-        {
-            PanelUi::Issue(failure->View());
-        }
-        if (document.operation != 0 && document.phase != SceneFilePhase::Cancelling &&
-            ImGui::MenuItem("Cancel scene operation", nullptr, false, allowActions))
-        {
-            frame.cancelDocument = document.operation;
-        }
-        if (model.phase != SceneImportPhase::Idle)
-        {
-            ImGui::SeparatorText("Model import");
-            ImGui::TextUnformatted(model.path.View().data());
-            switch (model.phase)
-            {
-            case SceneImportPhase::Idle: break;
-            case SceneImportPhase::Loading: ImGui::TextUnformatted("Loading model (CPU)"); break;
-            case SceneImportPhase::CpuReady: ImGui::TextUnformatted("CPU ready - waiting to instantiate"); break;
-            case SceneImportPhase::Instantiated: ImGui::TextUnformatted("Instantiated in the scene"); break;
-            case SceneImportPhase::Failed: ImGui::TextUnformatted("Import failed"); break;
-            case SceneImportPhase::Cancelled: ImGui::TextUnformatted("Import cancelled"); break;
-            }
-            if (!model.detail.View().empty())
-            {
-                ImGui::TextUnformatted(model.detail.View().data());
-            }
-            if (model.phase == SceneImportPhase::Failed && model.modelSource &&
-                ImGui::MenuItem("Show model source in Assets", nullptr, false, allowActions))
-            {
-                frame.focusAsset = model.modelSource;
-            }
-            if (model.Pending() && ImGui::MenuItem("Cancel model import", nullptr, false, allowActions))
-            {
-                frame.cancelImport = model.operation;
-            }
-        }
-        ImGui::PopTextWrapPos();
-        ImGui::EndMenu();
     }
 
     // 文档可能在两次布局间完成打开. 即使旧弹窗尚未显示, 也要让会话知道关闭目标已失效.
@@ -203,26 +125,25 @@ namespace Physara::Editor::Detail
         }
         const auto *file = std::get_if<SceneFileAction>(&*m_Action);
         const bool importing = !file && !closing;
-        const bool refreshed = closing && m_CloseVersion != document->version;
+        const bool replacing = closing || (file && ReplacesScene(*file));
+        const bool refreshed = replacing && m_ConfirmVersion != document->version;
         if (refreshed)
         {
-            // ImGui 按控件 ID 跨帧配对按下与释放. 只撤销关闭按钮的捕获, 保留路径输入的焦点和草稿.
+            // ImGui 按控件 ID 跨帧配对按下与释放. 只撤销替换或关闭按钮的捕获, 保留路径输入的焦点和草稿.
             // 下方同时禁用本轮确认, 防止键盘激活直接作用于刷新后的版本.
             const auto active = ImGui::GetActiveID();
             if (active == ImGui::GetID("Save and Close") || active == ImGui::GetID("Discard") ||
-                active == ImGui::GetID("Close"))
+                active == ImGui::GetID("Close") || active == ImGui::GetID("Save and Continue") ||
+                active == ImGui::GetID("Open"))
             {
                 ImGui::ClearActiveID();
             }
-            m_CloseVersion = document->version;
-            m_CloseVersionChanged = true;
-        }
-        if (closing && m_CloseVersionChanged)
-        {
-            ImGui::TextUnformatted("The scene changed. Confirm the current version before closing.");
+            m_ConfirmVersion = document->version;
+            m_ConfirmVersionChanged = true;
         }
         // 普通保存在等待期间也可能成功. 此时提示改为 Close, 仍需用户明确选择才产生窗口意图.
-        const bool dirty = (closing || (file && ReplacesScene(*file))) && document->modified;
+        const bool dirty = replacing && document->modified;
+        // 保存使用独立快照, 此后仍可导入. Cancelling 已撤销旧操作的发布资格, 文件槽仍待回收.
         const bool busy = document->operation != 0 &&
             !(importing && (document->phase == SceneFilePhase::Saving || document->phase == SceneFilePhase::Cancelling));
         ImGui::BeginDisabled(!allowActions || busy);
@@ -230,6 +151,10 @@ namespace Physara::Editor::Detail
         {
             ImGui::SetNextItemWidth(pathWidth);
             ImGui::InputText("Project-relative path", m_Path.data(), m_Path.size());
+        }
+        if (replacing && m_ConfirmVersionChanged)
+        {
+            ImGui::TextUnformatted("The scene changed. Confirm the current version again.");
         }
         if (importing)
         {
@@ -258,20 +183,25 @@ namespace Physara::Editor::Detail
             {
                 if (closing)
                 {
-                    frame.windowClose = WindowCloseIntent{m_CloseVersion, std::string(m_SavePath.data())};
+                    frame.windowClose = WindowCloseIntent{m_ConfirmVersion, std::string(m_SavePath.data())};
                 }
                 else
                 {
-                    frame.file = FileIntent{document->version, *file, ReplaceDecision::Save, m_Path.data(),
+                    frame.file = FileIntent{m_ConfirmVersion, *file, ReplaceDecision::Save, m_Path.data(),
                                             m_SavePath.data()};
                 }
             }
             ImGui::EndDisabled();
         }
-        else if (ImGui::Button(*file == SceneFileAction::SaveAs ? "Save" : *file == SceneFileAction::Open ? "Open" :
-                               *file == SceneFileAction::Close ? "Close" : "New"))
+        else
         {
-            frame.file = FileIntent{document->version, *file, ReplaceDecision::None, m_Path.data()};
+            ImGui::BeginDisabled(refreshed);
+            if (ImGui::Button(*file == SceneFileAction::SaveAs ? "Save" : *file == SceneFileAction::Open ? "Open" :
+                              *file == SceneFileAction::Close ? "Close" : "New"))
+            {
+                frame.file = FileIntent{document->version, *file, ReplaceDecision::None, m_Path.data()};
+            }
+            ImGui::EndDisabled();
         }
         ImGui::EndDisabled();
         if (dirty || closing)
@@ -283,11 +213,11 @@ namespace Physara::Editor::Detail
             {
                 if (closing)
                 {
-                    frame.windowClose = WindowCloseIntent{m_CloseVersion, std::nullopt};
+                    frame.windowClose = WindowCloseIntent{m_ConfirmVersion, std::nullopt};
                 }
                 else
                 {
-                    frame.file = FileIntent{document->version, *file, ReplaceDecision::Discard, m_Path.data()};
+                    frame.file = FileIntent{m_ConfirmVersion, *file, ReplaceDecision::Discard, m_Path.data()};
                 }
             }
             ImGui::EndDisabled();

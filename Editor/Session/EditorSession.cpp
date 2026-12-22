@@ -115,10 +115,15 @@ namespace Physara::Editor
         std::optional<Detail::EditHistory> edits;
         std::optional<Core::BoundedText> editError;
         std::optional<Core::BoundedText> fileError;
+        std::optional<Core::BoundedText> importError;
         std::optional<Core::BoundedText> overlayReason;
         std::optional<Core::BoundedText> gizmoError;
         GizmoPresentation acceptedGizmo = GizmoPresentation::Absent;
+        Platform::GraphicsBackend backend = Platform::GraphicsBackend::OpenGL;
+        FrameDisplay display;
         std::optional<FrameDiagnostic> frameDiagnostic;
+        std::optional<OffscreenDiagnostic> offscreenDiagnostic;
+        std::uint64_t diagnosticRecord{}; ///< 只在替换故障记录时递增, 与 GPU 提交和交换无关.
         // 逻辑布局与 DrawData 同轮封存. 像素请求在编辑应用后生成, 供准备时核对输出.
         Detail::ViewportLayout viewportLayout;
         Detail::ViewportImage displayStatus; ///< 封存面板位置, 文字由每次图尝试按其采样选择生成.
@@ -194,9 +199,20 @@ namespace Physara::Editor
             const bool enteringFreeze = !wasFrozen && documents->Frozen();
             if (installed)
             {
+                // 主 View 在文档之间复用. 新文档尚无窗口回执, 历史中的路径与首错仍归原 Scene.
+                display = {};
+                if (frameDiagnostic)
+                {
+                    frameDiagnostic->recovery = FrameRecovery::PreviousDocument;
+                }
+                if (offscreenDiagnostic)
+                {
+                    offscreenDiagnostic->recovery = FrameRecovery::PreviousDocument;
+                }
                 modelImport.ResetForDocument();
                 selection.reset();
                 fileError.reset();
+                importError.reset();
                 editError.reset();
                 gizmoError.reset();
                 acceptedImage.reset();
@@ -343,6 +359,8 @@ namespace Physara::Editor
         }
         auto session = std::unique_ptr<EditorSession>(new EditorSession());
         auto &state = *session->m_State;
+        // 后端在会话存续期间不变. 交换链重建只影响逐轮借用的窗口设置.
+        state.backend = host.GetInfo().backend;
         if (auto error = state.platform.Attach(host, mode == WorkspaceMode::Interactive))
         {
             return *error;
@@ -840,8 +858,9 @@ namespace Physara::Editor
         // 与拾取使用的场景叠加图标分开, 不进入 PickImage.
         Detail::WorkspaceState snapshot{scene, state.selection, view, history.Snapshot(frozen), window,
             document ? &*document : nullptr, state.modelImport.Status(), state.physicalEdits.Status(),
-            state.editError, state.fileError,
-            state.frameDiagnostic, statistics, !discard, frozen, wasNavigating, state.surfacePreviewToken,
+            state.editError, state.fileError, state.importError,
+            state.frameDiagnostic, state.offscreenDiagnostic, statistics, state.backend, state.display,
+            !discard, frozen, wasNavigating, state.surfacePreviewToken,
             assets, &state.assetBrowser, &state.thumbnails, state.renderer ? &state.renderer->Icons() : nullptr,
             state.gizmo.settings, wasManipulating, state.overlayReason,
             gizmoCapacity.empty() ? state.gizmoError : std::optional{Core::BoundedText(gizmoCapacity)}, screenshots};
@@ -1153,12 +1172,25 @@ namespace Physara::Editor
                 }
             }
 
+            // 已命名文档的普通保存没有模态, 也不会替换 Scene. 立即捕获此时的内容, 刷新文件槽资格,
+            // 让同批后续编辑继续落在活动文档上. 需要确认或可能销毁场景的请求仍留在最后的交接边界.
+            const auto captureSave = [&]()
+            {
+                if (view && workspace.file && workspace.file->action == SceneFileAction::Save)
+                {
+                    state.fileError = ApplyFileIntents(*this, workspace, *view, assets);
+                    workspace.file.reset();
+                    document = SceneStatus(*view);
+                    snapshot.document = document ? &*document : nullptr;
+                }
+            };
+            captureSave();
             bool sampledGizmo = wasManipulating;
             if (!discard && !wasNavigating)
             {
                 for (std::size_t i = nextInput; i < events.size(); ++i)
                 {
-                    // 先到的文件动作获得模态或提交机会, 本批不再打开另一个文件动作或相机捕获.
+                    // 首个需要模态或延后提交的文件动作占用后续输入, 不再打开另一个确认或相机捕获.
                     if (workspace.file || workspace.import || state.workspace.HasFileDialog())
                     {
                         break;
@@ -1167,6 +1199,7 @@ namespace Physara::Editor
                     {
                         const auto count = workspace.edits.size();
                         state.workspace.ApplyShortcut(events[i], claims, snapshot, workspace);
+                        captureSave();
                         apply(std::span<const Detail::EditAction>(workspace.edits).subspan(count));
                         continue;
                     }
@@ -1288,7 +1321,7 @@ namespace Physara::Editor
                     // 浏览器的实例化交给同一文档的 SceneImport. AssetBrowser 只持有重导入的采用计划.
                     if (intent.action == Detail::AssetBrowserAction::Instantiate && intent.target)
                     {
-                        state.fileError = state.BeginModelImport(*assets, intent.document, intent.target->path,
+                        state.importError = state.BeginModelImport(*assets, intent.document, intent.target->path,
                             intent.target->scene, Detail::SceneImport::Origin::AssetBrowser);
                     }
                     else
@@ -1324,13 +1357,32 @@ namespace Physara::Editor
             // New/Close 可在调用内销毁本帧借用的 Scene. 此处是旧快照的最后使用边界.
             else if (view && (workspace.file || workspace.import || workspace.cancelDocument || workspace.cancelImport))
             {
+                // 拒绝受理时没有新操作号. 保留尝试的目标, 不用活动文档路径代替失败的另存目标.
+                auto &failure = workspace.import || workspace.cancelImport ? state.importError : state.fileError;
                 try
                 {
-                    state.fileError = ApplyFileIntents(*this, workspace, *view, assets);
+                    failure = ApplyFileIntents(*this, workspace, *view, assets);
                 }
                 catch (const std::filesystem::filesystem_error &error)
                 {
-                    state.fileError.emplace(error.what());
+                    failure.emplace(error.what());
+                }
+                if (failure && (workspace.file || workspace.import))
+                {
+                    const auto &path = workspace.import ? workspace.import->path :
+                        workspace.file->decision == Detail::ReplaceDecision::Save ?
+                            workspace.file->savePath : workspace.file->path;
+                    if (!path.empty())
+                    {
+                        const bool savingFirst = workspace.file &&
+                            workspace.file->decision == Detail::ReplaceDecision::Save;
+                        const char *action = workspace.import ? "Import" : savingFirst ? "Save before replacing" :
+                            workspace.file->action == SceneFileAction::Open ? "Open" : "Save As";
+                        failure->Append("\n");
+                        failure->Append(action);
+                        failure->Append(" target: ");
+                        failure->Append(path);
+                    }
                 }
             }
         }
@@ -1362,7 +1414,7 @@ namespace Physara::Editor
         }
         frame.titleRequest = std::move(workspace.title);
         frame.vsyncRequest = workspace.vsync;
-        // 只交出来源或取消身份. 宿主用本轮最终文档及上面算出的视口范围推进读回.
+        // 截图快照的借用到此结束. 宿主用本轮最终文档与视口范围受理来源, 按完整请求号处理取消.
         frame.screenshots = workspace.screenshots;
         // 普通模式的恢复批次重建指针基线. 相对模式等 Runtime 完成实际归还.
         if (discard && inputAvailable && !frame.hostRequest)
@@ -1388,7 +1440,7 @@ namespace Physara::Editor
         }
     }
 
-    // 调用方已核实正常图实际采样, 提交及 View 发布. 此处只复制身份/布局, 不保留帧槽借用.
+    // 调用方已核实正常图实际采样, 提交, View 发布及窗口交换. 此处只复制身份/布局, 不保留帧槽借用.
     void EditorSession::SetAcceptedViewport(const Renderer::PreparedView *accepted, const Renderer::View &view,
         GizmoPresentation gizmo, std::vector<Renderer::PickIcon> icons) noexcept
     {
@@ -1584,17 +1636,120 @@ namespace Physara::Editor
         return m_State->renderer && m_State->renderer->BaseFontReady();
     }
 
-    // 一份最近失败覆盖旧失败. 正常恢复仅改变恢复状态, 保留原文供维护者回看.
-    void EditorSession::ReportFrameOutcome(FrameRecovery recovery, const std::optional<Core::BoundedText> &primary,
-                                            const std::optional<Core::BoundedText> &additional) noexcept
+    // 取状态及转为 UTF-8 都可能分配. 即使路径不可用, 也要保住首错正文和已取得的身份.
+    static Core::BoundedText FrameDocument(const EditorSession &editor, const Renderer::View &main) noexcept
     {
+        Core::BoundedText path("Untitled scene");
+        try
+        {
+            if (const auto document = editor.SceneStatus(main); document && document->path)
+            {
+                const auto utf8 = document->path->generic_u8string();
+                path.Assign(reinterpret_cast<const char *>(utf8.c_str()));
+            }
+        }
+        catch (const std::exception &)
+        {
+            path.Assign("Document path unavailable");
+        }
+        return path;
+    }
+
+    // 附加 View 的失败有自己的目标及发布条件. 窗口交换, 主图恢复都不参与这里的判定.
+    void EditorSession::ReportOffscreenOutcome(const Renderer::View &main, const Renderer::ViewportRequest *request,
+        std::uint64_t submission, const std::optional<Core::BoundedText> &error) noexcept
+    {
+        auto &issue = m_State->offscreenDiagnostic;
+        const auto *scene = ActiveScene();
+        // 同一布局代也可用不同的像素范围提交. 改小超限请求属于替换, 不能用新票据确认旧范围恢复.
+        const bool matches = issue && scene && request && issue->scene == scene->Id() &&
+            issue->request.view == request->view && issue->request.requestRevision == request->requestRevision &&
+            issue->request.renderExtent == request->renderExtent &&
+            issue->request.outputExtent == request->outputExtent;
+        if (scene && request && error && !submission)
+        {
+            if (!matches || issue->recovery != FrameRecovery::Failed)
+            {
+                // 两路诊断共用会话序号. 恢复只更新原记录, 再次失败时即使正文相同也要取得新号.
+                issue = OffscreenDiagnostic{scene->Id(), *request, *error, FrameDocument(*this, main)};
+                issue->record = ++m_State->diagnosticRecord;
+            }
+        }
+        else if (issue && issue->recovery == FrameRecovery::Failed)
+        {
+            if (!matches)
+            {
+                issue->recovery = FrameRecovery::Superseded;
+            }
+            else if (submission)
+            {
+                issue->submission = submission;
+                issue->recovery = FrameRecovery::Normal;
+            }
+        }
+    }
+
+    // 窗口交换和主视口匹配是两个条件. 隐藏主视口, 仅重画 UI 或离屏成功都不替代场景回执.
+    void EditorSession::ReportFrameOutcome(const Renderer::View &view, FrameRecovery recovery, FrameDisplay display,
+        const std::optional<Core::BoundedText> &primary, const std::optional<Core::BoundedText> &additional,
+        FrameFailureSource source) noexcept
+    {
+        auto &state = *m_State;
+        state.display = display;
+        auto &failure = state.frameDiagnostic;
+        const auto *scene = ActiveScene();
+        if (!scene || (!primary && !failure))
+        {
+            return;
+        }
+        const auto settings = view.Settings();
+        const FrameSubject subject{scene->Id(), view.Id(), scene->Versions().renderContent, settings.requestRevision,
+            view.CameraRevision(), view.DocumentRevision(), view.ShadowRequestRevision(), settings.preview};
+        if (failure && failure->recovery == FrameRecovery::Stopped)
+        {
+            return;
+        }
         if (primary)
         {
-            m_State->frameDiagnostic = FrameDiagnostic{*primary, additional, recovery};
+            const bool needsViewport = source == FrameFailureSource::Viewport;
+            // 连续重试只更新处置. 首个失败的归属, 路径和票据不能被后续安全图覆盖.
+            // 同一目标先后出现主图和 UI 故障时, UI 失败或恢复均不能撤下主图条件.
+            if (failure && !failure->Historical() && failure->subject == subject)
+            {
+                failure->needsViewport |= needsViewport;
+                failure->recovery = recovery == FrameRecovery::Normal ? FrameRecovery::Failed : recovery;
+                if (!failure->additional)
+                {
+                    failure->additional = primary->View() == failure->primary.View() ? additional : primary;
+                }
+                return;
+            }
+            failure = FrameDiagnostic{*primary, additional, recovery, subject, FrameDocument(*this, view),
+                needsViewport, display.ticket, ++state.diagnosticRecord};
+            // 即使同轮有其它成功的候选, 也先保留失败. 下一次匹配成功时才转为历史.
+            if (recovery == FrameRecovery::Normal)
+            {
+                failure->recovery = FrameRecovery::Failed;
+            }
+            return;
         }
-        else if (m_State->frameDiagnostic)
+        if (failure->Historical())
         {
-            m_State->frameDiagnostic->recovery = recovery;
+            return;
+        }
+        if (subject.scene != failure->subject.scene || subject.view != failure->subject.view)
+        {
+            failure->recovery = FrameRecovery::PreviousDocument;
+        }
+        else if (failure->needsViewport && subject != failure->subject)
+        {
+            failure->recovery = FrameRecovery::Superseded;
+        }
+        // 纯窗口故障允许在测试图或隐藏视口时恢复. 主图故障还要有本次请求的场景色.
+        else if (recovery == FrameRecovery::Normal && display.ticket &&
+                 (!failure->needsViewport || display.image == FrameImage::Current))
+        {
+            failure->recovery = FrameRecovery::Normal;
         }
     }
 

@@ -420,6 +420,7 @@ namespace Physara::Editor::Detail
         // 当前值可以先于新场景帧生效. 最后渲染记录保留原场景归属, 不能把测试图当成曝光确认.
         ImGui::Text("Requested EV100 %.6g", exposure.ev100);
         ImGui::Text("Requested pre-exposure %.9g", static_cast<double>(exposure.preExposure));
+        PanelUi::Report report("Exposure", 2);
         if (const auto &last = view.LastRenderedScene())
         {
             const auto *label = scene && last->scene == scene->Id() ? "Last rendered pre-exposure" :
@@ -481,6 +482,8 @@ namespace Physara::Editor::Detail
         const auto *projection = entity && entity->record.properties.camera ? &*entity->record.properties.camera :
             nullptr;
         DrawPhysicalCamera(scene, projection, view, allowEdits, frame, true);
+        // 首帧尚未接受时也预留同样的行数, 避免相机回执到达时推动下方的预览选择框.
+        PanelUi::Report report("Camera", 3);
         // 实体相机的投影和位姿可独立于 View 文档换代. 历史曝光和裁剪面始终从同一张已接受颜色读取.
         if (const auto &accepted = view.LastRenderedScene())
         {

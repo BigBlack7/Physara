@@ -40,7 +40,7 @@ namespace Physara::Editor
         /// @brief 无可测量布局时为空. 有布局但像素换算失败时, 零范围供 View 报告拒绝.
         std::optional<Renderer::ViewportRequest> viewport; ///< 本轮主 View 与可见布局匹配时发布, 单位为离屏像素.
         std::optional<Renderer::SurfacePreviewRequest> surfacePreview; ///< 只用于当前封存 UI 的会话选择.
-        ScreenshotActions screenshots; ///< 本轮菜单动作的值副本, 在宿主取得帧槽失败时也可消费.
+        ScreenshotActions screenshots; ///< 菜单和详情的截图意图, 未取得帧槽时也可消费.
     };
 
     /// @brief 仅在当前 CPU 编辑边界之后, 借用同一模型驻留请求及其已验证的 Scene 事务.
@@ -164,19 +164,19 @@ namespace Physara::Editor
         /// @param assets 供本轮模型和物理资源路径请求使用. 已准入的结果由 AdvanceSceneDocument 推进.
         /// @param window 可借用活动宿主的窗口设置, 供本轮菜单生成请求和显示回执.
         /// @param statistics 仅在本次布局借用. 宿主轮次, 已接受场景, 异步区间和图明细各有自己的身份.
-        /// @param screenshots 借用本轮之前的截图状态, 返回值仅发布菜单意图.
+        /// @param screenshots 借用队列推进前的状态. 返回值只携带新截图来源和指定取消的请求号.
         /// @return 当前 CPU 帧状态, 本轮离屏及独立宿主请求. 暂停时保留待显示的关闭提示, hasDrawData 为 false.
         /// @note 进入下一次 Advance 即结束前一轮封存数据的借用, 并取消未确认的离屏准备值.
         [[nodiscard]] EditorFrame Advance(const Platform::HostFrameInput &input, Renderer::View *view = nullptr,
             const Platform::WindowSettings *window = nullptr, Asset::AssetManager *assets = nullptr,
             const FrameStatistics *statistics = nullptr, const ScreenshotSnapshot *screenshots = nullptr);
 
-        /// @brief 冻结两套布局、场景身份及内容/相机版本、View 文档代和预览模式, 供正常合成匹配候选.
+        /// @brief 冻结两套布局, 场景身份及内容/相机版本, View 文档代和预览模式, 供正常合成匹配候选.
         /// @pre 非空输入来自本次 Advance 后的 View 准备.
         void SetPreparedViewport(const Renderer::PreparedView *prepared) noexcept;
         /// @brief 记录本轮由正常图实际采样并发布的图像依据. 空值使旧输入映射失效.
-        /// @pre 非空输入来自本轮实际接受的正常输出, View 已发布该颜色.
-        /// @note 只保存关联布局和身份值, 无 PreparedView 或图的借用.
+        /// @pre 非空输入来自本轮实际接受的正常输出, View 已发布该颜色且宿主已确认窗口交换.
+        /// @note 只保存关联布局和身份值, 无 PreparedView 或图的借用. 传空同时撤销在途拾取的选择资格.
         /// 候选准备与实际接受分别由 SetPreparedViewport 和本入口管理, 安全 UI 不授予新命中资格.
         /// @param gizmo 本图实际提交的手柄状态. 只有可见命令随正常视口一起接受才可授予新按下资格.
         /// @param icons UI 实际采样的叠加按绘制顺序移交锚点. 旁路叠加时传空表.
@@ -223,14 +223,23 @@ namespace Physara::Editor
                                                    Renderer::ViewExtent raster) const noexcept;
         /// @brief 仅记录已接受的预览历史. 本轮占位原因随对应图内采样选择显示.
         void ReportSurfacePreview(const SurfacePreviewStatus &status) noexcept;
-        /// @brief 当前主视口可选编辑合成的准备或准入原因, 在 View Settings 展示.
+        /// @brief 更新主视口编辑叠加的准备或准入原因. Frame 详情显示正文, 空值撤下上次提示.
         void ReportViewportOverlay(std::optional<Core::BoundedText> reason) noexcept;
         /// @brief 基础字体曾由完整有效 UI 提交接受, 用于区分启动必需项失败与普通帧取消.
         [[nodiscard]] bool BaseFontReady() const noexcept;
-        /// @brief 保存本轮失败的拥有型快照. 无新失败时只更新已有记录的恢复状态.
-        /// @note 最迟在下一次可绘制 Advance 的工作区显示, 不重新推进当前 ImGui 帧.
-        void ReportFrameOutcome(FrameRecovery recovery, const std::optional<Core::BoundedText> &primary = {},
-                                const std::optional<Core::BoundedText> &additional = {}) noexcept;
+        /// @brief 记录当前主视口及窗口的独立结果. 失败正文和原文档在本次调用内复制.
+        /// @pre 主线程在本轮 Advance 后, 下一次文档推进前调用. view 为本轮主 View.
+        /// @param display 本轮实际窗口交接. 无确认时传缺省值, 不复用最近场景的票据.
+        /// @param source 本轮有主图错误时传 Viewport, 即使最先失败的是窗口合成.
+        /// @note 未呈现或无关输出不能确认主视口恢复. 最迟在下次可绘制的 Advance 中展示.
+        void ReportFrameOutcome(const Renderer::View &view, FrameRecovery recovery, FrameDisplay display,
+                                const std::optional<Core::BoundedText> &primary,
+                                const std::optional<Core::BoundedText> &additional, FrameFailureSource source) noexcept;
+        /// @brief 结算当前文档的独立离屏出口. main 仅用于读取原文档路径, 空请求表示该出口已撤回.
+        /// @pre 与 ReportFrameOutcome 在同一文档上结算. 请求和错误只借用到本次调用返回.
+        /// @note submission 是这个请求实际取得的发布票据, 不能使用窗口提交号代替.
+        void ReportOffscreenOutcome(const Renderer::View &main, const Renderer::ViewportRequest *request,
+                                    std::uint64_t submission, const std::optional<Core::BoundedText> &error) noexcept;
 
         /// @brief 注册已初始化的单样本 RGBA8/SRGBA8 二维 SRV, 以实际格式解释采样域.
         /// @pre 资源来自会话的 Device, owner 提供真实状态和定义过的允许采样范围.

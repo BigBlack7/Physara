@@ -625,6 +625,8 @@ namespace Physara::Editor::Detail
             effective->volume ? " + volume transmission" : effective->transmission ? " + thin transmission" : "");
         if (view)
         {
+            // 等待, 跳过和上次接受的颜色共用固定高度, 完整票据和原因由同一处展开查看.
+            PanelUi::Report report("MaterialDelivery", 3);
             DrawMaterialDelivery(scene, *view, {target.entity, target.model, target.revision, target.primitive});
         }
         // 零强度也可有独立的旋转或槽覆盖. 保留这些编辑入口, 以便用户逐项清除并恢复继承.
@@ -929,28 +931,34 @@ namespace Physara::Editor::Detail
         const char *phase = nullptr;
         switch (resource.phase)
         {
-        case Idle: return;
+        case Idle: phase = "No source edit"; break;
         case Pending: phase = "Pending CPU asset"; break;
         case Applied: phase = "CPU asset applied to Scene"; break;
         case Inactive: phase = "Previous source edit (inactive)"; break;
         case Failed: phase = "Failed"; break;
         case Cancelled: phase = "Cancelled"; break;
         }
-        ImGui::TextWrapped("%s - %s", phase, resource.path.View().data());
-        if (const auto *texture = std::get_if<TextureTarget>(&resource.target))
         {
-            const auto entity = scene.Get(texture->surface.entity);
-            ImGui::TextWrapped("%s / Primitive %u / %s", entity ? entity->record.id.c_str() : "Retired entity",
-                               texture->surface.primitive, TextureNames[static_cast<std::size_t>(texture->slot)]);
+            PanelUi::Report report("Source", 2);
+            ImGui::TextWrapped("%s - %s", phase, resource.path.View().data());
+            if (const auto *texture = std::get_if<TextureTarget>(&resource.target))
+            {
+                const auto entity = scene.Get(texture->surface.entity);
+                ImGui::TextWrapped("%s / Primitive %u / %s", entity ? entity->record.id.c_str() : "Retired entity",
+                                   texture->surface.primitive, TextureNames[static_cast<std::size_t>(texture->slot)]);
+            }
+            if (resource.phase == Failed)
+            {
+                PanelUi::Issue(resource.reason.View());
+            }
         }
-        if (resource.phase == Failed)
-        {
-            PanelUi::Issue(resource.reason.View());
-        }
-        if (resource.phase == Pending && ImGui::SmallButton("Cancel source edit"))
+        // 取消入口始终占位, 仅在来源请求仍待应用时向会话交出取消意图.
+        ImGui::BeginDisabled(resource.phase != Pending);
+        if (ImGui::SmallButton("Cancel source edit"))
         {
             frame.cancelPhysicalSource = true;
         }
+        ImGui::EndDisabled();
     }
 
     /// @brief 将当前选择交给下一次灯光准备. 本轮读取已发布的 CPU 结果和同一实体的最近受光回执.
@@ -1023,6 +1031,8 @@ namespace Physara::Editor::Detail
             if (entity->record.properties.light)
             {
                 DrawLight(*selected, *entity->record.properties.light, frame);
+                PanelUi::Report report("Light", 3);
+                // 在回执自己的裁剪区检查可见性. 展开时由弹层决定是否请求下一轮灯光明细.
                 if (view && statistics && ImGui::IsRectVisible({1.f, ImGui::GetTextLineHeightWithSpacing()}))
                 {
                     DrawLightInspection(scene, *selected, *view, *statistics, frame, viewport);
