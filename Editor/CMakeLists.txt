@@ -8,6 +8,7 @@ physara_add_shader_program(EditorUi EditorUi "../Shaders/UI/EditorUi.json" "../S
 # WorkspaceLayout 负责面板分区, WorkspaceIni 供 GLFW 适配在导入前检查本机配置.
 # 两者均随 Editor 编译, Runtime 只通过会话选择交互或固定布局.
 # WorkspaceFeedback 与菜单共用工作区快照和动作入口, 文件作业和设备回执仍由各自模块推进.
+# ViewportGuide 只解释已交给面板的值. 取样对象和本轮图的上传依赖仍由合成阶段确定.
 # Session 组合文档与资产工作, JSON 只在私有编解码边界出现.
 # PanelUi 由面板和诊断共用. 排版依赖固定版本的 ImGui 内部接口, 不向 Runtime 传递该依赖.
 # EditorIcons 私用 Asset 内存解码和 ImGui 纹理协议. PNG 部署由持有程序目录的 Runtime 目标负责.
@@ -40,6 +41,7 @@ add_library(PhysaraEditor STATIC
     Panels/Workspace.hpp
     Panels/Workspace.cpp
     Panels/WorkspaceFeedback.cpp
+    Panels/ViewportGuide.cpp
     Panels/WorkspaceLayout.cpp
     Panels/AssetPanel.hpp Panels/AssetPanel.cpp
     Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp

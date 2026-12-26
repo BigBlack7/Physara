@@ -39,7 +39,7 @@
 ## 打开参考场景，编辑并另存
 
 1. 选择 `File > Open Scene` 或按 Ctrl+O。输入 `Assets/Scenes/ForwardReference.scene.json`，确认后等待模型和环境就绪。
-2. 在 `View Settings` 中将 `Preview` 设为 `Physical Lighting`。视口应显示材质球、灰板、彩色标记和环境。可在 `Requested opaque path` 切换 Forward、Forward+ 或 Deferred，核对 `Effective opaque path`。单样本支持 None、FXAA 和 1:1 HDR TAA。
+2. 确认视口请求已自动切到 `Physical Lighting`。等只读旧图或占位消失后，应能看到材质球、灰板、彩色标记和环境。在 `View Settings > Requested opaque path` 切换 Forward、Forward+ 或 Deferred，核对 `Effective opaque path`。单样本支持 None、FXAA 和 1:1 HDR TAA。
 3. 在左侧 `Hierarchy` 中选择 `Directional 96 lux`，切回右侧 `Inspector`，将灯光的 `Intensity (lux)` 改成 48 后按 Enter。中央画面可直接观察照度变化。
 4. 用 `File > Save Scene As` 或 Ctrl+Shift+S 另存为 `Assets/Scenes/MyLighting.scene.json`。确认保存成功后退出，再次启动并打开这个新文件，检查灯光强度。保留原始参考文件可随时对照。
 
@@ -56,8 +56,11 @@
 ## 编辑与保存
 
 - **场景文件**　在 `File` 中新建、打开、保存、另存的快捷键分别为 Ctrl+N、Ctrl+O、Ctrl+S、Ctrl+Shift+S。首次保存请填写项目相对路径，例如 `Assets/Scenes/Example.scene.json`，并确认目标目录已存在。`Close Scene` 回到空白未命名场景。通过 `Scene status` 核对路径、进度和失败原因。确认期间如有新编辑，原来的放弃操作会失效。检查内容后重新确认。`After save` 表示保存已经完成，后续打开、替换或关闭未能开始。
-- **选择与变换**　在 `Hierarchy` 选择实体，或在 `Direct Lighting`、`Physical Lighting` 场景图像中点击。拾取结果在 GPU 完成后更新。灯和相机图标优先，普通透明混合表面可点击穿透，写入深度的透射面可选。点击背景清空选择。
-- **操作手柄**　用 `Viewport` 工具栏的 `Move`、`Rotate`、`Scale` 和 `World`、`Local` 切换工具与轴向。左键拖动，松开提交一次编辑，Esc 或失焦取消。也可在 `Inspector > Local Transform` 调节数值或 Ctrl+单击输入。旋转用 XYZ 度数，缩放保留符号。编辑取景相机或其祖先前先切换相机。父变换导致无法表达本地变换时查看面板提示。
+- **选择**　在 `Hierarchy` 选实体，或在正常的 `Direct Lighting`、`Physical Lighting` 画面中单击。可见手柄优先，其次是未被挡住的灯和相机图标，再是最近的有效表面。MASK 孔洞和普通 BLEND 让点击穿过，物理受光中写入深度的透射入口可选。命中背景会清空选择。选中后查看层级高亮、`Inspector` 或视口 `Guide` 中的名称和 ID。
+- **等待拾取**　首次点击可能需要分帧准备。看到 `Picking...` 时可以打开或收起 `Guide`，原点击仍可完成。较新点击或层级选择会取代旧意图。切换预览、叠加、取景或失去有效图像会撤销原请求。隐藏视口后即使立即撤销隐藏，也要等新图显示后重新点击。若显示 `Pick failed`，在 `Guide` 查看原因，恢复后重新点击。旧图、测试图、占位、材质和阴影诊断都不能拾取或启动手柄。
+- **取景**　用视口的 `Frame > Frame Selection` 聚焦选中实体或组。无几何时对准该实体的世界位置。`Frame All` 容纳全部可见几何，没有几何时可按灯和相机取景。绑定场景相机时会先提示切到 `Navigation`。切换和取景一起保存、撤销和重做。聚焦不改变显隐或遮挡关系，F11 只切换布局。
+- **编辑叠加**　`Overlays` 一起控制网格、图标、轮廓和手柄。关闭后可点选原图标后方的几何。选择和保存状态保持不变。开关在换文档时保留，新会话默认开启。
+- **操作手柄**　用 `Viewport` 工具栏的 `Move`、`Rotate`、`Scale` 和 `World`、`Local` 切换工具与轴向。空间不足时打开 `Tools`，再窄时用视口内的 `View` 找到工具、预览、取景和叠加。左键拖动，松开提交一次编辑，Esc 或失焦取消。也可在 `Inspector > Local Transform` 调节数值或 Ctrl+单击输入。旋转用 XYZ 度数，缩放保留符号。编辑取景相机或其祖先前先切换相机。父变换导致无法表达本地变换时查看面板提示。
 - **历史记录**　Delete 删除所选子树，Ctrl+Z 撤销，Ctrl+Y 重做。主视口显隐与比例也可通过 `Edit` 撤销。
 - **材质与灯光**　在 `Inspector` 展开实例的源 Primitive，修改线性材质参数或 `Assets/Textures` 下的纹理路径，按 Enter 提交，重置字段恢复继承。灯光可调线性颜色、照度或光强、适用范围和锥角。环境与主视图曝光不依赖实体选择。
 - **关闭窗口**　未保存时可选 `Save and Close`、`Discard` 或 `Cancel`。若提示期间文档变化，请重新确认。保存失败或期间又有修改时，检查 `Scene status` 并重试。下次启动从空场景开始，请重新打开保存的文件。
@@ -85,11 +88,16 @@
 
 `Requested` 是请求值，`Effective` 或 `Last accepted preview` 显示已生效的结果。等待资源时可能看到上次画面或带原因的占位。
 
+视口下拉框与 `View Settings > Preview` 共用基础模式。每次成功打开场景自动请求物理受光并退出阴影诊断，随后可自行改选。空场景启动仍请求基色。直接关闭 `Shadow diagnostic` 恢复原基础模式。用视口的 `Return to Physical Lighting`（窄栏为 `Return`）同时退出阴影诊断并请求物理受光，等待时也可操作。预览选择不写入文件。
+
+图像上方的摘要说明实际显示内容。`Guide` 展开最近窗口回执的图例、选择和限制。`candidates` 是视锥裁剪后进入准备的对象数，`missing` 表示整个对象缺席，`partial` 表示部分源槽缺席。详情按原因列出对象数和源槽数，同一对象可涉及多个原因。被遮挡不算缺席。透射需要普通物理受光，普通 BLEND 仍参与颜色。全部跳过时查看这次请求的拒因和数量。准备提前中止时统计未确认，旧图只说明原来的画面。
+
 | 操作 | 位置与效果 |
 |---|---|
 | 导航 | 选择导航相机，在有效图像内按住右键配合鼠标和 WASD/QE 飞行，Alt+左键环绕，中键平移，Esc 取消手势 |
 | 取景与曝光 | 在 `View Settings` 选择相机。光圈、快门、ISO、曝光补偿、传感器高度、导航焦距及对焦距离按 Enter 提交。快门用秒，传感器与焦距用毫米，对焦距离用米。场景透视相机由视场角换算焦距 |
-| 预览 | 默认 `Base Color` 用于材质检查。`Direct Lighting` 查看直接光与自发光。`Physical Lighting` 还可使用环境光照和天空，在 `Inspector` 中为环境指定 `Assets/Environments` 下的 EXR |
+| 材质诊断 | `Base Color` 看基色，`World Normal` 把世界着色法线映射到 RGB，`Material Channels` 的 R 为材质遮蔽、G 为感知粗糙度、B 为金属度，`Emissive` 看线性自发光。Unlit 在这四种模式均显示基色 |
+| 受光 | `Direct Lighting` 看直接光与自发光，和材质诊断一样按线性值限幅。`Physical Lighting` 使用物理曝光与 ACES 显示，`Guide` 说明实际环境光照和天空用途。在 `Inspector` 中为环境指定 `Assets/Environments` 下的 EXR |
 | 缩放与抗锯齿 | `Render scale` 调节场景栅格，范围为 0.50 至 1.00。视口按面板物理像素显示。在物理受光模式选择 None、FXAA 或 TAA，诊断预览使用自身的显示设置 |
 | 颜色 | 修改调色值后按 Enter，或用 `Reset color grading` 恢复中性。物理画面使用 SDR sRGB 输出。`Pending acceptance` 表示新画面待确认，旧画面保留原提交票据与原因 |
 | 阴影 | 在 `View Settings` 开启 `Shadows`，调整 Hard/PCF、分辨率和预算。`Shadow diagnostic` 用色相区分级联权重或点光面，明暗表示可见性。退出诊断后恢复原预览 |

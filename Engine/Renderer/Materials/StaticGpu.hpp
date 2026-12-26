@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief Forward 的设备缓存、拥有型写区段与可绘记录. 类型仅在 Renderer 实现内共享.
+/// @brief Forward 的设备缓存, 拥有型写区段与可绘记录. 类型仅在 Renderer 实现内共享.
 
 #include <algorithm>
 #include <array>
@@ -54,8 +54,8 @@ namespace Physara::Renderer::Detail
         return static_cast<std::uint32_t>(std::bit_width(std::max(extent.width, extent.height)));
     }
 
-    using AssetVersionKey = std::array<std::uint64_t, 3>; ///< 领域槽、分配代、该资产内容版本.
-    /// @brief 资源键只由发布身份组成, 不使用路径、进程内地址或绘制顺序.
+    using AssetVersionKey = std::array<std::uint64_t, 3>; ///< 领域槽, 分配代, 该资产内容版本.
+    /// @brief 资源键只由发布身份组成, 不使用路径, 进程内地址或绘制顺序.
     [[nodiscard]] inline AssetVersionKey Version(Asset::AssetId id, Asset::ContentRevision revision) noexcept
     {
         return {id.index, id.generation, revision.value};
@@ -93,7 +93,7 @@ namespace Physara::Renderer::Detail
     /// @brief 模型版本, 源材质, 覆盖对象, 源 Primitive 槽及消费用途. 无实例覆盖时对象与槽取零.
     /// 独立 OPAQUE 辅助表面的键保留基色占位, 供颜色与表面请求各自复用正确的绑定.
     using MaterialKey = std::tuple<AssetVersionKey, std::uint32_t, ObjectKey, std::uint32_t, MaterialUse>;
-    using SamplerKey = std::array<std::uint32_t, 4>; ///< min、mag、wrapS、wrapT, 已填充缺省值.
+    using SamplerKey = std::array<std::uint32_t, 4>; ///< min, mag, wrapS, wrapT, 已填充缺省值.
 
     /// @brief 记账附着于资源实际寿命, 被替换而仍由槽保活的代继续占用额度.
     struct ResidencyCapacity
@@ -435,7 +435,7 @@ namespace Physara::Renderer::Detail
         return program >= LightingProgram::Froxel;
     }
 
-    /// @brief 两个候选策略共用 PerPass 的灯、环境与阴影配方, 仅 PerView 布局不同.
+    /// @brief 两个候选策略共用 PerPass 的灯, 环境与阴影配方, 仅 PerView 布局不同.
     [[nodiscard]] constexpr LightingProgram FullListProgram(LightingProgram program) noexcept
     {
         if (program >= LightingProgram::FroxelShadows)
@@ -614,7 +614,7 @@ namespace Physara::Renderer::Detail
         MaterialBinding opaqueAuxiliaryMaterial; ///< 共享材质页, 将辅助表面的基色绑定指向其表面图像.
     };
 
-    /// @brief 将常规绘制的页、索引和范围编码复用于逐实例覆盖重画.
+    /// @brief 将常规绘制的页, 索引和范围编码复用于逐实例覆盖重画.
     [[nodiscard]] RHI::DrawIndexedIndirectArguments EncodeCommand(const GeometryRef &geometry,
         std::uint32_t instance, std::uint32_t count);
 
@@ -705,13 +705,14 @@ namespace Physara::Renderer::Detail
 
     /// @brief 安全槽中的一个 View 候选. Draw, 灯光和阴影各自在实际消费前准备.
     /// 选路先共用可见表面及实例行, 再把一个策略的角色和私有写入交给本轮图.
-    /// @note 同槽完成后方可重用常量、实例块和间接缓冲.
+    /// @note 同槽完成后方可重用常量, 实例块和间接缓冲.
     struct ForwardFrameData : StaticDrawWork
     {
         ForwardFrameData(UploadBatch &batch, ForwardEncodingCounts &counts) noexcept :
             StaticDrawWork(batch, counts), blend(batch, counts), refraction(batch, counts) {}
 
         double drawBuildSeconds{}; ///< 可见绘制项收集至批次缓冲整理的 CPU 秒数, 不含后续光照准备.
+        PreviewCoverage coverage; ///< 对本次主相机的候选计一次, 不含各层的阴影投射者.
 
         /// @brief 在已准备的可见材质中查找需要辅助深度和前向颜色的表面.
         [[nodiscard]] bool HasAuxiliarySurface() const noexcept
@@ -741,7 +742,7 @@ namespace Physara::Renderer::Detail
         std::optional<PostProcess::DepthOfFieldControls> depthOfFieldControls;
         DepthOfFieldState depthOfFieldState = DepthOfFieldState::Off;
         std::optional<PostProcess::BloomPlan> bloomPlan; ///< 层级与常量随帧槽保留, 用于预算和实际图声明.
-        BloomReceipt bloom; ///< 等待、准备失败或完整就绪, 图尝试再决定附件准入.
+        BloomReceipt bloom; ///< 等待, 准备失败或完整就绪, 图尝试再决定附件准入.
         DisplaySettings displaySettings; ///< 已绑定的显示设置, 供本槽各次构图核算实际附件.
         std::optional<std::uint8_t> taaSample; ///< 非空表示本路正常颜色以 TAA 光栅采样.
         ViewHistoryInputs taaInputs; ///< 有 taaSample 时冻结. 图重试沿用同一相机, 布局和静态内容版本.
@@ -787,7 +788,7 @@ namespace Physara::Renderer::Detail
         PostProcess::DisplayFrame display;
         bool displayReserved = false; ///< PlanDisplay 已为这份输入登记额度, 本轮失败时可撤回.
         OpaqueProduction production; ///< FinishView 冻结的实际生产身份.
-        RenderedLayerDraws layerDraws; ///< 正常颜色计划的源槽、色家族和跳过原因, 随 View 票据保留.
+        RenderedLayerDraws layerDraws; ///< 正常颜色计划的源槽, 色家族和跳过原因, 随 View 票据保留.
     };
 
     struct ForwardShaderGeneration;
@@ -837,7 +838,7 @@ namespace Physara::Renderer::Detail
         /// @brief 借用该角色已载入包的内容摘要, 尚未载入时为空. 替换程序后重新取值.
         [[nodiscard]] std::string_view ProgramContent(Shader::ProductShader role) const noexcept;
         /// @brief 核对实际原生表中的位置与覆盖程序是否为构建时配对的模块.
-        /// @pre role 为使用主场景顶点的表面/深度颜色角色或 StaticSelectionMask.
+        /// @pre role 已在本表装载. 可核对场景位置和覆盖, 选择遮罩, 拾取 ID 或图标显示与拾取程序.
         [[nodiscard]] bool MatchesSelectionCoverage(Shader::ProductShader role) const noexcept;
         /// @brief 接续同设备同角色, 包内容及固定状态相同的 Pipeline. 天空槽随带布局, 颜色角色共用设备布局.
         /// @note 几何程序的摘要复制失败时保留目标槽原状. 成功后两代各自保活其句柄.
@@ -958,7 +959,8 @@ namespace Physara::Renderer::Detail
                       ShaderPreparationLimits shaderLimits);
         /// @brief 登记几何或天空键并查询 Active. 缺项返回空句柄, 已登记的硬失败抛出 ForwardFailure.
         [[nodiscard]] RHI::GraphicsPipelineHandle RequestShader(ShaderPipelineRequest key);
-        /// @brief 查询待切入颜色键, 带回当前角色的源及原生首因, 不改写活动表和使用统计.
+        /// @brief 查询指定角色和变体的源码及原生准备结果, 不改写活动表和使用统计.
+        /// @return 空值表示可用. ShaderPending 可以跨轮等待, 硬失败保留具体角色及原因.
         [[nodiscard]] std::optional<ForwardFailure> CheckSwitchShader(ShaderPipelineRequest key) const noexcept;
         /// @brief 核对冻结帧参绘的覆盖程序是否仍与本会话安装的配套包一致.
         /// 仅诊断重画调用. 读取失败时撤回预览, 后续准备会限频重试, 校验成功的摘要保留到会话结束.
@@ -1085,7 +1087,7 @@ namespace Physara::Renderer::Detail
         std::map<std::pair<std::uint64_t, SamplingKey>, std::weak_ptr<const RHI::BindingSetHandle>> materialBindings;
         std::map<SamplerKey, RHI::SamplerHandle> samplers;
         std::shared_ptr<ResidentTexture> white;
-        std::shared_ptr<LightTable> emptyLights; ///< 初始化后只读, 供诊断、零灯及全 Unlit 工作集使用.
+        std::shared_ptr<LightTable> emptyLights; ///< 初始化后只读, 供诊断, 零灯及全 Unlit 工作集使用.
         Scene::SceneId encodedLightScene;
         std::uint64_t encodedLightStructure{};
         std::map<std::pair<std::uint32_t, std::uint64_t>, EncodedLight> encodedLights; ///< 当前 Scene 的实体槽和代.
@@ -1135,9 +1137,11 @@ namespace Physara::Renderer::Detail
     /// @brief 准备主可见集及程序键. 按诊断选择或实际受光材质决定查询范围, 再为需要重绘的层准备 caster.
     /// 有可绘项时, 按有效策略的间接命令字节数和设备归属筛选槽内缓冲. 匹配的缓冲留给选路及失败回退.
     /// @param shadowLight 诊断时借用选中组. 空指针选择基础预览, 受光分支可从 view 取得多个组.
+    /// @param coverage 仅主视口颜色计划传入空的统计工作区, 其余消费者传空指针.
+    /// @note 准备失败时只撤回本路的工作集. 只有完整枚举后随拒因带出的统计可供外部展示.
     /// @pre 调用方已取得此 View 所在帧槽的安全复用资格.
     void PlanDraws(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view, PreviewMode mode,
-                   const ShadowLightPlan *shadowLight);
+                   const ShadowLightPlan *shadowLight, PreviewCoverage *coverage);
     /// @brief 从本帧选定代取得每个批次和天空所需的句柄. 缺项报告等待或硬失败, 不创建 Pipeline.
     void ApplyDrawShaders(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view);
     /// @brief 从同一灯光配方选择该策略的候选来源.
@@ -1157,10 +1161,10 @@ namespace Physara::Renderer::Detail
     /// @brief 从批首和已选受光配方派生只读等深的颜色角色, 各屏幕输入按本次实际读者组合.
     [[nodiscard]] ShaderPipelineRequest ScreenColorShader(const ForwardFrameData &frame,
         const DrawRecord &draw, bool ao, bool contact, bool reflection = false) noexcept;
-    /// @brief 从有效策略的间接参数、覆盖输入、屏幕常量和 CPU Froxel 推导分配及写入需求.
+    /// @brief 从有效策略的间接参数, 覆盖输入, 屏幕常量和 CPU Froxel 推导分配及写入需求.
     [[nodiscard]] OpaqueResourceDemand OpaqueRequirements(const ForwardDevice &device, const ForwardFrameData &frame,
         const PreparedView &view, bool coreLighting, LightingProgram program) noexcept;
-    /// @brief 完成所选路径的批次、覆盖绑定、屏幕常量和 Froxel. 局部失败保留先前已准备的策略.
+    /// @brief 完成所选路径的批次, 覆盖绑定, 屏幕常量和 Froxel. 局部失败保留先前已准备的策略.
     /// @pre 当前设备记账已指向该 View 及此步骤须保护的对端驻留, 上传批尚未封存.
     void PrepareOpaqueResources(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view,
         const ViewResourceNeeds &needs, LightingProgram program, const GraphBufferSupport &buffers);

@@ -257,8 +257,8 @@ namespace Physara::Editor::Detail
                 {
                     return Core::BoundedText("View history no longer matches its target");
                 }
-                auto update = view->PrepareDocumentUpdate(viewChange->view, undo ? viewChange->before :
-                                                                                  viewChange->after);
+                auto update = view->PrepareDocumentUpdate(viewChange->view,
+                    undo ? viewChange->before : viewChange->after, viewChange->cameraCut);
                 if (auto *error = std::get_if<Core::BoundedText>(&update))
                 {
                     return *error;
@@ -413,7 +413,7 @@ namespace Physara::Editor::Detail
 
     // 相机稳定 ID 必须属于当前 Scene. 保存完整请求前后值, 重放时核对未被其它入口改写.
     std::optional<Core::BoundedText> EditHistory::ApplyView(const Scene::Scene &scene, Renderer::View &view,
-                                                           Renderer::ViewDocumentRequests value)
+                                                           Renderer::ViewDocumentRequests value, bool cameraCut)
     {
         if (m_Active)
         {
@@ -427,18 +427,19 @@ namespace Physara::Editor::Detail
                 return Core::BoundedText("Main View requires a camera in the active scene");
             }
         }
+        // 跳转是本次取景编辑的属性. 请求完全相同时保留 Redo 分支, 也不推进相机代.
         if (value == view.DocumentRequests())
         {
             return std::nullopt;
         }
-        auto update = view.PrepareDocumentUpdate(view.Id(), value);
+        auto update = view.PrepareDocumentUpdate(view.Id(), value, cameraCut);
         if (const auto *error = std::get_if<Core::BoundedText>(&update))
         {
             return *error;
         }
         auto previous = view.DocumentRequests();
         view.PublishDocumentUpdate(std::get<Renderer::ViewDocumentUpdate>(std::move(update)));
-        Commit(ViewChange{view.Id(), std::move(previous), std::move(value)});
+        Commit(ViewChange{view.Id(), std::move(previous), std::move(value), cameraCut});
         return std::nullopt;
     }
 }

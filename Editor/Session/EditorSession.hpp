@@ -39,6 +39,7 @@ namespace Physara::Editor
         std::optional<Platform::SetWindowVSync> vsyncRequest;
         /// @brief 无可测量布局时为空. 有布局但像素换算失败时, 零范围供 View 报告拒绝.
         std::optional<Renderer::ViewportRequest> viewport; ///< 本轮主 View 与可见布局匹配时发布, 单位为离屏像素.
+        bool showOverlays = true; ///< 本会话当前编辑叠加请求. 实际交付还取决于颜色模式与可用资源.
         std::optional<Renderer::SurfacePreviewRequest> surfacePreview; ///< 只用于当前封存 UI 的会话选择.
         ScreenshotActions screenshots; ///< 菜单和详情的截图意图, 未取得帧槽时也可消费.
     };
@@ -99,17 +100,25 @@ namespace Physara::Editor
         /// @brief 借用会话实际建立的 UI 程序内容摘要. 仅 CPU 会话时为空, 跨会话留存须复制.
         [[nodiscard]] std::string_view UiProgramContent() const noexcept;
         [[nodiscard]] std::optional<Scene::EntityHandle> Selection() const noexcept;
+        /// @brief 只有封存面板与当前选择一致时才交给本轮图标, 轮廓和手柄.
+        [[nodiscard]] std::optional<Scene::EntityHandle> OverlaySelection() const noexcept;
         /// @brief 只接受活动 Scene 中仍有效的 handle, 空值清除选择; 选择不改变文档保存版本.
+        /// @note 成功重选原实体或再次清空也会撤销旧拾取. 请求无效时不替代已有意图.
         [[nodiscard]] bool Select(std::optional<Scene::EntityHandle> entity) noexcept;
 
         /// @brief CPU 编辑边界的类型化入口. 当前文档的有效修改和历史共享同一提交路径.
         /// @note Open 冻结期间拒绝文档编辑. 删除或撤销后退役无效选择, 相机回退由同一历史事务处理.
         [[nodiscard]] std::optional<Core::BoundedText>
             EditScene(Scene::SceneId scene, Renderer::View &view, const Scene::Command &command);
+        /// @brief 对活动文档提交完整的主 View 请求. 冻结, 身份失效或预检失败时保留原请求和历史.
+        /// @param cameraCut 离散取景传 true, 使相机来源与位姿随同一条历史跳转.
         [[nodiscard]] std::optional<Core::BoundedText>
-            EditMainView(Scene::SceneId scene, Renderer::View &view, Renderer::ViewDocumentRequests requests);
+            EditMainView(Scene::SceneId scene, Renderer::View &view, Renderer::ViewDocumentRequests requests,
+                         bool cameraCut = false);
         /// @brief 为活动文档和主 View 撤销或重做会话历史.
         /// @note Open 期间可重放会话显隐. 冻结的文档条目保留原状态和历史游标.
+        /// 隐藏视口立即撤销原图命中和未完成的选择意图, 恢复显隐后须等新图呈现.
+        /// 显隐本身保留当前选择. 已提交的拾取仍由读回方按原票据回收.
         /// @return 成功, 无可重放记录或文档条目被 Open 门控时返回空, 后两者不移动游标.
         /// 身份失配, 会话停机或领域重放失败时返回原因.
         [[nodiscard]] std::optional<Core::BoundedText>
@@ -147,7 +156,7 @@ namespace Physara::Editor
         /// @brief 发布匹配请求的完整接受或本轮等待/失败原因.
         void ReportModelAssets(std::uint64_t request, Renderer::ViewSettingReason reason,
                                Core::BoundedText detail = {}) noexcept;
-        /// @brief 提交、取消或计划变化后, 在下一次正常准备之前转交退休动作.
+        /// @brief 提交, 取消或计划变化后, 在下一次正常准备之前转交退休动作.
         [[nodiscard]] std::optional<ReleasedModelPreparation> TakeReleasedModelAssets() noexcept;
         /// @brief 停止文档操作和结果发布, 撤销未取得提交资格的写入. 须在等待其它作业前调用.
         void StopSceneFilePublication() noexcept;
@@ -167,6 +176,7 @@ namespace Physara::Editor
         /// @param screenshots 借用队列推进前的状态. 返回值只携带新截图来源和指定取消的请求号.
         /// @return 当前 CPU 帧状态, 本轮离屏及独立宿主请求. 暂停时保留待显示的关闭提示, hasDrawData 为 false.
         /// @note 进入下一次 Advance 即结束前一轮封存数据的借用, 并取消未确认的离屏准备值.
+        /// 返回后再按本批更新的选择意图处理读回. 图例消费开合操作, 仍匹配的先前点击可以完成.
         [[nodiscard]] EditorFrame Advance(const Platform::HostFrameInput &input, Renderer::View *view = nullptr,
             const Platform::WindowSettings *window = nullptr, Asset::AssetManager *assets = nullptr,
             const FrameStatistics *statistics = nullptr, const ScreenshotSnapshot *screenshots = nullptr);
@@ -179,19 +189,21 @@ namespace Physara::Editor
         /// @note 只保存关联布局和身份值, 无 PreparedView 或图的借用. 传空同时撤销在途拾取的选择资格.
         /// 候选准备与实际接受分别由 SetPreparedViewport 和本入口管理, 安全 UI 不授予新命中资格.
         /// @param gizmo 本图实际提交的手柄状态. 只有可见命令随正常视口一起接受才可授予新按下资格.
-        /// @param icons UI 实际采样的叠加按绘制顺序移交锚点. 旁路叠加时传空表.
+        /// @param icons 仅在实际合成时按绘制顺序移交锚点候选. 空表表示没有候选, 缺席表示没有合成. 遮挡由拾取图确认.
         void SetAcceptedViewport(const Renderer::PreparedView *accepted, const Renderer::View &view,
                                  GizmoPresentation gizmo = GizmoPresentation::Absent,
-                                 std::vector<Renderer::PickIcon> icons = {}) noexcept;
+                                 std::optional<std::vector<Renderer::PickIcon>> icons = std::nullopt) noexcept;
 
         /// @brief 借用仍有资格且尚未提交的点击. 替换选择, 撤销请求或退出该映射都会结束借用.
-        /// Runtime 须在跨轮保存前复制请求及其图标.
+        /// Runtime 在提交或跨轮保存前复制请求及其图标. 结算后不得继续使用该指针.
         [[nodiscard]] const Renderer::PickRequest *PendingPick() const noexcept;
         /// @brief 锁存本意图已得到提交, 后续轮只接受相同身份的结果.
         void ObservePickSubmission(std::uint64_t id) noexcept;
-        /// @brief 录制、查询或视口资格失败时收束该意图, 选择保持现值.
-        void DiscardPick(std::uint64_t id) noexcept;
+        /// @brief 准备, 录制或查询失败时仅收束同号意图并保留具体原因, 选择保持现值.
+        void DiscardPick(std::uint64_t id, std::string_view reason) noexcept;
         /// @brief 本轮输入处理完后应用命中或背景, 仍须匹配原请求与当前实体代.
+        /// @pre 读回方已确认提交和查询完成, 并用该次捕获表解码. 只有合法的零索引传空值.
+        /// @return 已应用选择时为 true. 过期结果不覆盖当前选择, 复制资源的退休仍由读回方负责.
         [[nodiscard]] bool CompletePick(const Renderer::PickRequest &request,
             std::optional<Scene::EntityHandle> entity, const Renderer::View &view) noexcept;
         /// @brief 将本轮逻辑窗口位置映射为左上原点的有效图像 UV. 裁掉的区域和留边返回空.

@@ -112,6 +112,7 @@ namespace Physara::Renderer
     {
         ViewSettingReason reason;
         Core::BoundedText description;
+        std::optional<PreviewCoverage> rejectedCoverage; ///< 完整枚举且全部跳过时仍可解释缺席范围.
 
         /// @brief 为可选效果保存独立的程序拒绝原因. 等待中的程序返回空指针, 仍按准备状态报告.
         /// @pre 失败来自该效果实际需要的 Shader 键.
@@ -173,7 +174,7 @@ namespace Physara::Renderer
         std::array<TextureId, Formats.size()> colors;
         TextureId depth;
         ViewImageRect rect;
-        PassId producer; ///< 最近一次定义 D32、G1、G3 的 Pass, 可能在核心生产之后.
+        PassId producer; ///< 最近一次定义 D32, G1, G3 的 Pass, 可能在核心生产之后.
     };
 
     /// @brief 同一 View 的匹配透明前表面. flags 有值时使用最终 G1/G3, 否则读紧凑附件的 A.
@@ -357,7 +358,7 @@ namespace Physara::Renderer
         struct ForwardDevice;
     }
 
-    /// @brief 一次候选的读回出口及上传载荷. Runtime 持有到本图录制结束, 接受后仅移交身份表.
+    /// @brief 一次候选的读回出口及上传载荷. 复制获接受后移交请求和身份表, 失败前缀只保留退休所需的资源.
     /// 请求和主 View 在构图期间保持有效. 图回调借用本对象及其中的上传字节, 直至本次图尝试结束.
     struct PickGraphWork
     {
@@ -420,7 +421,7 @@ namespace Physara::Renderer
         std::size_t executedExtensionCount{};
     };
 
-    /// @brief 真正执行的对象、材质和世界灯行编码, 包括未产出可绘项的准备工作.
+    /// @brief 真正执行的对象, 材质和世界灯行编码, 包括未产出可绘项的准备工作.
     struct ForwardEncodingCounts
     {
         std::size_t objects{};
@@ -520,7 +521,7 @@ namespace Physara::Renderer
         /// @pre output 属于本槽 index 对应的 View, plan 来自完整执行且已接受的同一张图.
         [[nodiscard]] ForwardWorkCounts ExecutedWorkCounts(std::size_t index, const ForwardOutput &output,
                                                            const CompiledGraphPlan &plan) const noexcept;
-        /// @brief 根据实际接受 View 的工作集、纹理描述和存活图计划核算逻辑附件工作量.
+        /// @brief 根据实际接受 View 的工作集, 纹理描述和存活图计划核算逻辑附件工作量.
         /// @param preview 本轮实际由该 View 的 UI 消费的预览色. 空表示无该项生产.
         [[nodiscard]] OpaqueWorkStatistics ExecutedOpaqueWork(std::size_t index, const ForwardOutput &output,
             const RenderGraph &graph, const CompiledGraphPlan &plan, TextureId preview = {}) const noexcept;
@@ -533,7 +534,7 @@ namespace Physara::Renderer
         [[nodiscard]] double DrawBuildSeconds(std::size_t index) const noexcept;
         /// @brief 封存前拥有的写入需求, 包含之后可能不进入存活计划的写入.
         [[nodiscard]] std::pair<std::size_t, std::size_t> UploadDemand() const noexcept;
-        /// @brief 查询仍在规划中、已获得准入且尚待物化的有效策略预留.
+        /// @brief 查询仍在规划中, 已获得准入且尚待物化的有效策略预留.
         [[nodiscard]] bool HoldsOpaqueResidency(std::size_t index) const noexcept;
         /// @brief 读取当前规划的 Froxel 消费, 供多 View 私有资源准入排序.
         [[nodiscard]] bool UsesFroxels(std::size_t index) const noexcept;
@@ -598,10 +599,13 @@ namespace Physara::Renderer
         [[nodiscard]] bool TracesReflections(std::size_t index, bool ao, bool contact) const noexcept;
         /// @brief 取得尚未公布的接触计划或中性原因. 回执由普通颜色提交确认.
         [[nodiscard]] const ContactShadowReceipt &PreparedContactShadows(std::size_t index) const noexcept;
-        /// @brief 取得该路为正常颜色准备的源槽集合. 仅表面、诊断及空 Draw 集返回空指针.
+        /// @brief 取得该路为正常颜色准备的源槽集合. 仅表面, 诊断及空 Draw 集返回空指针.
         /// 该集合记录参与计划的实例及局部跳过的原因. 颜色所属票据由 View 在正常提交后填写.
         /// @pre 本路 FinishView 已成功. 结果独立保活, 读取不分配存储.
         [[nodiscard]] RenderedLayerDraws LayerDraws(std::size_t index = 0) const noexcept;
+        /// @brief 主视口完成绘制准备后复制本帧范围, 不借用帧槽中的几何或材质.
+        /// @pre 主路已成功收尾. 准备拒绝时只能读取拒因自带的统计, 不再访问已清理的帧槽.
+        [[nodiscard]] PreviewCoverage Coverage() const noexcept;
         /// @brief 结束本帧场景和显示上传的 CPU 借用. 此后不能再用本批次声明或确认上传.
         /// @pre 图已结束录制或已放弃. 正常发布的候选先 Confirm; 放弃的候选跳过确认. GPU 引用仍由槽和提交包保活.
         void ReleasePayload() noexcept;
@@ -625,7 +629,7 @@ namespace Physara::Renderer
         std::unique_ptr<Detail::ForwardFrameStorage> m_Data;
     };
 
-    /// @brief 设备 owner 线程准备驻留、绑定及原生 Pipeline, 仅消费帧内固定的资产版本.
+    /// @brief 设备 owner 线程准备驻留, 绑定及原生 Pipeline, 仅消费帧内固定的资产版本.
     /// @note Device 由宿主持有. Renderer 和各槽须在原生 context 关闭前销毁.
     class ForwardRenderer final
     {
@@ -660,7 +664,7 @@ namespace Physara::Renderer
         /// @brief 在创建资源前核对渲染和显示画布的单边上限及本 View 的固定附件预算.
         /// @param display 本路预览模式和 AA 请求解析出的实际显示配置.
         /// @param resample 显示阶段需要从渲染栅格重采样时为 true, 对应一个额外的线性中间目标.
-        /// @param needs 按实际准备需求核算 GBuffer、Forward 深度与显示附件. 仅表面时只检查 render.
+        /// @param needs 按实际准备需求核算 GBuffer, Forward 深度与显示附件. 仅表面时只检查 render.
         /// @param samples 期望的原生采样数. 现有三路 profile 只交付单样本.
         /// @param surfacePreview 在已合法的普通计划上, 另核对一张 SRGBA8 诊断颜色的预算.
         /// @return 空值表示附件可容纳. 失败携带具体的 View 原因, 显式离屏请求可在共享场景提取前返回该原因.
@@ -675,7 +679,12 @@ namespace Physara::Renderer
         void RequestEditorOverlay(const ForwardFrame &frame, const PreparedView &view,
                                   std::optional<Scene::EntityHandle> selection) noexcept;
         /// @brief 只请求本次实际主视口拾取用到的静态和图标角色.
+        /// @pre 主路已成功规划, 本轮尚未推进原生程序准备. icons 表示按下位置有图标候选.
         void RequestViewportPick(const ForwardFrame &frame, bool icons) noexcept;
+        /// @brief 主 View 收尾后检查本次点击登记的全部变体. 不追加准备额度或代替图内的覆盖核对.
+        /// @return ShaderPending 表示仍可按原额度推进. 其它拒因结束请求, 空值允许尝试构图.
+        /// @pre 已为同一帧的主路点击登记需求并冻结程序表. 本轮需求尚未清空.
+        [[nodiscard]] std::optional<ForwardFailure> CheckViewportPick(const ForwardFrame &frame) const noexcept;
         /// @brief 按本次尝试保留的普通表面和屏幕效果检查主 View 预览. 失败原因交给预览占位.
         /// 需要补画时可使用本帧剩余的活动代原生准备额度. 不切换 Shader 代.
         /// @pre 传入本轮已收尾的主 View 和登记时的 request. aoFallback 为此次尝试撤去 AO 的原因.

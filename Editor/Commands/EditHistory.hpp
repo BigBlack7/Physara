@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 会话的布局、View 字段和场景事务历史. 同一游标按接受顺序回放.
+/// @brief 会话的布局, View 字段和场景事务历史. 同一游标按接受顺序回放.
 /// 文档替换退休旧记录, 布局值继续由会话持有.
 
 #include <array>
@@ -128,8 +128,11 @@ namespace Physara::Editor::Detail
         [[nodiscard]] std::optional<Core::BoundedText>
             ApplyPlannedScene(Scene::Scene &scene, Renderer::View &view, Scene::Change change);
         /// @brief 校验场景相机引用并提交主 View 请求, 按完成顺序加入历史.
+        /// @param cameraCut 离散取景传 true. 记录跳转意图, 撤销和重做时按当时的相机代重新预检.
+        /// @return 拒绝时保留原请求和历史. 同值请求通过校验后不新增记录.
         [[nodiscard]] std::optional<Core::BoundedText>
-            ApplyView(const Scene::Scene &scene, Renderer::View &view, Renderer::ViewDocumentRequests value);
+            ApplyView(const Scene::Scene &scene, Renderer::View &view, Renderer::ViewDocumentRequests value,
+                      bool cameraCut = false);
 
         /// @brief 封存 UI 后按序消费本会话的离散和重放动作.
         /// @param view 本会话当轮借用的主 View. 空指针时比例修改返回拒绝原因.
@@ -160,6 +163,7 @@ namespace Physara::Editor::Detail
             Renderer::ViewId view;
             Renderer::ViewDocumentRequests before;
             Renderer::ViewDocumentRequests after;
+            bool cameraCut = false; ///< 离散取景的逆向与正向重放也需要重置相机历史.
         };
 
         /// @brief 只保有所改实体的记录和资产; 删除相机引起的 View 回退随本条一起重放.

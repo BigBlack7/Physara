@@ -3,6 +3,7 @@
 #include "../Lighting/ShadowSampling.hpp"
 
 #include <algorithm>
+#include <bitset>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -69,7 +70,7 @@ namespace Physara::Renderer::Detail
         {
             return invalidFrame;
         }
-        // 选取靠近几何的世界基点并窄化一次. 光栅、眼点和局部灯从同一基点消去世界平移.
+        // 选取靠近几何的世界基点并窄化一次. 光栅, 眼点和局部灯从同一基点消去世界平移.
         const auto worldAnchor = worldFromLocal * glm::dvec4(anchor[0], anchor[1], anchor[2], 1.0);
         const std::array position{worldAnchor.x, worldAnchor.y, worldAnchor.z};
         if (!StoreGpuVector(row.lightingAnchor, position))
@@ -641,7 +642,7 @@ namespace Physara::Renderer::Detail
         text.Append(reason);
     }
 
-    /// @brief 以当前眼点为主光栅原点, 编码投影、模式及活动灯表的两段计数.
+    /// @brief 以当前眼点为主光栅原点, 编码投影, 模式及活动灯表的两段计数.
     /// 只在槽安全且字段已改变或上传未接受时排入写入.
     static void PrepareViewRow(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view,
                                PreviewMode mode)
@@ -917,7 +918,7 @@ namespace Physara::Renderer::Detail
                 }
                 if (route != OpaqueSurfaceRoute::CoreDeferred)
                 {
-                    // 独立表面可选择附带 SSR 资格. 普通颜色、深度前置和完整表面继续共享主几何.
+                    // 独立表面可选择附带 SSR 资格. 普通颜色, 深度前置和完整表面继续共享主几何.
                     const bool anisotropy = route == OpaqueSurfaceRoute::OpaqueForwardExtension &&
                         requirements.color == MaterialColorProfile::Anisotropy;
                     pinGeometry(PlanStaticGeometry(source, sourceMaterial, requirements, MaterialColorProfile::Core,
@@ -941,7 +942,9 @@ namespace Physara::Renderer::Detail
     /// @param transparent 颜色计划的透明工作集. 仅表面或阴影调用传空, 在准备几何和纹理前排除 BLEND.
     /// @param refractive 只有正常 Physical Lighting 颜色计划传入. 独立表面和影图只准备实际不透明路由.
     /// @param opaque 同时收集这次准备的跳过摘要. 正常受光另记录具体实体代和源槽供 Inspector 查询.
-    static void PrepareDraw(ForwardDevice &device, StaticDrawWork &opaque, const PreparedView &view,
+    /// @return 成功进入对应绘制队列时为空. 其余返回该槽退出的原因, 供主相机统计.
+    static std::optional<MaterialDrawSkipReason> PrepareDraw(
+        ForwardDevice &device, StaticDrawWork &opaque, const PreparedView &view,
         std::uint32_t index, std::map<MaterialRow *, std::size_t> &rows, SurfacePhase phase, bool coverageOnly,
         bool litColor = false, bool surfaceOnly = false, StaticDrawWork *transparent = nullptr,
         StaticDrawWork *refractive = nullptr, bool surfaceEligibility = false)
@@ -993,9 +996,10 @@ namespace Physara::Renderer::Detail
         auto row = cached ? cached->resident : nullptr;
         const auto alpha = row ? row->values.alphaMode : std::uint32_t(material->values.alphaMode);
         const bool blend = alpha == StaticAbi::AlphaModeBlend;
+        // 阴影诊断和独立深度没有透明后段. 主相机按逐槽返回值统计, 不依赖有界的跳过摘要.
         if (blend && !transparent)
         {
-            return;
+            return MaterialDrawSkipReason::ShadowBlend;
         }
         const auto route = row ? row->route : SurfaceRoute(*material);
         const bool refraction = route == OpaqueSurfaceRoute::Refractive;
@@ -1006,12 +1010,12 @@ namespace Physara::Renderer::Detail
                 skip(MaterialDrawSkipReason::RequiresPhysicalRefraction,
                      "Transmission requires a normal Physical Lighting view");
             }
-            return;
+            return MaterialDrawSkipReason::RequiresPhysicalRefraction;
         }
         if (blend && route == OpaqueSurfaceRoute::OpaqueForwardExtension)
         {
             skip(MaterialDrawSkipReason::UnsupportedBlend, "BLEND with an extended lighting profile is unsupported");
-            return;
+            return MaterialDrawSkipReason::UnsupportedBlend;
         }
         auto &frame = refraction ? *refractive : blend ? *transparent : opaque;
         const auto drawPhase = refraction ? SurfacePhase::Combined : blend ? SurfacePhase::AlphaBlend : phase;
@@ -1034,7 +1038,7 @@ namespace Physara::Renderer::Detail
             {
                 throw ForwardFailure{ViewSettingReason::SceneUnsupported, *frame.degradation};
             }
-            return;
+            return MaterialDrawSkipReason::ObjectTransform;
         }
         const auto requirements = cached ? cached->geometry : MaterialRequirements(*material);
         const bool auxiliaryAnisotropy = auxiliaryOnly && surfaceEligibility &&
@@ -1094,7 +1098,7 @@ namespace Physara::Renderer::Detail
             {
                 throw ForwardFailure{ViewSettingReason::SceneUnsupported, *frame.degradation};
             }
-            return;
+            return MaterialDrawSkipReason::TangentFrame;
         }
         std::shared_ptr<ObjectStorage> instance;
         if (auto *resident = std::get_if<std::shared_ptr<ObjectStorage>>(&objectCandidate))
@@ -1172,6 +1176,7 @@ namespace Physara::Renderer::Detail
             volumeFallback, dispersion});
         frame.drawGrowths += frame.draws.capacity() > capacity;
         frame.drawHighWater = std::max(frame.drawHighWater, frame.draws.size());
+        return std::nullopt;
     }
 
     /// @brief 核心和阴影按状态排序, 采样集合按首次可见顺序编号.
@@ -1452,7 +1457,7 @@ namespace Physara::Renderer::Detail
     }
 
     /// @brief 实例块物化后, 给已编码的批次绑定对象页和块. 批次边界及间接参数次序在此之前已确定.
-    /// @param prior 同一有序工作集的旧批次. 重分批仅沿用同对象页、实例块及原生布局的集合.
+    /// @param prior 同一有序工作集的旧批次. 重分批仅沿用同对象页, 实例块及原生布局的集合.
     static void BindBatches(ForwardDevice &device, const StaticDrawWork &frame, std::span<DrawBatch> batches,
                             std::span<const DrawBatch> prior = {})
     {
@@ -2067,7 +2072,7 @@ namespace Physara::Renderer::Detail
         }
     }
 
-    /// @brief 冻结已绑定的阴影查询. 不透明、折射和受光 BLEND 共用这一份灯组及查询常量.
+    /// @brief 冻结已绑定的阴影查询. 不透明, 折射和受光 BLEND 共用这一份灯组及查询常量.
     static ShadowHistorySampling CaptureShadowSampling(const ShadowFrame &shadow) noexcept
     {
         const auto &depth = shadow.depth;
@@ -2081,8 +2086,47 @@ namespace Physara::Renderer::Detail
         return sampling;
     }
 
+    /// @brief SceneFrame 按实体连续写入槽, View 裁剪保留原顺序. 在排序合批前逐组结算,
+    /// 每个原因按对象只记一次, 无需持有额外的跨帧实体表或按名称猜测缺席原因.
+    struct ObjectCoverage
+    {
+        std::bitset<PreviewCoverage::ReasonCount> reasons;
+        bool drawn = false;
+
+        /// @brief 每个可见源槽调用一次. 空原因说明已经入队, 同一原因可命中多个槽.
+        void Add(PreviewCoverage &total, std::optional<MaterialDrawSkipReason> skipped) noexcept
+        {
+            if (!skipped)
+            {
+                drawn = true;
+                return;
+            }
+            const auto index = std::size_t(*skipped);
+            ++total.excluded[index].slots;
+            if (!reasons[index])
+            {
+                reasons[index] = true;
+                ++total.excluded[index].objects;
+            }
+        }
+
+        /// @brief 在对象的最后一个槽之后结算一次. 全部缺席和部分缺席互斥.
+        void Finish(PreviewCoverage &total) const noexcept
+        {
+            ++total.candidates;
+            if (!drawn)
+            {
+                ++total.missing;
+            }
+            else if (reasons.any())
+            {
+                ++total.partial;
+            }
+        }
+    };
+
     void PlanDraws(ForwardDevice &device, ForwardFrameData &frame, const PreparedView &view, PreviewMode mode,
-                   const ShadowLightPlan *shadowLight)
+                   const ShadowLightPlan *shadowLight, PreviewCoverage *coverage)
     {
         const auto begin = std::chrono::steady_clock::now();
         // 先收集几何和材质写入, 据实际可绘项选择后续灯表和 View 常量. 各路准备结束后统一封存.
@@ -2103,10 +2147,24 @@ namespace Physara::Renderer::Detail
             } borrow{device};
             assert(!device.reclaimableDrawBuffers);
             device.reclaimableDrawBuffers = &frame;
-            for (const auto index : view.primitives)
+            // 这里按裁剪后的连续实体分组. 后续材质排序会打散同一实体的源槽, 影图的重复投射也不再计数.
+            ObjectCoverage object;
+            for (std::size_t i = 0; i < view.primitives.size(); ++i)
             {
-                PrepareDraw(device, frame, view, index, rows, phase, shadowLight != nullptr && !needsSurface, litColor,
-                            surfaceOnly, blend, refraction, frame.needs.screen.ssrEligibility);
+                const auto index = view.primitives[i];
+                const auto skipped = PrepareDraw(device, frame, view, index, rows, phase,
+                    shadowLight != nullptr && !needsSurface, litColor, surfaceOnly, blend, refraction,
+                    frame.needs.screen.ssrEligibility);
+                if (coverage)
+                {
+                    object.Add(*coverage, skipped);
+                    if (i + 1 == view.primitives.size() ||
+                        view.scene.primitives[view.primitives[i + 1]].object != view.scene.primitives[index].object)
+                    {
+                        object.Finish(*coverage);
+                        object = {};
+                    }
+                }
             }
         }
         const bool hasBlend = !frame.blend.draws.empty();
@@ -2155,11 +2213,18 @@ namespace Physara::Renderer::Detail
         TrimDrawBuffers(device, frame.refraction, refractionValues.size());
         // 此处结束三类可见绘制的构建区间. 后续灯表, 环境和阴影 caster 准备仍计入外层场景时间.
         frame.drawBuildSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
-        if (!hasDraws && frame.degradation)
+        // 视锥为空仍可交付清屏背景. 有候选却全部跳过时, 颜色和诊断都没有可发布的结果.
+        // 例如透射槽不参与阴影诊断, 只记录缺席原因, 未必产生降级文字. 独立表面保留原拒绝条件.
+        if (!hasDraws && (needsColor ? !view.primitives.empty() : frame.degradation.has_value()))
         {
-            throw ForwardFailure{ViewSettingReason::SceneUnsupported, *frame.degradation};
+            // RejectView 会重置本路的准备数据. 主视口先随失败值复制统计, 无图例的离屏颜色也遵守相同的拒绝条件.
+            const auto reason = shadowLight ? "No eligible receivers for the shadow diagnostic" :
+                                              "No eligible geometry for the requested preview";
+            throw ForwardFailure{ViewSettingReason::SceneUnsupported,
+                                 frame.degradation.value_or(Core::BoundedText(reason)),
+                                 coverage ? std::optional{*coverage} : std::nullopt};
         }
-        // 不透明受光驱动 Froxel. 只要有受光颜色, 就准备本 View 所需的灯表、阴影及环境.
+        // 不透明受光驱动 Froxel. 只要有受光颜色, 就准备本 View 所需的灯表, 阴影及环境.
         const auto lit = [](const auto &row) { return row->values.unlit == 0; };
         frame.usesLighting = litColor && std::ranges::any_of(frame.materialRows, lit);
         const bool usesLighting = frame.usesLighting || hasRefraction ||
@@ -2182,6 +2247,7 @@ namespace Physara::Renderer::Detail
         {
             PrepareEnvironment(device, frame, view, mode, usesLighting);
         }
+        // 到这里, 非空 shadowLight 已有可绘接收者. 即使不做普通受光, 也要为该诊断灯准备深度组.
         const auto groups = needsColor ? view.ShadowGroups(usesLighting) : std::span<const ShadowLightPlan>{};
         if (!groups.empty() && hasDraws)
         {

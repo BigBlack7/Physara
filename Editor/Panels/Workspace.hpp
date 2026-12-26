@@ -69,6 +69,14 @@ namespace Physara::Editor::Detail
         std::optional<Scene::EntityId> entity; ///< 空引用选择导航相机.
     };
 
+    /// @brief 只接受原文档和主 View 的离散取景. target 为空仅表示用户明确选择了 Frame All.
+    struct FramingIntent
+    {
+        Scene::SceneId scene;
+        Renderer::ViewId view;
+        std::optional<Scene::EntityHandle> target;
+    };
+
     /// @brief 一个物理相机字段的离散提交. 值已经换成 View 请求使用的领域单位.
     /// field 由面板选取非空成员指针, Session 只合并这一字段, 其余值在应用时读取当前 View.
     struct PhysicalCameraEdit
@@ -181,6 +189,7 @@ namespace Physara::Editor::Detail
         FieldGestures gestures;
         std::optional<Scene::EntityHandle> selection;
         std::optional<CameraSource> camera;
+        std::optional<FramingIntent> framing;
         std::optional<PhysicalCameraEdit> physicalCamera;
         std::vector<PhysicalEdit> physicalEdits;
         std::optional<Core::BoundedText> physicalInputError; ///< 确认后的草稿解析或控件范围诊断.
@@ -197,6 +206,9 @@ namespace Physara::Editor::Detail
         std::optional<BloomIntent> bloom;
         std::optional<ColorGradingIntent> colorGrading;
         std::optional<Renderer::PreviewMode> preview; ///< 会话内显示意图, 不进入持久化文档或撤销历史.
+        bool returnToLighting = false; ///< 同时解除阴影诊断. 普通模式选择仍只修改基础模式.
+        /// 无值表示本轮未切换. false 仅关闭编辑标记, 仍可在普通受光图上点选几何.
+        std::optional<bool> showOverlays;
         std::optional<ShadowSettingsIntent> shadowSettings;
         std::optional<ShadowDiagnosticIntent> shadowDiagnostic;
         std::vector<EditAction> edits;
@@ -249,6 +261,8 @@ namespace Physara::Editor::Detail
         const std::optional<Core::BoundedText> &overlayReason;
         const std::optional<Core::BoundedText> &gizmoError;
         const ScreenshotSnapshot *screenshots; ///< 仅本轮 Draw 借用. 无截图 owner 时省去该子菜单.
+        bool showOverlays = true;
+        std::string_view pickError; ///< 最新有效点击的拒因, 新选择或换文档时清除.
     };
 
     /// @brief 管理主窗口停靠和展示状态. 主视口显隐及比例由领域快照提供.
@@ -353,6 +367,10 @@ namespace Physara::Editor::Detail
         void DrawFrameFeedback(const WorkspaceState &state);
         /// @brief 在当前可见容器内测量工具栏后的画布, 将绘制借用交给当轮会话封存.
         void DrawViewport(const WorkspaceState &state, const Viewport &viewport, bool allowEdits, WorkspaceFrame &frame);
+        /// @brief 在视口弹层内解释最近一次窗口交接. 本帧实际颜色由封存后的独立摘要说明.
+        static void DrawViewportGuide(const WorkspaceState &state);
+        /// @brief 名称只作展示, 同名实体由当前场景内的文档 ID 区分.
+        static void DrawSelectionName(const WorkspaceState &state);
         /// @brief 判断在指定专注状态下是否跳过普通面板. 临时不提交窗口不产生显隐编辑.
         /// @param focused 本轮绘制传实际容器状态, 连续动作判断传前一动作留下的目标状态.
         [[nodiscard]] bool Suppressed(ActionId action, bool focused) const noexcept;

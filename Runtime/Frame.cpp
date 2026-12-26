@@ -2556,8 +2556,11 @@ namespace Physara::Runtime
         const bool previewVisible = previewMode && editor.HasSurfacePreviewSample(presentation.target.extentPixels, previewRaster);
         const bool previewRequested = mainRequested && previewVisible;
         std::optional<ForwardFailure> mainFailure;
-        const auto selection = editor.Selection();
-        statistics.PublishLight(prepared, selection);
+        // 读回可能在面板封存后改变选择. 统计跟随会话, 选中标记只跟随仍和面板一致的身份.
+        statistics.PublishLight(prepared, editor.Selection());
+        const auto selection = editor.OverlaySelection();
+        const bool requestOverlay = editorFrame.showOverlays && IsLitPreview(prepared.preview) &&
+                                    !prepared.previewShadow;
         std::optional<PickRequest> pickRequest;
         PickReadbacks::Slot *pickSlot = nullptr;
         if (mainRequested)
@@ -2565,14 +2568,18 @@ namespace Physara::Runtime
             mainFailure = PlanOpaqueView(host, forward, slot.forward, view, prepared, MainViewIndex);
             if (!mainFailure)
             {
-                forward.RequestEditorOverlay(slot.forward, prepared, selection);
+                if (requestOverlay)
+                {
+                    forward.RequestEditorOverlay(slot.forward, prepared, selection);
+                }
+                // 图标候选随原请求携带, 关闭编辑叠加后仍能请求独立几何 ID. 无空闲端点时由会话保留意图.
                 if (const auto *request = picks ? editor.PendingPick() : nullptr; request && !prepared.previewShadow &&
                     IsLitPreview(prepared.preview))
                 {
                     auto ready = picks->Prepare(host);
                     if (const auto *reason = std::get_if<Core::BoundedText>(&ready))
                     {
-                        editor.DiscardPick(request->id);
+                        editor.DiscardPick(request->id, reason->View());
                         remember(*reason);
                     }
                     else if ((pickSlot = std::get<PickReadbacks::Slot *>(ready)))
@@ -2584,7 +2591,7 @@ namespace Physara::Runtime
                         }
                         catch (const std::bad_alloc &)
                         {
-                            editor.DiscardPick(request->id);
+                            editor.DiscardPick(request->id, "Cannot freeze viewport pick request");
                             remember(Core::BoundedText("Cannot freeze viewport pick request"));
                             pickSlot = nullptr;
                         }
@@ -2667,6 +2674,7 @@ namespace Physara::Runtime
                     reason == ViewSettingReason::SceneLightTableRejected ||
                     reason == ViewSettingReason::ShaderPending ||
                     reason == ViewSettingReason::ScenePipelineUnavailable);
+                std::get<PreparedViewOutput>(candidate).rejectedCoverage = failure->rejectedCoverage;
                 // 环境烘焙和 Shader 准备的正常等待只更新 View 原因, 实际拒绝仍写入本次帧诊断.
                 if (reason != ViewSettingReason::EnvironmentPending && reason != ViewSettingReason::ShaderPending)
                 {
@@ -2686,7 +2694,7 @@ namespace Physara::Runtime
                 const auto production = slot.forward.Production();
                 candidate = view.PreparePreview(prepared, slot.forward.Degradation(), slot.forward.Environment(),
                     slot.forward.ShaderGeneration(), slot.forward.PreparedShadowDepth(), production,
-                    slot.forward.LayerDraws(), slot.forward.PreparedShadows());
+                    slot.forward.LayerDraws(), slot.forward.PreparedShadows(), slot.forward.Coverage());
             }
             if (host.HasFatalGraphicsError())
             {
@@ -2896,7 +2904,8 @@ namespace Physara::Runtime
         {
             return overlayFailure ? std::optional(overlayFailure->description) : std::nullopt;
         };
-        if (mainRequested && !mainFailure && mode == Editor::UiFrameMode::Normal && outputs.Color() && outputs.Color()->scene)
+        if (requestOverlay && mainRequested && !mainFailure && mode == Editor::UiFrameMode::Normal &&
+            outputs.Color() && outputs.Color()->scene && outputs.Color()->scene->IsLighting())
         {
             const auto graphics = host.BeginFrameGraphicsDiagnostics();
             try
@@ -2974,9 +2983,23 @@ namespace Physara::Runtime
         };
         std::optional<ScreenshotComparison> screenshotComparison;
         std::optional<PickGraphWork> pickWork;
-        if (pickSlot)
+        if (pickSlot && !mainFailure && mode == Editor::UiFrameMode::Normal &&
+            outputs.Color() && outputs.Color()->scene)
         {
-            pickWork.emplace(*pickRequest, prepared, *pickSlot->staging);
+            // 只有已匹配的当前点击会登记程序需求. 冷变体分帧准备时仍交付正常主色,
+            // 不录制复制或占用在途槽. 下一轮从会话重取最新请求, 重验图像映射.
+            if (const auto failure = forward.CheckViewportPick(slot.forward))
+            {
+                if (failure->reason != ViewSettingReason::ShaderPending)
+                {
+                    editor.DiscardPick(pickRequest->id, failure->description.View());
+                    remember(failure->description);
+                }
+            }
+            else
+            {
+                pickWork.emplace(*pickRequest, prepared, *pickSlot->staging);
+            }
         }
         for (;;)
         {
@@ -3046,6 +3069,7 @@ namespace Physara::Runtime
                 screenshots->Submitted(host, screenshot, slot.lastSubmission);
             }
             // 此处仍是原复制之后的最近一次提交. 在重组或退回旧图之前, 将成功结果或失败前缀交回读回槽.
+            // 窗口交换另行结算. 未交换会撤销选择资格, 但不能提前复用已送到队列的复制端点.
             if (pickWork && pickWork->copyRecorded)
             {
                 picks->Submitted(host, editor, diagnostics, *pickSlot, slot.lastSubmission,
@@ -3074,7 +3098,7 @@ namespace Physara::Runtime
             if (attempt.status == AttemptStatus::RebuildWithoutPick)
             {
                 assert(pickWork && slot.lastSubmission == 0 && messages.error);
-                editor.DiscardPick(pickRequest->id);
+                editor.DiscardPick(pickRequest->id, messages.error->View());
                 pickWork.reset();
                 remember(messages.error);
                 slot.forward.AbandonGraphDeclaration();
@@ -3318,7 +3342,7 @@ namespace Physara::Runtime
                 // 交换链过期时 View 可已发布. 保留渲染历史, 同时撤销未显示画面及旧映射的交互资格.
                 const bool interactive = attempt.viewportPublished && attempt.swapped;
                 editor.SetAcceptedViewport(interactive ? &prepared : nullptr, view, attempt.gizmo,
-                    interactive && attempt.overlayPresented ? overlay->TakePickIcons() : std::vector<PickIcon>{});
+                    interactive && attempt.overlayPresented ? std::optional(overlay->TakePickIcons()) : std::nullopt);
                 if (attempt.viewportPublished && overlayFailure)
                 {
                     ReportTicket(diagnostics, "Editor overlay omitted", slot.lastSubmission,
@@ -3338,6 +3362,16 @@ namespace Physara::Runtime
                     display.ticket = slot.lastSubmission;
                     display.image = attempt.viewportPublished ? (view.HasAcceptedTestPattern() ? TestPattern : Current) :
                         attempt.usedViewport ? Retained : editorFrame.viewport ? Placeholder : NoViewport;
+                    // 已完成的拒绝统计只描述本轮主图请求. 若窗口改用旧色, 旧色的生产票据和数量仍从 View 取.
+                    if (mainFailure)
+                    {
+                        display.rejectedCoverage = mainFailure->rejectedCoverage;
+                    }
+                    if (display.image == Current && !prepared.previewShadow &&
+                        !std::holds_alternative<std::monostate>(prepared.shadowDiagnostic))
+                    {
+                        display.shadowFallback = prepared.shadowStatistics.diagnosticReason;
+                    }
                 }
                 report(mode == Editor::UiFrameMode::SafeUi ? Editor::FrameRecovery::SafeUi :
                     Editor::FrameRecovery::Normal, display);

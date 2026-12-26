@@ -45,7 +45,7 @@ namespace Physara::Editor::Detail
             const auto old = previous.find(handle.index);
             const bool known = old != previous.end() && old->second->handle == handle;
             nodes.push_back({handle, entity.record.id, entity.record.properties.name, {},
-                             !known || old->second->expanded});
+                             !known || old->second->expanded, std::nullopt});
             parents.push_back(entity.record.parent);
         });
         std::unordered_map<std::string_view, std::size_t> byId;
@@ -59,7 +59,8 @@ namespace Physara::Editor::Detail
         {
             if (parents[i])
             {
-                nodes[byId.at(*parents[i])].children.push_back(i);
+                nodes[i].parent = byId.at(*parents[i]);
+                nodes[*nodes[i].parent].children.push_back(i);
             }
             else
             {
@@ -131,6 +132,22 @@ namespace Physara::Editor::Detail
             return;
         }
         RefreshHierarchy(*scene);
+        // 仅在可见面板首次观察到新目标时展开祖先. 用户随后可自由折叠和滚动, 不改键盘焦点.
+        const bool reveal = selection && selection != m_ShownSelection;
+        m_ShownSelection = selection;
+        if (reveal)
+        {
+            const auto found = std::ranges::find(m_Nodes, *selection, &Node::handle);
+            if (found != m_Nodes.end())
+            {
+                for (auto parent = found->parent; parent; parent = m_Nodes[*parent].parent)
+                {
+                    auto &node = m_Nodes[*parent];
+                    m_RowsDirty |= !node.expanded;
+                    node.expanded = true;
+                }
+            }
+        }
         if (m_RowsDirty)
         {
             RebuildVisibleRows();
@@ -148,6 +165,18 @@ namespace Physara::Editor::Detail
         const float step = std::min(ImGui::GetStyle().IndentSpacing, std::max(0.f, labelSpace) / (3.f * steps));
         ImGuiListClipper clipper;
         clipper.Begin(static_cast<int>(m_Rows.size()));
+        if (reveal)
+        {
+            // 把目标行加入这次裁剪范围, 才能用它的实际行高定位原来在屏幕外的项.
+            const auto row = std::ranges::find_if(m_Rows, [&](const Row &item)
+            {
+                return m_Nodes[item.node].handle == selection;
+            });
+            if (row != m_Rows.end())
+            {
+                clipper.IncludeItemByIndex(static_cast<int>(row - m_Rows.begin()));
+            }
+        }
         while (clipper.Step())
         {
             for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
@@ -183,6 +212,10 @@ namespace Physara::Editor::Detail
                 const bool light = icons && entity && entity->record.properties.light &&
                     (leaf || ImGui::GetContentRegionAvail().x >= spacing + gap + 4 * ImGui::GetFontSize());
                 const bool open = ImGui::TreeNodeEx("Entity", flags, "%s%s", light && !leaf ? "   " : "", name.c_str());
+                if (reveal && selection == node.handle && !ImGui::IsItemVisible())
+                {
+                    ImGui::SetScrollHereY(0.5f);
+                }
                 // Draw 只追加绘制命令. 后续点击, 展开状态和完整名称提示仍查询同一树节点.
                 if (light && ImGui::IsItemVisible())
                 {

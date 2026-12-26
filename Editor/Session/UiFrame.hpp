@@ -61,10 +61,13 @@ namespace Physara::Editor
     };
 
     /// @brief Runtime 在本轮呈现结算后交给工作区的值. 未确认交换时使用缺省值.
+    /// 工作区下一轮读取此快照. Current 必须匹配同票的场景记录, 输入资格由会话另行核对.
     struct FrameDisplay
     {
         FrameImage image = FrameImage::Unconfirmed;
         std::uint64_t ticket{}; ///< 本轮成功交换的窗口票据. 显示旧色时, 原生产票据另从 View 读取.
+        std::optional<Renderer::PreviewCoverage> rejectedCoverage; ///< 只说明这次准备拒绝, 不属于保留图.
+        std::optional<Renderer::ShadowPlanReason> shadowFallback; ///< 已显示基础模式, 但请求的阴影组不可用.
     };
 
     /// @brief 普通尝试仍可能带首错. 作为故障记录时, Normal 表示后续已恢复, Failed 表示仍待确认.
@@ -259,7 +262,7 @@ namespace Physara::Editor
         /// @return Unavailable 返回本次准备保存的原因, 容量标签返回对应的固定正文, 没有对应标签时返回空串.
         /// @note 借用到准备值被消费或取消. 如需随提交票据记录, 在构图时复制正文.
         [[nodiscard]] std::string_view SurfacePreviewLabelReason(SurfacePreviewIssue issue) const noexcept;
-        /// @brief 返回普通 UI 和指定预览选项的投影、顶点及索引字节. None 对应实际图像, Omitted 只含普通 UI.
+        /// @brief 返回普通 UI 和指定预览选项的投影, 顶点及索引字节. None 对应实际图像, Omitted 只含普通 UI.
         /// @note 指定选项没有可绘区段时, 结果与 Omitted 相同.
         [[nodiscard]] std::array<std::size_t, 3> GeometryUploadBytes(SurfacePreviewIssue issue) const noexcept;
         /// @brief 按本轮请求数预留图对象上界, 载荷 arena 由 Prepare 单独预留.

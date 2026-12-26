@@ -43,7 +43,7 @@ namespace Physara::Editor::Detail
     /// @brief 逻辑窗口中的画布及可见裁剪, 可跨帧比较而不借用 ImGui 数据.
     struct ViewportRegion
     {
-        std::array<float, 4> canvas; ///< 左、上、右、下.
+        std::array<float, 4> canvas; ///< 左, 上, 右, 下.
         std::array<float, 4> clip; ///< 画布与绘制裁剪的交集.
         bool operator==(const ViewportRegion &) const = default;
 
@@ -64,6 +64,9 @@ namespace Physara::Editor::Detail
         ImVec4 clip; ///< 布局期裁剪, 供诊断图像拟合使用.
         ImFont *font = nullptr;
         float fontSize = 0;
+        ImVec4 legend{}; ///< 主视口固定两行摘要的逻辑范围. 位于图像画布之外, 不参与命中.
+        bool pickPending = false; ///< 尚待分帧准备, 提交或查询的当前点击.
+        bool pickFailed = false; ///< 拒因由下一轮 Guide 展示.
 
         /// @brief 在当前窗口封存带逻辑身份的 Image, 并预备后续状态合成需要的 ASCII 字形.
         [[nodiscard]] static ViewportImage Draw(ImTextureID token, ImVec2 size);
@@ -73,11 +76,13 @@ namespace Physara::Editor::Detail
         [[nodiscard]] static ViewportImage ReserveDisplayStatus();
         /// @brief 在参与合成的列表中按索引定位图像命令. 无对应列表或索引范围时为空.
         [[nodiscard]] const ImDrawCmd *FindDraw(const ImDrawData &data) const noexcept;
-        /// @brief 用封存字体绘制输出来源, 实际预览模式或失败原因, 裁剪在本图像命令内.
+        /// @brief 用封存字体在图像外绘制实际模式和范围, 沿用面板裁剪.
         /// @note output 只在调用期间借用, 模式标签来自该候选而非之后的 View 请求.
         /// retained 表示本命令确实采样旧代, 可以与等待或拒绝的原因同时显示.
+        /// @param rejected 只在本次准备已确认全部跳过时带上完整统计. 缺席表示不能据此推断数量.
         void DrawStatus(ImDrawList &status, const ImDrawCmd &draw, UiFallback reason,
-                        const Renderer::ViewOutput *output, bool retained) const;
+                        const Renderer::ViewOutput *output, bool retained,
+                        const std::optional<Renderer::PreviewCoverage> &rejected) const;
         /// @brief 向已初始化的列表追加同帧状态文字. 文字按图像和调用方的裁剪交集绘制.
         void DrawLabel(ImDrawList &status, ImVec4 clipRect, std::string_view label, bool wrap = true) const;
         /// @brief 为同图采样的颜色叠加设置说明. 候选只显示颜色代, 旧颜色沿用自己的已接受身份.
@@ -91,6 +96,9 @@ namespace Physara::Editor::Detail
 
     /// @brief UTF-8 路径按可打印 ASCII 表示, 让封存后生成的标签只消费本轮已预备的字形.
     [[nodiscard]] Core::BoundedText SurfacePreviewLabel(std::string_view text) noexcept;
+
+    /// @brief 帧内摘要与可展开详情共用的源槽缺席原因.
+    [[nodiscard]] const char *PreviewExclusion(Renderer::MaterialDrawSkipReason reason) noexcept;
 
     /// @brief 单次面板布局. 窗口身份用于界面归属, 有效图像命中还需匹配正常已接受输出.
     struct ViewportLayout

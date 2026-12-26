@@ -47,6 +47,7 @@ namespace Physara::Editor::Detail
             std::string name;
             std::vector<std::size_t> children;
             bool expanded = true;
+            std::optional<std::size_t> parent; ///< 仅在选择变化时回溯, 不修改 Scene 层级.
         };
 
         /// @brief 展开投影中的一行. node 索引当前 m_Nodes, depth 从根的 0 起算, 与屏幕缩进无关.
@@ -75,6 +76,8 @@ namespace Physara::Editor::Detail
         std::vector<Row> m_Rows;
         std::size_t m_MaxDepth{}; ///< 本次展开行的最大深度, 用于按栏宽分配统一缩进步长.
         bool m_RowsDirty = false;
+        /// 上次绘制层级时看到的运行期身份, 仅用于一次定位. 当前选择仍由会话持有.
+        std::optional<Scene::EntityHandle> m_ShownSelection;
         std::optional<RotationDraft> m_Rotation;
     };
 }

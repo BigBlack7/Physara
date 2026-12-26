@@ -1,6 +1,7 @@
 #include "Viewport.hpp"
 
 #include <algorithm>
+#include <cfloat>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -33,7 +34,7 @@ namespace Physara::Editor::Detail
         case UiFallback::InvalidSampling: return "Invalid camera sampling profile";
         case UiFallback::ScenePreparationFailed: return "Scene preparation failed";
         case UiFallback::ScenePipelineUnavailable: return "Scene pipeline unavailable";
-        case UiFallback::ShaderPending: return "Preparing Shader pipelines";
+        case UiFallback::ShaderPending: return "Preparing shaders";
         case UiFallback::SceneResidencyPending: return "Waiting for scene residency";
         case UiFallback::SceneResidencyLimit: return "Scene residency budget exceeded";
         case UiFallback::SceneAttachmentLimit: return "Scene attachment limit exceeded";
@@ -109,48 +110,161 @@ namespace Physara::Editor::Detail
     /// 阴影诊断可以保留原受光模式, 因此还要检查级联和局部光选择.
     static const char *LightingPathName(const Renderer::RenderedScene &scene) noexcept
     {
-        return Renderer::IsLitPreview(scene.mode) && !scene.directionalCascades && !scene.localShadow ?
-            OpaquePathNames[std::size_t(scene.opaquePath)] : nullptr;
+        return scene.IsLighting() ? OpaquePathNames[std::size_t(scene.opaquePath)] : nullptr;
     }
 
-    // 按合成器的实际选择区分旧图, 当前候选和占位. 当前候选仍须等正常提交后才能更新 View 回执.
-    void ViewportImage::DrawStatus(ImDrawList &status, const ImDrawCmd &draw, UiFallback reason,
-                                   const Renderer::ViewOutput *output, bool retained) const
+    const char *PreviewExclusion(Renderer::MaterialDrawSkipReason reason) noexcept
     {
-        Core::BoundedText label(StatusText(reason));
-        if (retained)
+        using enum Renderer::MaterialDrawSkipReason;
+        switch (reason)
         {
-            // 等待或拒绝原因属于当前候选, 后缀说明图像仍来自旧代.
-            label.Append(" - showing last accepted output");
-            if (output && output->scene)
+        case RequiresPhysicalRefraction: return "Transmission needs Physical Lighting with shadow diagnostics off";
+        case UnsupportedBlend: return "Unsupported BLEND material";
+        case ShadowBlend: return "No BLEND in shadow diagnostics";
+        case ObjectTransform: return "Invalid object transform";
+        case TangentFrame: return "Missing tangent frame";
+        }
+        return "Unknown exclusion";
+    }
+
+    // 摘要优先保留缺席对象数. Guide 另列全部原因与槽数, 不把同一对象按原因重复加总.
+    static void AppendCoverage(Core::BoundedText &label, const Renderer::PreviewCoverage &coverage, bool compact)
+    {
+        char line[112];
+        std::snprintf(line, sizeof(line), "%u %s%s", coverage.candidates, compact ? "object" : "candidate",
+                      coverage.candidates == 1 ? "" : "s");
+        label.Append(line);
+        if (coverage.missing)
+        {
+            std::snprintf(line, sizeof(line), " / %u missing", coverage.missing);
+            label.Append(line);
+        }
+        if (coverage.partial)
+        {
+            std::snprintf(line, sizeof(line), " / %u partial", coverage.partial);
+            label.Append(line);
+        }
+        if (compact)
+        {
+            return;
+        }
+        const auto causes = std::ranges::count_if(coverage.excluded, [](const auto &row) { return row.objects != 0; });
+        if (causes > 1)
+        {
+            std::snprintf(line, sizeof(line), " - %u reasons", static_cast<unsigned>(causes));
+            label.Append(line);
+            return;
+        }
+        for (std::size_t i = 0; i < coverage.excluded.size(); ++i)
+        {
+            if (coverage.excluded[i].objects)
             {
                 label.Append(" - ");
-                label.Append(ScenePreviewName(*output->scene));
+                const auto reason = static_cast<Renderer::MaterialDrawSkipReason>(i);
+                // 透射的完整条件留给可换行的 Guide. 摘要只标类别, 给缺席数量留出空间.
+                label.Append(reason == Renderer::MaterialDrawSkipReason::RequiresPhysicalRefraction ?
+                    "transmission" : PreviewExclusion(reason));
+                break;
             }
         }
-        else if (reason == UiFallback::None && output)
+    }
+
+    // 摘要按同轮合成器实际选择生成. 旧图的标签与本次失败分开, 不借用上一受光图补本次统计.
+    void ViewportImage::DrawStatus(ImDrawList &status, const ImDrawCmd &draw, UiFallback reason,
+        const Renderer::ViewOutput *output, bool retained,
+        const std::optional<Renderer::PreviewCoverage> &rejected) const
+    {
+        Core::BoundedText label;
+        const bool compact = legend.z - legend.x < 26.f * fontSize;
+        if (retained || reason != UiFallback::None || !output)
         {
-            if (output->scene)
+            if (retained && output)
             {
-                // 窄视口先显示降级标识. 完整摘要由接受后的 Frame status 菜单显示.
-                if (output->scene->degradation)
-                {
-                    label.Append("Degraded - ");
-                }
-                if (const auto *path = LightingPathName(*output->scene))
-                {
-                    label.Append(path);
-                    label.Append(" preview - ");
-                }
-                label.Append(ScenePreviewName(*output->scene));
+                label.Assign("Read-only ");
+                label.Append(output->scene ? ScenePreviewName(*output->scene) : "Test image");
             }
             else
             {
-                label = Core::BoundedText("Test viewport - no scene output");
+                label.Assign("Placeholder");
+            }
+            if (!compact || rejected)
+            {
+                label.Append(" / ");
+                label.Append(StatusText(reason));
+            }
+            label.Append("\n");
+            if (rejected)
+            {
+                AppendCoverage(label, *rejected, compact);
+            }
+            else
+            {
+                label.Append(compact ? StatusText(reason) : "No picks or handles / Counts unconfirmed");
             }
         }
+        else if (output->scene)
+        {
+            const auto &scene = *output->scene;
+            label.Assign(ScenePreviewName(scene));
+            if (const auto *path = LightingPathName(scene))
+            {
+                if (!compact)
+                {
+                    label.Append(" / ");
+                    label.Append(path);
+                }
+                label.Append(pickPending ? " / Picking..." : pickFailed ? " / Pick failed" : " / Pick");
+            }
+            else
+            {
+                label.Append(compact ? " / No picks" : " / No picks or handles");
+            }
+            if (scene.degradation && !scene.coverage.missing && !scene.coverage.partial)
+            {
+                label.Append(" / Limited");
+            }
+            label.Append("\n");
+            AppendCoverage(label, scene.coverage, compact);
+            if (!compact && !scene.coverage.missing && !scene.coverage.partial && scene.IsLighting())
+            {
+                label.Append(" / Click through BLEND");
+            }
+        }
+        else
+        {
+            label.Assign("Test image / No picks\nOpen a scene to preview geometry");
+        }
         status._ResetForNewFrame();
-        DrawLabel(status, draw.ClipRect, label.View(), false);
+        auto band = *this;
+        band.origin = {legend.x, legend.y};
+        band.size = {legend.z - legend.x, legend.w - legend.y};
+        // 字形来自封存时的 atlas. 对极窄栏和长数值只在完整字符后省略, 详情入口始终在上方.
+        Core::BoundedText fitted;
+        const auto text = label.View();
+        // 按两行各自的可用宽度截短. 禁用自动换行, 以免第一行的余文占用第二行的数量位置.
+        const auto split = text.find('\n');
+        for (auto row : {text.substr(0, split), text.substr(split + 1)})
+        {
+            const auto width = band.size.x - 8.f;
+            const auto *end = row.data() + row.size();
+            if (font->CalcTextSizeA(fontSize, FLT_MAX, 0, row.data(), end).x > width)
+            {
+                const auto remaining = std::max(0.f, width - font->CalcTextSizeA(fontSize, FLT_MAX, 0, "...").x);
+                const char *cut = nullptr;
+                font->CalcTextSizeA(fontSize, remaining, 0, row.data(), end, &cut);
+                fitted.Append(row.substr(0, static_cast<std::size_t>(cut - row.data())));
+                fitted.Append("...");
+            }
+            else
+            {
+                fitted.Append(row);
+            }
+            if (row.data() == text.data())
+            {
+                fitted.Append("\n");
+            }
+        }
+        band.DrawLabel(status, draw.ClipRect, fitted.View(), false);
     }
 
     void ViewportImage::DrawLabel(ImDrawList &status, ImVec4 clipRect, std::string_view label, bool wrap) const
@@ -162,12 +276,13 @@ namespace Physara::Editor::Detail
             return;
         }
         constexpr float Inset = 4.0f;
-        // 标签沿用封存图像的裁剪、字号与 atlas. 布局阶段已为固定的 ASCII 状态文字预备字形.
+        // 标签沿用封存图像的裁剪, 字号与 atlas. 布局阶段已为固定的 ASCII 状态文字预备字形.
         status.PushClipRect(min, max);
         status.PushTexture(font->OwnerAtlas->TexRef);
         const auto wrapWidth = wrap ? std::max(fontSize, max.x - min.x - 2 * Inset) : 0.f;
         const auto height = 2 * Inset + (wrap ? font->CalcTextSizeA(fontSize, (std::numeric_limits<float>::max)(),
-            wrapWidth, label.data(), label.data() + label.size()).y : fontSize);
+            wrapWidth, label.data(), label.data() + label.size()).y :
+            fontSize * static_cast<float>(1 + std::ranges::count(label, '\n')));
         status.AddRectFilled(min, ImVec2(max.x, std::min(max.y, min.y + height)),
                              IM_COL32(30, 24, 32, 255));
         status.AddText(font, fontSize, ImVec2(min.x + Inset, min.y + Inset), IM_COL32_WHITE,

@@ -114,7 +114,7 @@ namespace Physara::Renderer
             work.executedExtensionCount = work.extensionCount;
         }
 
-        // 这里的六种表面及颜色目标都是一层、一 mip 的单样本栅格, 图版本共享各自的逻辑存储.
+        // 这里的六种表面及颜色目标都是一层, 一 mip 的单样本栅格, 图版本共享各自的逻辑存储.
         const auto bytes = [&](TextureId resource) -> std::uint64_t
         {
             if (!resource.IsValid() || !std::ranges::any_of(plan.textures, [&](const auto &texture)
@@ -149,7 +149,7 @@ namespace Physara::Renderer
             {
                 continue;
             }
-            // 只计此生产范围实际使用的主附件. 同一 Pass 的显式读、只读深度和 Load 在同一范围合并.
+            // 只计此生产范围实际使用的主附件. 同一 Pass 的显式读, 只读深度和 Load 在同一范围合并.
             std::array<bool, ids.size()> reads{}, writes{};
             for (const auto &entry : pass.uses)
             {
@@ -215,7 +215,7 @@ namespace Physara::Renderer
              (view.alternate->needs.deferredLighting && view.deferredViewValues));
     }
 
-    /// @brief 解除本轮绘制引用. 槽内保留 View 行、实例块和参数缓冲供下次准备比较.
+    /// @brief 解除本轮绘制引用. 槽内保留 View 行, 实例块和参数缓冲供下次准备比较.
     static void ResetDrawWork(Detail::StaticDrawWork &work) noexcept
     {
         work.batches.clear();
@@ -230,6 +230,7 @@ namespace Physara::Renderer
     /// @brief 在安全帧槽中清理已结束的工作集, 也供提交前撤回单路候选.
     static void ResetView(Detail::ForwardFrameData &view) noexcept
     {
+        view.coverage = {};
         view.selectionDraws.clear();
         ResetDrawWork(view);
         ResetDrawWork(view.blend);
@@ -378,6 +379,11 @@ namespace Physara::Renderer
     RenderedLayerDraws ForwardFrame::LayerDraws(std::size_t index) const noexcept
     {
         return m_Data->views[index].layerDraws;
+    }
+
+    PreviewCoverage ForwardFrame::Coverage() const noexcept
+    {
+        return m_Data->views.front().coverage;
     }
 
     const ContactShadowReceipt &ForwardFrame::PreparedContactShadows(std::size_t index) const noexcept
@@ -794,7 +800,7 @@ namespace Physara::Renderer
             }
             if (view.needs.refractionBackground)
             {
-                bytes += 2 * 256; // 两个小型传输 Pass 的数据、回调和对齐, 沿用上传 Pass 的预留粒度.
+                bytes += 2 * 256; // 两个小型传输 Pass 的数据, 回调和对齐, 沿用上传 Pass 的预留粒度.
             }
             if (!view.refraction.batches.empty())
             {
@@ -1445,7 +1451,7 @@ namespace Physara::Renderer
             return view.depthOfFieldState;
         }
         assert(view.depthOfFieldState == DepthOfFieldState::Physical);
-        // 每次尝试使用实际 AO、接触阴影、SSR 捕获和追踪组合. 单路重试可用释放的容量接回已就绪镜头.
+        // 每次尝试使用实际 AO, 接触阴影, SSR 捕获和追踪组合. 单路重试可用释放的容量接回已就绪镜头.
         const auto issue = ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(), view.needs,
             view.displaySettings, {.heightFog = view.heightFogControls.has_value(), .ambientOcclusion = ao,
                 .contactShadows = contact, .reflectionCapture = reflectionCapture, .reflectionTrace = reflectionTrace,
@@ -1850,7 +1856,9 @@ namespace Physara::Renderer
         }
         m_Resources->BeginView(index, PendingEffectiveResidency(*frame.m_Data, index), view.view);
         data.preparationStamp = m_Resources->viewBudgets[index].stamp;
-        Detail::PlanDraws(*m_Resources, data, view, mode, needs.surfaceOnly ? nullptr : view.previewShadow);
+        // 独立离屏和表面需求都没有主视口图例读者.
+        Detail::PlanDraws(*m_Resources, data, view, mode, needs.surfaceOnly ? nullptr : view.previewShadow,
+                          index == 0 && !needs.surfaceOnly ? &data.coverage : nullptr);
         if (data.taaSample)
         {
             const bool reactive = !data.blend.batches.empty() || !data.refraction.batches.empty();
@@ -2913,7 +2921,7 @@ namespace Physara::Renderer
         return raster;
     }
 
-    /// @brief 执行只使用图授权的几何、桥接附件和现成集合. RHI 对集合里的活动资源检查实际范围.
+    /// @brief 执行只使用图授权的几何, 桥接附件和现成集合. RHI 对集合里的活动资源检查实际范围.
     static GraphFailure DrawScene(PassResources &resources, const SceneRaster &raster,
                                   RHI::CommandList &commands) noexcept
     {
@@ -2996,7 +3004,7 @@ namespace Physara::Renderer
         return preparation.CreateBindingSet(layout, items).has_value();
     }
 
-    /// @brief 由实际用途和共享布局绑定灯、环境及阴影集合. 纹理视图限于本 Pass 声明的范围.
+    /// @brief 由实际用途和共享布局绑定灯, 环境及阴影集合. 纹理视图限于本 Pass 声明的范围.
     static void BindLighting(PassPreparation &preparation, const LightingInputs &data, RHI::BindingLayout *layout)
     {
         if (!layout)
@@ -3140,7 +3148,7 @@ namespace Physara::Renderer
             }, DrawScene, PrepareRasterBindings));
     }
 
-    /// @brief 使用普通光栅键的顶点属性、正面及双面约定, 选择覆盖另用单通道和只读深度.
+    /// @brief 使用普通光栅键的顶点属性, 正面及双面约定, 选择覆盖另用单通道和只读深度.
     static Detail::ShaderPipelineRequest SelectionShader(const Detail::DrawRecord &draw) noexcept
     {
         const auto geometry = Detail::GeometryRequest(draw.attributes, draw.mirrored, draw.doubleSided,
@@ -3157,6 +3165,7 @@ namespace Physara::Renderer
         return {Shader::ProductShader::StaticViewportPick, SelectionShader(draw).variant};
     }
 
+    // 按实际写入代表深度的工作集登记变体. 普通混合不写 ID, 图标只在按下位置有候选时请求.
     void ForwardRenderer::RequestViewportPick(const ForwardFrame &frame, bool icons) noexcept
     {
         auto &demand = m_Resources->shaderDemand;
@@ -3172,6 +3181,45 @@ namespace Physara::Renderer
         {
             demand.Add(PickIconsPipeline, false);
         }
+    }
+
+    std::optional<ForwardFailure> ForwardRenderer::CheckViewportPick(const ForwardFrame &frame) const noexcept
+    {
+        assert(m_Resources && frame.m_Data && frame.m_Data->shaders);
+        const auto &demand = m_Resources->shaderDemand;
+        const auto &programs = frame.m_Data->shaders->programs;
+        bool waiting = false;
+        // 单次拾取可同时用到多种几何布局和图标. 逐键检查当轮需求, 避免首个等待掩盖另一键的硬拒绝.
+        for (auto role : {Shader::ProductShader::StaticViewportPick, Shader::ProductShader::PickIcons})
+        {
+            for (std::size_t variant = 0; variant < Detail::GeometryPipelineSlots; ++variant)
+            {
+                const Detail::ShaderPipelineRequest key{role, variant};
+                if (!demand.Contains(key) || programs.FindPipeline(key))
+                {
+                    continue;
+                }
+                if (auto failure = m_Resources->CheckSwitchShader(key);
+                    failure && failure->reason != ViewSettingReason::ShaderPending)
+                {
+                    return failure;
+                }
+                waiting = true;
+            }
+        }
+        if (!waiting)
+        {
+            return std::nullopt;
+        }
+        // 这里比较整轮上限. 当轮额度用完可以等下一轮, 零额度或缓存已满时不能靠重复登记取得新槽.
+        const auto &work = m_Resources->shaderStatistics;
+        if (!work.budget || work.inCache >= work.cacheLimit)
+        {
+            return ForwardFailure{ViewSettingReason::ScenePipelineUnavailable,
+                                  Core::BoundedText("No native Shader capacity for viewport picking")};
+        }
+        return ForwardFailure{ViewSettingReason::ShaderPending,
+                              Core::BoundedText("Preparing viewport pick programs")};
     }
 
     /// @brief 计划和重画都按实际可见记录定位实体, 保持选择身份跨批处理不变.
@@ -3254,17 +3302,17 @@ namespace Physara::Renderer
 
     std::size_t ForwardFrame::SelectionGraphBytes() const noexcept
     {
-        // 覆盖 Pass 的逐实例记录、读范围和共享图版本映射均在构图期结算.
+        // 覆盖 Pass 的逐实例记录, 读范围和共享图版本映射均在构图期结算.
         return 4096 + m_Data->views.front().selectionDraws.size() * 768;
     }
 
-    /// @brief 检查这次物理图实际用到的位置、材质覆盖与遮挡生产者, 包括不写深度的 BLEND.
+    /// @brief 检查这次物理图实际用到的位置, 材质覆盖与遮挡生产者, 包括不写深度的 BLEND.
     static std::optional<Core::BoundedText> SelectionCoverageFailure(const Detail::ForwardFrameData &view,
         const Detail::ForwardPrograms &programs, bool ao, bool contact, bool trace) noexcept
     {
         ReflectionPrograms producers;
         static_cast<void>(CollectProduction(view, programs, ao, contact, trace, &producers, true));
-        // 物理生产者和遮罩程序都与本配置的参照表比对. 任一侧失配时仍可提交网格、图标和物理色.
+        // 物理生产者和遮罩程序都与本配置的参照表比对. 任一侧失配时仍可提交网格, 图标和物理色.
         producers.set(std::size_t(Shader::ProductShader::StaticSelectionMask));
         for (const auto &program : Shader::ProductPrograms())
         {
@@ -3279,7 +3327,7 @@ namespace Physara::Renderer
         return std::nullopt;
     }
 
-    /// @brief 通过同批对象、实例与材质绑定重画单个选中表面. 参数仍使用页内元素索引.
+    /// @brief 通过同批对象, 实例与材质绑定重画单个选中表面. 参数仍使用页内元素索引.
     struct SelectionRaster
     {
         struct Draw
@@ -3295,7 +3343,7 @@ namespace Physara::Renderer
         std::vector<Draw> draws;
     };
 
-    /// @brief 覆盖类重画只读取原批次的基色、实例、对象及实际几何区间.
+    /// @brief 覆盖类重画只读取原批次的基色, 实例, 对象及实际几何区间.
     static SelectionRaster::Draw IdentityDraw(RenderGraph &graph, SceneGraphResources &versions, RasterReads &reads,
         const Detail::StaticDrawWork &work, const Detail::DrawBatch &batch, std::size_t index,
         RHI::GraphicsPipeline &pipeline)
@@ -3582,6 +3630,7 @@ namespace Physara::Renderer
         {
             throw GraphError{GraphErrorCode::InvalidResource, Core::BoundedText("Viewport pick icon visibility program is unavailable or mismatched")};
         }
+        // UV 来自原按下所在的显示矩形. 复制使用本图的深度和相机, 只在换算渲染像素时加一次本图抖动.
         const auto &camera = source.source.camera;
         const auto pixel = PickPixel(source.source.layout.rect, request.uv, camera.jitterPixels);
         auto viewport = RasterViewport(source.source.layout.rect);
@@ -3897,7 +3946,7 @@ namespace Physara::Renderer
         return surface;
     }
 
-    /// @brief 核心阶段初始化整个表面, 辅助批次随后以同一栅格的最近覆盖接续 G1、G3 和 D32.
+    /// @brief 核心阶段初始化整个表面, 辅助批次随后以同一栅格的最近覆盖接续 G1, G3 和 D32.
     static CoreGBufferOutput PrepareDeferredSurface(RenderGraph &graph, SceneGraphResources &versions,
         const Detail::ForwardFrameData &frame, const Detail::ForwardPrograms *reflectionPrograms = nullptr)
     {
@@ -3948,7 +3997,7 @@ namespace Physara::Renderer
         LightingInputs lighting;
     };
 
-    /// @brief 按屏幕 Pipeline 的顺序保存 View、表面及共享灯光三个集合.
+    /// @brief 按屏幕 Pipeline 的顺序保存 View, 表面及共享灯光三个集合.
     /// 录制时按预检保存的顺序取回集合 0, 1, 2, 分别对应 Shader set 0, 1, 3.
     /// 资源解析或建集失败由 PassPreparation 记录, 无 Pipeline 的背景 Pass 只执行附件清除.
     static GraphFailure BindDeferredLighting(PassPreparation &preparation, const DeferredLightingPass &data)

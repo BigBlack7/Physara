@@ -236,13 +236,14 @@ namespace Physara::Renderer
     private:
         friend class View;
         ViewDocumentUpdate(ViewId view, std::uint64_t revision, ViewDocumentRequests value,
-                           PhysicalCameraEvaluation physical, bool cameraChanged) noexcept;
+                           PhysicalCameraEvaluation physical, bool cameraChanged, bool cameraCut) noexcept;
 
         ViewId m_View;
         std::uint64_t m_Revision;
         ViewDocumentRequests m_Value;
         PhysicalCameraEvaluation m_Physical;
         bool m_CameraChanged;
+        bool m_CameraCut;
     };
 
     /// @brief 离屏目标的物理像素宽高. Editor 从本帧布局请求生成有效范围.
@@ -513,7 +514,7 @@ namespace Physara::Renderer
         std::optional<Scene::Bounds> volumeExits; ///< 此位姿可见体积的世界空间出口包围盒.
     };
 
-    /// @brief 普通照明实际使用的阴影边长、过滤及查询行. 空余层不表示阴影生产.
+    /// @brief 普通照明实际使用的阴影边长, 过滤及查询行. 空余层不表示阴影生产.
     struct ShadowHistorySampling
     {
         /// @brief 一层对应一盏灯的一个子视图. 组首层另带整组查询使用的近平面或半径.
@@ -579,7 +580,7 @@ namespace Physara::Renderer
 
     enum class MaterialLayer : std::uint8_t { Clearcoat, Sheen, Anisotropy, Iridescence, IorSpecular, Transmission };
 
-    /// @brief 冻结的颜色家族. 同一家族内的基底、采样和受光配方随实际 Draw 与 View 确定.
+    /// @brief 冻结的颜色家族. 同一家族内的基底, 采样和受光配方随实际 Draw 与 View 确定.
     enum class MaterialColorProfile : std::uint8_t
     {
         Core, IorSpecular, Clearcoat, Sheen, SheenClearcoat, Anisotropy, Iridescence, IridescenceClearcoat,
@@ -637,10 +638,26 @@ namespace Physara::Renderer
         [[nodiscard]] bool Uses(MaterialLayer layer) const noexcept;
     };
 
-    /// @brief 已进入 View 可见集, 但在正常颜色计划中被局部拒绝的原因.
+    /// @brief 已进入主相机候选集的源槽未参与本次预览的原因. ShadowBlend 只用于阴影诊断.
     enum class MaterialDrawSkipReason : std::uint8_t
     {
-        UnsupportedBlend, ObjectTransform, TangentFrame, RequiresPhysicalRefraction
+        UnsupportedBlend, ObjectTransform, TangentFrame, RequiresPhysicalRefraction, ShadowBlend
+    };
+
+    /// @brief 本次主相机裁剪后, 按实例实体和源 Primitive 槽统计的参绘范围, 不推断像素遮挡.
+    /// 同一对象可涉及多种原因. 只有遍历完成才交给颜色候选或全部跳过的准备拒因.
+    struct PreviewCoverage
+    {
+        /// @brief 同一种原因下分别统计去重后的实体数和受影响的源槽数.
+        struct Exclusion
+        {
+            std::uint32_t objects{}, slots{};
+        };
+
+        /// 下列三项均以实体计. candidates 包括全缺席和部分缺席, 空视锥可为零.
+        std::uint32_t candidates{}, missing{}, partial{};
+        static constexpr auto ReasonCount = std::size_t(MaterialDrawSkipReason::ShadowBlend) + 1;
+        std::array<Exclusion, ReasonCount> excluded{};
     };
 
     /// @brief 单个固定源槽在本次颜色计划中的局部拒绝. 所属 View 和票据由外层接受记录提供.
@@ -666,13 +683,13 @@ namespace Physara::Renderer
         std::array<char, 64> clearcoat{}, sheen{}, sheenClearcoat{}, anisotropy{},
             iridescence{}, iridescenceClearcoat{}, iorSpecular{}, forward{}, deferred{}, blend{}, refraction{}, volume{};
 
-        /// @return 借出匹配实体代、模型版本和源槽的 Draw, 未参绘时返回空. 共享 Draw 集释放后指针失效.
+        /// @return 借出匹配实体代, 模型版本和源槽的 Draw, 未参绘时返回空. 共享 Draw 集释放后指针失效.
         [[nodiscard]] const RenderedLayerDraw *Find(const RenderedMaterialTarget &target) const noexcept;
         /// @brief 按透明阶段或不透明表面家族选择同次候选的程序摘要. 首字节为零表示没有生产记录.
         /// @pre draw 来自本快照的 plan. 返回的引用随本 RenderedLayerColors 对象有效.
         [[nodiscard]] const std::array<char, 64> &Program(const RenderedLayerDraw &draw) const noexcept;
 
-        /// @return 本次计划跳过该实体代、模型版本和源槽的原因. 裁剪或没有匹配拒绝时返回空.
+        /// @return 本次计划跳过该实体代, 模型版本和源槽的原因. 裁剪或没有匹配拒绝时返回空.
         [[nodiscard]] std::optional<MaterialDrawSkipReason> SkipReason(
             const RenderedMaterialTarget &target) const noexcept;
 
@@ -760,7 +777,7 @@ namespace Physara::Renderer
     /// @brief 普通合成深度的生产阶段. 折射深度包含从透明前附件保留的覆盖.
     enum class CompositeDepthSource : std::uint8_t { Opaque, Refraction };
 
-    /// @brief 和合成 HDR、代表性 raw D32 同次生产的深度解释.
+    /// @brief 和合成 HDR, 代表性 raw D32 同次生产的深度解释.
     /// 几何覆盖来自该 HDR 的 alpha 和有效矩形. TAA 计划同时声明同一栅格的透明失效.
     struct CompositeDepthInfo
     {
@@ -793,7 +810,7 @@ namespace Physara::Renderer
         std::uint64_t documentRevision; ///< 准备时的 View 文档代, 不等于 Scene 内容代或时域历史 key.
         std::optional<RenderedEnvironment> environment; ///< 本颜色代实际使用的源和角色, 无环境消费时为空.
         DisplaySettings display; ///< 本场景候选选用的配置, 随正常图确认, 不是此刻界面上的请求.
-        ViewImageLayout renderLayout; ///< 配对 HDR、深度和相机实际采样的栅格.
+        ViewImageLayout renderLayout; ///< 配对 HDR, 深度和相机实际采样的栅格.
         ViewExtent outputExtent; ///< 此次场景输出的显示像素尺寸, 随场景历史保留.
         std::uint64_t shaderGeneration{}; ///< 正常图实际使用的冻结代, 随颜色提交确认.
         std::uint32_t directionalCascades{}; ///< 级联诊断的实际级数.
@@ -813,6 +830,13 @@ namespace Physara::Renderer
         DepthOfFieldState depthOfField = DepthOfFieldState::Off; ///< 随实际显示色确认, 不参与时域历史.
         BloomReceipt bloom; ///< 由本路显示实际消费的镜头 HDR 确认.
         EffectShaderFailures shaderFailures; ///< 仅说明本次颜色因程序不可用而旁路的效果.
+        PreviewCoverage coverage; ///< 仅说明这张图, 与 Inspector 保留的正常受光角色分开.
+
+        /// @brief 实际阴影诊断会保留基础模式, 不能只看模式判断拾取和编辑叠加资格.
+        [[nodiscard]] bool IsLighting() const noexcept
+        {
+            return IsLitPreview(mode) && !directionalCascades && !localShadow;
+        }
     };
 
     /// @brief 最近正常物理结果的雾状态与其成功票据, 独立于当前画面和请求.
@@ -913,7 +937,7 @@ namespace Physara::Renderer
         std::size_t drawBatches{}; ///< 本候选中为该数组组织的深度批次, 只读导入时为零.
         ShadowFilter filter = ShadowFilter::Hard;
 
-        /// @brief 核对本次所有消费组的顺序、逻辑地址及内容代, 不依赖计划的容器下标.
+        /// @brief 核对本次所有消费组的顺序, 逻辑地址及内容代, 不依赖计划的容器下标.
         [[nodiscard]] bool Matches(ViewId owner, Scene::SceneId current, const ShadowPlan &plan,
                                    std::span<const ShadowLightPlan> required) const noexcept;
 
@@ -954,6 +978,9 @@ namespace Physara::Renderer
         /// @brief 当前候选的等待或拒绝原因, 可随占位或只读旧图一起显示.
         [[nodiscard]] ViewSettingReason UnavailableReason() const noexcept { return m_UnavailableReason; }
 
+        /// @brief 全部跳过时没有可接受的新图. 失败统计仅供本轮 UI, 不进入保留色.
+        std::optional<PreviewCoverage> rejectedCoverage;
+
         /// @brief 在已预留的本槽空间中生成测试图像素. 复用已有代或无测试图上传时直接成功.
         /// @return 可供本轮录制时为 true. 空间不足时返回 false, 由调用方结束本次准备.
         [[nodiscard]] bool PrepareUpload(Core::FrameArena &arena) noexcept;
@@ -964,7 +991,7 @@ namespace Physara::Renderer
 
     private:
         friend class View;
-        /// @brief 普通时域前出口的生产身份. 阴影按实际查询核对, 位姿、曝光和抖动随颜色保存.
+        /// @brief 普通时域前出口的生产身份. 阴影按实际查询核对, 位姿, 曝光和抖动随颜色保存.
         struct OpaquePlan
         {
             ViewHistoryInputs inputs;
@@ -1056,7 +1083,7 @@ namespace Physara::Renderer
         [[nodiscard]] std::optional<RenderedContactShadows> LastRenderedContactShadows(
             Scene::SceneId scene) const noexcept;
         /// @brief 查询此 View 最近一次正常受光提交中的固定实例和源槽. 诊断帧保留这份快照.
-        /// @return 命中返回实际家族、颜色程序和提交票据. 指定层时要求该层参与实际 Draw.
+        /// @return 命中返回实际家族, 颜色程序和提交票据. 指定层时要求该层参与实际 Draw.
         [[nodiscard]] std::optional<RenderedMaterialColor> LastLayerColor(const RenderedMaterialTarget &target,
             std::optional<MaterialLayer> layer = std::nullopt) const noexcept;
         /// @brief 借用最后一次获接受的阴影诊断及票据. 展示历史时须核对 Scene, 当前颜色另见 AcceptedScenePreview.
@@ -1068,6 +1095,9 @@ namespace Physara::Renderer
         /// @brief 在完成 UI 布局后选择本轮预览模式. 该请求不参与场景 JSON.
         /// @pre mode 为已声明的枚举值. 修改只进入待确认状态, 上一接受画面的模式随其颜色代保留.
         void RequestPreview(PreviewMode mode) noexcept;
+
+        /// @brief 主视口打开场景或显式返回受光时使用. 退出阴影诊断失败时保留原基础预览.
+        [[nodiscard]] std::optional<Core::BoundedText> RequestPhysicalLighting(ViewId view) noexcept;
 
         /// @brief 在 owner 线程为后续帧提交不透明策略. 使用与文档事务相同的值域和请求代.
         /// @return 非法值或版号耗尽时返回 false. 重复选择同值直接成功.
@@ -1108,7 +1138,7 @@ namespace Physara::Renderer
         /// @brief 提交当前 Scene 的诊断选择. 局部灯身份和类型必须仍可解析, 拒绝保留原请求.
         [[nodiscard]] std::optional<Core::BoundedText> RequestShadowDiagnostic(
             ViewId view, const Scene::Scene &scene, ShadowDiagnostic diagnostic) noexcept;
-        /// @brief 在本路受光或诊断颜色发布后接收新生产的数组. 颜色、请求代和深度出口须对应同一接受票据.
+        /// @brief 在本路受光或诊断颜色发布后接收新生产的数组. 颜色, 请求代和深度出口须对应同一接受票据.
         void AcceptShadowDepth(ShadowDepthSet depth, std::uint64_t ticket) noexcept;
 
         /// @brief 无副作用地校验字段及派生 FOV/曝光, 失败返回可定位原因.
@@ -1116,11 +1146,13 @@ namespace Physara::Renderer
         [[nodiscard]] static std::optional<Core::BoundedText>
             ValidateDocumentRequests(const ViewDocumentRequests &requests) noexcept;
         /// @brief 预检全部请求和版号, 允许调用者与 Scene 事务一起发布.
+        /// @param cameraCut 离散取景和重放传 true. 只在有效相机发生变化时一同推进跳转代.
         /// @note 返回值拥有候选请求及已求值曝光, 失败保留原请求和渲染记录.
         /// 准备本身不改写 owner; 有效输出仍由图形提交确认.
         [[nodiscard]] std::variant<ViewDocumentUpdate, Core::BoundedText>
-            PrepareDocumentUpdate(ViewId view, ViewDocumentRequests requests) const noexcept;
-        /// @pre 来自此 View, 且准备后本 View 的持久请求未变更. 不影响已采纳的显示资源.
+            PrepareDocumentUpdate(ViewId view, ViewDocumentRequests requests, bool cameraCut = false) const noexcept;
+        /// @brief 在同一 owner 线程发布已预检的文档请求. 已采纳的显示资源仍由原提交保有.
+        /// @pre 候选来自此 View. 自预检起不得改写持久请求或另行推进相机代.
         void PublishDocumentUpdate(ViewDocumentUpdate &&update) noexcept;
         /// @brief 取得最后接受颜色的拥有型只读快照, 缺失时仍明确表示安全 UI 输入.
         /// @note 不产生新代或上传, 不改变请求及有效设置. 旧图的 GraphId 不进入快照.
@@ -1139,7 +1171,7 @@ namespace Physara::Renderer
         {
             return m_Accepted ? m_Accepted->generation : 0;
         }
-        /// @brief 取得输出就绪且仍匹配场景内容、文档请求与相机的已接受画面.
+        /// @brief 取得输出就绪且仍匹配场景内容, 文档请求与相机的已接受画面.
         /// 实体相机还须核对 Scene 相机代. 替代路径成功提交后可返回其画面, 路径原因由 OpaqueSettings 提供.
         /// @note 借用止于下一次成功 Publish 或 View 销毁.
         [[nodiscard]] const RenderedScene *CurrentScenePreview(const Scene::Scene &scene) const noexcept;
@@ -1158,7 +1190,7 @@ namespace Physara::Renderer
         /// SlotPending 保留现有路径准备报告. 其它等待使报告失效, 均不推进已接受的颜色代.
         void Defer(ViewSettingReason reason) noexcept;
 
-        /// @brief 在场景提取前核对请求、渲染栅格和显式离屏显示范围.
+        /// @brief 在场景提取前核对请求, 渲染栅格和显式离屏显示范围.
         /// 编辑器视口只要求渲染栅格在纹理上限内, 以便空文档仍能准备诊断图.
         [[nodiscard]] ViewSettingReason CheckViewport(const std::optional<ViewportRequest> &request,
             ViewportUse use = ViewportUse::DisplayOutput) const noexcept;
@@ -1173,15 +1205,17 @@ namespace Physara::Renderer
         /// @param environment 同一渲染计划实际采用的环境角色和源, 可与场景声明的用途不同.
         /// @param shaderGeneration 产品传入该帧槽持有的程序表编号, 随输出一起留给提交阶段核对.
         /// @param shadow 借用本轮受光或诊断消费的深度集合以记录候选工作量. 重新生产或无消费时解除旧深度引用.
+        /// @pre prepared.previewShadow 非空时应提供同一组的深度, 以便候选与实际诊断使用相同的显示配置.
         /// @param production 正常渲染入口传入本槽该 View 已绑定的 HDR/深度生产描述, 用于核对前次提交的兼容性.
         /// @param layerDraws 本 View 正常颜色计划的参绘及跳过项, 与 production 一起冻结并随候选持有.
         /// @param shadowHistory 本路共享照明实际采用的查询和相容票据, 与 shadow 来自同一次准备.
+        /// @param coverage 主视口当前颜色候选的完整参绘范围. 其它路没有图例读者, 使用空值.
         [[nodiscard]] std::variant<PreparedViewOutput, Core::BoundedText>
             PreparePreview(const PreparedView &prepared, std::optional<Core::BoundedText> degradation,
                            std::optional<RenderedEnvironment> environment = std::nullopt,
                            std::uint64_t shaderGeneration = 0, const ShadowDepthSet *shadow = nullptr,
                            OpaqueProduction production = {}, RenderedLayerDraws layerDraws = {},
-                           const PreparedShadowHistory &shadowHistory = {});
+                           const PreparedShadowHistory &shadowHistory = {}, PreviewCoverage coverage = {});
         /// @brief 组图后绑定实际采用的屏幕效果及程序摘要, 重试可分别为各效果选择中性输入.
         /// @pre candidate 是该 View 的新场景候选, 不能用保留色更新回执.
         /// @param failures 本路工作色的全部可选效果诊断. 复制不可变正文的持有权, 不借用图或帧槽.
@@ -1200,15 +1234,15 @@ namespace Physara::Renderer
         /// @brief 为本轮缺失的可绘输出记录同一原因, 供设置快照与 UI 占位读取.
         /// @note 已接受的显示色和有效设置仍归 View 持有.
         [[nodiscard]] PreparedViewOutput Unavailable(ViewSettingReason reason) noexcept;
-        /// @brief 接受本轮匹配的颜色, 发布比例、布局与实际场景记录. 复用测试图也可确认新比例.
+        /// @brief 接受本轮匹配的颜色, 发布比例, 布局与实际场景记录. 复用测试图也可确认新比例.
         /// @pre outputs 属于本轮准备, 其显示色在已接受的完整图中被 UI 采样或由该 View 显式导出.
         /// @param retained 池路径传入该颜色的 ShaderRead 出口和匹配的 ticket, 可在 GPU 完成前发布.
         /// @param acceptedTexture 独立执行路径传入同一版本的已接受句柄, 由调用者核对提交.
         /// @param reflection 建史或追踪时传入本路透明前的成对出口. Runtime 按图版本和读范围取对,
         /// View 再核对候选身份与两项生产票据, 随普通显示色一同发布.
         /// @param compositeDepth Runtime 传入同一合成颜色的深度解释. 测试图和无合成出口的调用为空.
-        /// @param taa 实际 TAA 解析的同笔颜色、深度、有效性出口与相机. 随实际显示色一起发布.
-        /// @note 比例、相机或场景候选携带的持久请求代过期时保留原状态. 旧代由原 RHI 包保活.
+        /// @param taa 实际 TAA 解析的同笔颜色, 深度, 有效性出口与相机. 随实际显示色一起发布.
+        /// @note 比例, 相机或场景候选携带的持久请求代过期时保留原状态. 旧代由原 RHI 包保活.
         /// @return true 表示输出和有效设置已发布, false 表示候选无资格且原状态保留.
         [[nodiscard]] bool Publish(PreparedViewOutput &&outputs, const RHI::TextureHandle &acceptedTexture,
                                    const GraphRetainedResource &retained = {}, std::uint64_t ticket = 0,

@@ -293,7 +293,7 @@ namespace Physara::Editor::Detail
         }
 
         /// @brief 对已校验的 Scene 候选完成 View 请求及版号预检, 然后一起切换文档和保存基线.
-        /// @note View 预检后只移动已拥有的状态; 选择失效由外层会话在返回后处理.
+        /// @note Open 还须成功退出原阴影诊断. 两项检查通过后才发布新文档, 外层会话随后清理旧选择.
         void Install(CandidateDocument candidate, std::optional<std::filesystem::path> next,
                      Renderer::View &main, EditHistory &history)
         {
@@ -301,6 +301,15 @@ namespace Physara::Editor::Detail
             if (const auto *error = std::get_if<Core::BoundedText>(&result))
             {
                 throw *error;
+            }
+            // 只有成功 Open 携带路径. 在文档预检之后切换会话预览, 此后发布步骤均不再失败.
+            // New / Close 保留原行为. 固定采样已在发出 Open 前选好同一模式.
+            if (next)
+            {
+                if (auto error = main.RequestPhysicalLighting(view))
+                {
+                    throw *error;
+                }
             }
             main.PublishDocumentUpdate(std::get<Renderer::ViewDocumentUpdate>(std::move(result)));
             scene = std::move(candidate.scene);

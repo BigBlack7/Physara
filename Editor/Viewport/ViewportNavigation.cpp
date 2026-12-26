@@ -1,11 +1,12 @@
 #include "ViewportNavigation.hpp"
 
 /// @file
-/// @brief 用真实捕获区间的有序鼠标运动和有界键盘步长构造导航相机位姿.
+/// @brief 从世界范围构造一次取景位姿, 或从捕获区间的鼠标运动和有界键盘步长生成连续导航位姿.
 /// 点和方向使用右手系, 相机局部 -Z 为前方, 局部 +Y 为上方.
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <numeric>
 
@@ -23,6 +24,114 @@ namespace Physara::Editor::Detail
     {
         const auto &q = pose.rotation;
         return {q[3], q[0], q[1], q[2]};
+    }
+
+    // 首个有效范围直接确定两端, 避免把不属于目标的世界原点也算进取景范围.
+    static void IncludeBounds(std::optional<Scene::Bounds> &total, const Scene::Bounds &bounds) noexcept
+    {
+        if (!total)
+        {
+            total = bounds;
+            return;
+        }
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            total->minimum[i] = std::min(total->minimum[i], bounds.minimum[i]);
+            total->maximum[i] = std::max(total->maximum[i], bounds.maximum[i]);
+        }
+    }
+
+    // 只在离散操作时遍历. 聚焦允许选择隐藏对象, 但不会解除隐藏. 灯或空组使用自己的世界原点.
+    static std::optional<Scene::Bounds> FramingBounds(const Scene::Scene &scene,
+        std::optional<Scene::EntityHandle> target)
+    {
+        std::optional<Scene::Bounds> geometry, anchors;
+        scene.VisitEntities([&](Scene::EntityHandle entity, const Scene::EntityView &item)
+        {
+            const auto &properties = item.record.properties;
+            if (target ? !scene.ContainsInHierarchy(*target, entity) : !properties.visible)
+            {
+                return;
+            }
+            if (item.world.bounds)
+            {
+                IncludeBounds(geometry, *item.world.bounds);
+            }
+            else if (target ? *target == entity : properties.light || properties.camera)
+            {
+                const auto &point = item.world.pose.translation;
+                IncludeBounds(anchors, {point, point});
+            }
+        });
+        // 几何与锚点分开合并. 只有整个目标都没有几何时, 才由灯, 相机或所选节点的位置定中心.
+        return geometry ? geometry : anchors;
+    }
+
+    std::variant<Scene::Pose, Core::BoundedText> FrameViewport(const Scene::Scene &scene,
+        const Renderer::View &view, std::optional<Scene::EntityHandle> target, Renderer::ViewExtent canvas)
+    {
+        if (!canvas.width || !canvas.height)
+        {
+            return Core::BoundedText("Framing requires a visible viewport with a valid size");
+        }
+        const auto bounds = FramingBounds(scene, target);
+        if (!bounds)
+        {
+            return Core::BoundedText(target ? "The framing target is no longer available" :
+                "Frame All needs visible geometry, a light or a camera");
+        }
+        const auto &request = view.DocumentRequests();
+        auto pose = request.cameraPose;
+        if (request.cameraEntityId)
+        {
+            const auto camera = scene.FindCamera(*request.cameraEntityId);
+            if (!camera)
+            {
+                return Core::BoundedText("The current scene camera is unavailable");
+            }
+            pose.rotation = camera->pose.rotation;
+        }
+        const auto world = glm::normalize(Rotation(pose));
+        const auto local = glm::conjugate(world);
+        const auto projection = view.NavigationCameraProjection();
+        const double tanY = std::tan(projection.yfov * 0.5);
+        const double tanX = tanY * double(canvas.width) / canvas.height;
+        const auto &lo = bounds->minimum;
+        const auto &hi = bounds->maximum;
+        // 各轴独立求中点, 避免同号大坐标相加溢出. 角点先相对中心平移, 再旋转到相机空间.
+        const glm::dvec3 center(std::midpoint(lo[0], hi[0]), std::midpoint(lo[1], hi[1]),
+                                std::midpoint(lo[2], hi[2]));
+        // 朝向为局部 -Z. 每个角的深度是 distance - offset.z, 两个方向各保留 10% 的半幅余量.
+        double distance = lo == hi ? DefaultOrbitDistance : 0.0;
+        std::array<glm::dvec3, 8> corners;
+        for (std::size_t i = 0; i < corners.size(); ++i)
+        {
+            const glm::dvec3 point(i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]);
+            corners[i] = point;
+            const auto offset = local * (point - center);
+            const auto depth = std::max({projection.znear * 1.1, std::abs(offset.x) / (0.9 * tanX),
+                                         std::abs(offset.y) / (0.9 * tanY)});
+            distance = std::max(distance, offset.z + depth);
+        }
+        const auto eye = center - world * Forward * distance;
+        pose.translation = {eye.x, eye.y, eye.z};
+        // 大坐标可能吞掉整个退让距离. 用最终可存储的眼点复核居中与留边, 不发布半次相机切换.
+        const auto aim = local * (center - eye);
+        if (!Scene::IsValidPose(pose) || !(distance <= std::numeric_limits<float>::max()) ||
+            !(std::abs(aim.x) <= -aim.z * tanX * 0.001 && std::abs(aim.y) <= -aim.z * tanY * 0.001))
+        {
+            return Core::BoundedText("Cannot represent the framing position at this scale");
+        }
+        for (const auto &point : corners)
+        {
+            const auto offset = local * (point - eye);
+            if (!(-offset.z > projection.znear && std::abs(offset.x) < -offset.z * tanX * 0.95 &&
+                  std::abs(offset.y) < -offset.z * tanY * 0.95))
+            {
+                return Core::BoundedText("Cannot fit the target inside the navigation camera");
+            }
+        }
+        return pose;
     }
 
     // 仅使用在眼前的非退化锚点. 选择不带几何的实体时使用相机光轴上的确定距离.

@@ -289,7 +289,7 @@ namespace Physara::Renderer
 
     std::optional<std::array<double, 2>> ViewImageLayout::ImageUv(double x, double y) const noexcept
     {
-        // 使用连续像素坐标和半开边界, 不在此叠加 DPI、渲染比例或第二次 Y 翻转.
+        // 使用连续像素坐标和半开边界, 不在此叠加 DPI, 渲染比例或第二次 Y 翻转.
         x -= rect.x;
         y -= rect.y;
         if (!(x >= 0 && x < rect.extent.width && y >= 0 && y < rect.extent.height))
@@ -368,6 +368,17 @@ namespace Physara::Renderer
             m_Reason = ViewSettingReason::SubmissionPending;
             m_OpaquePreparationReported = false;
         }
+    }
+
+    std::optional<Core::BoundedText> View::RequestPhysicalLighting(ViewId view) noexcept
+    {
+        // 阴影诊断切换可能耗尽请求代. 先完成唯一可失败的步骤, 保留灯组质量设置.
+        if (auto error = SetShadowDiagnostic(view, {}))
+        {
+            return error;
+        }
+        RequestPreview(PreviewMode::PhysicalLighting);
+        return std::nullopt;
     }
 
     bool View::RequestOpaquePath(OpaquePath path) noexcept
@@ -685,9 +696,9 @@ namespace Physara::Renderer
 
     ViewDocumentUpdate::ViewDocumentUpdate(ViewId view, std::uint64_t revision,
                                            ViewDocumentRequests value, PhysicalCameraEvaluation physical,
-                                           bool cameraChanged) noexcept
+                                           bool cameraChanged, bool cameraCut) noexcept
         : m_View(view), m_Revision(revision), m_Value(std::move(value)), m_Physical(physical),
-          m_CameraChanged(cameraChanged)
+          m_CameraChanged(cameraChanged), m_CameraCut(cameraCut)
     {
     }
 
@@ -706,7 +717,7 @@ namespace Physara::Renderer
     }
 
     std::variant<ViewDocumentUpdate, Core::BoundedText>
-    View::PrepareDocumentUpdate(ViewId view, ViewDocumentRequests requests) const noexcept
+    View::PrepareDocumentUpdate(ViewId view, ViewDocumentRequests requests, bool cameraCut) const noexcept
     {
         if (view != m_Id)
         {
@@ -732,7 +743,7 @@ namespace Physara::Renderer
             physical = std::get<PhysicalCameraEvaluation>(result);
         }
         constexpr auto Max = std::numeric_limits<std::uint64_t>::max();
-        // 文档代区分全部物理请求. 只有导航的有效 FOV 变化才额外改变几何相机代.
+        // 位姿和相机来源都参与相机代. 镜头参数只有改变当前导航视场时才影响这个代号.
         const bool cameraChanged = requests.cameraPose != m_Document.cameraPose ||
             requests.cameraEntityId != m_Document.cameraEntityId ||
             (!requests.cameraEntityId && physical.navigationYfov != m_Physical.navigationYfov);
@@ -742,7 +753,7 @@ namespace Physara::Renderer
         {
             return Core::BoundedText("View document revision exhausted");
         }
-        return ViewDocumentUpdate(m_Id, m_DocumentRevision, std::move(requests), physical, cameraChanged);
+        return ViewDocumentUpdate(m_Id, m_DocumentRevision, std::move(requests), physical, cameraChanged, cameraCut);
     }
 
     void View::PublishDocumentUpdate(ViewDocumentUpdate &&update) noexcept
@@ -757,6 +768,11 @@ namespace Physara::Renderer
             if (update.m_CameraChanged)
             {
                 ++m_CameraRevision;
+                if (update.m_CameraCut)
+                {
+                    // 跳转代只随相机代增长, 已由同一次预检保证容量.
+                    ++m_CameraCutRevision;
+                }
             }
             // 画质改动使用文档代, 使同尺寸的旧场景候选不能通过 Publish.
             if (m_Document.physicalCamera != update.m_Value.physicalCamera ||
@@ -889,7 +905,7 @@ namespace Physara::Renderer
         return ViewSettingReason::None;
     }
 
-    // 准备只推进待确认状态. 已接受的画布、有效图像和比例由正常提交单独确认.
+    // 准备只推进待确认状态. 已接受的画布, 有效图像和比例由正常提交单独确认.
     std::variant<PreparedViewOutput, Core::BoundedText> View::PrepareDiagnostic(const PreparedView &prepared,
                                                                           std::size_t remainingUploadBytes)
     {
@@ -956,7 +972,7 @@ namespace Physara::Renderer
         const PreparedView &prepared, std::optional<Core::BoundedText> degradation,
         std::optional<RenderedEnvironment> environment, std::uint64_t shaderGeneration,
         const ShadowDepthSet *shadow, OpaqueProduction production, RenderedLayerDraws layerDraws,
-        const PreparedShadowHistory &shadowHistory)
+        const PreparedShadowHistory &shadowHistory, PreviewCoverage coverage)
     {
         // 即使布局相同也分配独立场景代, 失败回退仍可只读上一代颜色及其相机记录.
         assert(prepared.camera && prepared.view == m_Id && prepared.reason == ViewSettingReason::None);
@@ -973,11 +989,14 @@ namespace Physara::Renderer
             // 即使只有深度程序换代也应让旧组退出 View 记账. 旧图和槽各自保有原访问.
             m_ShadowDepth.reset();
         }
-        assert(!prepared.previewShadow || shadow);
-        const bool diagnostic = shadow && prepared.previewShadow;
+        // 已准入的诊断需要同次准备的深度组. 普通受光也可消费影图, 因此不能单凭深度存在判断模式.
+        const bool diagnostic = prepared.previewShadow != nullptr;
+        assert(!diagnostic || (shadow && prepared.shadows &&
+            shadow->Matches(m_Id, prepared.scene.scene, *prepared.shadows, prepared.ShadowGroups(false))));
         const auto displayMode = diagnostic ? PreviewMode::BaseColor : prepared.preview;
         const auto *local = diagnostic ? std::get_if<LocalShadowSelection>(&prepared.shadowDiagnostic) : nullptr;
-        const auto cascades = diagnostic && !local ? shadow->count : 0;
+        // previewShadow 借自本轮准备槽. 颜色回执只复制所选灯的级联数或局部光身份, 供图例和命中判断使用.
+        const auto cascades = diagnostic && !local ? prepared.previewShadow->regionCount : 0;
         std::optional<RenderedShadows> shadowWork;
         if (shadow)
         {
@@ -1003,6 +1022,7 @@ namespace Physara::Renderer
                           prepared.shadowStatistics.requestRevision, local ? std::optional{*local} : std::nullopt,
                           0, shadowWork, prepared.opaquePath, 0,
                           MakeRenderedLayerColors(std::move(layerDraws), production)}};
+        outputs.m_Output->scene->coverage = coverage;
         m_Reason = ViewSettingReason::SubmissionPending;
         return outputs;
     }

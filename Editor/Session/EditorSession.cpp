@@ -84,6 +84,8 @@ namespace Physara::Editor
             std::uint64_t viewCameraRevision;
             std::uint64_t requestRevision;
             std::uint64_t metricsRevision;
+            std::uint64_t shadowRequestRevision;
+            Renderer::OpaquePath requestedPath;
             Renderer::PreviewMode preview;
             Renderer::AntiAliasing requestedAa; ///< 命中匹配当时的请求, 不是诊断场景固定采用的 None.
             Detail::ViewportRegion region;
@@ -100,6 +102,7 @@ namespace Physara::Editor
             Renderer::OpaquePath path;
             Renderer::ViewLayouts layouts;
             Renderer::CameraSnapshot camera;
+            bool overlayPresented;
             std::vector<Renderer::PickIcon> icons;
         };
 
@@ -134,11 +137,15 @@ namespace Physara::Editor
         std::optional<AcceptedImage> acceptedImage;
         std::optional<PickImage> pickImage;
         std::optional<Renderer::PickRequest> pick;
+        std::optional<Core::BoundedText> pickError;
         std::uint64_t pickMappingGeneration{}, selectionIntent{};
+        // 仅当 pick 存在时才有意义. BeginPick 为新请求重置它, 旧复制仍由读回槽跟踪.
         bool pickSubmitted = false;
         std::optional<Renderer::ViewImageLayout> imageInput; ///< 本轮匹配后的命中映射, 不代表图候选已被接受.
         std::uint64_t metricsRevision{};
         std::optional<Scene::EntityHandle> selection;
+        std::optional<Scene::EntityHandle> panelSelection; ///< 本次布局读取的实体, 不随封存后的编辑或读回改变.
+        bool showOverlays = true;
         std::unique_ptr<Detail::SceneDocuments> documents;
         Detail::SceneImport modelImport;
         Detail::PhysicalEdits physicalEdits;
@@ -212,6 +219,7 @@ namespace Physara::Editor
                 modelImport.ResetForDocument();
                 selection.reset();
                 fileError.reset();
+                pickError.reset();
                 importError.reset();
                 editError.reset();
                 gizmoError.reset();
@@ -233,16 +241,46 @@ namespace Physara::Editor
         }
 
         /// @brief 映射退出后, 即使下一次取景恢复到同一尺寸也重新分配代号.
+        /// @note 切换叠加只需撤销拾取来源和请求. 隐藏视口还须通过 RetireViewportImage 清除画布映射.
         void RetirePickImage() noexcept
         {
             pickImage.reset();
             pick.reset();
         }
 
+        /// @brief 撤销整张图的输入资格. 已提交的复制仍由 Runtime 按对应票据退休.
+        void RetireViewportImage() noexcept
+        {
+            RetirePickImage();
+            acceptedImage.reset();
+            imageInput.reset();
+            acceptedGizmo = GizmoPresentation::Absent;
+        }
+
+        /// @brief 面板, 快捷键和公开重放入口共用此边界. 逐项观察已接受的显隐, 保留首错前的有效前缀.
+        [[nodiscard]] std::optional<Core::BoundedText> ApplyEdits(std::span<const Detail::EditAction> actions,
+            Scene::Scene *scene, Renderer::View *view, bool frozen)
+        {
+            for (const auto &action : actions)
+            {
+                if (auto error = edits->Apply(edits->Id(), view, std::span(&action, 1), scene, frozen))
+                {
+                    return error;
+                }
+                // 同一批里的下一项可立即恢复视口. 此时要等新图呈现, 不能再命中隐藏前的画面.
+                if (!edits->Snapshot().viewportVisible)
+                {
+                    RetireViewportImage();
+                }
+            }
+            return std::nullopt;
+        }
+
         /// @brief 点击意图只借用已接受的值记录, 按叠加原顺序收集覆盖该显示点的图标.
         void BeginPick(const std::array<double, 2> &uv)
         {
             pick.reset();
+            pickError.reset();
             if (!Core::AdvanceGeneration(selectionIntent))
             {
                 editError.emplace("Viewport selection intent capacity exhausted");
@@ -254,6 +292,7 @@ namespace Physara::Editor
                 image.view, image.scene, image.contentRevision, image.requestRevision, image.viewCameraRevision,
                 source.shaderGeneration, source.path, source.layouts, source.camera, uv, {}};
             const auto &rect = source.layouts.display.rect;
+            // 在已呈现的显示矩形内只筛选图标点击范围. 锚点深度和几何 ID 要由后续同图的光栅结果确认.
             const double x = rect.x + uv[0] * rect.extent.width;
             const double y = rect.y + uv[1] * rect.extent.height;
             constexpr auto radius = Shader::Generated::EditorOverlay::OverlayIconRadius;
@@ -284,6 +323,8 @@ namespace Physara::Editor
             const auto settings = view->Settings();
             if (view->Id() != image.view || scene->Id() != image.scene || revisions.renderContent != image.contentRevision ||
                 revisions.camera != image.sceneCameraRevision || view->CameraRevision() != image.viewCameraRevision ||
+                view->ShadowRequestRevision() != image.shadowRequestRevision ||
+                view->RequestedOpaquePath() != image.requestedPath ||
                 settings.requestRevision != image.requestRevision || settings.preview != image.preview ||
                 settings.requestedAa != image.requestedAa)
             {
@@ -297,7 +338,8 @@ namespace Physara::Editor
             const Renderer::View *view, bool active) const noexcept
         {
             const auto *rendered = view ? view->AcceptedScenePreview() : nullptr;
-            if (!scene || !rendered || !acceptedImage || viewportRegion != acceptedImage->region ||
+            if (!showOverlays || !scene || !rendered || !rendered->IsLighting() || !acceptedImage ||
+                viewportRegion != acceptedImage->region ||
                 metricsRevision != acceptedImage->metricsRevision || !edits->Snapshot().viewportVisible ||
                 rendered->scene != scene->Id() || acceptedImage->view != view->Id())
             {
@@ -306,8 +348,10 @@ namespace Physara::Editor
             const auto &image = *acceptedImage;
             const auto settings = view->Settings();
             if (settings.requestRevision != image.requestRevision || settings.preview != image.preview ||
+                view->ShadowRequestRevision() != image.shadowRequestRevision ||
+                view->RequestedOpaquePath() != image.requestedPath ||
                 settings.requestedAa != image.requestedAa || view->CameraRevision() != image.viewCameraRevision ||
-                (!active && !MatchImage(scene, view)))
+                (!active && (!pickImage || !MatchImage(scene, view))))
             {
                 return std::nullopt;
             }
@@ -444,6 +488,12 @@ namespace Physara::Editor
         return m_State->selection;
     }
 
+    std::optional<Scene::EntityHandle> EditorSession::OverlaySelection() const noexcept
+    {
+        const auto &state = *m_State;
+        return state.panelSelection == state.selection && state.showOverlays ? state.selection : std::nullopt;
+    }
+
     bool EditorSession::Select(std::optional<Scene::EntityHandle> entity) noexcept
     {
         const auto *scene = ActiveScene();
@@ -453,6 +503,7 @@ namespace Physara::Editor
         }
         // 同一行重选或再次清空也表达新意图, 旧读回不能覆盖它.
         m_State->pick.reset();
+        m_State->pickError.reset();
         static_cast<void>(Core::AdvanceGeneration(m_State->selectionIntent));
         if (m_State->selection != entity)
         {
@@ -484,7 +535,7 @@ namespace Physara::Editor
     }
 
     std::optional<Core::BoundedText> EditorSession::EditMainView(Scene::SceneId scene, Renderer::View &view,
-                                                                Renderer::ViewDocumentRequests requests)
+        Renderer::ViewDocumentRequests requests, bool cameraCut)
     {
         auto &state = *m_State;
         if (!state.MatchesDocument(scene, view) || state.documents->Frozen())
@@ -493,7 +544,7 @@ namespace Physara::Editor
         }
         try
         {
-            return state.edits->ApplyView(state.documents->Active(), view, std::move(requests));
+            return state.edits->ApplyView(state.documents->Active(), view, std::move(requests), cameraCut);
         }
         catch (const std::exception &error)
         {
@@ -513,8 +564,7 @@ namespace Physara::Editor
         {
             auto &documents = *state.documents;
             const Detail::EditAction action = undo ? Detail::HistoryAction::Undo : Detail::HistoryAction::Redo;
-            auto error = state.edits->Apply(state.edits->Id(), &view, std::span(&action, 1),
-                                            &documents.Active(), documents.Frozen());
+            auto error = state.ApplyEdits(std::span(&action, 1), &documents.Active(), &view, documents.Frozen());
             state.physicalEdits.RefreshSourceStatus(documents.Active());
             state.RetireSelection();
             return error;
@@ -852,6 +902,7 @@ namespace Physara::Editor
         const bool wasManipulating = state.gizmo.Active();
         const auto gizmoCapacity = GizmoCapacityMessage(state.acceptedGizmo);
         EditorFrame frame;
+        state.panelSelection = state.selection;
         Detail::WorkspaceFrame workspace;
         auto document = view ? SceneStatus(*view) : std::nullopt;
         // 面板只在 Draw 期间借用工作区图集. 封存命令中的纹理引用由 renderer 保活,
@@ -863,7 +914,8 @@ namespace Physara::Editor
             !discard, frozen, wasNavigating, state.surfacePreviewToken,
             assets, &state.assetBrowser, &state.thumbnails, state.renderer ? &state.renderer->Icons() : nullptr,
             state.gizmo.settings, wasManipulating, state.overlayReason,
-            gizmoCapacity.empty() ? state.gizmoError : std::optional{Core::BoundedText(gizmoCapacity)}, screenshots};
+            gizmoCapacity.empty() ? state.gizmoError : std::optional{Core::BoundedText(gizmoCapacity)}, screenshots,
+            state.showOverlays, state.pickError ? state.pickError->View() : std::string_view{}};
         Detail::InputClaims claims{.gizmoActive = wasManipulating, .cursorMode = input.state.cursorMode};
         if (discard && state.platform.Interactive())
         {
@@ -871,12 +923,14 @@ namespace Physara::Editor
         }
         if (renderable)
         {
+            // NewFrame 也会消费 Esc 并关闭弹层. 在此之前保留该批的输入归属.
+            // 本帧还没有当前窗口. 按全部层级查询, 无需借用窗口的 ID 栈解析弹层名称.
+            constexpr auto allPopups = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
+            const bool popupBefore = ImGui::IsPopupOpen(nullptr, allPopups);
             // 普通光标重入时, Win32 适配在按钮前向宿主和 ImGui 发布当时的客户区位置.
             // 追加批末位置只会更新后续事件, 无法修正已排队的按钮, 也不能替代宿主封存的按下坐标.
             state.platform.BeginFrame(input.window, state.suspended);
             state.gizmo.BeginFrame();
-            constexpr auto allPopups = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
-            const bool popupBefore = ImGui::IsPopupOpen(nullptr, allPopups);
             // 保留布局前的占用, 防止文本或弹窗在本帧释放后, 同批按键又触发领域快捷键.
             const bool keyboardBefore = popupBefore || ImGui::IsAnyItemActive() || ImGui::GetIO().WantTextInput;
             workspace = state.workspace.Draw(snapshot, state.viewport, input.window);
@@ -920,15 +974,12 @@ namespace Physara::Editor
             {
                 state.thumbnails.Use(state.renderer.get(), assets, {});
             }
+            // 先按面板的隐藏意图收束活动手势. 历史重放也能隐藏视口, 旧图的失效由 ApplyEdits 逐项确认.
             const bool hiding = std::ranges::any_of(workspace.edits, [](const auto &action)
             {
                 const auto *visibility = std::get_if<Detail::SetViewportVisibility>(&action);
                 return visibility && !visibility->visible;
             });
-            if (hiding)
-            {
-                state.RetirePickImage();
-            }
             if (workspace.gizmo && !wasManipulating)
             {
                 state.gizmo.settings = *workspace.gizmo;
@@ -1006,7 +1057,7 @@ namespace Physara::Editor
             {
                 if (!actions.empty())
                 {
-                    state.editError = history.Apply(history.Id(), view, actions, scene, frozen);
+                    state.editError = state.ApplyEdits(actions, scene, view, frozen);
                     if (scene)
                     {
                         state.physicalEdits.RefreshSourceStatus(*scene);
@@ -1040,7 +1091,48 @@ namespace Physara::Editor
                 requests.physicalCamera.*edit.field = edit.value;
                 state.editError = EditMainView(scene->Id(), *view, std::move(requests));
             }
-            if (view && workspace.preview)
+            if (workspace.framing && !discard && !frozen)
+            {
+                // 取景只接受布局时的目标. 拟合用新导航画布, 成功后一起提交位姿和相机来源.
+                const auto &intent = *workspace.framing;
+                const auto request = view && state.viewportRegion && history.Snapshot().viewportVisible ?
+                    state.viewport.Request(state.viewportLayout, input.window, view->Settings()) : std::nullopt;
+                if (!scene || !view || scene->Id() != intent.scene || view->Id() != intent.view ||
+                    (intent.target && intent.target != state.selection))
+                {
+                    state.editError.emplace("The framing target changed. Select it again.");
+                }
+                else if (!request || !request->renderExtent.width || !request->renderExtent.height)
+                {
+                    state.editError.emplace("Framing requires a visible viewport with a valid size");
+                }
+                else
+                {
+                    const auto result = Detail::FrameViewport(*scene, *view, intent.target, request->outputExtent);
+                    if (const auto *error = std::get_if<Core::BoundedText>(&result))
+                    {
+                        state.editError = *error;
+                    }
+                    else
+                    {
+                        auto requests = view->DocumentRequests();
+                        requests.cameraEntityId.reset();
+                        requests.cameraPose = std::get<Scene::Pose>(result);
+                        state.editError = EditMainView(intent.scene, *view, std::move(requests), true);
+                    }
+                }
+            }
+            if (workspace.showOverlays && state.showOverlays != *workspace.showOverlays)
+            {
+                state.showOverlays = *workspace.showOverlays;
+                // 不等待下一帧完成. 旧图标及其后方几何的优先级已变, 来回切换也不能恢复旧点击.
+                state.RetirePickImage();
+            }
+            if (view && workspace.returnToLighting)
+            {
+                state.editError = view->RequestPhysicalLighting(view->Id());
+            }
+            else if (view && workspace.preview)
             {
                 view->RequestPreview(*workspace.preview);
             }
@@ -1052,7 +1144,7 @@ namespace Physara::Editor
                     state.editError = std::move(error);
                 }
             }
-            if (view && scene && workspace.shadowDiagnostic && !frozen && !discard)
+            if (view && scene && workspace.shadowDiagnostic && !workspace.returnToLighting && !frozen && !discard)
             {
                 const auto &request = *workspace.shadowDiagnostic;
                 if (auto error = view->RequestShadowDiagnostic(request.view, *scene, request.selection))
@@ -1296,7 +1388,7 @@ namespace Physara::Editor
                     }
                 }
             }
-            if (!sampledGizmo && !discard && !frozen && !state.navigation.Active() && state.selection)
+            if (!sampledGizmo && !discard && !frozen && !state.navigation.Active() && OverlaySelection())
             {
                 if (const auto image = state.MatchGizmo(scene, view, false))
                 {
@@ -1407,12 +1499,15 @@ namespace Physara::Editor
         }
         // 专注或重排可在窗口度量不变时改变画布. 旧映射在 Runtime 轮询迟到拾取前就须失效.
         state.imageInput = state.MatchImage(ActiveScene(), view);
-        if (!state.imageInput || discard || escapePressed || claims.blockingPopup || state.workspace.HasFileDialog() ||
+        // 弹层拦截开合操作及自身的 Esc, 但阅读图例不改变先前按下的依据. 文档模态仍撤销拾取.
+        const bool cancelPick = escapePressed && !claims.blockingPopup;
+        if (!state.imageInput || discard || cancelPick || state.workspace.HasFileDialog() ||
             (state.documents && state.documents->Frozen()))
         {
             state.RetirePickImage();
         }
         frame.titleRequest = std::move(workspace.title);
+        frame.showOverlays = state.showOverlays;
         frame.vsyncRequest = workspace.vsync;
         // 截图快照的借用到此结束. 宿主用本轮最终文档与视口范围受理来源, 按完整请求号处理取消.
         frame.screenshots = workspace.screenshots;
@@ -1442,17 +1537,15 @@ namespace Physara::Editor
 
     // 调用方已核实正常图实际采样, 提交, View 发布及窗口交换. 此处只复制身份/布局, 不保留帧槽借用.
     void EditorSession::SetAcceptedViewport(const Renderer::PreparedView *accepted, const Renderer::View &view,
-        GizmoPresentation gizmo, std::vector<Renderer::PickIcon> icons) noexcept
+        GizmoPresentation gizmo, std::optional<std::vector<Renderer::PickIcon>> icons) noexcept
     {
         auto &state = *m_State;
-        state.acceptedGizmo = accepted && state.viewportRegion ? gizmo : GizmoPresentation::Absent;
         if (!accepted || !state.viewportRegion)
         {
-            state.RetirePickImage();
-            state.acceptedImage.reset();
-            state.imageInput.reset();
+            state.RetireViewportImage();
             return;
         }
+        state.acceptedGizmo = gizmo;
         assert(state.preparedViewport && state.viewportRequest && accepted->camera &&
                state.viewportRequest->view == accepted->view && state.viewportRequest->requestRevision ==
                    accepted->requestRevision && state.preparedViewport == State::PreparedViewport{*accepted});
@@ -1460,33 +1553,38 @@ namespace Physara::Editor
         const auto *scene = view.AcceptedScenePreview();
         const auto &layout = scene ? accepted->layouts.display : accepted->layouts.render;
         const auto generation = view.AcceptedOutputGeneration();
-        const bool pickable = scene && scene->submission && generation && Renderer::IsLitPreview(scene->mode) &&
-                              !accepted->previewShadow && state.inputAvailable;
+        const bool pickable = scene && scene->submission && generation && scene->IsLighting() &&
+            state.inputAvailable && state.documents && !state.documents->Frozen();
+        const bool overlayPresented = state.showOverlays && icons.has_value();
         if (pickable)
         {
             // 先用旧图的身份匹配当前文档. 同取景的新票据可以替换画面, 已提交的点击仍按原身份完成.
             const bool sameMapping = state.pickImage && state.MatchImage(ActiveScene(), &view) &&
                 state.pickImage->layouts == accepted->layouts && state.pickImage->path == scene->opaquePath &&
+                state.pickImage->overlayPresented == overlayPresented &&
                 state.pickImage->shaderGeneration == scene->shaderGeneration &&
                 Renderer::SamePickCamera(state.pickImage->camera, scene->camera);
             if (!sameMapping)
             {
                 state.RetirePickImage();
             }
+            // 可沿用映射时仍刷新下一次按下的来源. 已有请求自己保存原颜色代和票据, 不随刷新改写.
             if (sameMapping || Core::AdvanceGeneration(state.pickMappingGeneration))
             {
                 state.pickImage.emplace(State::PickImage{generation, scene->submission, scene->shaderGeneration,
-                    scene->opaquePath, accepted->layouts, scene->camera, std::move(icons)});
+                    scene->opaquePath, accepted->layouts, scene->camera, overlayPresented,
+                    overlayPresented ? std::move(*icons) : std::vector<Renderer::PickIcon>{}});
             }
         }
         else
         {
             state.RetirePickImage();
         }
-        const auto gizmoTarget = gizmo == GizmoPresentation::Drawn ? state.selection : std::nullopt;
+        const auto gizmoTarget = pickable && gizmo == GizmoPresentation::Drawn ? OverlaySelection() : std::nullopt;
         state.acceptedImage = State::AcceptedImage{accepted->view, accepted->scene.scene,
             accepted->scene.contentRevision, accepted->camera->sceneCameraRevision, accepted->cameraRevision,
-            accepted->requestRevision, state.metricsRevision, accepted->preview, accepted->requestedAa,
+            accepted->requestRevision, state.metricsRevision, accepted->shadowStatistics.requestRevision,
+            view.RequestedOpaquePath(), accepted->preview, accepted->requestedAa,
             *state.viewportRegion, layout, gizmoTarget, state.gizmo.settings};
         state.imageInput = layout;
     }
@@ -1504,10 +1602,11 @@ namespace Physara::Editor
         }
     }
 
-    void EditorSession::DiscardPick(std::uint64_t id) noexcept
+    void EditorSession::DiscardPick(std::uint64_t id, std::string_view reason) noexcept
     {
         if (m_State->pick && m_State->pick->id == id)
         {
+            m_State->pickError.emplace(reason);
             m_State->pick.reset();
         }
     }
@@ -1517,6 +1616,7 @@ namespace Physara::Editor
     {
         auto &state = *m_State;
         const auto *scene = ActiveScene();
+        // 先确认是哪次按下的复制, 再看这次按下依赖的映射是否仍有效. 正常换帧不必沿用原颜色票据.
         if (!state.pickSubmitted || !state.pick || state.pick->id != request.id ||
             state.pick->imageGeneration != request.imageGeneration || state.pick->sourceTicket != request.sourceTicket ||
             !state.pickImage || state.pickMappingGeneration != request.mappingGeneration ||
@@ -1560,6 +1660,8 @@ namespace Physara::Editor
             return Core::BoundedText("Editor UI prepare requires a renderer and the sealed frame's pixel extent");
         }
         const auto *color = outputs.Color();
+        state.viewportLayout.image.pickPending = state.pick.has_value();
+        state.viewportLayout.image.pickFailed = state.pickError.has_value();
         const auto &layout = state.viewportLayout;
         if (surface.reason.empty() && state.surfacePreviewImage.list)
         {
@@ -1599,7 +1701,9 @@ namespace Physara::Editor
                                            state.displayStatus, mode,
                                            state.surfacePreviewImage, {.reason = surface.reason});
         }
-        auto *gizmo = color && color->scene ? state.gizmo.Geometry(*color->scene, color->layout, state.selection) : nullptr;
+        const auto target = OverlaySelection();
+        auto *gizmo = target && color && color->scene && color->scene->IsLighting() ?
+            state.gizmo.Geometry(*color->scene, color->layout, target) : nullptr;
         return state.renderer->Prepare(*state.drawData, extentPixels, arena, outputs, layout.image,
                                        state.displayStatus, mode, state.surfacePreviewImage, surface, gizmo, omitGizmo);
     }

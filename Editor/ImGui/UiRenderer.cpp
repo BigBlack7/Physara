@@ -778,6 +778,8 @@ namespace Physara::Editor::Detail
                 *size = combined;
                 return true;
             };
+            // 每次重组图都重新取这条命令的绑定. 拒绝统计解释本次尝试, 即使实际采样的是旧颜色.
+            // 将摘要插在所属窗口后, 使后绘制的菜单和浮窗仍能遮挡它.
             const auto addStatus = [&]
             {
                 if (!bindings.viewportDraw)
@@ -789,7 +791,8 @@ namespace Physara::Editor::Detail
                 const bool retained = bindings.viewportFallback == UiFallback::RetainedOutput;
                 const auto reason = retained && hasUnavailableReason ? MissingViewportOutput(outputs) :
                                                                        bindings.viewportFallback;
-                viewport.DrawStatus(*status, *bindings.viewportDraw, reason, bindings.output, retained);
+                viewport.DrawStatus(*status, *bindings.viewportDraw, reason, bindings.output, retained,
+                                    outputs.rejectedCoverage);
                 return insertAfter(viewport.list, *status);
             };
             if (!addStatus())

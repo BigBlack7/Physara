@@ -108,7 +108,9 @@ cmake --install build/package/product --config Release --prefix build/package/st
 <a id="scene-files"></a>
 ### 检查安装结果
 
-从无关工作目录启动可写副本。用 `File > Open Scene` 打开 `Assets/Scenes/ForwardReference.scene.json`，选择 `Physical Lighting`，核对实际路径，修改灯光后另存并重开。从底栏 `Details` 查看文件与主视口的请求、故障和恢复情况，或从顶栏 `Scene status`、`Frame status` 直达。核对原场景和失败目标，复制原因后修正路径，通过原文件对话框重新确认。启动失败查标准错误。
+从无关工作目录启动可写副本。用 `File > Open Scene` 打开 `Assets/Scenes/ForwardReference.scene.json`，确认已自动请求 `Physical Lighting`。等待主图匹配后核对实际路径，单击球体并检查层级与 `Inspector`。用 `Frame > Frame Selection` 聚焦，一次撤销回到文件相机。切换材质诊断查看 `Guide`，用 `Return to Physical Lighting` 恢复。修改灯光后另存并重开。
+
+从底栏 `Details` 查看文件与主视口的请求、故障和恢复情况，或从顶栏 `Scene status`、`Frame status` 直达。核对原场景和失败目标，复制原因后修正路径，通过原文件对话框重新确认。启动失败查标准错误。
 
 [模型导入](../Runtime/Runtime.md#import) · [资产格式](../Assets/README.md) · [场景文件与保存](Architecture/Scene.md#asset-persistence) · [窗口失败与关闭](Architecture/Lifetime.md#shutdown)
 
@@ -135,7 +137,7 @@ foreach ($backend in 'opengl', 'vulkan') {
 - 再核对 `samples`、`hostRounds` 和 `summary`。CPU 工作、主机提交、整图 GPU、呈现调用分别统计，时间分布用毫秒。未取得的指标查状态，不能按零参与比较。
 - `adapterMemory` 在有界结算后、关闭前按进程采集。`shutdown` 保留退出情况，`reason` 给出运行首因。字段定义见[报告实现](../Runtime/BenchmarkReport.cpp)。
 
-采样使用内存中的默认停靠分区，隔离个人布局和编辑输入，仍绘制编辑器与视口叠加。先用短程采样核对 `window.fixed` 和 `view.fixed`。在上述参考场景、1280 × 720 客户区、100% 缩放下，按 16 像素基准字号和当前间距测得的显示与渲染画布均为 602 × 601，有效矩形为 `[0,75,602,451]`，叠加已合成，12 个可见 Primitive、3 盏灯。复测以本次报告的 `display`、`render`、`editorOverlayPresented`、`quality` 及工作量为准。窗口尺寸相同仍可能对应不同负载。
+采样使用内存中的默认停靠分区，隔离个人布局和编辑输入，仍绘制编辑器与视口叠加。先用短程采样核对 `window.fixed` 和 `view.fixed`。在上述参考场景、1280 × 720 客户区、100% 缩放下，按 16 像素基准字号、视口工具栏和两行图例测得的显示与渲染画布均为 602 × 556，有效矩形为 `[0,52,602,451]`，叠加已合成，12 个可见 Primitive、3 盏灯。复测以本次报告的 `display`、`render`、`editorOverlayPresented`、`quality` 及工作量为准。窗口尺寸相同仍可能对应不同负载。
 
 [如何选对照](Architecture/Lifetime.md#benchmark) · [OpenGL 基准与配方](Performance/OpenGLQualityCostBaseline.md#replay) · [双端实测条件](../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/tasks.md#a2-cost)
 

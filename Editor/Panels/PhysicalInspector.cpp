@@ -557,12 +557,14 @@ namespace Physara::Editor::Detail
             ImGui::TextWrapped("This primitive did not participate in the accepted color plan. %s, frame %llu.",
                                Paths[std::size_t(current->opaquePath)],
                                static_cast<unsigned long long>(current->submission));
+            // 按实例和源槽查这次正常受光记录. 视口图例的对象计数没有足够信息确认某个材质角色.
             if (const auto reason = current->layerColors.SkipReason(target))
             {
                 using enum Renderer::MaterialDrawSkipReason;
                 switch (*reason)
                 {
                 case UnsupportedBlend: ImGui::TextUnformatted("BLEND with an extended lighting profile is unsupported"); break;
+                case ShadowBlend: ImGui::TextUnformatted("Shadow diagnostics omit BLEND surfaces"); break;
                 case ObjectTransform: ImGui::TextUnformatted("Object transform is unsupported"); break;
                 case TangentFrame: ImGui::TextUnformatted("Required tangent frame is unavailable"); break;
                 case RequiresPhysicalRefraction:

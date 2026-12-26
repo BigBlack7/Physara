@@ -71,7 +71,7 @@ namespace Physara::Runtime
                 }
             }
         }
-        editor.DiscardPick(request.id);
+        editor.DiscardPick(request.id, "Viewport pick copy has no accepted result");
         ++m_Failed;
         if (!slot.ticket)
         {
@@ -100,7 +100,7 @@ namespace Physara::Runtime
                 ++m_Failed;
                 if (slot.request)
                 {
-                    editor.DiscardPick(slot.request->id);
+                    editor.DiscardPick(slot.request->id, "Viewport pick completion query failed");
                 }
                 slot = {};
                 static_cast<void>(log.Write(Core::Severity::Error, "Viewport pick completion query failed"));
@@ -128,21 +128,23 @@ namespace Physara::Runtime
                 if (!bytes || pitch < sizeof(index) || !errors.IsClear())
                 {
                     ++m_Failed;
-                    editor.DiscardPick(slot.request->id);
+                    editor.DiscardPick(slot.request->id, "Viewport pick staging read failed");
                     static_cast<void>(log.Write(Core::Severity::Error, "Viewport pick staging read failed"));
                 }
                 else if (index > slot.lookup.size())
                 {
                     ++m_Failed;
-                    editor.DiscardPick(slot.request->id);
+                    editor.DiscardPick(slot.request->id, "Viewport pick index is outside its captured table");
                     static_cast<void>(log.Write(Core::Severity::Error, "Viewport pick index is outside its captured table"));
                 }
                 else
                 {
+                    // 捕获表从零存放实体, ID 从一开始. 只有通过查询, 映射和范围检查后的零值才代表背景.
                     const auto entity = index == 0 ? std::nullopt : std::optional{slot.lookup[index - 1]};
                     static_cast<void>(editor.CompletePick(*slot.request, entity, view));
                 }
             }
+            // 即使会话已丢弃迟到结果, 完成的复制仍要在原槽结束查询并释放捕获表.
             device.ResetEventQuery(slot.event);
             slot.request.reset();
             slot.lookup.clear();

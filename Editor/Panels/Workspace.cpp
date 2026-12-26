@@ -1485,9 +1485,9 @@ namespace Physara::Editor::Detail
         return operation != previous;
     }
 
-    // 普通停靠和临时专注共用同一份视口工具及图像生产请求.
-    void Workspace::DrawViewport(const WorkspaceState &state, const Viewport &viewport, bool allowEdits,
-                                 WorkspaceFrame &frame)
+    // 工具设置只产生会话意图. 画面是否实际交付这套手柄, 要等合成和窗口交换后才能确认.
+    static void DrawTransformTools(const WorkspaceState &state, bool allowEdits, WorkspaceFrame &frame,
+                                   float operationWidth, float toolWidth)
     {
         auto tool = state.gizmo;
         int operation = static_cast<int>(tool.operation);
@@ -1500,12 +1500,7 @@ namespace Physara::Editor::Detail
             state.gizmoActive ? "Finish the active handle first" :
             !allowEdits ? "Transform tools require an editable viewport" : nullptr;
         ImGui::BeginDisabled(reason != nullptr);
-        const float toolWidth = ImGui::GetFontSize() * 5.5f;
         const float available = ImGui::GetContentRegionAvail().x;
-        // 最长项 Rotate 仍应同时容纳图标和箭头. 以字号量测后的固定宽度避免换项推动空间框.
-        const auto &style = ImGui::GetStyle();
-        const float operationWidth = ImGui::CalcTextSize("Rotate").x + ImGui::GetFontSize() +
-            style.ItemInnerSpacing.x + ImGui::GetFrameHeight() + 2.f * style.FramePadding.x;
         ImGui::SetNextItemWidth(std::min(available, operationWidth));
         const bool operationChanged = ChooseOperation(state.icons, operation);
         if (reason)
@@ -1529,22 +1524,209 @@ namespace Physara::Editor::Detail
         {
             frame.gizmo = GizmoSettings{static_cast<TransformField>(operation), space == 1};
         }
-        if (state.gizmoError)
+    }
+
+    // 两处预览只修改基础模式. 阴影覆盖由独立选择或明确的返回动作解除.
+    static int DrawPreviewChoice(const WorkspaceState &state, bool allowEdits, WorkspaceFrame &frame, float width = 0)
+    {
+        const auto scene = state.scene ? state.scene->Id() : Scene::SceneId{};
+        PushTarget(scene.index, scene.generation);
+        int preview = static_cast<int>(state.view->Settings().preview);
+        ImGui::BeginDisabled(!allowEdits || state.gizmoActive);
+        if (width > 0)
         {
-            // 保持工具栏高度, 以免诊断本身改变活动手势使用的拟合矩形.
-            ImGui::SameLine();
-            ImGui::TextColored({1, 0.56f, 0.60f, 1}, "[x] %s", state.gizmoError->View().data());
-            PanelUi::Tooltip(state.gizmoError->View());
+            ImGui::SetNextItemWidth(width);
         }
-        if (state.scene && state.view && state.selection && state.view->DocumentRequests().cameraEntityId)
+        const bool changed = width > 0 ? ImGui::Combo("##Preview", &preview, PreviewNames, IM_ARRAYSIZE(PreviewNames)) :
+                                         Choice("Preview", preview, PreviewNames);
+        ImGui::EndDisabled();
+        if (changed)
         {
-            const auto camera = state.scene->FindCamera(*state.view->DocumentRequests().cameraEntityId);
-            if (camera && state.scene->ContainsInHierarchy(*state.selection, camera->entity))
+            frame.preview = static_cast<Renderer::PreviewMode>(preview);
+        }
+        ImGui::PopID();
+        return preview;
+    }
+
+    // 按钮放在变化的名称和拒因之前. 目标或相机来源变化时, 原按下不能归给替代对象.
+    static void DrawFraming(const WorkspaceState &state, bool enabled, WorkspaceFrame &frame)
+    {
+        const auto &camera = state.view->DocumentRequests().cameraEntityId;
+        ImGui::TextUnformatted(camera ? "Framing switches to Navigation" : "Using Navigation");
+        ImGui::PushID(camera ? camera->c_str() : "##Navigation");
+        ImGui::BeginDisabled(!enabled || !state.scene);
+        const auto target = state.selection.value_or(Scene::EntityHandle{});
+        PushTarget(target.index, target.generation);
+        ImGui::BeginDisabled(!state.selection);
+        if (ImGui::Button("Frame Selection", {-1.f, 0.f}))
+        {
+            frame.framing = FramingIntent{state.scene->Id(), state.view->Id(), state.selection};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+        if (ImGui::Button("Frame All", {-1.f, 0.f}))
+        {
+            frame.framing = FramingIntent{state.scene->Id(), state.view->Id(), std::nullopt};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+        if (!state.selection)
+        {
+            ImGui::TextWrapped("Select an object in Hierarchy or pick a surface first.");
+        }
+        if (state.editError)
+        {
+            PanelUi::Issue(state.editError->View());
+        }
+    }
+
+    // 普通停靠与专注共用一排工具和固定两行摘要. 空间不足时把操作收入弹层, 不推动图像或活动手柄.
+    void Workspace::DrawViewport(const WorkspaceState &state, const Viewport &viewport, bool allowEdits,
+                                 WorkspaceFrame &frame)
+    {
+        if (!state.view)
+        {
+            frame.viewport = viewport.Draw();
+            return;
+        }
+        const auto &style = ImGui::GetStyle();
+        const float em = ImGui::GetFontSize();
+        const float gap = style.ItemSpacing.x;
+        const float available = ImGui::GetContentRegionAvail().x;
+        const float right = ImGui::GetCursorScreenPos().x + available;
+        const auto buttonWidth = [&](const char *text)
+        {
+            return ImGui::CalcTextSize(text).x + 2.f * style.FramePadding.x;
+        };
+        const float operationWidth = buttonWidth("Rotate") + em + style.ItemInnerSpacing.x + ImGui::GetFrameHeight();
+        const float spaceWidth = buttonWidth("World") + ImGui::GetFrameHeight();
+        const float previewWidth = std::max(buttonWidth("Material Channels"), buttonWidth("Physical Lighting")) +
+            ImGui::GetFrameHeight();
+        const float guideWidth = buttonWidth("Guide !");
+        const float others = previewWidth + buttonWidth("Frame") + guideWidth + ImGui::GetFrameHeight() +
+            style.ItemInnerSpacing.x + ImGui::CalcTextSize("Overlays").x + 3 * gap;
+        const bool inlineTools = available >= others + operationWidth + spaceWidth + 2 * gap;
+        const bool compact = !inlineTools && available < others + buttonWidth("Tools") + gap;
+        const bool enabled = allowEdits && !state.gizmoActive;
+        const auto scene = state.scene ? state.scene->Id() : Scene::SceneId{};
+        PushTarget(scene.index, scene.generation);
+        const auto popup = [&](const char *id, float width)
+        {
+            const auto area = ImGui::GetMainViewport()->WorkSize;
+            ImGui::SetNextWindowSizeConstraints({std::min(width * em, area.x * 0.92f), 0.f},
+                                                 {std::min(width * em, area.x * 0.92f), area.y * 0.9f});
+            return ImGui::BeginPopup(id);
+        };
+        const auto overlays = [&]
+        {
+            bool show = state.showOverlays;
+            ImGui::BeginDisabled(!enabled);
+            if (ImGui::Checkbox("Overlays", &show))
             {
-                ImGui::TextWrapped("Switch view camera to transform this selection");
+                frame.showOverlays = show;
+            }
+            ImGui::EndDisabled();
+        };
+        if (inlineTools)
+        {
+            DrawTransformTools(state, allowEdits, frame, operationWidth, spaceWidth);
+        }
+        else
+        {
+            if (ImGui::Button(compact ? "View" : "Tools"))
+            {
+                ImGui::OpenPopup("Viewport tools");
+            }
+            if (popup("Viewport tools", 22))
+            {
+                if (compact)
+                {
+                    DrawPreviewChoice(state, allowEdits, frame);
+                    overlays();
+                }
+                DrawTransformTools(state, allowEdits, frame, operationWidth, spaceWidth);
+                if (compact)
+                {
+                    ImGui::Separator();
+                    DrawFraming(state, enabled, frame);
+                    ImGui::PushTextWrapPos(0.f);
+                    DrawSelectionName(state);
+                    ImGui::PopTextWrapPos();
+                }
+                ImGui::EndPopup();
             }
         }
+        if (!compact)
+        {
+            ImGui::SameLine();
+            DrawPreviewChoice(state, allowEdits, frame, previewWidth);
+            ImGui::SameLine();
+            if (ImGui::Button("Frame"))
+            {
+                ImGui::OpenPopup("Frame viewport");
+            }
+            if (popup("Frame viewport", 22))
+            {
+                DrawFraming(state, enabled, frame);
+                ImGui::PushTextWrapPos(0.f);
+                DrawSelectionName(state);
+                ImGui::PopTextWrapPos();
+                ImGui::EndPopup();
+            }
+            ImGui::SameLine();
+            overlays();
+        }
+        ImGui::SameLine();
+        // 告警只改变可见文字. 固定控件 ID 和预留宽度, 避免异步结果挪动按下中的入口.
+        const bool issue = state.gizmoError || state.overlayReason || state.editError ||
+                           state.display.shadowFallback || !state.pickError.empty();
+        if (ImGui::Button(issue ? "Guide !###Guide" : "Guide###Guide", {guideWidth, 0}))
+        {
+            ImGui::OpenPopup("Preview guide");
+        }
+        if (popup("Preview guide", 32))
+        {
+            DrawViewportGuide(state);
+            ImGui::EndPopup();
+        }
+        const float nameWidth = right - ImGui::GetItemRectMax().x - gap;
+        if (state.scene && state.selection && nameWidth >= 3 * em)
+        {
+            if (const auto entity = state.scene->Get(*state.selection))
+            {
+                // 只用工具栏的空余宽度. 完整名称和同名对象的 ID 可在 Guide 中查看.
+                ImGui::SameLine();
+                const auto start = ImGui::GetCursorScreenPos();
+                const auto &name = entity->record.properties.name;
+                const auto display = PanelUi::Display(name.empty() ? "(Unnamed)" : name);
+                ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), {start.x, start.y + style.FramePadding.y},
+                    {right, start.y + ImGui::GetFrameHeight()}, right, display.data(), display.data() + display.size(),
+                    nullptr);
+                ImGui::Dummy({nameWidth, ImGui::GetFrameHeight()});
+                PanelUi::Tooltip(display);
+            }
+        }
+
+        // 按钮与摘要占用独立的逻辑区域. 即使同批只有快速按下和释放, 场景命中也从下方画布开始.
+        const float height = 2 * em + 8.f;
+        const bool shortLabel = available < 32 * em;
+        const char *label = shortLabel ? "Return" : "Return to\nPhysical Lighting";
+        const float width = std::min(buttonWidth(label) + gap, std::max(1.f, available - gap - 1.f));
+        const auto start = ImGui::GetCursorScreenPos();
+        ImGui::Dummy({std::max(1.f, available - width - gap), height});
+        const auto end = ImGui::GetItemRectMax();
+        ImGui::SameLine();
+        const bool physical = state.view->Settings().preview == Renderer::PreviewMode::PhysicalLighting &&
+            std::holds_alternative<std::monostate>(state.view->RequestedShadowDiagnostic());
+        ImGui::BeginDisabled(!enabled || physical);
+        frame.returnToLighting = ImGui::Button(label, {width, height});
+        ImGui::EndDisabled();
+        PanelUi::Tooltip("Return to Physical Lighting and exit shadow diagnostics");
+        ImGui::PopID();
         frame.viewport = viewport.Draw();
+        frame.viewport.image.legend = {start.x, start.y, end.x, end.y};
     }
 
     // 文件状态与本轮诊断取自同一份只读快照.
@@ -1662,14 +1844,7 @@ namespace Physara::Editor::Detail
                         }
                         const auto settings = state.view->Settings();
                         // 选择框说明当前请求的着色方式. 本次实际合成的模式由视口按颜色代读取.
-                        int preview = static_cast<int>(settings.preview);
-                        ImGui::BeginDisabled(!state.allowActions);
-                        const bool changed = Choice("Preview", preview, PreviewNames);
-                        ImGui::EndDisabled();
-                        if (changed)
-                        {
-                            frame.preview = static_cast<Renderer::PreviewMode>(preview);
-                        }
+                        const int preview = DrawPreviewChoice(state, allowEdits, frame);
                         DrawOpaquePath(*state.view, state.scene ? state.scene->Id() : Scene::SceneId{},
                                        allowEdits, frame);
                         DrawDispersionQuality(*state.view, state.scene, allowEdits, frame);
