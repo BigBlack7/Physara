@@ -1983,18 +1983,23 @@ namespace Physara::Editor::Detail
         if (inspectorWindow)
         {
             // 第一次 Begin 决定停靠顺序和开关状态. 在同一帧向该窗口追加控件, 让 Inspector 读到刚测得的视口.
-            // 首次未展开或已关闭时不会进入这里, 下方仍按未绘制处理旋转输入.
+            // 首次未展开或已关闭时不会进入这里, 下方仍按未绘制取消对象输入.
             inspectorDrawn = ImGui::Begin(inspectorWindow);
             if (inspectorDrawn)
             {
                 ImGui::PushTextWrapPos(0.f);
-                m_ScenePanels.DrawInspector(state.scene, state.selection, allowEdits, frame);
                 if (state.scene)
                 {
                     const auto request = state.view ? viewport.Request(frame.viewport, window, state.view->Settings()) :
                                                       std::nullopt;
                     DrawPhysicalInspector(*state.scene, state.selection, state.physicalResource,
-                                          allowEdits && state.view, frame, state.view, state.statistics, request);
+                                          allowEdits && state.view, frame, m_Object, state.view,
+                                          state.statistics, request);
+                }
+                else
+                {
+                    m_Object.Cancel();
+                    ImGui::TextUnformatted("No selection.");
                 }
                 if (state.view)
                 {
@@ -2018,7 +2023,8 @@ namespace Physara::Editor::Detail
         }
         if (!inspectorDrawn)
         {
-            EndRotationInput();
+            // 未提交的标签页也会失去输入资格. 本轮没有对象手势, 会话在封存后恢复尚未完成的预览.
+            m_Object.Cancel();
         }
         DrawSurfacePreview(state, frame);
     }

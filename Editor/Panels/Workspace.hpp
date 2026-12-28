@@ -5,6 +5,7 @@
 /// Workspace 持有面板展示状态和标题草稿, 会话在 UI 封存后消费编辑意图.
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include "Diagnostics/Panels.hpp"
 #include "AssetPanel.hpp"
 #include "DocumentPanel.hpp"
+#include "ObjectFields.hpp"
 #include "ScenePanels.hpp"
 #include "Session/AssetBrowser.hpp"
 #include "Session/FrameStatistics.hpp"
@@ -189,7 +191,7 @@ namespace Physara::Editor::Detail
     /// @brief 当前 UI 批次的布局及值意图. 会话封存绘制数据后消费.
     /// @note 视口图像借用当轮 ImGui 列表及字体. 编辑和窗口请求由本值持有.
     /// 相机字段意图只在本批当前文档的编辑边界消费, 先于可替换 Scene 的文件操作.
-    /// physicalEdits 按收集顺序合并字段, physicalSource 单独保留最后一次确认的资源路径.
+    /// object 交接对象页文字与预览. physicalEdits 保存离散操作, physicalSource 用于场景环境.
     struct WorkspaceFrame
     {
         std::optional<bool> screenTiming; ///< 用户本轮确认的分项采集请求.
@@ -201,15 +203,16 @@ namespace Physara::Editor::Detail
         std::optional<Renderer::SurfacePreviewRequest> surfacePreview;
         ViewportImage surfacePreviewImage; ///< 封存诊断画布, 当前颜色和状态由 UI 准备解析.
         FieldGestures gestures;
+        ObjectActions object;
         std::optional<Scene::EntityHandle> selection;
         std::optional<HierarchyEdit> hierarchy; ///< 层级离散操作, 删除仍走共享动作表.
         std::optional<CameraSource> camera;
         std::optional<FramingIntent> framing;
         std::optional<PhysicalCameraEdit> physicalCamera;
-        std::vector<PhysicalEdit> physicalEdits;
+        std::vector<PhysicalEdit> physicalEdits; ///< 对象离散命令派发前还须复查 Inspector 的激活记录.
         std::optional<Core::BoundedText> physicalInputError; ///< 确认后的草稿解析或控件范围诊断.
         std::optional<PhysicalResourceIntent> physicalSource;
-        bool cancelPhysicalSource = false;
+        std::uint64_t cancelPhysicalSource{}; ///< 非零时只取消原来源操作, 不能沿用可复用的资产请求号.
         std::optional<Renderer::AntiAliasing> antiAliasing; ///< 持久化意图, 走主 View 文档事务.
         std::optional<OpaquePathIntent> opaquePath;
         std::optional<DispersionQualityIntent> dispersionQuality;
@@ -293,7 +296,8 @@ namespace Physara::Editor::Detail
         /// @brief 从当轮有资格的 Press 生成动作. 会话依发布顺序调用并应用意图.
         void ApplyShortcut(const Platform::InputEvent &event, const InputClaims &claims, const WorkspaceState &state,
                            WorkspaceFrame &frame);
-        void EndRotationInput() noexcept { m_ScenePanels.EndRotationInput(); }
+        /// @brief 会话借用工作区的对象输入状态, 供同轮回执或输入中断处理. 不持有 Scene 记录.
+        [[nodiscard]] ObjectFields &Inspector() noexcept { return m_Object; }
         void CancelHierarchyInput() noexcept { m_ScenePanels.CancelHierarchyInput(); }
         void CancelVisibilityInput() noexcept { m_ScenePanels.CancelVisibilityInput(); }
         void ObserveVisibility(const Scene::Scene &scene) noexcept { m_ScenePanels.ObserveVisibility(scene); }
@@ -429,6 +433,7 @@ namespace Physara::Editor::Detail
         std::array<bool, static_cast<std::size_t>(ActionId::ToggleViewport)> m_Visible{true, true, true};
         DiagnosticsPanels m_Diagnostics;
         ScenePanels m_ScenePanels;
+        ObjectFields m_Object;
         DocumentPanel m_Documents;
         AssetPanel m_Assets;
         /// @brief 控件激活期间保留 UTF-8 草稿. 退出编辑后重新从宿主快照取值.

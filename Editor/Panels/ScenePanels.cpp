@@ -5,12 +5,11 @@
 /// View 面板从同一 owner 读取物理请求和渲染记录, 单位换算后只提交字段意图.
 /// 欧拉角只用于活动控件, 领域入口消费 xyzw 四元数; 所有写入均留给 Session 的编辑边界.
 
-#include <algorithm>
+#include <limits>
 #include <cmath>
 #include <numbers>
 #include <utility>
 
-#include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -38,123 +37,46 @@ namespace Physara::Editor::Detail
         }
     }
 
-    // 将 XYZ 度转换为 Rz * Ry * Rx 的单位四元数, 沿当前值的半球保持表示连续.
-    static FieldValue EncodeField(TransformField field, const std::array<double, 3> &numbers,
-                                  const std::array<double, 4> &currentRotation)
-    {
-        if (field != TransformField::Rotation)
-        {
-            return numbers;
-        }
-        auto next = glm::normalize(glm::dquat(glm::radians(glm::dvec3(numbers[0], numbers[1], numbers[2]))));
-        const auto &q = currentRotation;
-        if (glm::dot(next, glm::dquat{q[3], q[0], q[1], q[2]}) < 0)
-        {
-            next = -next;
-        }
-        return std::array{next.x, next.y, next.z, next.w};
-    }
-
-    // 逐轴读 ImGui 状态. 分组只能汇总活动和失活, 无法把末值及新激活归到同一行的两个控件.
-    static bool DrawLocalField(const char *label, LocalFieldTarget target, std::array<double, 3> &numbers,
-                               const std::array<double, 4> &rotation, bool allowEdits, FieldGestures &gestures)
-    {
-        const auto before = numbers;
-        const auto &context = *ImGui::GetCurrentContext();
-        const bool rotating = target.field == TransformField::Rotation;
-        std::optional<FieldGesture> current;
-        bool active = false;
-        bool changedCurrent = false;
-        ImGui::BeginGroup();
-        ImGui::PushID(label);
-        // 宽度包含三轴及其间距. 控件仍沿用字段和轴构成的 ID.
-        PanelUi::Label(label, 15.f);
-        ImGui::PushMultiItemsWidths(3, ImGui::GetContentRegionAvail().x);
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            if (axis != 0)
-            {
-                ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
-            }
-            ImGui::PushID(axis);
-            const auto index = static_cast<std::size_t>(axis);
-            const bool changed = ImGui::DragScalar("", ImGuiDataType_Double, &numbers[index], rotating ? 0.25f : 0.02f,
-                                                   nullptr, nullptr, rotating ? "%.3f" : "%.4f");
-            if (allowEdits)
-            {
-                const bool deactivated = ImGui::IsItemDeactivated();
-                if (deactivated && ImGui::GetItemID() == context.ActiveIdPreviousFrame)
-                {
-                    // 只消费上轮活动轴的末值. 该轴可以在新轴之后绘制.
-                    auto final = before;
-                    final[index] = numbers[index];
-                    gestures.completed = FieldGesture{target,
-                        changed ? std::optional(EncodeField(target.field, final, rotation)) : std::nullopt,
-                        false, true};
-                }
-                else if (ImGui::IsItemActive() || (changed && !deactivated))
-                {
-                    active = ImGui::IsItemActive();
-                    current = FieldGesture{target, std::nullopt, ImGui::IsItemActivated() || !active, !active};
-                    changedCurrent = changed;
-                }
-            }
-            ImGui::PopID();
-            ImGui::PopItemWidth();
-        }
-        ImGui::PopID();
-        ImGui::EndGroup();
-        if (current)
-        {
-            if (changedCurrent)
-            {
-                current->preview = EncodeField(target.field, numbers, rotation);
-            }
-            gestures.current = std::move(*current);
-        }
-        return active;
-    }
-
-    // 每帧从权威实体读取本地值. 数值编辑只生成字段意图, 在 UI 封存前不修改领域或世界变换.
-    void ScenePanels::DrawInspector(const Scene::Scene *scene, const std::optional<Scene::EntityHandle> &selection,
-                                    bool allowEdits, WorkspaceFrame &frame)
+    // 名称和稳定 ID 用于辨认对象. 交出的每项编辑仍携带本轮读取的运行期句柄.
+    void ScenePanels::DrawInspector(const Scene::Scene *scene, std::optional<Scene::EntityHandle> selection,
+                                    ObjectFields &fields)
     {
         const auto entity = scene && selection ? scene->Get(*selection) : std::nullopt;
         if (!entity)
         {
-            EndRotationInput();
             ImGui::TextUnformatted("No selection.");
             return;
         }
-        const auto &value = entity->record.properties;
+        const auto &properties = entity->record.properties;
         ImGui::TextColored({0.49f, 0.87f, 0.91f, 1}, "%s",
-                           value.name.empty() ? "(Unnamed)" : PanelUi::Display(value.name).c_str());
-        PanelUi::Section("Local Transform");
-        PushEntityId(*selection);
-        ImGui::BeginDisabled(!allowEdits);
-        const auto &q = value.local.rotation;
-        auto translation = value.local.translation;
-        DrawLocalField("Translation (m)", {*selection, TransformField::Translation}, translation, q, allowEdits,
-                       frame.gestures);
-
-        // 非活跃帧从四元数派生展示值, 未编辑旋转不回写舍入结果.
-        const auto xyz = glm::degrees(glm::eulerAngles(glm::dquat{q[3], q[0], q[1], q[2]}));
-        auto angles = m_Rotation && m_Rotation->entity == *selection ? m_Rotation->angles :
-            std::array{xyz.x, xyz.y, xyz.z};
-        const bool activeRotation = DrawLocalField("Rotation (deg)", {*selection, TransformField::Rotation},
-            angles, q, allowEdits, frame.gestures);
-        if (activeRotation && std::ranges::all_of(angles, [](double angle) { return std::isfinite(angle); }))
+                           properties.name.empty() ? "(Unnamed)" : PanelUi::Display(properties.name).c_str());
+        ImGui::TextDisabled("ID  %s%s", PanelUi::Display(entity->record.id).c_str(),
+                            properties.camera ? " / Camera" : "");
+        if (!ImGui::CollapsingHeader("Local Transform", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            m_Rotation = RotationDraft{*selection, angles};
+            return;
         }
-        else
+        const auto &local = properties.local;
+        constexpr double limit = std::numeric_limits<double>::max();
+        constexpr NumericDomain domain{.02, -limit, limit, false};
+        // 平移和缩放分别按活动轴检查外部修改. 确认时从本轮快照补入另外两轴的最新值.
+        fields.Bind([](const auto &record, const auto *) { return record.properties.local.translation; });
+        if (const auto position = fields.Vector("Translation (m)", local.translation, domain, false))
         {
-            EndRotationInput();
+            fields.Emit({LocalEdit{{*selection, TransformField::Translation}, *position}, "Translation (m)"});
         }
-        auto scale = value.local.scale;
-        DrawLocalField("Scale", {*selection, TransformField::Scale}, scale, q, allowEdits, frame.gestures);
-        ImGui::EndDisabled();
-        PopEntityId();
+        // ObjectFields 保管活动轴的欧拉分支, 此处直接交出它生成的 xyzw.
+        // 仅有角度候选时才重建四元数, 单独修改平移或缩放不会往返欧拉表示.
+        fields.Bind([](const auto &record, const auto *) { return record.properties.local.rotation; });
+        if (const auto rotation = fields.Rotation(local.rotation))
+        {
+            fields.Emit({LocalEdit{{*selection, TransformField::Rotation}, *rotation}, "Rotation (deg)"});
+        }
+        fields.Bind([](const auto &record, const auto *) { return record.properties.local.scale; });
+        if (const auto scale = fields.Vector("Scale", local.scale, domain, false))
+        {
+            fields.Emit({LocalEdit{{*selection, TransformField::Scale}, *scale}, "Scale"});
+        }
     }
 
     /// @brief 以面板单位呈现已接受的值, 确认时只交付本字段的领域值.

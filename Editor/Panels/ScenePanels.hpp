@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 层级面板缓存只读树投影与临时输入, Inspector 只保留活动旋转草稿.
+/// @brief 层级面板缓存只读树投影与临时输入, Inspector 通过 ObjectFields 管理当前输入.
 /// 选择, 字段手势, 相机引用和物理参数在会话编辑边界提交, 面板不保存第二份 View 配置.
 
 #include <array>
@@ -15,6 +15,7 @@
 
 namespace Physara::Editor::Detail
 {
+    class ObjectFields;
     struct WorkspaceFrame;
     struct WorkspaceState;
 
@@ -31,18 +32,16 @@ namespace Physara::Editor::Detail
         void CancelVisibilityInput() noexcept { m_Visibility.reset(); }
         /// @brief 每次显隐变更生效后复核被按住的字段. 其它实体的显隐不影响本次操作.
         void ObserveVisibility(const Scene::Scene &scene) noexcept;
-        /// @brief 同步借用所选实体并生成局部 TRS 手势, 不保留 Scene 记录.
-        /// @note 平移使用米, 旋转控件使用 XYZ 欧拉角的度数, 提交为 xyzw 单位四元数.
-        /// 非有限数和传播失败由 Scene 拒绝, 后续展示重新读取已接受值.
-        void DrawInspector(const Scene::Scene *scene, const std::optional<Scene::EntityHandle> &selection,
-                           bool allowEdits, WorkspaceFrame &frame);
+        /// @brief 读取选中实体局部 TRS. 数值编辑和拖动经会话与其余对象字段按序交接.
+        /// @pre 在 fields 的 Begin 与 End 之间调用. 无有效实体时只显示空选择.
+        static void DrawInspector(const Scene::Scene *scene, std::optional<Scene::EntityHandle> selection,
+                                  ObjectFields &fields);
         /// @brief 枚举相机来源, 读取 View 镜头及曝光. 选择提交稳定 ID, 物理控件提交领域字段值.
         /// 长度输入将 mm 转为 m; Enter 的净变化才形成离散意图, allowEdits 为 false 时只读.
         void DrawCamera(const Scene::Scene *scene, const Renderer::View &view, bool allowEdits, WorkspaceFrame &frame);
         /// @brief Inspector 读取主 View 的四个曝光字段及最近场景曝光, 复用 View Settings 的字段事务.
         static void DrawExposure(const Scene::Scene *scene, const Renderer::View &view, bool allowEdits,
                                  WorkspaceFrame &frame);
-        void EndRotationInput() noexcept { m_Rotation.reset(); }
 
     private:
         /// @brief revision 驱动的展示节点. children 仅索引同一批 m_Nodes, 不作为领域层级的写入口.
@@ -63,13 +62,6 @@ namespace Physara::Editor::Detail
         {
             std::size_t node;
             std::size_t depth;
-        };
-
-        /// @brief 仅在旋转控件活跃时保存度数, 避免四元数往返转换导致欧拉分支跳变.
-        struct RotationDraft
-        {
-            Scene::EntityHandle entity;
-            std::array<double, 3> angles;
         };
 
         /// @brief 为一组控件压入 Scene 代, 槽位和实体代. 必须在同一窗口内用 PopEntityId 配对.
@@ -109,6 +101,5 @@ namespace Physara::Editor::Detail
         bool m_RowsDirty = false;
         /// 上次绘制层级时看到的运行期身份, 仅用于一次定位. 当前选择仍由会话持有.
         std::optional<Scene::EntityHandle> m_ShownSelection;
-        std::optional<RotationDraft> m_Rotation;
     };
 }

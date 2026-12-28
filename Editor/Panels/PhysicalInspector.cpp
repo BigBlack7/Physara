@@ -7,7 +7,9 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <numbers>
+#include <type_traits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -46,211 +48,225 @@ namespace Physara::Editor::Detail
         ImGui::PopID();
     }
 
-    // 数值用浮点领域类型显示和提交, Enter 之前的文本由 ImGui 保存.
-    static bool Input(const char *label, float &value)
-    {
-        return ImGui::InputFloat(PanelUi::Field(label).c_str(), &value, 0.0f, 0.0f, "%.9g", Enter);
-    }
-
-    static bool Input(const char *label, double &value)
-    {
-        return ImGui::InputDouble(PanelUi::Field(label).c_str(), &value, 0.0, 0.0, "%.17g", Enter);
-    }
-
-    static bool Input(const char *label, std::array<float, 2> &value)
-    {
-        return ImGui::InputFloat2(PanelUi::Field(label, 10.f).c_str(), value.data(), "%.9g", Enter);
-    }
-
-    static bool Input(const char *label, std::array<float, 3> &value)
-    {
-        return ImGui::InputFloat3(PanelUi::Field(label, 15.f).c_str(), value.data(), "%.9g", Enter);
-    }
-
-    static bool Input(const char *label, std::array<float, 4> &value)
-    {
-        return ImGui::InputFloat4(PanelUi::Field(label, 20.f).c_str(), value.data(), "%.9g", Enter);
-    }
-
-    static bool Input(const char *label, bool &value)
-    {
-        return ImGui::Checkbox(label, &value);
-    }
-
-    /// @brief 紧随字段调用, 以刚提交的整项右边界判断是否并排显示继承状态或还原按钮.
-    /// @return 仅在已有覆盖且用户激活还原按钮时返回 true. 清除哪一项由调用者的字段目标决定.
-    static bool RestoreInherited(const char *label, bool overridden)
+    // 状态和重置共用固定宽度. 值改变后的第一帧不能把下一项从指针下挤走.
+    template <class T>
+    static bool RestoreInherited(const char *label, const std::optional<T> &value, ObjectFields &fields)
     {
         const auto &style = ImGui::GetStyle();
-        const float edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-        const float remaining = edge - ImGui::GetItemRectMax().x - style.ItemSpacing.x;
-        const float needed = ImGui::CalcTextSize(overridden ? "Reset override" : "Inherited").x;
-        if (remaining >= needed + 2 * style.FramePadding.x)
+        const auto right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        const float width = ImGui::CalcTextSize("Reset override").x + style.FramePadding.x * 2.f;
+        if (right - ImGui::GetItemRectMax().x >= width + style.ItemSpacing.x)
         {
             ImGui::SameLine();
         }
-        if (overridden)
+        ImGui::PushID(label);
+        bool reset = false;
+        if (value)
         {
-            ImGui::PushID(label);
-            const bool clicked = ImGui::SmallButton("Reset override");
-            ImGui::PopID();
-            return clicked;
+            reset = fields.ResetButton(ImGui::GetContentRegionAvail().x >= width ? "Reset override" : "Reset");
+            PanelUi::Tooltip("Override - restore inherited value");
         }
-        ImGui::TextDisabled("Inherited");
-        return false;
+        else
+        {
+            ImGui::TextDisabled("Inherited");
+        }
+        ImGui::PopID();
+        return reset;
     }
 
-    /// @brief 控件显示求值后的因子. 薄膜字段可用 Enter 将继承的同值显式固定到本实例.
-    /// 重置提交空成员值, 让该字段继续随源材质解析.
+    using Material = Scene::MaterialOverride;
+
+    // 以实际成员而非标签重读稀疏值. 继承和显式同值控制不同的恢复入口.
     template <class T>
-    static void DrawMaterialField(const char *label, SurfaceTarget target,
-        std::optional<T> Scene::MaterialOverride::*field, const Scene::MaterialOverride &overrides,
-        T effective, WorkspaceFrame &frame, bool commitInheritedValue = false)
+    static void BindMaterial(ObjectFields &fields, std::optional<T> Material::*member)
     {
-        auto next = effective;
-        const bool overridden = (overrides.*field).has_value();
-        if (Input(label, next) && (next != effective || (commitInheritedValue && !overridden)))
+        fields.Bind([member](const Scene::EntityRecord &, const Scene::PrimitiveOverride *sparse)
+            -> ObjectFields::InputValue
         {
-            frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<T>{field, next}}, label});
+            if (sparse && (sparse->material.*member))
+            {
+                return *(sparse->material.*member);
+            }
+            return {};
+        });
+    }
+
+    // 图像发布与采样器, UV 各有独立寿命. 单项编辑仅比较对应的稀疏成员.
+    // 缺少整个槽和仅缺少该成员都返回空值. 采样入口是否可用由 DrawTexture 依据有效图像判断.
+    template <class Owner, class T>
+    static void BindSampling(ObjectFields &fields, TextureTarget target, std::optional<T> Owner::*member)
+    {
+        fields.Bind([index = static_cast<std::size_t>(target.slot), member](
+            const Scene::EntityRecord &, const Scene::PrimitiveOverride *sparse) -> ObjectFields::InputValue
+        {
+            if (!sparse || !sparse->textures[index])
+            {
+                return {};
+            }
+            const auto &slot = *sparse->textures[index];
+            const auto &owner = [&]() -> const Owner &
+            {
+                if constexpr (std::is_same_v<Owner, Scene::SamplerOverride>)
+                {
+                    return slot.sampler;
+                }
+                else
+                {
+                    return slot;
+                }
+            }();
+            const auto &value = owner.*member;
+            return value ? ObjectFields::InputValue{*value} : ObjectFields::InputValue{};
+        }, target.slot);
+    }
+
+    // 灯类型决定可用字段和光度单位. 类型变化时即使读数相同, 原稿也不能延续.
+    template <class T>
+    static void BindLight(ObjectFields &fields, const Scene::Light &light, T Scene::Light::*member)
+    {
+        fields.Bind([type = light.type, member](const Scene::EntityRecord &entity,
+            const Scene::PrimitiveOverride *) -> ObjectFields::InputValue
+        {
+            const auto &current = entity.properties.light;
+            if (!current || current->type != type)
+            {
+                return {};
+            }
+            return (*current).*member;
+        });
+    }
+
+    constexpr auto FloatMax = std::numeric_limits<float>::max();
+    constexpr NumericDomain Unit{.005, 0., 1.};
+    constexpr NumericDomain Positive{.01, 0., FloatMax};
+
+    // 这里检查窄化前的宽值. 有效材质的依赖关系在合入目标实例后统一由 Scene 判定.
+    static NumericDomain Limits(std::optional<float> Material::*field)
+    {
+        if (field == &Material::ior || field == &Material::iridescenceIor)
+        {
+            return {.01, 1., FloatMax};
         }
-        if (RestoreInherited(label, overridden))
+        if (field == &Material::iridescenceThicknessMinimum || field == &Material::iridescenceThicknessMaximum)
+        {
+            return {1., 0., FloatMax};
+        }
+        if (field == &Material::normalScale || field == &Material::clearcoatNormalScale ||
+            field == &Material::anisotropyRotation)
+        {
+            return {};
+        }
+        if (field == &Material::emissiveStrength || field == &Material::alphaCutoff ||
+            field == &Material::thicknessFactor || field == &Material::dispersion)
+        {
+            return Positive;
+        }
+        return Unit;
+    }
+
+    // 先交出分量的独立确认, 再以更新后的向量开始选色. RGB 采样不会把刚确认的 alpha 并入同一条历史.
+    // value 是本轮副本. 两次 Emit 各自保存提交值, Scene 在封存后按顺序校验.
+    template <class Color, class MakeEdit>
+    static void DrawColor(ObjectFields &fields, const char *label, Color value, NumericDomain domain,
+                          bool pin, MakeEdit edit)
+    {
+        if (const auto next = fields.Vector(label, value, domain, true, pin))
+        {
+            value = *next;
+            fields.Emit(edit(value));
+        }
+        ImGui::PushID(label);
+        if (fields.Pick(value.data()))
+        {
+            fields.Emit(edit(value));
+        }
+        ImGui::PopID();
+    }
+
+    // 有效值决定读数, 可选成员是否存在决定重置资格. pin 允许把继承值显式固定到实例.
+    // 数值和选色经过字段交接, 复选框与单项重置沿离散命令提交.
+    template <class T>
+    static void DrawMaterialField(const char *label, SurfaceTarget target, std::optional<T> Material::*field,
+        const Material &overrides, T effective, ObjectFields &fields, WorkspaceFrame &frame, bool pin = false)
+    {
+        const bool overridden = (overrides.*field).has_value();
+        BindMaterial(fields, field);
+        if constexpr (std::is_same_v<T, bool>)
+        {
+            PanelUi::Label(label, 2.f);
+            if (fields.Checkbox("##doubleSided", effective))
+            {
+                frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<T>{field, effective}}, label});
+            }
+        }
+        else if constexpr (std::is_same_v<T, float>)
+        {
+            if (auto next = fields.Number(label, effective, Limits(field), pin && !overridden))
+            {
+                fields.Emit({MaterialEdit{target, MaterialField<T>{field, static_cast<float>(*next)}}, label});
+            }
+        }
+        else
+        {
+            auto domain = Unit;
+            if constexpr (std::is_same_v<T, std::array<float, 3>>)
+            {
+                if (field == &Material::specularColorFactor)
+                {
+                    domain = Positive;
+                }
+            }
+            DrawColor(fields, label, effective, domain, pin && !overridden, [&](T next)
+            {
+                return PhysicalEdit{MaterialEdit{target, MaterialField<T>{field, next}}, label};
+            });
+        }
+        if (RestoreInherited(label, overrides.*field, fields))
         {
             frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<T>{field, std::nullopt}}, label});
         }
     }
 
-    /// @brief 厚度草稿以 mesh-space 单位解析. 可显式固定继承的同值, 包括零.
-    static void DrawVolumeThickness(SurfaceTarget target, const Scene::MaterialOverride &overrides,
-                                    float effective, WorkspaceFrame &frame)
-    {
-        constexpr auto label = "Thickness (mesh space)";
-        constexpr auto field = &Scene::MaterialOverride::thicknessFactor;
-        if (const auto next = ConfirmNumber<float>(label, effective, frame.physicalInputError))
-        {
-            if (*next < 0.f)
-            {
-                frame.physicalInputError.emplace(label).Append(" requires a nonnegative number.");
-            }
-            else if (*next != effective || !overrides.thicknessFactor)
-            {
-                frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<float>{field, next}}, label});
-            }
-        }
-        if (RestoreInherited(label, overrides.thicknessFactor.has_value()))
-        {
-            frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<float>{field, std::nullopt}}, label});
-        }
-    }
-
-    /// @brief 以宽值检查色散草稿. 显式零和还原继承沿同一字段事务提交.
-    static void DrawDispersion(SurfaceTarget target, const Scene::MaterialOverride &overrides,
-                               float effective, WorkspaceFrame &frame)
-    {
-        constexpr auto label = "Dispersion (20/Abbe)";
-        constexpr auto field = &Scene::MaterialOverride::dispersion;
-        if (const auto draft = ConfirmNumber<double>(label, double(effective), frame.physicalInputError))
-        {
-            const auto next = Asset::NarrowNonnegativeFloat(*draft);
-            if (!next)
-            {
-                frame.physicalInputError.emplace(Asset::DispersionValueReason);
-            }
-            else if (*next != effective || !overrides.dispersion)
-            {
-                frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<float>{field, next}}, label});
-            }
-        }
-        if (RestoreInherited(label, overrides.dispersion.has_value()))
-        {
-            frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<float>{field, std::nullopt}}, label});
-        }
-    }
-
-    /// @brief 按线性 RGB 确认单通道草稿. 一次编辑提交完整有效颜色, 并可恢复整项继承.
-    static void DrawAttenuationColor(SurfaceTarget target, const Scene::MaterialOverride &overrides,
-                                     std::array<float, 3> effective, WorkspaceFrame &frame)
-    {
-        constexpr auto label = "Attenuation color (linear RGB)";
-        constexpr auto field = &Scene::MaterialOverride::attenuationColor;
-        constexpr std::array channels{"Red", "Green", "Blue"};
-        ImGui::TextUnformatted(label);
-        if (RestoreInherited(label, overrides.attenuationColor.has_value()))
-        {
-            frame.physicalEdits.push_back({MaterialEdit{target,
-                MaterialField<std::array<float, 3>>{field, std::nullopt}}, label});
-        }
-        ImGui::PushID(label);
-        for (std::size_t channel = 0; channel < channels.size(); ++channel)
-        {
-            const auto next = ConfirmNumber<float, double>(channels[channel], effective[channel], frame.physicalInputError);
-            if (!next)
-            {
-                continue;
-            }
-            // 与 Scene v1 一样先检查宽值域. 否则稍大于 1 的草稿可能舍入到合法端点.
-            if (*next < 0.0 || *next > 1.0)
-            {
-                frame.physicalInputError.emplace(label).Append(" requires each channel in [0, 1].");
-                continue;
-            }
-            const auto component = static_cast<float>(*next);
-            if (component != effective[channel] || !overrides.attenuationColor)
-            {
-                auto color = effective;
-                color[channel] = component;
-                frame.physicalEdits.push_back({MaterialEdit{target,
-                    MaterialField<std::array<float, 3>>{field, color}}, label});
-            }
-        }
-        ImGui::PopID();
-    }
-
-    /// @brief 三种操作写入同一稀疏距离字段. 数字框接受完整的正米数, 无限值仅作为占位.
-    /// 重置发送空字段, 设置无限发送没有有限米数的 VolumeDistance. 两种意图由编辑历史分别保存.
-    static void DrawAttenuationDistance(SurfaceTarget target, const Scene::MaterialOverride &overrides,
-                                        Asset::VolumeDistance effective, WorkspaceFrame &frame)
+    // 衰减距离有三态. 只有显式动作会设置无限, 缺席的覆盖继续继承源值.
+    static void DrawAttenuationDistance(SurfaceTarget target, const Material &overrides,
+        Asset::VolumeDistance effective, ObjectFields &fields, WorkspaceFrame &frame)
     {
         constexpr auto label = "Attenuation distance (m)";
-        const auto submit = [&](std::optional<Asset::VolumeDistance> value)
+        constexpr auto field = &Material::attenuationDistance;
+        BindMaterial(fields, field);
+        const auto edit = [&](std::optional<Asset::VolumeDistance> distance)
         {
-            frame.physicalEdits.push_back({MaterialEdit{target,
-                MaterialField<Asset::VolumeDistance>{&Scene::MaterialOverride::attenuationDistance, value}}, label});
+            return PhysicalEdit{MaterialEdit{target, MaterialField<Asset::VolumeDistance>{field, distance}}, label};
         };
-        if (const auto meters = ConfirmNumber(label, effective.meters, frame.physicalInputError, "Unlimited"))
+        if (auto meters = fields.Number(label, effective.meters, Positive, !overrides.attenuationDistance, "Unlimited"))
         {
-            if (*meters > 0.f)
-            {
-                submit(Asset::VolumeDistance{meters});
-            }
-            else
-            {
-                frame.physicalInputError.emplace(label).Append(" requires a positive distance in meters.");
-            }
+            fields.Emit(edit(Asset::VolumeDistance{static_cast<float>(*meters)}));
         }
-        if (RestoreInherited(label, overrides.attenuationDistance.has_value()))
+        if (RestoreInherited(label, overrides.attenuationDistance, fields))
         {
-            submit(std::nullopt);
+            frame.physicalEdits.push_back(edit(std::nullopt));
         }
-        if (ImGui::SmallButton("Set unlimited attenuation distance"))
+        if (fields.ResetButton("Set unlimited"))
         {
-            submit(Asset::VolumeDistance{});
+            frame.physicalEdits.push_back(edit(Asset::VolumeDistance{}));
         }
     }
 
     /// @brief 按当前实例的有效着色家族列出覆盖模式. 恢复继承会清除该源槽上的模式覆盖.
     /// 模式选项描述编辑请求. 实际参与透明合成的程序和票据由 DrawMaterialDelivery 读取.
     static void DrawAlpha(SurfaceTarget target, const Scene::MaterialOverride &overrides,
-                          const Scene::EffectiveMaterial &material, WorkspaceFrame &frame)
+                          const Scene::EffectiveMaterial &material, ObjectFields &fields, WorkspaceFrame &frame)
     {
         using enum Asset::ModelAlpha;
         constexpr auto label = "Alpha mode";
         const auto current = material.values.alphaMode;
+        BindMaterial(fields, &Material::alphaMode);
         const bool supportsBlend = Renderer::SupportsSortedAlphaBlend(material);
         const auto name = [](Asset::ModelAlpha value)
         {
             return value == Mask ? "MASK" : value == Blend ? "BLEND" : "OPAQUE";
         };
-        if (ImGui::BeginCombo(PanelUi::Field(label).c_str(), name(current)))
+        if (fields.BeginCombo(PanelUi::Field(label).c_str(), name(current)))
         {
             for (const auto choice : {Opaque, Mask, Blend})
             {
@@ -258,7 +274,9 @@ namespace Physara::Editor::Detail
                 {
                     continue;
                 }
-                if (ImGui::Selectable(name(choice), current == choice) && current != choice)
+                // BLEND 可能在模式不变时因着色家族改变而暂时不可选.
+                const auto eligible = choice == Blend ? Renderer::SupportsSortedAlphaBlend : nullptr;
+                if (fields.SelectOption(name(choice), current == choice, eligible) && current != choice)
                 {
                     frame.physicalEdits.push_back({MaterialEdit{target,
                         MaterialField<Asset::ModelAlpha>{&Scene::MaterialOverride::alphaMode, choice}}, label});
@@ -266,12 +284,13 @@ namespace Physara::Editor::Detail
             }
             ImGui::EndCombo();
         }
-        if (RestoreInherited(label, overrides.alphaMode.has_value()))
+        fields.VisitControl();
+        if (RestoreInherited(label, overrides.alphaMode, fields))
         {
             frame.physicalEdits.push_back({MaterialEdit{target,
                 MaterialField<Asset::ModelAlpha>{&Scene::MaterialOverride::alphaMode, std::nullopt}}, label});
         }
-        if (current == Blend)
+        if (current == Blend || !supportsBlend)
         {
             ImGui::TextWrapped("%s", supportsBlend ?
                 "BLEND sorts whole primitives. Intersecting or self-overlapping surfaces may composite incorrectly." :
@@ -281,8 +300,8 @@ namespace Physara::Editor::Detail
 
     /// @brief 从当前来源初始化路径草稿. 激活期间 ImGui 保存未确认的输入.
     /// 悬停预览取已应用的来源. 只有确认非空草稿才交给会话校验路径和目标, 此处不启动加载.
-    static void DrawSource(const char *hint, const std::filesystem::path *source, PhysicalResourceTarget target,
-                           WorkspaceFrame &frame, std::optional<std::uint32_t> initialUv = {})
+    static void DrawEnvironmentSource(const std::filesystem::path *source, Scene::SceneId target,
+                                      WorkspaceFrame &frame)
     {
         std::array<char, 2048> text{};
         if (source)
@@ -293,10 +312,10 @@ namespace Physara::Editor::Detail
                 std::copy(utf8.begin(), utf8.end(), text.begin());
             }
         }
-        if (ImGui::InputTextWithHint(PanelUi::Field("Source path", 20.f).c_str(), hint, text.data(), text.size(),
-                                     Enter) && text[0] != '\0')
+        if (ImGui::InputTextWithHint(PanelUi::Field("Source path", 20.f).c_str(), "Assets/Environments/...exr",
+                                     text.data(), text.size(), Enter) && text[0] != '\0')
         {
-            frame.physicalSource = PhysicalResourceIntent{target, text.data(), initialUv};
+            frame.physicalSource = PhysicalResourceIntent{target, text.data()};
         }
         if (source && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         {
@@ -321,10 +340,11 @@ namespace Physara::Editor::Detail
     /// @brief sampler 的可选成员继承源设置, 选择表与 Scene 使用相同的 glTF 数值.
     static void DrawSampler(const char *label, TextureTarget target, std::span<const SamplerChoice> choices,
         std::optional<std::uint32_t> Scene::SamplerOverride::*field, std::optional<std::uint32_t> effective,
-        std::optional<std::uint32_t> override, WorkspaceFrame &frame)
+        std::optional<std::uint32_t> override, ObjectFields &fields, WorkspaceFrame &frame)
     {
         const auto active = std::ranges::find(choices, effective.value_or(0), &SamplerChoice::value);
-        if (ImGui::BeginCombo(PanelUi::Field(label).c_str(), active == choices.end() ? "glTF default" : active->name))
+        BindSampling(fields, target, field);
+        if (fields.BeginCombo(PanelUi::Field(label).c_str(), active == choices.end() ? "glTF default" : active->name))
         {
             if (ImGui::Selectable("Inherit sampler field", !override) && override)
             {
@@ -341,18 +361,41 @@ namespace Physara::Editor::Detail
             }
             ImGui::EndCombo();
         }
+        fields.VisitControl();
+        if (RestoreInherited(label, override, fields))
+        {
+            frame.physicalEdits.push_back({TextureEdit{target,
+                SetField<Scene::SamplerOverride, std::optional<std::uint32_t>>{field, std::nullopt}}, label});
+        }
     }
 
     /// @brief 从有效 UV 变换开始编辑, 确认时只记录所选向量或角度成员.
     template <class T>
     static void DrawTextureValue(const char *label, TextureTarget target, T effective,
-        std::optional<T> Scene::TextureOverride::*field, WorkspaceFrame &frame)
+        std::optional<T> Scene::TextureOverride::*field, const std::optional<Scene::TextureOverride> &sparse,
+        ObjectFields &fields, WorkspaceFrame &frame)
     {
-        auto next = effective;
-        if (Input(label, next) && next != effective)
+        std::optional<T> next;
+        BindSampling(fields, target, field);
+        if constexpr (std::is_same_v<T, float>)
+        {
+            if (auto value = fields.Number(label, effective, {}))
+            {
+                next = static_cast<float>(*value);
+            }
+        }
+        else
+        {
+            next = fields.Vector(label, effective, {}, false);
+        }
+        if (next)
+        {
+            fields.Emit({TextureEdit{target, SetField<Scene::TextureOverride, std::optional<T>>{field, next}}, label});
+        }
+        if (RestoreInherited(label, sparse ? (*sparse).*field : std::nullopt, fields))
         {
             frame.physicalEdits.push_back({TextureEdit{target,
-                SetField<Scene::TextureOverride, std::optional<T>>{field, next}}, label});
+                SetField<Scene::TextureOverride, std::optional<T>>{field, std::nullopt}}, label});
         }
     }
 
@@ -387,35 +430,120 @@ namespace Physara::Editor::Detail
         return ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_SpanAvailWidth, "%s", wrapped.c_str());
     }
 
+    // 布局和两轮布局之间的逐笔检查共用入口条件. 恢复已保存覆盖与新增字段的资格可以不同.
+    struct SurfaceAccess
+    {
+        bool mask;
+        bool extensions;
+        bool editIridescence;
+        bool film;
+        bool anisotropy;
+        bool transmission;
+        bool volume;
+        bool dispersion;
+        std::size_t textureCount; ///< 按 MaterialSlot 顺序列出的候选槽数, 另查受限槽和已有覆盖.
+
+        // 先按 MaterialSlot 顺序划分可新增的槽, 再补回已有覆盖, 让受限组合仍可逐槽清除.
+        [[nodiscard]] bool ShowsSlot(std::size_t index, const Scene::PrimitiveOverride *over) const noexcept
+        {
+            using Slot = Asset::MaterialSlot;
+            return (over && over->textures[index]) ||
+                (index < textureCount && (index != std::size_t(Slot::Anisotropy) || anisotropy)) ||
+                (index == std::size_t(Slot::Transmission) && transmission) ||
+                (index == std::size_t(Slot::VolumeThickness) && volume);
+        }
+    };
+
+    // 源切线属于固定模型版本, 其余依据从本次 Scene 解析值和当前稀疏记录取得.
+    static SurfaceAccess AccessFor(const Scene::EffectiveMaterial &effective, const Scene::PrimitiveOverride *over,
+                                    bool hasSourceTangent) noexcept
+    {
+        const auto &value = effective.values;
+        static constexpr Material Empty{};
+        const auto &sparse = over ? over->material : Empty;
+        constexpr auto DirectionSlot = std::size_t(Asset::MaterialSlot::Anisotropy);
+        constexpr auto NormalSlot = std::size_t(Asset::MaterialSlot::Normal);
+        constexpr auto TransmissionSlot = std::size_t(Asset::MaterialSlot::Transmission);
+        // 分组同时考虑层的声明和当前效果. 例如零因子的透射仍可为体积字段提供配方依据.
+        const bool hasAnisotropy = value.hasAnisotropyExtension || sparse.anisotropyStrength ||
+            sparse.anisotropyRotation || (over && over->textures[DirectionSlot]);
+        const bool extensions = !value.unlit && !value.hasSpecularGlossinessExtension;
+        const bool editIridescence = extensions && value.alphaMode != Asset::ModelAlpha::Blend;
+        const bool editAnisotropy = extensions && (hasAnisotropy || (editIridescence && !effective.clearcoat &&
+            !effective.sheen && !effective.iridescence && (hasSourceTangent || effective.textures[NormalSlot])));
+        const bool hasTransmission = value.hasTransmissionExtension || sparse.transmissionFactor ||
+            (over && over->textures[TransmissionSlot]);
+        const bool editTransmission = extensions && (hasTransmission || (editIridescence &&
+            value.clearcoatFactor == 0 && !effective.sheen && !effective.anisotropy && !effective.iridescence));
+        const bool editVolume = extensions && (hasTransmission || value.hasVolumeExtension || effective.volumeRecipe);
+        const bool hasFilm = value.hasIridescenceExtension || sparse.iridescenceFactor || sparse.iridescenceIor ||
+            sparse.iridescenceThicknessMinimum || sparse.iridescenceThicknessMaximum ||
+            (over && (over->textures[std::size_t(Asset::MaterialSlot::Iridescence)] ||
+                      over->textures[std::size_t(Asset::MaterialSlot::IridescenceThickness)]));
+        const bool film = editIridescence || hasFilm;
+        // 薄膜覆盖即使暂时不生效也要能恢复. 透射和体积槽由 ShowsSlot 分别检查配方.
+        const auto textures = value.unlit ? 1 : value.hasSpecularGlossinessExtension ?
+            static_cast<std::size_t>(Asset::MaterialSlot::Clearcoat) : film ? TransmissionSlot : DirectionSlot;
+        return {value.alphaMode == Asset::ModelAlpha::Mask, extensions, editIridescence, film, editAnisotropy,
+                editTransmission, editVolume, editVolume && effective.volumeRecipe, textures};
+    }
+
     /// @brief 只有源 Primitive 的实际 UV 可供选择. 继承图像也能保留自己的 sampler 和变换覆盖.
     static void DrawTexture(TextureTarget target, const Asset::ModelPrimitive &primitive,
         const std::optional<Scene::EffectiveTexture> &effective, const std::optional<Scene::TextureOverride> &sparse,
-        WorkspaceFrame &frame)
+        ObjectFields &fields, const PhysicalResourceStatus &resource, WorkspaceFrame &frame)
     {
         const auto index = static_cast<std::size_t>(target.slot);
         if (!TextureNode(TextureNames[index]))
         {
             return;
         }
+        // 槽可接受新图像时可能尚无有效图像. 采样操作还要求图像在此期间始终可用, 包括继承图像.
+        const auto slotAvailable = [index, tangent = primitive.hasSourceTangent](
+            const Scene::EffectiveMaterial &material, const Scene::PrimitiveOverride *over)
+        {
+            return AccessFor(material, over, tangent).ShowsSlot(index, over);
+        };
+        fields.RequireSurface(slotAvailable);
+        // 路径框只承载外部图像. 继承模型图像时仍可从有效槽读到采样器及 UV 变换.
         const auto *source = sparse && sparse->image ? &sparse->image->source : nullptr;
-        ImGui::TextUnformatted(source ? "Project image override" : effective ? "Inherited glTF image" : "No image");
+        const bool pending = resource.phase == PhysicalResourcePhase::Pending &&
+            resource.target == PhysicalResourceTarget{target};
+        ImGui::TextDisabled("%s", source ? "Project image" : effective ? "Inherited" : "No image");
         if (primitive.hasUv[0] || primitive.hasUv[1])
         {
             const auto initialUv = !effective && !primitive.hasUv[0] ? std::optional<std::uint32_t>(1) : std::nullopt;
-            DrawSource("Assets/Textures/...", source, target, frame, initialUv);
+            fields.Source(target, source, initialUv, resource);
         }
         else
         {
             ImGui::TextDisabled("This Primitive has no supported UV set.");
         }
-        if (sparse && ImGui::SmallButton("Reset texture slot"))
+        // 尚未写入覆盖也可以重置同槽请求. 路径回执变化时保留按钮位置, 采样参数仅由用户展开.
+        // 整槽重置还会清除采样覆盖, 因此这里要重新绑定整个槽, 不能沿用路径框的图像身份.
+        fields.Bind([index](const Scene::EntityRecord &, const Scene::PrimitiveOverride *record)
+        {
+            return record ? record->textures[index] : std::nullopt;
+        });
+        ImGui::BeginDisabled(!sparse && !pending);
+        if (fields.ResetButton("Reset texture slot", pending ? resource.operation : 0, target.slot))
         {
             frame.physicalEdits.push_back({TextureEdit{target, std::monostate{}}, TextureNames[index]});
         }
-        if (effective)
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(!effective);
+        const bool sampling = TextureNode("Sampling & UV");
+        ImGui::EndDisabled();
+        if (sampling && effective)
         {
+            fields.RequireSurface([slotAvailable, index](const Scene::EffectiveMaterial &material,
+                                                        const Scene::PrimitiveOverride *over)
+            {
+                return material.textures[index].has_value() && slotAvailable(material, over);
+            });
             const auto &slot = effective->slot;
-            if (ImGui::BeginCombo(PanelUi::Field("UV set").c_str(), slot.texCoord == 0 ? "UV0" : "UV1"))
+            BindSampling(fields, target, &Scene::TextureOverride::texCoord);
+            if (fields.BeginCombo(PanelUi::Field("UV set").c_str(), slot.texCoord == 0 ? "UV0" : "UV1"))
             {
                 for (std::uint32_t i = 0; i < primitive.hasUv.size(); ++i)
                 {
@@ -429,20 +557,31 @@ namespace Physara::Editor::Detail
                 }
                 ImGui::EndCombo();
             }
+            fields.VisitControl();
+            if (RestoreInherited("UV set", sparse ? sparse->texCoord : std::nullopt, fields))
+            {
+                frame.physicalEdits.push_back({TextureEdit{target,
+                    SetField<Scene::TextureOverride, std::optional<std::uint32_t>>{
+                        &Scene::TextureOverride::texCoord, std::nullopt}}, "UV set"});
+            }
             const auto sampler = sparse ? sparse->sampler : Scene::SamplerOverride{};
             const auto &active = effective->sampler;
             DrawSampler("Min filter", target, MinFilters, &Scene::SamplerOverride::minFilter,
-                        active.minFilter, sampler.minFilter, frame);
+                        active.minFilter, sampler.minFilter, fields, frame);
             DrawSampler("Mag filter", target, std::span(MinFilters).first(2), &Scene::SamplerOverride::magFilter,
-                        active.magFilter, sampler.magFilter, frame);
+                        active.magFilter, sampler.magFilter, fields, frame);
             DrawSampler("Wrap S", target, WrapModes, &Scene::SamplerOverride::wrapS,
-                        active.wrapS, sampler.wrapS, frame);
+                        active.wrapS, sampler.wrapS, fields, frame);
             DrawSampler("Wrap T", target, WrapModes, &Scene::SamplerOverride::wrapT,
-                        active.wrapT, sampler.wrapT, frame);
-            DrawTextureValue("UV offset", target, slot.offset, &Scene::TextureOverride::offset, frame);
-            DrawTextureValue("UV scale", target, slot.scale, &Scene::TextureOverride::scale, frame);
+                        active.wrapT, sampler.wrapT, fields, frame);
+            DrawTextureValue("UV offset", target, slot.offset, &Scene::TextureOverride::offset, sparse, fields, frame);
+            DrawTextureValue("UV scale", target, slot.scale, &Scene::TextureOverride::scale, sparse, fields, frame);
             DrawTextureValue("UV rotation (rad)", target, slot.rotationRadians,
-                             &Scene::TextureOverride::rotationRadians, frame);
+                             &Scene::TextureOverride::rotationRadians, sparse, fields, frame);
+        }
+        if (sampling)
+        {
+            ImGui::TreePop();
         }
         ImGui::TreePop();
     }
@@ -600,9 +739,50 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 逐槽读取有效表面, 同源的其它实例不参与本次意图构建.
+    // Unlit 文件仍可保留核心受光参数. 只展示实际存在的覆盖, 允许单项恢复, 不提供新增入口.
+    static void DrawInactiveLighting(SurfaceTarget target, const Material &sparse, ObjectFields &fields,
+                                     WorkspaceFrame &frame)
+    {
+        // 仅在出现第一项时显示分组. 显式零同样有重置资格, 清空最后一项后分组随之消失.
+        bool first = true;
+        const auto show = [&]<class T>(const char *label, std::optional<T> Material::*member)
+        {
+            const auto &value = sparse.*member;
+            if (!value)
+            {
+                return;
+            }
+            if (first)
+            {
+                ImGui::TextWrapped("Saved overrides - inactive on Unlit");
+                first = false;
+            }
+            if constexpr (std::is_same_v<T, float>)
+            {
+                ImGui::TextWrapped("%s  %.6g", label, *value);
+            }
+            else
+            {
+                ImGui::TextWrapped("%s  %.6g, %.6g, %.6g", label, (*value)[0], (*value)[1], (*value)[2]);
+            }
+            BindMaterial(fields, member);
+            if (RestoreInherited(label, value, fields))
+            {
+                frame.physicalEdits.push_back({MaterialEdit{target, MaterialField<T>{member, std::nullopt}}, label});
+            }
+        };
+        show("Roughness", &Material::roughness);
+        show("Metallic", &Material::metallic);
+        show("Normal scale", &Material::normalScale);
+        show("Occlusion strength", &Material::occlusionStrength);
+        show("Emission (linear RGB)", &Material::emissive);
+        show("Emissive strength", &Material::emissiveStrength);
+    }
+
+    // 只展开当前实例选定的源 Primitive. 稀疏字段, 有效配方与实际受光回执分别取自记录, Scene 和 View.
     static void DrawSurface(const Scene::Scene &scene, SurfaceTarget target, const Scene::EntityRecord &record,
                             const Asset::ModelPrimitive &primitive, const Asset::ModelRecord &model,
+                            ObjectFields &fields, const PhysicalResourceStatus &resource,
                             WorkspaceFrame &frame, const Renderer::View *view)
     {
         const auto effective = scene.Material(target.entity, target.primitive);
@@ -613,38 +793,152 @@ namespace Physara::Editor::Detail
         const auto *over = FindSurfaceOverride(record, target.primitive);
         const auto &value = effective->values;
         const auto sparse = over ? over->material : Scene::MaterialOverride{};
-        using Material = Scene::MaterialOverride;
-        constexpr auto DirectionSlot = std::size_t(Asset::MaterialSlot::Anisotropy);
-        constexpr auto NormalSlot = std::size_t(Asset::MaterialSlot::Normal);
-        constexpr auto TransmissionSlot = std::size_t(Asset::MaterialSlot::Transmission);
-        constexpr auto VolumeSlot = std::size_t(Asset::MaterialSlot::VolumeThickness);
-        // 源状态取自固定模型. 请求使用当前实例合成值, 最近颜色以同一实体及源槽向 View 查询.
+        const auto access = AccessFor(*effective, over, primitive.hasSourceTangent);
+        // 只绑定本组依赖的条件. 同一材质上其它组的变化不应夺走仍有资格的输入.
+        const auto require = [&](bool SurfaceAccess::*member, bool expected = true)
+        {
+            fields.RequireSurface([member, expected, tangent = primitive.hasSourceTangent](
+                const Scene::EffectiveMaterial &material, const Scene::PrimitiveOverride *current)
+            {
+                return (AccessFor(material, current, tangent).*member) == expected;
+            });
+        };
+        fields.RequireSurface();
+        const auto field = [&](const char *label, auto member, auto current, bool pin = false)
+        {
+            DrawMaterialField(label, target, member, sparse, current, fields, frame, pin);
+        };
+        PanelUi::Section(value.unlit ? "Unlit / base color only" : "Material");
+        if (!value.unlit)
+        {
+            field("Roughness", &Material::roughness, value.roughness);
+            field("Metallic", &Material::metallic, value.metallic);
+        }
+        field("Base color (linear RGBA)", &Material::baseColor, value.baseColor);
+        if (ImGui::CollapsingHeader("Surface & coverage"))
+        {
+            DrawAlpha(target, sparse, *effective, fields, frame);
+            // 阈值覆盖可跨模式保留. MASK 下可编辑, 其它模式仅提供清除已有覆盖的入口.
+            // 两种入口互斥, 都要记住激活时所在的分支. 切走再恢复不能延续原来的输入.
+            require(&SurfaceAccess::mask, access.mask);
+            BindMaterial(fields, &Material::alphaCutoff);
+            if (access.mask)
+            {
+                field("Alpha cutoff", &Material::alphaCutoff, value.alphaCutoff);
+            }
+            else if (sparse.alphaCutoff && fields.ResetButton("Reset unused MASK cutoff"))
+            {
+                frame.physicalEdits.push_back({MaterialEdit{target,
+                    MaterialField<float>{&Material::alphaCutoff, std::nullopt}}, "Alpha cutoff"});
+            }
+            // 双面及后续常用字段与覆盖模式无关, 从这里解除阈值的模式条件.
+            fields.RequireSurface();
+            field("Double sided", &Material::doubleSided, value.doubleSided);
+            if (!value.unlit)
+            {
+                field("Normal scale", &Material::normalScale, value.normalScale);
+                field("Occlusion strength", &Material::occlusionStrength, value.occlusionStrength);
+                field("Emission (linear RGB)", &Material::emissive, value.emissive);
+                field("Emissive strength", &Material::emissiveStrength, value.emissiveStrength);
+            }
+            else
+            {
+                DrawInactiveLighting(target, sparse, fields, frame);
+            }
+        }
+        if (!value.unlit && ImGui::CollapsingHeader("IOR & specular"))
+        {
+            if (value.ior == 0)
+            {
+                ImGui::TextDisabled("IOR 0 (inherited compatibility mode)");
+            }
+            else
+            {
+                field("Index of refraction", &Material::ior, value.ior);
+            }
+            field("Specular factor", &Material::specularFactor, value.specularFactor);
+            field("Specular color (linear RGB)", &Material::specularColorFactor, value.specularColorFactor);
+        }
+        if (access.extensions && ImGui::CollapsingHeader("Coating & fabric"))
+        {
+            field("Clearcoat factor", &Material::clearcoatFactor, value.clearcoatFactor);
+            field("Clearcoat roughness", &Material::clearcoatRoughnessFactor, value.clearcoatRoughnessFactor);
+            field("Clearcoat normal scale", &Material::clearcoatNormalScale, value.clearcoatNormalScale);
+            field("Sheen color (linear RGB)", &Material::sheenColorFactor, value.sheenColorFactor);
+            field("Sheen roughness", &Material::sheenRoughnessFactor, value.sheenRoughnessFactor);
+            if (access.anisotropy)
+            {
+                require(&SurfaceAccess::anisotropy);
+                field("Anisotropy strength", &Material::anisotropyStrength, value.anisotropyStrength);
+                field("Anisotropy rotation (rad)", &Material::anisotropyRotation, value.anisotropyRotation);
+            }
+            else
+            {
+                ImGui::TextDisabled("Anisotropy needs compatible layers and a tangent frame.");
+            }
+        }
+        if (access.extensions && !access.editIridescence)
+        {
+            ImGui::TextDisabled("BLEND limits iridescence, anisotropy and transmission.");
+        }
+        else if (access.editIridescence && !access.transmission)
+        {
+            ImGui::TextDisabled("Transmission conflicts with active surface layers.");
+        }
+        if (access.film && ImGui::CollapsingHeader("Iridescence"))
+        {
+            require(&SurfaceAccess::film);
+            field("Iridescence factor", &Material::iridescenceFactor, value.iridescenceFactor, true);
+            field("Film index of refraction", &Material::iridescenceIor, value.iridescenceIor, true);
+            field("Film minimum thickness (nm)", &Material::iridescenceThicknessMinimum,
+                  value.iridescenceThicknessMinimum, true);
+            field("Film maximum thickness (nm)", &Material::iridescenceThicknessMaximum,
+                  value.iridescenceThicknessMaximum, true);
+        }
+        if ((access.transmission || access.volume) && ImGui::CollapsingHeader("Transmission & volume"))
+        {
+            if (access.transmission)
+            {
+                require(&SurfaceAccess::transmission);
+                field("Transmission factor", &Material::transmissionFactor, value.transmissionFactor, true);
+            }
+            if (access.volume)
+            {
+                require(&SurfaceAccess::volume);
+                field("Thickness (mesh space)", &Material::thicknessFactor, value.thicknessFactor, true);
+                field("Attenuation color (linear RGB)", &Material::attenuationColor, value.attenuationColor, true);
+                DrawAttenuationDistance(target, sparse, value.attenuationDistance, fields, frame);
+                if (access.dispersion)
+                {
+                    require(&SurfaceAccess::dispersion);
+                    field("Dispersion (20/Abbe)", &Material::dispersion, value.dispersion, true);
+                }
+                ImGui::TextWrapped("Volume approximates the world path through a closed mesh. "
+                                   "Nonuniform scale uses an approximation.");
+                if (!effective->volume)
+                {
+                    ImGui::TextUnformatted("This material has no active volume.");
+                }
+            }
+        }
+        if (ImGui::CollapsingHeader("Texture slots"))
+        {
+            for (std::size_t i = 0; i < Scene::MaterialSlotCount; ++i)
+            {
+                const auto &slot = over ? over->textures[i] : std::nullopt;
+                if (access.ShowsSlot(i, over))
+                {
+                    DrawTexture({target, static_cast<Asset::MaterialSlot>(i)}, primitive, effective->textures[i],
+                                slot, fields, resource, frame);
+                }
+            }
+        }
         DrawSourceExtensions(model, primitive.material);
         ImGui::Text("Requested material: %s%s%s%s%s%s",
             value.unlit ? "Unlit base" : (effective->iorSpecular ? "IOR/specular base" : "Metallic-roughness base"),
             effective->sheen ? " + sheen" : "", effective->anisotropy ? " + anisotropy" : "",
             effective->iridescence ? " + iridescence" : "", effective->clearcoat ? " + clearcoat" : "",
             effective->volume ? " + volume transmission" : effective->transmission ? " + thin transmission" : "");
-        if (view)
-        {
-            // 等待, 跳过和上次接受的颜色共用固定高度, 完整票据和原因由同一处展开查看.
-            PanelUi::Report report("MaterialDelivery", 3);
-            DrawMaterialDelivery(scene, *view, {target.entity, target.model, target.revision, target.primitive});
-        }
-        // 零强度也可有独立的旋转或槽覆盖. 保留这些编辑入口, 以便用户逐项清除并恢复继承.
-        const bool hasAnisotropy = value.hasAnisotropyExtension || sparse.anisotropyStrength ||
-            sparse.anisotropyRotation || (over && over->textures[DirectionSlot]);
-        const bool editIridescence = !value.unlit && !value.hasSpecularGlossinessExtension &&
-            value.alphaMode != Asset::ModelAlpha::Blend;
-        const bool editAnisotropy = editIridescence &&
-            (hasAnisotropy || (!effective->clearcoat && !effective->sheen && !effective->iridescence &&
-                (primitive.hasSourceTangent || effective->textures[NormalSlot])));
-        // 仍展示无效果的源字段和已有覆盖, 使每个独立字段都能恢复继承.
-        const bool hasTransmission = value.hasTransmissionExtension || sparse.transmissionFactor ||
-            (over && over->textures[TransmissionSlot]);
-        const bool editTransmission = hasTransmission || (editIridescence && value.clearcoatFactor == 0 &&
-            !effective->sheen && !effective->anisotropy && !effective->iridescence);
-        const bool editVolume = hasTransmission || value.hasVolumeExtension;
         if (effective->transmission)
         {
             ImGui::TextWrapped("Transmission samples the opaque scene and sky. The lighting environment fills "
@@ -654,165 +948,63 @@ namespace Physara::Editor::Detail
                 ImGui::TextUnformatted("Transmission requires Physical Lighting.");
             }
         }
-        DrawMaterialField("Base color (linear RGBA)", target, &Material::baseColor, sparse, value.baseColor, frame);
-        if (!value.unlit)
+        if (view)
         {
-            DrawMaterialField("Metallic", target, &Material::metallic, sparse, value.metallic, frame);
-            DrawMaterialField("Roughness", target, &Material::roughness, sparse, value.roughness, frame);
-            DrawMaterialField("Normal scale", target, &Material::normalScale, sparse, value.normalScale, frame);
-            DrawMaterialField("Occlusion strength", target, &Material::occlusionStrength, sparse,
-                              value.occlusionStrength, frame);
-            DrawMaterialField("Emission (linear RGB)", target, &Material::emissive, sparse, value.emissive, frame);
-            DrawMaterialField("Emissive strength", target, &Material::emissiveStrength, sparse,
-                              value.emissiveStrength, frame);
-            if (value.ior == 0)
-            {
-                ImGui::TextDisabled("IOR 0 (inherited compatibility mode)");
-            }
-            else
-            {
-                DrawMaterialField("Index of refraction", target, &Material::ior, sparse, value.ior, frame);
-            }
-            DrawMaterialField("Specular factor", target, &Material::specularFactor, sparse, value.specularFactor, frame);
-            DrawMaterialField("Specular color (linear RGB)", target, &Material::specularColorFactor, sparse,
-                              value.specularColorFactor, frame);
-            if (!value.hasSpecularGlossinessExtension)
-            {
-                if (editTransmission)
-                {
-                    DrawMaterialField("Transmission factor", target, &Material::transmissionFactor, sparse,
-                                      value.transmissionFactor, frame, true);
-                }
-                if (editVolume)
-                {
-                    DrawVolumeThickness(target, sparse, value.thicknessFactor, frame);
-                    DrawAttenuationColor(target, sparse, value.attenuationColor, frame);
-                    DrawAttenuationDistance(target, sparse, value.attenuationDistance, frame);
-                    if (effective->volumeRecipe)
-                    {
-                        DrawDispersion(target, sparse, value.dispersion, frame);
-                    }
-                    ImGui::TextWrapped("Volume approximates the world path through a closed mesh. "
-                                       "Nonuniform scale uses an approximation.");
-                    if (!effective->volume)
-                    {
-                        ImGui::TextUnformatted("This material has no active volume.");
-                    }
-                }
-                DrawMaterialField("Clearcoat factor", target, &Material::clearcoatFactor, sparse,
-                                  value.clearcoatFactor, frame);
-                DrawMaterialField("Clearcoat roughness", target, &Material::clearcoatRoughnessFactor, sparse,
-                                  value.clearcoatRoughnessFactor, frame);
-                DrawMaterialField("Clearcoat normal scale", target, &Material::clearcoatNormalScale, sparse,
-                                  value.clearcoatNormalScale, frame);
-                DrawMaterialField("Sheen color (linear RGB)", target, &Material::sheenColorFactor, sparse,
-                                  value.sheenColorFactor, frame);
-                DrawMaterialField("Sheen roughness", target, &Material::sheenRoughnessFactor, sparse,
-                                  value.sheenRoughnessFactor, frame);
-                if (editAnisotropy)
-                {
-                    DrawMaterialField("Anisotropy strength", target, &Material::anisotropyStrength, sparse,
-                                      value.anisotropyStrength, frame);
-                    DrawMaterialField("Anisotropy rotation (rad)", target, &Material::anisotropyRotation, sparse,
-                                      value.anisotropyRotation, frame);
-                }
-                if (editIridescence)
-                {
-                    DrawMaterialField("Iridescence factor", target, &Material::iridescenceFactor, sparse,
-                                      value.iridescenceFactor, frame, true);
-                    DrawMaterialField("Film index of refraction", target, &Material::iridescenceIor, sparse,
-                                      value.iridescenceIor, frame, true);
-                    DrawMaterialField("Film minimum thickness (nm)", target, &Material::iridescenceThicknessMinimum,
-                                      sparse, value.iridescenceThicknessMinimum, frame, true);
-                    DrawMaterialField("Film maximum thickness (nm)", target, &Material::iridescenceThicknessMaximum,
-                                      sparse, value.iridescenceThicknessMaximum, frame, true);
-                }
-            }
-        }
-        DrawAlpha(target, sparse, *effective, frame);
-        if (value.alphaMode == Asset::ModelAlpha::Mask)
-        {
-            DrawMaterialField("Alpha cutoff", target, &Material::alphaCutoff, sparse, value.alphaCutoff, frame);
-        }
-        DrawMaterialField("Double sided", target, &Material::doubleSided, sparse, value.doubleSided, frame);
-        const auto textures = value.unlit ? 1 : value.hasSpecularGlossinessExtension ?
-            static_cast<std::size_t>(Asset::MaterialSlot::Clearcoat) :
-            editIridescence ? TransmissionSlot : DirectionSlot;
-        for (std::size_t i = 0; i < textures; ++i)
-        {
-            if (i == DirectionSlot && !editAnisotropy)
-            {
-                continue;
-            }
-            DrawTexture({target, static_cast<Asset::MaterialSlot>(i)}, primitive, effective->textures[i],
-                        over ? over->textures[i] : std::nullopt, frame);
-        }
-        if (editTransmission)
-        {
-            DrawTexture({target, Asset::MaterialSlot::Transmission}, primitive,
-                        effective->textures[TransmissionSlot], over ? over->textures[TransmissionSlot] : std::nullopt,
-                        frame);
-        }
-        if (editVolume)
-        {
-            DrawTexture({target, Asset::MaterialSlot::VolumeThickness}, primitive, effective->textures[VolumeSlot],
-                        over ? over->textures[VolumeSlot] : std::nullopt, frame);
+            PanelUi::Report report("MaterialDelivery", 3);
+            DrawMaterialDelivery(scene, *view, {target.entity, target.model, target.revision, target.primitive});
         }
     }
 
-    /// @brief 确认光度字段的完整数值草稿, 并以控件的单位标注解析失败.
-    /// @return 有实际变化的显示单位值. 范围缺席时显示占位, 领域值域仍由 Scene 校验.
-    static std::optional<double> DrawLightNumber(const char *label, std::optional<double> current,
-                                                  WorkspaceFrame &frame)
-    {
-        const auto value = ConfirmNumber(label, current, frame.physicalInputError, "Unbounded range");
-        return value == current ? std::nullopt : value;
-    }
-
-    /// @brief 有限范围与清除范围分别提交, 无截断由空值表达.
-    static void DrawLightRange(Scene::EntityHandle target, std::optional<double> range, WorkspaceFrame &frame)
-    {
-        constexpr auto label = "Range (m)";
-        if (const auto value = DrawLightNumber(label, range, frame))
-        {
-            frame.physicalEdits.push_back({LightEdit{target, SetField{&Scene::Light::range, value}}, label});
-        }
-        if (range && ImGui::SmallButton("Use unbounded range"))
-        {
-            frame.physicalEdits.push_back({LightEdit{target,
-                SetField{&Scene::Light::range, std::optional<double>{}}}, label});
-        }
-    }
-
-    /// @brief 按光型选择单位和适用字段. 锥角在控件边界从度换回弧度.
-    static void DrawLight(Scene::EntityHandle target, const Scene::Light &light, WorkspaceFrame &frame)
+    // 方向灯用 lux, 点光和聚光用 cd. 颜色独立于强度, 锥角由度转为弧度后交 Scene 核对内外关系.
+    static void DrawLight(Scene::EntityHandle target, const Scene::Light &light, ObjectFields &fields,
+                          WorkspaceFrame &frame)
     {
         using Kind = Asset::ModelLightKind;
-        PanelUi::Section("Punctual light");
         const bool directional = light.type == Kind::Directional;
         const bool spot = light.type == Kind::Spot;
-        ImGui::TextUnformatted(directional ? "Directional" : spot ? "Spot" : "Point");
-        auto color = light.color;
-        constexpr auto colorLabel = "Light color (linear RGB)";
-        if (Input(colorLabel, color) && color != light.color)
+        PanelUi::Section(directional ? "Directional light" : spot ? "Spot light" : "Point light");
+        constexpr auto max = std::numeric_limits<double>::max();
+        const auto number = [&](const char *label, double Scene::Light::*field, double scale)
         {
-            frame.physicalEdits.push_back({LightEdit{target, SetField{&Scene::Light::color, color}}, colorLabel});
-        }
-        const auto editDouble = [&](const char *label, double Scene::Light::*field, double displayScale)
-        {
-            if (const auto value = DrawLightNumber(label, light.*field * displayScale, frame))
+            const bool cone = scale != 1.;
+            BindLight(fields, light, field);
+            const NumericDomain domain{cone ? .25 : .5, 0., cone ? 90. : max, false};
+            if (const auto next = fields.Number(label, light.*field * scale, domain))
             {
-                frame.physicalEdits.push_back({LightEdit{target, SetField{field, *value / displayScale}}, label});
+                const double stored = *next / scale;
+                // 内锥允许主动设为零. 非零度数在换算为弧度时丢失则必须留在原框纠正.
+                if (*next != 0. && stored == 0.)
+                {
+                    fields.Reject(Core::BoundedText("Angle is too small to store in radians."));
+                    return;
+                }
+                fields.Emit({LightEdit{target, SetField{field, stored}}, label});
             }
         };
-        editDouble(directional ? "Intensity (lux)" : "Intensity (cd)", &Scene::Light::intensity, 1.0);
+        number(directional ? "Intensity (lux)" : "Intensity (cd)", &Scene::Light::intensity, 1.);
+        constexpr auto color = "Light color (linear RGB)";
+        BindLight(fields, light, &Scene::Light::color);
+        DrawColor(fields, color, light.color, Unit, false, [&](auto next)
+        {
+            return PhysicalEdit{LightEdit{target, SetField{&Scene::Light::color, next}}, color};
+        });
         if (!directional)
         {
-            DrawLightRange(target, light.range, frame);
+            constexpr auto label = "Range (m)";
+            BindLight(fields, light, &Scene::Light::range);
+            if (auto value = fields.Number(label, light.range, {.02, 0., max, false}, false, "Unbounded"))
+            {
+                fields.Emit({LightEdit{target, SetField{&Scene::Light::range, value}}, label});
+            }
+            if (light.range && fields.ResetButton("Use unbounded range"))
+            {
+                frame.physicalEdits.push_back({LightEdit{target,
+                    SetField{&Scene::Light::range, std::optional<double>{}}}, label});
+            }
             if (spot)
             {
-                editDouble("Inner cone (deg)", &Scene::Light::innerConeAngle, DegreesPerRadian);
-                editDouble("Outer cone (deg)", &Scene::Light::outerConeAngle, DegreesPerRadian);
+                number("Inner cone (deg)", &Scene::Light::innerConeAngle, DegreesPerRadian);
+                number("Outer cone (deg)", &Scene::Light::outerConeAngle, DegreesPerRadian);
             }
         }
     }
@@ -822,7 +1014,7 @@ namespace Physara::Editor::Detail
     {
         PanelUi::Section("Scene environment");
         const auto &current = scene.Environment();
-        DrawSource("Assets/Environments/...exr", current ? &current->source->source : nullptr, scene.Id(), frame);
+        DrawEnvironmentSource(current ? &current->source->source : nullptr, scene.Id(), frame);
         if (!current)
         {
             ImGui::TextDisabled("No environment configured");
@@ -857,7 +1049,8 @@ namespace Physara::Editor::Detail
                 std::array{rotation.x, rotation.y, rotation.z, rotation.w}}}, "Environment rotation"});
         }
         auto intensity = settings.intensity;
-        if (Input("Environment intensity", intensity) && intensity != settings.intensity)
+        if (ImGui::InputDouble(PanelUi::Field("Environment intensity").c_str(), &intensity, 0., 0., "%.17g", Enter) &&
+            intensity != settings.intensity)
         {
             frame.physicalEdits.push_back({EnvironmentEdit{scene.Id(), SetField{&Settings::intensity, intensity}},
                                            "Environment intensity"});
@@ -955,12 +1148,14 @@ namespace Physara::Editor::Detail
             }
         }
         // 取消入口始终占位, 仅在来源请求仍待应用时向会话交出取消意图.
+        PushIdentity(resource.operation);
         ImGui::BeginDisabled(resource.phase != Pending);
         if (ImGui::SmallButton("Cancel source edit"))
         {
-            frame.cancelPhysicalSource = true;
+            frame.cancelPhysicalSource = resource.operation;
         }
         ImGui::EndDisabled();
+        PopIdentity();
     }
 
     /// @brief 将当前选择交给下一次灯光准备. 本轮读取已发布的 CPU 结果和同一实体的最近受光回执.
@@ -1022,17 +1217,19 @@ namespace Physara::Editor::Detail
     // 离开实体作用域后再画场景级字段, 切换选择不会改变环境和介质的控件身份.
     void DrawPhysicalInspector(const Scene::Scene &scene, std::optional<Scene::EntityHandle> selected,
                                const PhysicalResourceStatus &resource, bool allowEdits, WorkspaceFrame &frame,
-                               const Renderer::View *view, const FrameStatistics *statistics,
+                               ObjectFields &fields, const Renderer::View *view, const FrameStatistics *statistics,
                                const std::optional<Renderer::ViewportRequest> &viewport)
     {
-        PushIdentity(scene.Id().generation);
+        fields.Begin(scene, selected, allowEdits);
         ImGui::BeginDisabled(!allowEdits);
+        ScenePanels::DrawInspector(&scene, selected, fields);
+        PushIdentity(scene.Id().generation);
         if (const auto entity = selected ? scene.Get(*selected) : std::nullopt)
         {
             PushIdentity(selected->generation);
             if (entity->record.properties.light)
             {
-                DrawLight(*selected, *entity->record.properties.light, frame);
+                DrawLight(*selected, *entity->record.properties.light, fields, frame);
                 PanelUi::Report report("Light", 3);
                 // 在回执自己的裁剪区检查可见性. 展开时由弹层决定是否请求下一轮灯光明细.
                 if (view && statistics && ImGui::IsRectVisible({1.f, ImGui::GetTextLineHeightWithSpacing()}))
@@ -1043,31 +1240,32 @@ namespace Physara::Editor::Detail
             if (entity->model)
             {
                 const auto &model = **entity->model;
-                const auto report = model.supportReport.View();
-                ImGui::TextWrapped("Model revision %llu: %s", static_cast<unsigned long long>(model.revision.value),
-                                   report.empty() ? "Static core profile" : report.data());
                 if (entity->record.properties.castsShadow.has_value() && entity->sourceNode && entity->sourceNode->mesh)
                 {
                     PushIdentity(model.asset.generation);
                     PushIdentity(model.revision.value);
-                    PanelUi::Section("Instance surfaces");
-                    for (const auto &primitive : model.meshes[*entity->sourceNode->mesh].primitives)
+                    const auto &mesh = model.meshes[*entity->sourceNode->mesh];
+                    if (!mesh.primitives.empty())
                     {
-                        ImGui::PushID(static_cast<int>(primitive.sourceSlot));
-                        if (ImGui::TreeNode("Surface", "Primitive %u", primitive.sourceSlot))
-                        {
-                            DrawSurface(scene, {*selected, model.asset, model.revision, primitive.sourceSlot},
-                                        entity->record, primitive, model, frame, view);
-                            ImGui::TreePop();
-                        }
+                        const auto slot = fields.Primitive(mesh);
+                        ImGui::PushID(static_cast<int>(slot));
+                        DrawSurface(scene, {*selected, model.asset, model.revision, slot},
+                                    entity->record, mesh.primitives[slot], model, fields, resource, frame, view);
                         ImGui::PopID();
                     }
                     PopIdentity();
                     PopIdentity();
                 }
+                const auto report = model.supportReport.View();
+                ImGui::TextWrapped("Model revision %llu: %s", static_cast<unsigned long long>(model.revision.value),
+                                   report.empty() ? "Static core profile" : report.data());
             }
             PopIdentity();
         }
+        PopIdentity();
+        fields.End(frame.object);
+        // 全局控件只绑定场景, 不使用对象激活代或当前选择.
+        PushIdentity(scene.Id().generation);
         DrawEnvironment(scene, frame);
         DrawHeightFogMedium(scene, frame);
         DrawResourceStatus(scene, resource, frame);

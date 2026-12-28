@@ -191,6 +191,11 @@ namespace Physara::Editor
         /// @brief 每次提交或重放后, 先撤销失效的命中依据. 恢复同名实体不恢复旧选择.
         void ObserveSceneEdit() noexcept
         {
+            if (documents)
+            {
+                // 逐次重放也要观察中间的稀疏状态. 不能等到下一次布局, 届时原值可能已恢复.
+                workspace.Inspector().ObserveSceneEdit(documents->Active());
+            }
             // 只改相机图标时 MatchImage 仍可成功. 撤销旧拾取映射和请求, 让迟到的背景与命中一起失效.
             if (edits->TakeEntityVisibilityChange())
             {
@@ -245,6 +250,7 @@ namespace Physara::Editor
             {
                 RetirePickImage();
                 workspace.CancelHierarchyInput();
+                workspace.Inspector().Cancel();
                 assetBrowser.Cancel();
                 physicalEdits.Reset();
                 navigation.Reset();
@@ -370,6 +376,71 @@ namespace Physara::Editor
                 return std::nullopt;
             }
             return Detail::GizmoImage{viewportLayout, *viewportRegion, image.layout, rendered->camera};
+        }
+
+        /// @brief 先确认被移出的输入框, 再将历史交给拖动. 选择替换和中断不属于字段移焦.
+        /// @note 离开原控件或被弹窗打断时恢复原实体. 资源请求另按自身寿命提交.
+        void ApplyObject(const Detail::ObjectActions &object, Scene::Scene *scene, Renderer::View *view,
+                         Asset::AssetManager *assets, bool interrupted, bool popup)
+        {
+            auto &inspector = workspace.Inspector();
+            if (edits->HasObjectGesture() && (interrupted || !object.dragging || popup || !scene || !view))
+            {
+                // 恢复失败时历史仍保有原对象记录. 停止本次交接, 不能把后续控件合入未结束的手势.
+                editError = edits->CancelGesture(scene, view);
+                if (editError)
+                {
+                    return;
+                }
+            }
+            if (interrupted || !scene || !view)
+            {
+                return;
+            }
+            if (object.submit)
+            {
+                const auto error = physicalEdits.Apply(*scene, *view, *edits, *object.submit);
+                inspector.Respond(error);
+                // 先把拒因交还原框. 仅成功时让新框接续本次确认产生的覆盖, 不放宽按钮的检查.
+                inspector.ObserveSceneEdit(*scene, !error);
+            }
+            if (object.source)
+            {
+                if (assets)
+                {
+                    // 此处只结束文字确认. 准入拒因及后续发布状态由 PhysicalEdits 按原来源目标反馈.
+                    physicalEdits.Begin(*assets, *scene, *object.source);
+                    inspector.Respond(std::nullopt);
+                }
+                else
+                {
+                    inspector.Respond(Core::BoundedText("No asset service is attached to this editor frame"));
+                }
+            }
+            if (object.dragging && !popup && panelSelection)
+            {
+                // 先结算移焦, 再从拖动取得资格的这一轮起阻止历史重放和异步发布, 不等待首个合法值.
+                if (!edits->HasObjectGesture())
+                {
+                    if (auto error = edits->BeginObject(*scene, *panelSelection))
+                    {
+                        // 历史未接纳新手势, 后续移动和释放也须失去本次控件资格.
+                        inspector.Respond(error, true);
+                        inspector.Cancel();
+                        return;
+                    }
+                }
+                if (object.preview)
+                {
+                    const auto error = physicalEdits.Apply(*scene, *view, *edits, *object.preview, true, object.restore);
+                    inspector.Respond(error, true);
+                }
+                if (object.released)
+                {
+                    // 释放帧可能没有新值, 也可能刚被拒绝. 结算依据始终是 Scene 最后接受的记录.
+                    edits->FinishObject();
+                }
+            }
         }
 
         /// @brief 先释放库捕获, 再从独立编辑历史恢复原实体字段.
@@ -529,6 +600,8 @@ namespace Physara::Editor
         static_cast<void>(Core::AdvanceGeneration(m_State->selectionIntent));
         if (m_State->selection != entity)
         {
+            // 读回也可在布局封存之后改变选择. 立即退役控件, 历史在下一次交接时核对原目标并取消.
+            m_State->workspace.Inspector().Cancel();
             m_State->selection = entity;
             m_State->gizmoError.reset();
         }
@@ -962,6 +1035,7 @@ namespace Physara::Editor
         {
             state.platform.DiscardInput(input.window.focused);
             state.workspace.CancelHierarchyInput();
+            state.workspace.Inspector().Cancel();
         }
         if (renderable)
         {
@@ -1066,14 +1140,22 @@ namespace Physara::Editor
                 if (history.HasGesture())
                 {
                     ImGui::ClearActiveID();
-                    state.workspace.EndRotationInput();
                 }
                 workspace.gestures = {};
             }
 
+            // 层级选择尚未应用, 但已使本轮旧对象的输入失效. 下拉弹层则可由一次正常转字段打开.
+            const bool interruptObject = discard || frozen || escapePressed || workspace.selection ||
+                                         wasNavigating || wasManipulating;
+            if (interruptObject || !scene || !view)
+            {
+                // Esc 关闭下拉时不应收起整组. 仍有按住项则必须让迟到的释放失去原控件.
+                state.workspace.Inspector().Cancel(escapePressed && !ImGui::IsAnyItemActive());
+            }
+            state.ApplyObject(workspace.object, scene, view, assets, interruptObject, claims.blockingPopup);
             // 完成旧项后才开启新项. 失效时输入为空, 沿原字段协议恢复已接受的预览.
             const auto &gestures = workspace.gestures;
-            if (history.HasGesture() || gestures.completed || gestures.current.began)
+            if (!history.HasObjectGesture() && (history.HasGesture() || gestures.completed || gestures.current.began))
             {
                 auto result = history.ApplyGestures(scene, view, gestures);
                 if (wasManipulating && result)
@@ -1330,7 +1412,9 @@ namespace Physara::Editor
             if (view && scene && !frozen && !discard)
             {
                 // 控件可以来自同一批布局. 按顺序把每个字段合入当前 Scene, 文件替换在本批最后处理.
-                if (workspace.cancelPhysicalSource)
+                // 对象路径可能已在 ApplyObject 中发起下一次申请. 旧取消只能作用于布局时那一次.
+                if (workspace.cancelPhysicalSource &&
+                    workspace.cancelPhysicalSource == state.physicalEdits.Status().operation)
                 {
                     state.physicalEdits.Cancel();
                 }
@@ -1340,11 +1424,20 @@ namespace Physara::Editor
                     state.editError = std::move(workspace.physicalInputError);
                     for (const auto &edit : workspace.physicalEdits)
                     {
+                        // 复选框, 下拉选项和重置也属于布局时的选择. 全局环境与介质独立.
+                        const bool global = std::holds_alternative<Detail::EnvironmentEdit>(edit.value) ||
+                                            std::holds_alternative<Detail::HeightFogEdit>(edit.value);
+                        if (!global && (interruptObject || state.selection != state.panelSelection ||
+                                        !state.workspace.Inspector().CanApplyButton(state.physicalEdits.Status())))
+                        {
+                            continue;
+                        }
                         if (const auto error = state.physicalEdits.Apply(*scene, *view, history, edit);
                             error && !state.editError)
                         {
                             state.editError = error;
                         }
+                        state.ObserveSceneEdit();
                     }
                 }
                 if (workspace.physicalSource)

@@ -25,7 +25,7 @@ namespace Physara::Editor::Detail
     {
         const auto mayReplay = [this, frozen](std::size_t index)
         {
-            return !m_Active && (!frozen || std::holds_alternative<VisibilityChange>(m_Entries[index]));
+            return !HasGesture() && (!frozen || std::holds_alternative<VisibilityChange>(m_Entries[index]));
         };
         return {m_ViewportVisible, m_Applied != 0 && mayReplay(m_Applied - 1),
                 m_Applied < m_Count && mayReplay(m_Applied)};
@@ -40,6 +40,7 @@ namespace Physara::Editor::Detail
         m_Count = m_Applied = 0;
         m_EntityVisibilityChanged = false;
         m_Active.reset();
+        m_Object.reset();
     }
 
     bool EditHistory::TakeEntityVisibilityChange() noexcept
@@ -56,8 +57,89 @@ namespace Physara::Editor::Detail
             change.before.front().properties.visible != change.after.front().properties.visible;
     }
 
+    // 面板可在首个合法值之前开始拖动. 先让重放和异步提交看到占用, 等发生实际修改再保存首末记录.
+    std::optional<Core::BoundedText> EditHistory::BeginObject(const Scene::Scene &scene, Scene::EntityHandle target)
+    {
+        if (m_Active || !scene.Get(target) || (m_Object && m_Object->entity != target))
+        {
+            return Core::BoundedText("Object preview no longer owns its target");
+        }
+        if (!m_Object)
+        {
+            // 在尝试 Scene 写入前占用历史. 领域拒绝首个采样时仍须等待释放或取消.
+            m_Object.emplace(ObjectPreview{target, {}});
+        }
+        return std::nullopt;
+    }
+
+    // 每次实际写入重新核对原实体. 没有合法采样的手势只持有资格, 不需要伪造首值或空命令.
+    std::optional<Core::BoundedText> EditHistory::PreviewObject(Scene::Scene &scene,
+        Scene::EntityHandle target, const Scene::Command &command, bool restore)
+    {
+        if (auto error = BeginObject(scene, target))
+        {
+            return error;
+        }
+        auto &change = m_Object->change;
+        if (restore)
+        {
+            // 拖回起点要恢复字段的缺席状态, 不写入一份与源相等的显式覆盖.
+            if (change)
+            {
+                if (auto error = scene.Replay(*change, true))
+                {
+                    return error;
+                }
+                change.reset();
+            }
+            return std::nullopt;
+        }
+        auto result = scene.Apply(command);
+        if (auto *error = std::get_if<Core::BoundedText>(&result))
+        {
+            return *error;
+        }
+        auto &accepted = std::get<Scene::Change>(result);
+        if (!accepted.Empty())
+        {
+            if (!change)
+            {
+                change.emplace(std::move(accepted));
+            }
+            else
+            {
+                // 入口只收同一实体的单字段命令. 中间的 after 已是本次写入的基底, 首次 before 仍归手势.
+                change->after = std::move(accepted.after);
+            }
+        }
+        return std::nullopt;
+    }
+
+    // 预览已经写入 Scene. 释放时只移动记录, 避免再应用一次或提前截断 Redo.
+    void EditHistory::FinishObject() noexcept
+    {
+        auto active = std::exchange(m_Object, std::nullopt);
+        if (active && active->change && active->change->before != active->change->after)
+        {
+            Commit(SceneChange{std::move(*active->change), {}});
+        }
+    }
+
     std::optional<Core::BoundedText> EditHistory::CancelGesture(Scene::Scene *scene, Renderer::View *view)
     {
+        if (m_Object)
+        {
+            // 完成后的历史可以按稳定 ID 重放. 取消只允许写回原实体代, 不能触及删除后恢复的同名对象.
+            if (m_Object->change && scene && scene->Get(m_Object->entity))
+            {
+                if (auto error = scene->Replay(*m_Object->change, true))
+                {
+                    return error;
+                }
+            }
+            m_Object.reset();
+            return std::nullopt;
+        }
         auto cancelled = std::exchange(m_Active, std::nullopt);
         if (!cancelled || cancelled->before == cancelled->after)
         {
@@ -184,6 +266,10 @@ namespace Physara::Editor::Detail
     std::optional<Core::BoundedText> EditHistory::ApplyGesture(Scene::Scene *scene, Renderer::View *view,
                                                               const FieldGesture &gesture)
     {
+        if (m_Object)
+        {
+            return Core::BoundedText("Finish the active object edit before starting another gesture");
+        }
         if (m_Active && (gesture.began || m_Active->target != gesture.target))
         {
             if (auto error = CancelGesture(scene, view))
@@ -329,7 +415,7 @@ namespace Physara::Editor::Detail
                 {
                     return Core::BoundedText("Document edits are frozen while opening");
                 }
-                if (m_Active)
+                if (HasGesture())
                 {
                     return Core::BoundedText("Render scale already has an active edit");
                 }
@@ -366,7 +452,7 @@ namespace Physara::Editor::Detail
     std::optional<Core::BoundedText> EditHistory::ApplyScene(Scene::Scene &scene, Renderer::View &view,
                                                             const Scene::Command &command)
     {
-        if (m_Active)
+        if (HasGesture())
         {
             return Core::BoundedText("Finish the active edit before changing the scene");
         }
@@ -382,7 +468,7 @@ namespace Physara::Editor::Detail
     std::optional<Core::BoundedText> EditHistory::ApplyPlannedScene(Scene::Scene &scene, Renderer::View &view,
                                                                    Scene::Change change)
     {
-        if (m_Active)
+        if (HasGesture())
         {
             return Core::BoundedText("Finish the active edit before changing the scene");
         }
@@ -433,7 +519,7 @@ namespace Physara::Editor::Detail
     std::optional<Core::BoundedText> EditHistory::ApplyView(const Scene::Scene &scene, Renderer::View &view,
                                                            Renderer::ViewDocumentRequests value, bool cameraCut)
     {
-        if (m_Active)
+        if (HasGesture())
         {
             return Core::BoundedText("Finish the active edit before changing the main View");
         }

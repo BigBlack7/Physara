@@ -52,10 +52,11 @@ namespace Physara::Editor::Detail
                      MaterialField<Asset::ModelAlpha>, MaterialField<bool>, MaterialField<Asset::VolumeDistance>> field;
     };
 
+    /// @brief 采样成员的空值只清除该项. 整槽清除同时撤销等待中的同槽图像请求.
     struct TextureEdit
     {
         TextureTarget target;
-        // 空字段恢复整个槽的继承值. sampler 子字段保持自己的成员类型.
+        // monostate 表示整槽. 偏移和缩放是 UV 二分量, 旋转使用弧度.
         std::variant<std::monostate, SetField<Scene::TextureOverride, std::optional<std::uint32_t>>,
                      SetField<Scene::SamplerOverride, std::optional<std::uint32_t>>,
                      SetField<Scene::TextureOverride, std::optional<std::array<float, 2>>>,
@@ -70,6 +71,7 @@ namespace Physara::Editor::Detail
                      SetField<Scene::Light, std::optional<double>>> field;
     };
 
+    /// @brief 修改当前场景的环境设置. 图像替换由独立的来源请求处理.
     struct EnvironmentEdit
     {
         Scene::SceneId target;
@@ -87,10 +89,18 @@ namespace Physara::Editor::Detail
                      SetField<Scene::HeightFogMedium, std::array<double, 3>>> field;
     };
 
-    /// @brief 本批次的离散创作意图. label 指向控件的静态文字, 在提交失败时定位输入.
+    /// @brief 对象页的局部变换. 使用单字段值, 同一入口支持精确文本确认和连续预览.
+    /// @pre 平移用米, 缩放保留符号, 均传三分量. 旋转须传 xyzw 单位四元数.
+    struct LocalEdit
+    {
+        LocalFieldTarget target;
+        FieldValue value;
+    };
+
+    /// @brief 本批次的创作意图. label 指向控件的静态文字, 在提交失败时定位输入.
     struct PhysicalEdit
     {
-        std::variant<MaterialEdit, TextureEdit, LightEdit, EnvironmentEdit, HeightFogEdit> value;
+        std::variant<MaterialEdit, TextureEdit, LightEdit, EnvironmentEdit, HeightFogEdit, LocalEdit> value;
         const char *label; ///< 固定控件名, 用于字段级诊断.
     };
 
@@ -100,7 +110,7 @@ namespace Physara::Editor::Detail
     struct PhysicalResourceIntent
     {
         PhysicalResourceTarget target;
-        std::string path;
+        std::string path; ///< 自持的 UTF-8 项目相对路径. 后续控件换代不影响已交出的请求.
         std::optional<std::uint32_t> initialUv{}; ///< 新槽只有 UV1 时的起始采样集.
     };
 
@@ -112,7 +122,9 @@ namespace Physara::Editor::Detail
     {
         PhysicalResourcePhase phase = PhysicalResourcePhase::Idle;
         PhysicalResourceTarget target{};
-        Core::BoundedText path;
+        std::uint64_t operation{}; ///< 会话内本次来源意图的代号. 即使资产加载合并, 再次申请也是新操作.
+        Asset::AssetRequest request{}; ///< Pending 时核对资产请求. 同源加载可复用此编号, 编号本身不持有资源.
+        Core::BoundedText path; ///< 有界的展示摘要, 不能用作再次提交的原文.
         Core::BoundedText reason;
     };
 
@@ -125,9 +137,12 @@ namespace Physara::Editor::Detail
     {
     public:
         [[nodiscard]] const PhysicalResourceStatus &Status() const noexcept { return m_Status; }
-        /// @brief 提交前由 Session 核对主 View 与文档冻结; 到域入口再次确认实体和固定模型版本.
+        /// @brief Session 先核对主 View 与文档冻结, 这里再确认实体和固定模型版本.
+        /// @param preview 仅对象连续量可传 true. 采样仍经 Scene 校验, 不单独入栈.
+        /// @param restore 只在预览回到起点时传入, 经历史恢复首值和覆盖身份.
         [[nodiscard]] std::optional<Core::BoundedText> Apply(Scene::Scene &scene, Renderer::View &view,
-                                                           EditHistory &history, const PhysicalEdit &edit);
+                                                           EditHistory &history, const PhysicalEdit &edit,
+                                                           bool preview = false, bool restore = false);
         /// @brief 应用会话的类型化 Scene 命令. 明确清除时也撤销同一目标的候选, 包括领域值已为空的情况.
         /// EditOverride 在此替换指定 Primitive 的整份覆盖. Inspector 的单字段意图由 Apply 合并.
         [[nodiscard]] std::optional<Core::BoundedText> ApplyScene(Scene::Scene &scene, Renderer::View &view,
@@ -146,9 +161,10 @@ namespace Physara::Editor::Detail
     private:
         using Source = std::variant<Asset::ImageVersion, Asset::EnvironmentVersion>;
 
+        /// @brief 保有确认时的来源引用与初建槽所需的 UV. 目标和资产请求代由 m_Status 保存.
+        /// @note 等待期间可以修改采样器. 来源被替换时取消候选并释放此引用.
         struct Pending
         {
-            Asset::AssetRequest asset;
             Source before;
             std::optional<std::uint32_t> initialUv;
         };
@@ -170,6 +186,7 @@ namespace Physara::Editor::Detail
         void Fail(Core::BoundedText failure) noexcept;
 
         PhysicalResourceStatus m_Status;
+        std::uint64_t m_LastOperation{}; ///< 只增不回绕. 取消, 清空状态和文档替换均不复用旧号.
         std::optional<Pending> m_Pending;
         std::optional<SourceIdentity> m_AppliedSource;
     };

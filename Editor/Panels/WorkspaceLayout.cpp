@@ -284,7 +284,7 @@ namespace Physara::Editor::Detail
                 ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_KeepAliveOnly);
             }
             // 本轮不会进入 DrawPanels, 在早退处同样结束失去控件的草稿和拖动.
-            EndRotationInput();
+            m_Object.Cancel();
             m_ScenePanels.CancelHierarchyInput();
             return frame;
         }

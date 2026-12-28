@@ -106,12 +106,26 @@ namespace Physara::Editor::Detail
 
         [[nodiscard]] EditSessionId Id() const noexcept { return m_Id; }
         [[nodiscard]] EditState Snapshot(bool frozen = false) const noexcept;
-        [[nodiscard]] bool HasGesture() const noexcept { return m_Active.has_value(); }
+        [[nodiscard]] bool HasGesture() const noexcept { return m_Active || m_Object; }
+        [[nodiscard]] bool HasObjectGesture() const noexcept { return m_Object.has_value(); }
+        /// @brief 拖动取得输入后立即占用历史, 包括首样未变或在面板就被拒绝的情形. 同一目标可继续采样.
+        /// @pre 会话先提交移焦文字, 再传入本轮面板读取的存活实体. 采样和结束由同一手势驱动.
+        /// @return 目标失效或已有其它手势时返回拒因, 保留原事务. 成功时尚不截断重做分支.
+        [[nodiscard]] std::optional<Core::BoundedText> BeginObject(const Scene::Scene &scene,
+                                                                  Scene::EntityHandle target);
+        /// @brief 经 Scene 校验并预览一次对象采样. restore 为真时反向重放到手势首值, 包括覆盖的缺席状态.
+        /// @pre 调用方只传 target 的 EditProperties 或 EditOverride, 连续采样须来自同一字段.
+        /// @note 首次进入后由 FinishObject 或 CancelGesture 收束. 采样被拒时保留上次接受的记录.
+        [[nodiscard]] std::optional<Core::BoundedText> PreviewObject(Scene::Scene &scene,
+            Scene::EntityHandle target, const Scene::Command &command, bool restore);
+        /// @brief 释放对象手势, 仅将有净变化的预览交给共享历史. 全程无有效修改时也要结束占用.
+        void FinishObject() noexcept;
         /// @brief 退役旧文档的历史, 固定资产引用, 实体显隐通知及活动手势, 保留会话实际视口显隐.
         void Clear() noexcept;
         /// @brief 取走自上次消费后已接受的实体显隐变化. 同批反向重放也不能抹去中间失效边沿.
         [[nodiscard]] bool TakeEntityVisibilityChange() noexcept;
-        /// @brief 先释放活动记录, 再通过原 owner 恢复首值. 目标退役时不向新目标写入, 返回拒绝原因.
+        /// @brief 通过原 owner 恢复首值. 对象手势在原实体退役时直接丢弃, 恢复被拒时保留记录并返回原因.
+        /// @note 比例, 导航和手柄先释放活动记录再尝试恢复, 即使写回失败也不会延续手势.
         [[nodiscard]] std::optional<Core::BoundedText> CancelGesture(Scene::Scene *scene, Renderer::View *view);
         /// @brief 应用本轮手势的末值, 完成时只为净变化写一条历史. 空目标取消尚未完成的手势.
         /// @note 新 began 或不同目标会取消旧预览, 不等同于正常完成旧手势. 失败预览保留最近接受值.
@@ -195,6 +209,14 @@ namespace Physara::Editor::Detail
         std::array<Entry, Capacity> m_Entries{};
         std::size_t m_Count = 0;
         std::size_t m_Applied = 0;
+        /// @brief 用运行期句柄限制预览和取消. change 为空也可能仍在拖动, 此时没有待恢复的改动.
+        struct ObjectPreview
+        {
+            Scene::EntityHandle entity;
+            std::optional<Scene::Change> change;
+        };
+
+        std::optional<ObjectPreview> m_Object;
         std::optional<FieldChange> m_Active;
         bool m_ViewportVisible = true;
         bool m_EntityVisibilityChanged = false;

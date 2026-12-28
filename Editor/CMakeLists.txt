@@ -48,6 +48,8 @@ add_library(PhysaraEditor STATIC
     Panels/AssetPanel.hpp Panels/AssetPanel.cpp
     Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp
     Panels/ScenePanels.hpp Panels/ScenePanels.cpp Panels/Hierarchy.cpp
+    # ObjectFields 供局部变换和物理面板共用. ImGui 激活与移焦在此收集, 事务仍由 Session 和 Commands 提交.
+    Panels/ObjectFields.hpp Panels/ObjectFields.cpp
     Panels/PhysicalInspector.hpp Panels/PhysicalInspector.cpp
     Panels/ConfirmNumber.hpp
     Viewport/Viewport.hpp

@@ -11,6 +11,7 @@
 #include <type_traits>
 #include <utility>
 
+#include <Core/Identity.hpp>
 #include <Core/ResourceIO.hpp>
 
 namespace Physara::Editor::Detail
@@ -23,7 +24,8 @@ namespace Physara::Editor::Detail
         return found != record.overrides.end() && found->primitiveSlot == primitive ? &*found : nullptr;
     }
 
-    /// @brief 源下标在网格组件或模型换代后失去资格, 即使实体仍存活.
+    // 即使实体仍存活, 网格组件或模型换代也会使源下标失效, 此时返回空指针.
+    // 成功时借用当前记录, 提交下一笔 Scene 事务前须完成读取.
     static const Scene::EntityRecord *SurfaceRecord(const Scene::Scene &scene, const SurfaceTarget &target) noexcept
     {
         const auto entity = scene.Get(target.entity);
@@ -47,7 +49,8 @@ namespace Physara::Editor::Detail
     /// @brief 在当前稀疏记录中合并局部字段. Scene 对合并后的完整采样组合做校验和归并.
     template <class Update>
     static std::optional<Core::BoundedText> WriteSurface(Scene::Scene &scene, Renderer::View &view,
-        EditHistory &history, const SurfaceTarget &target, Update update)
+        EditHistory &history, const SurfaceTarget &target, Update update,
+        bool preview = false, bool restore = false)
     {
         const auto *record = SurfaceRecord(scene, target);
         if (!record)
@@ -58,10 +61,12 @@ namespace Physara::Editor::Detail
         // 同轮先接受的其它字段已在 record 中. 以此刻的稀疏记录为基底, 清除后由 Scene 归并空槽.
         auto after = before ? *before : Scene::PrimitiveOverride{.primitiveSlot = target.primitive};
         update(after);
-        return history.ApplyScene(scene, view, Scene::EditOverride{target.entity, target.primitive, std::move(after)});
+        Scene::Command command = Scene::EditOverride{target.entity, target.primitive, std::move(after)};
+        return preview ? history.PreviewObject(scene, target.entity, command, restore) :
+                         history.ApplyScene(scene, view, command);
     }
 
-    /// @brief 一次访问更新一个成员. 空值仍由调用方的字段类型决定其领域含义.
+    // 每次替换一个成员. 向量按整项写入, 调用方构造意图时须保留未编辑的分量.
     template <class Owner, class Fields>
     static void WriteField(Owner &owner, const Fields &fields)
     {
@@ -153,7 +158,7 @@ namespace Physara::Editor::Detail
 
     // 每项从当前领域值合并. 清除意图即使没有改动已存字段, 也会撤销同一目标的迟到回填.
     std::optional<Core::BoundedText> PhysicalEdits::Apply(Scene::Scene &scene, Renderer::View &view,
-        EditHistory &history, const PhysicalEdit &edit)
+        EditHistory &history, const PhysicalEdit &edit, bool preview, bool restore)
     {
         std::optional<PhysicalResourceTarget> cleared;
         const auto error = std::visit([&](const auto &input) -> std::optional<Core::BoundedText>
@@ -164,7 +169,7 @@ namespace Physara::Editor::Detail
                 return WriteSurface(scene, view, history, input.target, [&](auto &value)
                 {
                     WriteField(value.material, input.field);
-                });
+                }, preview, restore);
             }
             else if constexpr (std::is_same_v<Input, TextureEdit>)
             {
@@ -175,7 +180,7 @@ namespace Physara::Editor::Detail
                 return WriteSurface(scene, view, history, input.target.surface, [&](auto &value)
                 {
                     WriteTexture(value.textures[Index(input.target)], input);
-                });
+                }, preview, restore);
             }
             else if constexpr (std::is_same_v<Input, LightEdit>)
             {
@@ -186,7 +191,32 @@ namespace Physara::Editor::Detail
                 }
                 auto properties = entity->record.properties;
                 WriteField(*properties.light, input.field);
-                return history.ApplyScene(scene, view, Scene::EditProperties{input.target, std::move(properties)});
+                Scene::Command command = Scene::EditProperties{input.target, std::move(properties)};
+                return preview ? history.PreviewObject(scene, input.target, command, restore) :
+                                 history.ApplyScene(scene, view, command);
+            }
+            else if constexpr (std::is_same_v<Input, LocalEdit>)
+            {
+                // 只从意图取所选 TRS 字段. 其它属性沿用此刻实体上的值, 包括刚确认的相邻字段.
+                const auto entity = scene.Get(input.target.entity);
+                if (!entity)
+                {
+                    return Core::BoundedText("The selected transform expired");
+                }
+                auto properties = entity->record.properties;
+                auto &local = properties.local;
+                if (input.target.field == TransformField::Rotation)
+                {
+                    local.rotation = std::get<std::array<double, 4>>(input.value);
+                }
+                else
+                {
+                    auto &axes = input.target.field == TransformField::Translation ? local.translation : local.scale;
+                    axes = std::get<std::array<double, 3>>(input.value);
+                }
+                Scene::Command command = Scene::EditProperties{input.target.entity, std::move(properties)};
+                return preview ? history.PreviewObject(scene, input.target.entity, command, restore) :
+                                 history.ApplyScene(scene, view, command);
             }
             else if constexpr (std::is_same_v<Input, EnvironmentEdit>)
             {
@@ -245,6 +275,7 @@ namespace Physara::Editor::Detail
         return std::nullopt;
     }
 
+    // 外层空值使请求失效. 内层空引用仍有合法目标, 例如沿用模型图像而尚无项目图像的槽.
     std::optional<PhysicalEdits::Source> PhysicalEdits::CurrentSource(const Scene::Scene &scene,
         const PhysicalResourceTarget &target) noexcept
     {
@@ -275,6 +306,13 @@ namespace Physara::Editor::Detail
         Reset();
         m_Status.target = intent.target;
         m_Status.path.Assign(intent.path);
+        // 同一路径重试也替换前一次意图. 分配失败时不再发起加载, 已接受的场景来源不变.
+        if (!Core::AdvanceGeneration(m_LastOperation))
+        {
+            Fail(Core::BoundedText("Source edit operation capacity exhausted"));
+            return;
+        }
+        m_Status.operation = m_LastOperation;
         const auto before = CurrentSource(scene, intent.target);
         if (!before)
         {
@@ -302,7 +340,10 @@ namespace Physara::Editor::Detail
                 Fail(error->description);
                 return;
             }
-            m_Pending = Pending{std::get<Asset::AssetRequest>(result), *before, intent.initialUv};
+            m_Pending = Pending{*before, intent.initialUv};
+            // 再次选择同一来源时, 资产服务可能返回已有请求. Advance 用它核对发布,
+            // 面板的重置和取消则按本次来源操作号区分前后两次选择.
+            m_Status.request = std::get<Asset::AssetRequest>(result);
             m_Status.phase = PhysicalResourcePhase::Pending;
         }
         catch (const std::exception &error)
@@ -320,7 +361,7 @@ namespace Physara::Editor::Detail
         {
             return;
         }
-        const auto request = m_Pending->asset;
+        const auto request = m_Status.request;
         const auto apply = [&]<class Status, class Publish>(const Status &status, Publish publish)
         {
             if (status.request != request.request)
@@ -389,6 +430,7 @@ namespace Physara::Editor::Detail
         }
     }
 
+    // 待发布请求一旦失配就撤销. 已发布的身份只更新显示状态, 撤销和重做不启动加载.
     void PhysicalEdits::RefreshSourceStatus(const Scene::Scene &scene) noexcept
     {
         if (!m_Pending && !m_AppliedSource)
