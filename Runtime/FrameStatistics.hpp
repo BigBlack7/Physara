@@ -67,11 +67,14 @@ namespace Physara::Runtime
         void UpdateDiagnostics(Editor::DiagnosticsDemand demand, const Core::Diagnostics &log) noexcept;
         /// @brief 仅从本轮选中的已准入计划采样; 调用点在命令列表 Open 之前.
         void CaptureGraphDetails(const Renderer::RenderGraph &graph, const Renderer::CompiledGraphPlan &plan) noexcept;
-        /// @brief 仅为仍匹配当前选择的 Inspector 请求复制主路 CPU 裁剪和阴影规划. 接受票据由 AcceptLight 另行确认.
+        /// @brief 为可见行及仍匹配的 Inspector 合并主路准备明细. 接受票据由 AcceptLight 另行确认.
+        /// @pre 已用当轮布局更新需求, selected 为读回处理后的选择. 只在调用期间借用主路工作集.
+        /// @post 缺少相机或有效需求时清空准备明细, 已接受的受光快照保持原值.
         void PublishLight(const Renderer::PreparedView &view, std::optional<Scene::EntityHandle> selected) noexcept;
-        /// @brief 用同次正常主路颜色和实际采样层补充历史票据. 无匹配准备时保留先前结果.
+        /// @brief 仅从同次主路普通受光和实际采样层更新历史. 不依赖当前明细需求.
+        /// @pre 调用方已确认主视口实际采样且主 View 发布了普通受光色. history 来自同槽同次主路.
+        /// @post 按值保存来源和查询表. 本次无查询时也替换旧记录, 不保留图资源.
         void AcceptLight(const Editor::SceneFrameIdentity &source,
-                         const Renderer::CameraSnapshot &camera,
                          const Renderer::PreparedShadowHistory &history) noexcept;
         /// @brief 在本轮编辑器输入前发布两个读回池的占用, 本轮新增与退休在下一次采样可见.
         void PublishReadbacks(Editor::OperationPoolStatistics picks,

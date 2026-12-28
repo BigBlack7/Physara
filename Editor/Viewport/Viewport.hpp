@@ -10,6 +10,7 @@
 
 #include <imgui.h>
 
+#include <Core/Error.hpp>
 #include <Input.hpp>
 
 #include "Session/UiFrame.hpp"
@@ -23,6 +24,11 @@ namespace Physara::Editor::Detail
     inline constexpr std::array OpaquePathNames{"Forward", "Forward+", "Deferred"};
     static_assert(OpaquePathNames.size() == std::size_t(Renderer::OpaquePath::Deferred) + 1);
     inline constexpr const char *AaNames[]{"None", "FXAA", "TAA"};
+
+    /// @brief 格式化一张颜色实际采用的配置. scene 为空表示测试图, display 取自该图的输出画幅.
+    /// @note 调用方另列来源与票据. 配置相同不代表候选已被接受或窗口本轮采样了这张图.
+    [[nodiscard]] Core::BoundedText DisplayDescription(const Renderer::RenderedScene *scene,
+                                                       Renderer::ViewExtent display) noexcept;
 
     /// @brief 以实际诊断光源类型命名当前视口颜色.
     [[nodiscard]] inline const char *LocalShadowPreviewName(Asset::ModelLightKind kind) noexcept

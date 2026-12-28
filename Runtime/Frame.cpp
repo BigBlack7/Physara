@@ -1226,11 +1226,12 @@ namespace Physara::Runtime
             // 上传账单汇总整张正常图. 几何工作量只取所选出口, 用其深度和颜色 Pass 的存活性分别计数.
             CompletePreparationStatistics(measurements.preparation, slot, declared, plan, measuredMain,
                                           measuredOffscreen);
+            // 同票据的附加路也能单独成功. 先确认主路发布, 再排除保留受光基础模式的两类阴影诊断.
+            // 若诊断未获分配而实际交付普通受光色, 仍按主路的查询表更新, 包括没有影图的结果.
             if (measuredMain && IsLitPreview(measuredSource->preview) && !measuredSource->directionalCascades &&
                 !measuredSource->localShadow)
             {
-                measurements.statistics.AcceptLight(*measuredSource, view.LastRenderedScene()->camera,
-                                                    slot.forward.PreparedShadows());
+                measurements.statistics.AcceptLight(*measuredSource, slot.forward.PreparedShadows());
             }
             measurements.statistics.Publish({*measuredSource, measurements.cpu, native, host.ReadUploadStorage(),
                 slot.forward.ExecutedWorkCounts(index, *declared.scene->views[index], plan),

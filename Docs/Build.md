@@ -112,6 +112,8 @@ cmake --install build/package/product --config Release --prefix build/package/st
 
 复查[对象属性](../Runtime/Runtime.md#object-fields)时，选 `Smooth dielectric`（`reference-02`），在 `Roughness` 输入 `0.85` 后直接点 `Metallic`，对照原值 `0.24`、覆盖提示和实际受光。拖动粗糙度，松开后撤销一次应回到 `0.85`。再查恢复继承、撤销、重做和另存重开。侧栏收窄后核对分量、重置及切换对象时的定位。邻近的 `Matte dielectric` 原值已经是 `0.85`。
 
+另开未改动的参考场景，按[属性页指南](../Runtime/Runtime.md#view)将 `day` 从 96 改为 48 lux，在 Shot 增加 2 EV，在 World 只关天空。逐步比对受光面、预曝光和背景，再撤销、重做。保持文件相机与三灯可见，在 `Render > Shadows` 用 32 MiB 分别试 Hard 1024 和 PCF 512。设备允许 16 层时，点光应从缺三层变为六面齐全。展开明细核对计划、实际受光票据和接触阴影原因。参考网格未开启投影，检查遮挡形状时另用有投影物和接收面的副本。
+
 从底栏 `Details` 查看文件与主视口的请求、故障和恢复情况，或从顶栏 `Scene status`、`Frame status` 直达。核对原场景和失败目标，复制原因后修正路径，通过原文件对话框重新确认。启动失败查标准错误。
 
 [模型导入](../Runtime/Runtime.md#import) · [资产格式](../Assets/README.md) · [场景文件与保存](Architecture/Scene.md#asset-persistence) · [窗口失败与关闭](Architecture/Lifetime.md#shutdown)

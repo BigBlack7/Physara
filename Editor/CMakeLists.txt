@@ -51,6 +51,8 @@ add_library(PhysaraEditor STATIC
     # ObjectFields 供局部变换和物理面板共用. ImGui 激活与移焦在此收集, 事务仍由 Session 和 Commands 提交.
     Panels/ObjectFields.hpp Panels/ObjectFields.cpp
     Panels/PhysicalInspector.hpp Panels/PhysicalInspector.cpp
+    # 对象和渲染页共用主视图阴影明细, 从现有只读统计消费, 不持有帧槽或影图.
+    Panels/ShadowInspection.hpp Panels/ShadowInspection.cpp
     Panels/ConfirmNumber.hpp
     Viewport/Viewport.hpp
     Viewport/Viewport.cpp

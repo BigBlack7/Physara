@@ -291,6 +291,43 @@ namespace Physara::Editor::Detail
         status.PopClipRect();
     }
 
+    // 两个入口各自传入对应颜色的输出画幅. 场景色可先按另一尺寸渲染, 测试图只用一套栅格.
+    Core::BoundedText DisplayDescription(const Renderer::RenderedScene *scene, Renderer::ViewExtent display) noexcept
+    {
+        Core::BoundedText label;
+        char line[128];
+        const bool physical = scene && scene->display.profile == Renderer::DisplayProfile::AcesSdr;
+        if (scene)
+        {
+            const auto *path = LightingPathName(*scene);
+            std::snprintf(line, sizeof(line), "%s / %s / AA %s", path ? path : ScenePreviewName(*scene),
+                          physical ? "Filament ACES" : "Linear clamp",
+                          AaNames[std::size_t(scene->display.antiAliasing)]);
+            label.Append(line);
+        }
+        else
+        {
+            label.Append("Test image / AA None");
+        }
+        const auto render = scene ? scene->renderLayout.outputExtent : display;
+        std::snprintf(line, sizeof(line), "\nRender %u x %u / Output %u x %u",
+                      render.width, render.height, display.width, display.height);
+        label.Append(line);
+        if (physical)
+        {
+            const auto &grade = scene->display.colorGrading;
+            std::snprintf(line, sizeof(line), "\nTemperature %.6g / Tint %.6g\nContrast %.6g / Saturation %.6g",
+                          grade.temperature, grade.tint, grade.contrast, grade.saturation);
+            label.Append("\nSDR sRGB / 1 sample");
+            label.Append(line);
+        }
+        else
+        {
+            label.Append("\nColor grading bypassed for this preview");
+        }
+        return label;
+    }
+
     void ViewportImage::DrawDisplayStatus(ImDrawList &status, const Renderer::ViewOutput *output,
                                           bool retained, UiFallback reason) const
     {
@@ -320,36 +357,8 @@ namespace Physara::Editor::Detail
                               static_cast<unsigned long long>(output->generation));
             }
             label.Assign(line);
-            const bool physical = scene && scene->display.profile == DisplayProfile::AcesSdr;
-            if (scene)
-            {
-                const auto *path = LightingPathName(*scene);
-                std::snprintf(line, sizeof(line), "\n%s / %s / AA %s", path ? path : ScenePreviewName(*scene),
-                              physical ? "Filament ACES" : "Linear clamp",
-                              AaNames[std::size_t(scene->display.antiAliasing)]);
-                label.Append(line);
-            }
-            else
-            {
-                label.Append("\nTest image / AA None");
-            }
-            const auto display = output->layout.outputExtent;
-            const auto render = scene ? scene->renderLayout.outputExtent : display;
-            std::snprintf(line, sizeof(line), "\nRender %u x %u / Output %u x %u",
-                          render.width, render.height, display.width, display.height);
-            label.Append(line);
-            if (physical)
-            {
-                const auto &grade = scene->display.colorGrading;
-                std::snprintf(line, sizeof(line), "\nTemperature %.6g / Tint %.6g\nContrast %.6g / Saturation %.6g",
-                              grade.temperature, grade.tint, grade.contrast, grade.saturation);
-                label.Append("\nSDR sRGB / 1 sample");
-                label.Append(line);
-            }
-            else
-            {
-                label.Append("\nColor grading bypassed for this preview");
-            }
+            label.Append("\n");
+            label.Append(DisplayDescription(scene, output->layout.outputExtent).View());
         }
         else
         {

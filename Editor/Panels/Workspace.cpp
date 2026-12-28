@@ -14,6 +14,7 @@
 #include "ImGui/UiTextures.hpp"
 #include "PanelUi.hpp"
 #include "PhysicalInspector.hpp"
+#include "ShadowInspection.hpp"
 #include "Session/ActionRouter.hpp"
 
 /// @file
@@ -127,12 +128,13 @@ namespace Physara::Editor::Detail
         return "";
     }
 
-    /// @brief 用灯型和名称生成预览. 同名灯由调用处的实体身份区分, 空名称改用文档 ID.
+    // 名称和文档 ID 一起展示, 便于区别同名灯. 选项命中另用带代句柄.
     static std::string ShadowLightLabel(const Scene::EntityRecord &record, Asset::ModelLightKind kind)
     {
         std::string label(kind == Asset::ModelLightKind::Directional ? "Directional light" : LocalShadowPreviewName(kind));
         label.append(" - ");
-        label.append(PanelUi::Display(record.properties.name.empty() ? record.id : record.properties.name));
+        label.append(PanelUi::Display(record.properties.name.empty() ? "(Unnamed)" : record.properties.name));
+        label.append(" / ").append(PanelUi::Display(record.id));
         return label;
     }
 
@@ -259,6 +261,8 @@ namespace Physara::Editor::Detail
     {
         using namespace Renderer;
         constexpr const char *names[]{"Off", "Low", "High"};
+        ImGui::TextWrapped("Contact - saved with the scene. Needs Shadows, a main directional group "
+                           "and a lit opaque surface.");
         const auto requested = view.DocumentRequests().contactShadows;
         int quality = static_cast<int>(requested);
         ImGui::BeginDisabled(!allowEdits || !scene);
@@ -272,9 +276,13 @@ namespace Physara::Editor::Detail
         {
             return;
         }
-        PanelUi::Report report("Contact", 2);
+        PanelUi::Report report("Contact", 3);
         const auto last = view.LastRenderedContactShadows(scene->Id());
         const auto *current = view.CurrentScenePreview(*scene);
+        if (requested != ContactShadowQuality::Off && !view.RequestedShadows().enabled)
+        {
+            ImGui::TextWrapped("Enable Shadows above to allow contact tracing.");
+        }
         // 优先展示匹配画面的原因. 缺少匹配画面时, 已关闭的阴影开关仍能确定主光组不可用.
         const auto currentReason = current ? current->contactShadows.reason :
             (requested != ContactShadowQuality::Off && !view.RequestedShadows().enabled ?
@@ -336,6 +344,7 @@ namespace Physara::Editor::Detail
         const auto requested = view.RequestedShadows();
         auto shadows = requested;
         ImGui::BeginDisabled(!allowEdits || !state.scene);
+        ImGui::TextWrapped("Ordinary shadows - this session only");
         EditShadowSettings(shadows);
         if (shadows != requested)
         {
@@ -391,46 +400,17 @@ namespace Physara::Editor::Detail
                 ImGui::Text("Last accepted CSM / ticket %llu", static_cast<unsigned long long>(last->submission));
             }
         }
-        if (!state.scene)
+        if (accepted && accepted->shadows)
         {
-            return;
+            const auto &work = *accepted->shadows;
+            ImGui::TextWrapped("%s %s / ticket %llu / %s / %u texels / %u layers",
+                               view.CurrentScenePreview(*state.scene) ? "Accepted" : "Previous",
+                               accepted->IsLighting() ? "Lit" : "Diagnostic", accepted->submission,
+                               ShadowFilterName(work.filter), work.edge, work.layers);
         }
-        const auto settings = view.Settings();
-        const auto revisions = state.scene->Versions();
-        const auto scene = state.scene->Id();
-        const auto *planned = state.statistics && state.statistics->shadows[0] ? &*state.statistics->shadows[0] : nullptr;
-        // 计划和颜色分别核对各自的来源. 相机移动时仍可查看上次接受的诊断和票据.
-        if (planned && planned->view == view.Id() && planned->layoutRevision == settings.requestRevision &&
-            planned->plan.scene == scene && planned->plan.contentRevision == revisions.renderContent &&
-            planned->plan.requestRevision == view.ShadowRequestRevision() &&
-            planned->sceneCameraRevision == revisions.camera && planned->documentRevision == view.DocumentRevision())
+        else
         {
-            const auto &plan = planned->plan;
-            ImGui::Text("Shadow plan: %s / %u requested, %u planned texels",
-                        ShadowStatus(local || cascades ? plan.diagnosticReason : plan.reason),
-                        plan.requestedEdge, plan.effectiveEdge);
-            const auto budgetRejected = plan.unallocated[static_cast<std::size_t>(ShadowPlanReason::Budget)];
-            if (budgetRejected != 0)
-            {
-                ImGui::Text("%zu light groups exceed the shadow budget", budgetRejected);
-            }
-        }
-        if (settings.reason != ViewSettingReason::None && (requested.enabled || local || cascades))
-        {
-            ImGui::Text("Shadow output: %s", ViewStatus(settings.reason));
-        }
-        else if (accepted && accepted->scene == scene && accepted->contentRevision == revisions.renderContent &&
-                 accepted->shadowRequestRevision == view.ShadowRequestRevision() &&
-                 accepted->camera.sceneCameraRevision == revisions.camera &&
-                 accepted->documentRevision == view.DocumentRevision() &&
-                 (local ? accepted->localShadow == *local :
-                          (cascades ? accepted->directionalCascades != 0 : accepted->shadows.has_value())))
-        {
-            ImGui::TextUnformatted("Shadow output: accepted");
-            if (const auto &work = accepted->shadows)
-            {
-                ImGui::Text("%s / %u texels / %u layers", ShadowFilterName(work->filter), work->edge, work->layers);
-            }
+            ImGui::TextUnformatted(accepted ? "Last preview used no shadow maps" : "Shadow output unconfirmed");
         }
     }
 
@@ -758,23 +738,19 @@ namespace Physara::Editor::Detail
         {
             settings.quality = static_cast<BloomQuality>(quality);
         }
-        std::optional<Core::BoundedText> inputError;
-        if (const auto value = ConfirmNumber<double>("Bloom threshold (scene-linear)", previous.threshold, inputError))
+        if (const auto value = ConfirmNumber<double>("Bloom threshold (scene-linear)", previous.threshold,
+                                                      frame.physicalInput))
         {
             settings.threshold = *value;
         }
-        if (const auto value = ConfirmNumber<double>("Bloom gain (linear)", previous.intensity, inputError))
+        if (const auto value = ConfirmNumber<double>("Bloom gain (linear)", previous.intensity, frame.physicalInput))
         {
             settings.intensity = *value;
         }
         ImGui::EndDisabled();
         ImGui::PopID();
         ImGui::PopID();
-        if (inputError)
-        {
-            frame.physicalInputError = std::move(inputError);
-        }
-        else if (scene && settings != previous)
+        if (!frame.physicalInput.error && scene && settings != previous)
         {
             frame.bloom = BloomIntent{sceneId, view.Id(), settings};
         }
@@ -835,10 +811,9 @@ namespace Physara::Editor::Detail
         ImGui::PushID(static_cast<int>(sceneId.generation));
         ImGui::PushID(static_cast<int>(sceneId.generation >> 32));
         ImGui::BeginDisabled(!allowEdits || !scene);
-        std::optional<Core::BoundedText> error;
         const auto edit = [&](const char *label, double &value)
         {
-            if (const auto confirmed = ConfirmNumber<double>(label, value, error))
+            if (const auto confirmed = ConfirmNumber<double>(label, value, frame.physicalInput))
             {
                 value = *confirmed;
             }
@@ -854,11 +829,7 @@ namespace Physara::Editor::Detail
         ImGui::EndDisabled();
         ImGui::PopID();
         ImGui::PopID();
-        if (error)
-        {
-            frame.physicalInputError = std::move(error);
-        }
-        else if (scene && grade != previous)
+        if (!frame.physicalInput.error && scene && grade != previous)
         {
             frame.colorGrading = ColorGradingIntent{sceneId, view.Id(), grade};
         }
@@ -1803,21 +1774,334 @@ namespace Physara::Editor::Detail
         m_Documents.DrawDialog(state.document, state.allowActions, frame);
     }
 
+    // 分组切换在下一次布局生效. 两窗口同时可见时也只由显式点击切换目标窗口.
+    void Workspace::Locate(Property target, WorkspaceFrame &frame)
+    {
+        m_Destination = target;
+        SetVisible(target <= Property::Medium ? ActionId::ToggleInspector : ActionId::ToggleViewSettings,
+                   true, frame);
+    }
+
+    // 等宽选项按字号决定列数. 窄栏下保持按钮的完整文字和独立点击区.
+    template <std::size_t Count>
+    static int PropertyTabs(const char *const (&labels)[Count], int active, int columns)
+    {
+        const float width = ImGui::GetContentRegionAvail().x;
+        const auto &style = ImGui::GetStyle();
+        float cell = 0;
+        for (const auto *label : labels)
+        {
+            cell = std::max(cell, ImGui::CalcTextSize(label).x + 2.f * style.FramePadding.x);
+        }
+        while (columns > 1 && columns * cell + (columns - 1) * style.ItemSpacing.x > width)
+        {
+            columns /= 2;
+        }
+        int result = -1;
+        for (int i = 0; i < static_cast<int>(Count); ++i)
+        {
+            if (i % columns)
+            {
+                ImGui::SameLine();
+            }
+            if (i == active)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
+            }
+            const float item = (width - (columns - 1) * style.ItemSpacing.x) / columns;
+            if (ImGui::Button(labels[i], {std::max(item, 1.f), 0}))
+            {
+                result = i;
+            }
+            if (i == active)
+            {
+                ImGui::PopStyleColor();
+            }
+        }
+        return result;
+    }
+
+    // 实际接受与 CPU 请求分列. 颜色代及本轮安全图的说明由 UI 合成时填写, 不在这里预判.
+    static void DrawOutputReceipt(const Renderer::View &view, const Scene::Scene &scene)
+    {
+        PanelUi::Report report("Output", 2);
+        const auto &last = view.LastRenderedScene();
+        if (view.HasAcceptedTestPattern())
+        {
+            ImGui::TextUnformatted("Test image - no scene confirmation");
+        }
+        const auto reason = view.Settings().reason;
+        if (reason != Renderer::ViewSettingReason::None)
+        {
+            ImGui::TextWrapped("%s", ViewStatus(reason));
+        }
+        if (!last)
+        {
+            ImGui::TextUnformatted("Scene output unconfirmed");
+            return;
+        }
+        ImGui::TextWrapped("%s %s / ticket %llu", view.CurrentScenePreview(scene) ? "Accepted" : "Previous",
+                           ScenePreviewName(*last), last->submission);
+        ImGui::TextWrapped("Scene #%llu / View #%llu / request %llu", last->scene.generation,
+                           view.Id().generation, last->documentRevision);
+        // 最近接受的颜色自带显示配置. 视口隐藏或退回旧图时也不能从当前请求补写这张票据.
+        const auto description = DisplayDescription(&*last, last->outputExtent);
+        ImGui::TextUnformatted(description.View().data(), description.View().data() + description.View().size());
+        ImGui::TextWrapped("%s / EV100 %.5g / pre-exposure %.7g",
+                           last->camera.orthographic ? "Orthographic" : "Perspective",
+                           last->camera.exposure.ev100, double(last->camera.exposure.preExposure));
+    }
+
+    // 环境元数据和用途来自相应版本. 未配置, 未消费及尚未交付不能合成同一个关闭状态.
+    static void DrawWorldReceipt(const Renderer::View &view, const Scene::Scene &scene)
+    {
+        PanelUi::Report report("Environment", 3);
+        const auto &last = view.LastRenderedScene();
+        if (last)
+        {
+            ImGui::TextWrapped("%s / ticket %llu / Scene #%llu",
+                               view.CurrentScenePreview(scene) ? "Accepted" : "Previous", last->submission,
+                               last->scene.generation);
+            if (last->environment)
+            {
+                const auto &settings = last->environment->settings;
+                ImGui::TextWrapped("Lighting %s / Sky %s", settings.lighting ? "on" : "off",
+                                   settings.sky ? "on" : "off");
+                DrawEnvironmentSummary("Used", *last->environment);
+            }
+            else
+            {
+                ImGui::TextUnformatted("No environment used in this image");
+            }
+        }
+        else
+        {
+            ImGui::TextUnformatted("Environment unconfirmed");
+        }
+        if (scene.Environment())
+        {
+            DrawEnvironmentSummary("Requested", *scene.Environment());
+        }
+        else
+        {
+            ImGui::TextUnformatted("No environment requested");
+        }
+    }
+
+    // 同一页只有一组可写控件. 预览和视口工具共用请求, 跨页按钮只交出工作区定位意图.
+    void Workspace::DrawRenderGroup(Property group, const WorkspaceState &state, bool editable,
+                                     WorkspaceFrame &frame, const std::optional<Renderer::ViewportRequest> &request)
+    {
+        const auto &view = *state.view;
+        if (group == Property::Quality)
+        {
+            DrawPreviewChoice(state, editable, frame);
+            DrawOpaquePath(view, state.scene->Id(), editable, frame);
+            DrawViewSettings(view.Settings(), editable, frame);
+            DrawDispersionQuality(view, state.scene, editable, frame);
+            if (view.Preview() == Renderer::PreviewMode::DirectLighting)
+            {
+                ImGui::TextWrapped("Punctual lights and emission. Linear clamp display.");
+            }
+        }
+        else if (group == Property::Shadows)
+        {
+            DrawViewShadows(state, view.AcceptedScenePreview(), editable, frame);
+            DrawContactShadows(view, state.scene, editable, frame);
+            DrawShadowInspection(state, request, frame, m_LightPage);
+        }
+        else if (group == Property::Screen)
+        {
+            DrawAmbientOcclusion(view, state.scene, editable, frame);
+            DrawReflections(view, state.scene, editable, frame);
+        }
+        else
+        {
+            DrawHeightFog(view, state.scene, editable, frame);
+            if (ImGui::SmallButton("Edit medium in World"))
+            {
+                Locate(Property::Medium, frame);
+            }
+            DrawDepthOfField(view, state.scene, editable, frame);
+            if (ImGui::SmallButton("Focus and lens in Shot"))
+            {
+                Locate(Property::Lens, frame);
+            }
+            DrawBloom(view, state.scene, editable, frame);
+            int aa = static_cast<int>(view.Settings().requestedAa);
+            ImGui::BeginDisabled(!editable);
+            if (Choice("Anti-aliasing", aa, AaNames))
+            {
+                frame.antiAliasing = static_cast<Renderer::AntiAliasing>(aa);
+            }
+            ImGui::EndDisabled();
+            ImGui::TextWrapped("AA and grading apply in Physical Lighting.");
+            DrawColorGrading(view, state.scene, editable, frame);
+        }
+        // 只保留本轮列表中的区域和字体. 同一布局可能重建成安全 UI, 每次都要由合成器按实际绑定填写.
+        frame.displayStatus = ViewportImage::ReserveDisplayStatus();
+    }
+
+    // Open 可以在两次布局之间开始并结束. 同时换掉两窗正文的 ID 前缀, 保留停靠和滚动位置.
+    void Workspace::CancelPropertyInput() noexcept
+    {
+        ++m_Inspector.activation;
+        ++m_Settings.activation;
+        m_Object.Cancel();
+    }
+
+    // Shot 和 Render 共用窗口. 只在 Shot 跟踪实际取景句柄, 让 Render 的输入独立于相机切换.
+    void Workspace::ObservePropertyTargets(const Scene::Scene &scene, const Renderer::View *view) noexcept
+    {
+        m_World.Observe(scene);
+        if (view && (m_Settings.current == Property::Exposure || m_Settings.current == Property::Lens))
+        {
+            const auto &source = view->DocumentRequests().cameraEntityId;
+            const auto camera = source ? scene.Find(*source) : std::nullopt;
+            if (camera != m_ShotSource)
+            {
+                ++m_Settings.activation;
+                m_ShotSource = camera;
+            }
+        }
+    }
+
+    // 固定页签与滚动正文隔离. 只给实际可见的编辑区交出操作和明细需求.
+    bool Workspace::DrawProperties(PropertyWindow &panel, const WorkspaceState &state, WorkspaceFrame &frame,
+                                   const std::optional<Renderer::ViewportRequest> &request, bool resetScroll)
+    {
+        using enum Property;
+        const auto group = panel.current;
+        const int page = group == Object ? 0 : group <= Medium ? 1 : group <= Lens ? 2 : 3;
+        constexpr const char *pages[]{"Object", "World", "Shot", "Render"};
+        constexpr Property first[]{Object, Environment, Exposure, Quality};
+        ImGui::BeginDisabled(!state.allowActions);
+        if (const int next = PropertyTabs(pages, page, 4); next >= 0)
+        {
+            Locate(first[next], frame);
+        }
+        if (page)
+        {
+            constexpr const char *world[]{"Environment", "Fog medium"};
+            constexpr const char *shot[]{"Exposure", "Lens & focus"};
+            constexpr const char *render[]{"Path & quality", "Shadows", "Screen effects", "Imaging"};
+            const int active = static_cast<int>(group) - static_cast<int>(first[page]);
+            const int next = page == 1 ? PropertyTabs(world, active, 2) :
+                             page == 2 ? PropertyTabs(shot, active, 2) : PropertyTabs(render, active, 2);
+            if (next >= 0)
+            {
+                Locate(static_cast<Property>(static_cast<int>(first[page]) + next), frame);
+            }
+        }
+        ImGui::EndDisabled();
+        if (!state.scene || !state.view)
+        {
+            ImGui::TextWrapped("No active scene or View. Open a scene first.");
+            return false;
+        }
+        const char *blocked = !state.allowActions ? "Waiting for workspace input" :
+                              state.frozen ? "Read only while opening a scene" :
+                              state.navigating ? "Finish camera navigation to edit" :
+                              state.gizmoActive ? "Finish the active handle to edit" : nullptr;
+        const bool editable = !blocked;
+        if (blocked)
+        {
+            ImGui::TextWrapped("%s", blocked);
+        }
+        ImGui::Separator();
+        const auto footer = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
+        if (resetScroll)
+        {
+            ImGui::SetNextWindowScroll({0.f, 0.f});
+        }
+        bool objectDrawn = false;
+        // 分组决定子窗口及其滚动状态. 激活代放在子窗口内部, 使输入失效与滚动定位分开处理.
+        ImGui::PushID(static_cast<int>(group));
+        if (ImGui::BeginChild("Fields", {0.f, -footer}, 0, ImGuiWindowFlags_AlwaysVerticalScrollbar))
+        {
+            ImGui::PushTextWrapPos(0.f);
+            const auto &scene = *state.scene;
+            const auto &view = *state.view;
+            // 比较两次实际绘制正文时的可编辑状态. 换文档和换 View 另由下方的身份前缀隔离.
+            const int now = ImGui::GetFrameCount();
+            if (panel.lastFrame != now - 1 || panel.editable != editable || resetScroll)
+            {
+                ++panel.activation;
+            }
+            panel.lastFrame = now;
+            panel.editable = editable;
+            ImGui::PushID(static_cast<int>(panel.activation));
+            PushTarget(scene.Id().index, scene.Id().generation);
+            PushTarget(view.Id().index, view.Id().generation);
+            if (group == Object)
+            {
+                objectDrawn = true;
+                DrawPhysicalInspector(scene, state.selection, state.physicalResource, editable, frame, m_Object,
+                                      &view, state.statistics, request);
+                const auto entity = state.selection ? scene.Get(*state.selection) : std::nullopt;
+                if (entity && entity->record.properties.light && ImGui::Button("Inspect shadows in Render"))
+                {
+                    Locate(Shadows, frame);
+                }
+            }
+            else if (group <= Medium)
+            {
+                if (group == Medium && ImGui::SmallButton("Fog quality in Render"))
+                {
+                    Locate(Imaging, frame);
+                }
+                DrawWorld(scene, state.physicalResource, m_World, group == Medium, editable, frame);
+                if (group == Environment)
+                {
+                    DrawWorldReceipt(view, scene);
+                }
+            }
+            else if (group <= Lens)
+            {
+                m_ScenePanels.DrawCamera(scene, view, group == Lens, editable, frame);
+            }
+            else
+            {
+                ScenePanels::DrawCameraSource(scene, view);
+                DrawRenderGroup(group, state, editable, frame, request);
+            }
+            if (group != Object)
+            {
+                DrawOutputReceipt(view, scene);
+            }
+            ImGui::PopID();
+            ImGui::PopID();
+            ImGui::PopID();
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::EndChild();
+        ImGui::PopID();
+        if (state.editError)
+        {
+            PanelUi::Report report("Edits", 1);
+            PanelUi::Issue(state.editError->View());
+        }
+        return objectDrawn;
+    }
+
     // 临时专注容器和普通窗口共用面板快照. 仅实际展开的内容发布本帧需求.
     void Workspace::DrawPanels(const WorkspaceState &state, const Viewport &viewport,
                                const Platform::WindowState &window, std::optional<ActionId> reveal,
                                WorkspaceFrame &frame)
     {
-        const auto *acceptedPreview = state.view ? state.view->AcceptedScenePreview() : nullptr;
         const bool allowEdits = state.allowActions && !state.frozen && !state.navigating;
-        const auto drawEditError = [&]()
+        // 在两次 Begin 之前冻结本轮定位. 分开停靠时, 另一窗口刚触发的动作只影响下一轮.
+        const auto destination = std::exchange(m_Destination, std::nullopt);
+        if (destination)
         {
-            PanelUi::Report report("Edits", 1);
-            if (state.editError)
-            {
-                PanelUi::Issue(state.editError->View());
-            }
-        };
+            auto &panel = *destination <= Property::Medium ? m_Inspector : m_Settings;
+            panel.current = *destination;
+            panel.scrollToStart = true;
+        }
+        if (state.scene)
+        {
+            ObservePropertyTargets(*state.scene, state.view);
+        }
         if (m_Focused)
         {
             const auto *main = ImGui::GetMainViewport();
@@ -1832,6 +2116,7 @@ namespace Physara::Editor::Detail
         }
         bool hierarchyDrawn = false;
         const char *inspectorWindow = nullptr;
+        const char *settingsWindow = nullptr;
         for (const auto &panel : Panels)
         {
             bool visible = Visible(panel.action, state.edits);
@@ -1844,9 +2129,8 @@ namespace Physara::Editor::Detail
                 ImGui::SetNextWindowFocus();
             }
             // 停靠组内未选中的标签仍需配对 Begin 和 End. 只让展开的页面登记缩略图和诊断需求.
-            const bool fixedWidth = panel.action == ActionId::ToggleViewSettings ||
-                                    panel.action == ActionId::ToggleInspector || panel.action == ActionId::ToggleAssets;
-            const int flags = fixedWidth ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_None;
+            const int flags = panel.action == ActionId::ToggleAssets ? ImGuiWindowFlags_AlwaysVerticalScrollbar :
+                              ImGuiWindowFlags_None;
             if (ImGui::Begin(panel.window, &visible, flags) && visible)
             {
                 switch (panel.action)
@@ -1882,88 +2166,7 @@ namespace Physara::Editor::Detail
                     inspectorWindow = panel.window;
                     break;
                 case ActionId::ToggleViewSettings:
-                    // 详情正文沿当前页的内容边界折行. 组合框预览在自己的裁剪范围内单独排版.
-                    ImGui::PushTextWrapPos(0.f);
-                    if (state.view)
-                    {
-                        m_ScenePanels.DrawCamera(state.scene, *state.view, allowEdits, frame);
-                        if (!state.view->DocumentRequests().cameraEntityId)
-                        {
-                            if (state.icons && ImGui::GetContentRegionAvail().x >= 8.f * ImGui::GetFontSize())
-                            {
-                                state.icons->Draw(Icon::Info, ImGui::GetCursorScreenPos(), ImGui::GetFontSize());
-                                ImGui::Dummy({ImGui::GetFontSize(), ImGui::GetFontSize()});
-                                ImGui::SameLine();
-                            }
-                            ImGui::TextWrapped("Right mouse + WASD/QE: Fly. Alt + left mouse: Orbit. Middle mouse: Pan.");
-                        }
-                        const auto settings = state.view->Settings();
-                        // 选择框说明当前请求的着色方式. 本次实际合成的模式由视口按颜色代读取.
-                        const int preview = DrawPreviewChoice(state, allowEdits, frame);
-                        DrawOpaquePath(*state.view, state.scene ? state.scene->Id() : Scene::SceneId{},
-                                       allowEdits, frame);
-                        DrawDispersionQuality(*state.view, state.scene, allowEdits, frame);
-                        DrawAmbientOcclusion(*state.view, state.scene, allowEdits, frame);
-                        DrawReflections(*state.view, state.scene, allowEdits, frame);
-                        int antiAliasing = static_cast<int>(settings.requestedAa);
-                        ImGui::BeginDisabled(!allowEdits);
-                        const bool aaChanged = Choice("Anti-aliasing", antiAliasing, AaNames);
-                        ImGui::EndDisabled();
-                        if (aaChanged)
-                        {
-                            frame.antiAliasing = static_cast<Renderer::AntiAliasing>(antiAliasing);
-                        }
-                        if (antiAliasing != static_cast<int>(Renderer::AntiAliasing::None) &&
-                            preview != static_cast<int>(Renderer::PreviewMode::PhysicalLighting))
-                        {
-                            ImGui::TextUnformatted("Anti-aliasing applies in Physical Lighting.");
-                        }
-                        DrawColorGrading(*state.view, state.scene, allowEdits, frame);
-                        // 此时视口可能尚未布局. 只预留文字位置, 合成时再按实际采样的颜色填写显示配置.
-                        frame.displayStatus = ViewportImage::ReserveDisplayStatus();
-                        {
-                            PanelUi::Report report("Environment", 2);
-                            const auto &rendered = state.view->LastRenderedScene();
-                            const auto *lastScene = rendered && state.scene && rendered->scene == state.scene->Id() ?
-                                &*rendered : nullptr;
-                            if (lastScene && lastScene->directionalCascades)
-                            {
-                                ImGui::Text("Last directional CSM: %u cascades", lastScene->directionalCascades);
-                            }
-                            if (preview == static_cast<int>(Renderer::PreviewMode::DirectLighting))
-                            {
-                                ImGui::TextWrapped("Punctual lights and emission. The viewport uses a linear clamp display.");
-                            }
-                            if (preview == static_cast<int>(Renderer::PreviewMode::PhysicalLighting))
-                            {
-                                if (state.scene && state.scene->Environment())
-                                {
-                                    DrawEnvironmentSummary("Requested environment", *state.scene->Environment());
-                                }
-                                else
-                                {
-                                    ImGui::TextUnformatted("Requested environment - none");
-                                }
-                            }
-                            if (lastScene && lastScene->environment)
-                            {
-                                DrawEnvironmentSummary("Last scene environment", *lastScene->environment);
-                            }
-                            else if (lastScene && !lastScene->directionalCascades && !lastScene->localShadow &&
-                                     lastScene->mode == Renderer::PreviewMode::PhysicalLighting)
-                            {
-                                ImGui::TextUnformatted("Last scene environment - unused");
-                            }
-                        }
-                        DrawViewSettings(settings, allowEdits, frame);
-                        DrawHeightFog(*state.view, state.scene, allowEdits, frame);
-                        DrawDepthOfField(*state.view, state.scene, allowEdits, frame);
-                        DrawBloom(*state.view, state.scene, allowEdits, frame);
-                        DrawViewShadows(state, acceptedPreview, allowEdits, frame);
-                        DrawContactShadows(*state.view, state.scene, allowEdits, frame);
-                        drawEditError();
-                    }
-                    ImGui::PopTextWrapPos();
+                    settingsWindow = panel.window;
                     break;
                 default:
                     break;
@@ -1979,53 +2182,26 @@ namespace Physara::Editor::Detail
         {
             m_ScenePanels.CancelHierarchyInput();
         }
-        bool inspectorDrawn = false;
-        if (inspectorWindow)
+        // 此时已知道本轮视口画幅. 保留第一次 Begin 决定的停靠顺序, 只向实际展开的窗口追加正文.
+        const auto request = state.view ? viewport.Request(frame.viewport, window, state.view->Settings()) :
+                                          std::nullopt;
+        const auto draw = [&](const char *name, PropertyWindow &panel)
         {
-            // 第一次 Begin 决定停靠顺序和开关状态. 在同一帧向该窗口追加控件, 让 Inspector 读到刚测得的视口.
-            // 首次未展开或已关闭时不会进入这里, 下方仍按未绘制取消对象输入.
-            inspectorDrawn = ImGui::Begin(inspectorWindow);
-            if (inspectorDrawn)
+            if (!name)
             {
-                ImGui::PushTextWrapPos(0.f);
-                if (state.scene)
-                {
-                    const auto request = state.view ? viewport.Request(frame.viewport, window, state.view->Settings()) :
-                                                      std::nullopt;
-                    DrawPhysicalInspector(*state.scene, state.selection, state.physicalResource,
-                                          allowEdits && state.view, frame, m_Object, state.view,
-                                          state.statistics, request);
-                }
-                else
-                {
-                    m_Object.Cancel();
-                    ImGui::TextUnformatted("No selection.");
-                }
-                if (state.view)
-                {
-                    {
-                        PanelUi::Report report("SceneOutput", 2);
-                        const auto &last = state.view->LastRenderedScene();
-                        ImGui::TextWrapped("Scene output - %s", ViewStatus(state.view->Settings().reason));
-                        if (last && last->environment)
-                        {
-                            const bool currentScene = state.scene && last->scene == state.scene->Id();
-                            const auto *label = currentScene ? "Last scene environment" : "Previous scene environment";
-                            DrawEnvironmentSummary(label, *last->environment);
-                        }
-                    }
-                    ScenePanels::DrawExposure(state.scene, *state.view, allowEdits, frame);
-                }
-                drawEditError();
-                ImGui::PopTextWrapPos();
+                return false;
             }
+            const bool object = ImGui::Begin(name) &&
+                DrawProperties(panel, state, frame, request, std::exchange(panel.scrollToStart, false));
             ImGui::End();
-        }
-        if (!inspectorDrawn)
+            return object;
+        };
+        // 未提交对象正文时没有可接手的下一字段. 丢弃草稿, 由会话将仍有效的预览恢复到手势首值.
+        if (!draw(inspectorWindow, m_Inspector))
         {
-            // 未提交的标签页也会失去输入资格. 本轮没有对象手势, 会话在封存后恢复尚未完成的预览.
             m_Object.Cancel();
         }
+        draw(settingsWindow, m_Settings);
         DrawSurfacePreview(state, frame);
     }
 

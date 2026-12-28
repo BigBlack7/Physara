@@ -20,6 +20,8 @@
 #include "AssetPanel.hpp"
 #include "DocumentPanel.hpp"
 #include "ObjectFields.hpp"
+#include "PanelUi.hpp"
+#include "PhysicalInspector.hpp"
 #include "ScenePanels.hpp"
 #include "Session/AssetBrowser.hpp"
 #include "Session/FrameStatistics.hpp"
@@ -210,7 +212,7 @@ namespace Physara::Editor::Detail
         std::optional<FramingIntent> framing;
         std::optional<PhysicalCameraEdit> physicalCamera;
         std::vector<PhysicalEdit> physicalEdits; ///< 对象离散命令派发前还须复查 Inspector 的激活记录.
-        std::optional<Core::BoundedText> physicalInputError; ///< 确认后的草稿解析或控件范围诊断.
+        PanelUi::LineConfirmation physicalInput; ///< 确认后的草稿解析或控件范围诊断.
         std::optional<PhysicalResourceIntent> physicalSource;
         std::uint64_t cancelPhysicalSource{}; ///< 非零时只取消原来源操作, 不能沿用可复用的资产请求号.
         std::optional<Renderer::AntiAliasing> antiAliasing; ///< 持久化意图, 走主 View 文档事务.
@@ -299,6 +301,10 @@ namespace Physara::Editor::Detail
         /// @brief 会话借用工作区的对象输入状态, 供同轮回执或输入中断处理. 不持有 Scene 记录.
         [[nodiscard]] ObjectFields &Inspector() noexcept { return m_Object; }
         void CancelHierarchyInput() noexcept { m_ScenePanels.CancelHierarchyInput(); }
+        /// @brief 文档冻结或替换时立即让两窗的活动输入换代, 即使下次布局前已恢复可写.
+        void CancelPropertyInput() noexcept;
+        /// @brief 在单笔写入和重放边界记录全局字段的目标变化. 无 View 时只更新世界页.
+        void ObservePropertyTargets(const Scene::Scene &scene, const Renderer::View *view) noexcept;
         void CancelVisibilityInput() noexcept { m_ScenePanels.CancelVisibilityInput(); }
         void ObserveVisibility(const Scene::Scene &scene) noexcept { m_ScenePanels.ObserveVisibility(scene); }
         /// @brief 普通工作区至少完成过一次建树或恢复. 退出时据此区分未布局和临时专注.
@@ -344,6 +350,36 @@ namespace Physara::Editor::Detail
         /// @param reveal 上轮请求打开的面板, 有值且实际提交该窗口时才请求焦点.
         void DrawPanels(const WorkspaceState &state, const Viewport &viewport, const Platform::WindowState &window,
                         std::optional<ActionId> reveal, WorkspaceFrame &frame);
+        /// @brief 四页的正文分组. 顺序与各页按钮一致, 划分 Inspector 和 View Settings 的归属范围.
+        enum class Property : std::uint8_t
+        {
+            Object, Environment, Medium, Exposure, Lens, Quality, Shadows, Screen, Imaging
+        };
+        /// @brief 每个停靠窗口只保存自己的定位和布局观察. 两窗分开停靠时可同时绘制.
+        struct PropertyWindow
+        {
+            Property current;
+            int lastFrame = -1; ///< 上次实际提交正文的 UI 帧, 隐藏后旧输入失去资格.
+            unsigned activation{}; ///< 正文控件 ID 的前缀, 隔离断续布局和重新定位前的激活.
+            bool editable{};
+            bool scrollToStart{}; ///< 停靠标签可能隔轮才可见, 定位只在首次真正显示时消费.
+        };
+        PropertyWindow m_Inspector{Property::Object}, m_Settings{Property::Exposure};
+        WorldInput m_World;
+        std::optional<Scene::EntityHandle> m_ShotSource;
+        std::optional<Property> m_Destination;
+        std::size_t m_LightPage{}; ///< 渲染页的灯列表页码, 与层级选择独立.
+        /// @brief 显示目标窗口并登记下轮分组. 重复定位仍保持可见, 不修改选择或编辑历史.
+        void Locate(Property target, WorkspaceFrame &frame);
+        /// @brief 在已展开的窗口中画页签和当前分组. request 来自本轮主视口布局, 未测得时为空.
+        /// @param resetScroll 本轮显式定位, 仅将该分组的滚动位置复位一次.
+        /// @return 本次确实画出对象输入时返回 true, 否则调用方负责取消未完成的对象手势.
+        bool DrawProperties(PropertyWindow &panel, const WorkspaceState &state, WorkspaceFrame &frame,
+                            const std::optional<Renderer::ViewportRequest> &request, bool resetScroll);
+        /// @brief 收集 Render 当前分组的编辑, 为合成时才知道的图像配置留出位置.
+        /// @pre state 借用当前 Scene 和主 View, group 为 Quality 至 Imaging 中的一项.
+        void DrawRenderGroup(Property group, const WorkspaceState &state, bool editable, WorkspaceFrame &frame,
+                             const std::optional<Renderer::ViewportRequest> &request);
         /// @brief 提供底区切换及布局动作. 专注时仍保留退出, 状态摘要和详情入口.
         void DrawLayoutBar(const WorkspaceState &state, WorkspaceFrame &frame);
         /// @brief 详情页的顺序与弹层页签一致. 每轮都从各自的快照读取正文.

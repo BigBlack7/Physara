@@ -98,61 +98,87 @@ namespace Physara::Runtime
         }
     }
 
+    // 只从主路本轮准备取值. 先清掉上一轮的行, 防止无布局或明细已隐藏时沿用旧可见集.
     void FrameStatistics::PublishLight(const Renderer::PreparedView &view,
                                        std::optional<Scene::EntityHandle> selected) noexcept
     {
-        const auto demand = m_Stats.diagnostics.demand.light;
-        if (!demand || demand != selected)
+        const auto &demand = m_Stats.diagnostics.demand;
+        m_Stats.light.reset();
+        const bool inspector = demand.light && demand.light == selected;
+        if (!view.camera || (!inspector && demand.rowCount == 0 && !demand.shadowBudget))
         {
-            m_Stats.light.reset();
             return;
         }
-        Editor::LightInspection sample{.light = *demand, .scene = view.scene.scene, .view = view.view,
-            .contentRevision = view.scene.contentRevision, .documentRevision = view.documentRevision,
-            .shadowRevision = view.shadowStatistics.requestRevision, .sequence = m_Stats.host.sequence,
-            .preview = view.preview, .cameraRevision = view.cameraRevision};
-        // 仅在可见集已建立时解释灯索引. 未入可见集与未取得相机是两种不同的结果.
-        if (view.camera)
+        auto &sample = m_Stats.light.emplace();
+        sample.view = view.view;
+        sample.plan = view.shadowStatistics;
+        // 汇总上限已合并设备, 引擎和字节约束. 还需同轮原始能力才能解释某组在哪项受限.
+        sample.limits = view.shadowSource.policy.limits;
+        sample.documentRevision = view.documentRevision;
+        sample.layoutRevision = view.requestRevision;
+        sample.sequence = m_Stats.host.sequence;
+        sample.preview = view.preview;
+        sample.cameraRevision = view.cameraRevision;
+        sample.camera = view.camera->entity;
+        sample.sceneCameraRevision = view.camera->sceneCameraRevision;
+        sample.renderExtent = view.layouts.render.outputExtent;
+        sample.outputExtent = view.layouts.display.outputExtent;
+
+        // Inspector 最多额外贡献一行. 两页按完整句柄合并, 选择已变时仍可保留 Render 单独请求的行.
+        const auto append = [&](Scene::EntityHandle light)
         {
-            sample.camera = view.camera->entity;
-            sample.sceneCameraRevision = view.camera->sceneCameraRevision;
-            sample.renderExtent = view.layouts.render.outputExtent;
-            sample.outputExtent = view.layouts.display.outputExtent;
-            sample.visible = std::ranges::any_of(view.lights, [&](std::uint32_t index)
+            using Row = Editor::LightInspection::Row;
+            const auto rows = std::span(sample.rows).first(sample.count);
+            if (light.scene == view.scene.scene && std::ranges::find(rows, light, &Row::light) == rows.end())
             {
-                return view.scene.lights[index].entity == *demand;
-            });
-            sample.shadowReason = view.shadowStatistics.reason;
-            if (view.shadows && *sample.visible)
+                sample.rows[sample.count++].light = light;
+            }
+        };
+        if (inspector)
+        {
+            append(*demand.light);
+        }
+        for (const auto light : std::span(demand.rows).first(demand.rowCount))
+        {
+            append(light);
+        }
+        if (!sample.count)
+        {
+            return;
+        }
+        // i 指向可见表和同序的计划链接. 读取场景灯记录前, 还要通过可见表映射到场景索引.
+        // 关闭阴影或整份计划被拒时仍有独立的可见集, 此时可见灯沿用该轮的总体原因.
+        const auto rows = std::span(sample.rows).first(sample.count);
+        for (std::size_t i = 0; i < view.lights.size(); ++i)
+        {
+            const auto id = view.scene.lights[view.lights[i]].entity;
+            const auto row = std::ranges::find(rows, id, &Editor::LightInspection::Row::light);
+            if (row == rows.end())
             {
-                const auto link = std::ranges::find(view.shadows->lights, *demand, &Renderer::ShadowLightLink::light);
-                if (link != view.shadows->lights.end())
+                continue;
+            }
+            row->visible = true;
+            row->reason = sample.plan.reason;
+            if (view.shadows)
+            {
+                const auto &link = view.shadows->lights[i];
+                row->reason = link.reason;
+                row->budget = link.budget;
+                if (link.plan)
                 {
-                    sample.shadowReason = link->reason;
+                    const auto regions = view.shadows->admitted[*link.plan].Regions();
+                    std::ranges::copy(regions, row->regions.begin());
+                    row->count = static_cast<std::uint32_t>(regions.size());
                 }
             }
         }
-        m_Stats.light = sample;
     }
 
     void FrameStatistics::AcceptLight(const Editor::SceneFrameIdentity &source,
-                                      const Renderer::CameraSnapshot &camera,
                                       const Renderer::PreparedShadowHistory &history) noexcept
     {
-        // 只有实际接受的主路可推进灯光历史. 两张画布及会话模式都可能独立于文档代变化.
-        if (const auto &light = m_Stats.light; light && source.scene == light->scene && source.view == light->view &&
-            source.contentRevision == light->contentRevision && source.viewRevision == light->documentRevision &&
-            source.preview == light->preview && camera.entity == light->camera &&
-            camera.sceneCameraRevision == light->sceneCameraRevision &&
-            source.render.outputExtent == light->renderExtent && source.displayLayout.outputExtent == light->outputExtent)
-        {
-            auto accepted = *light;
-            accepted.ticket = source.submission;
-            // CPU 规划准入不保证实际受光绘制使用影图. 绑定与否取自该次提交的查询层.
-            accepted.sampledShadow = history.sampling && std::ranges::any_of(history.sampling->layers,
-                [&](const auto &layer) { return layer.light == light->light; });
-            m_Stats.acceptedLight = accepted;
-        }
+        // 固定大小的物理查询表连同原票据一起发布. 无查询也是一次受光结果, 不沿用旧图绑定.
+        m_Stats.acceptedLight = Editor::AcceptedLightInspection{source, history.sampling};
     }
 
     void FrameStatistics::BeginGraphFrame() noexcept
@@ -250,7 +276,7 @@ namespace Physara::Runtime
         }
     }
 
-    // 只复制少量已准入命令的值与有界标签. 不复制声明中的回调、存储或原生引用.
+    // 只复制少量已准入命令的值与有界标签. 不复制声明中的回调, 存储或原生引用.
     void FrameStatistics::CaptureGraphDetails(const Renderer::RenderGraph &graph,
                                                const Renderer::CompiledGraphPlan &plan) noexcept
     {

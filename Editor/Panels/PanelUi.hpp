@@ -4,8 +4,12 @@
 /// @brief 单窗口面板共用的排版与文字预览. 在会话线程的当前 ImGui 帧内调用.
 /// 字符串仅在调用期间借用. label 是固定界面文案, 外部名称和路径先经 Display 生成预览.
 
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+
+#include <Core/Error.hpp>
 
 namespace Physara::Editor::Detail::PanelUi
 {
@@ -17,12 +21,16 @@ namespace Physara::Editor::Detail::PanelUi
         /// @note 在对象的生命周期内提交正文. 析构时结束预览或弹层, 外层布局始终占用预留高度.
         Report(const char *id, int rows);
         ~Report();
+        /// @brief 本轮预览子窗口或详情弹层需要正文. 用于决定是否请求下一轮明细.
+        /// @note 检查的是整个容器, 无需让正文首行留在裁剪区内. 不代表宿主已呈现这一帧.
+        [[nodiscard]] bool Visible() const noexcept { return m_Visible; }
         Report(const Report &) = delete;
         Report &operator=(const Report &) = delete;
 
     private:
         float m_Height{};
         bool m_Expanded{};
+        bool m_Visible{};
     };
 
     /// @brief 分组标题在窄于文字时改用换行标题.
@@ -35,6 +43,25 @@ namespace Physara::Editor::Detail::PanelUi
     /// @brief 按 Label 的规则绘制字段名, 让紧接的控件占用剩余宽度.
     /// @return 控件使用的隐藏标签. 同名字段须由调用者用不同的 ID 作用域区分.
     [[nodiscard]] std::string Field(const char *label, float minEm = 8.f);
+
+    /// @brief 按替换选区后的原始 UTF-8 字节校验整次粘贴. 返回是否按下 Enter.
+    /// @pre buffer 在可确认长度外留 4 字节容纳超限码点, 另留终止符.
+    /// @param rejected 随本次草稿保存. 拒绝后只有实际修改或重新合法粘贴才能确认.
+    [[nodiscard]] bool InputLine(const char *id, const char *hint, std::span<char> buffer,
+                                 bool &rejected, bool selectAll = true);
+
+    /// @brief 全局字段本轮的确认和诊断. 输入修正回原值时也要结清旧错误, 但不生成编辑.
+    struct LineConfirmation
+    {
+        bool entered{};
+        std::optional<Core::BoundedText> error;
+    };
+
+    /// @brief 全局字段只在 Enter 确认完整单行. 与 InputLine 使用相同的缓冲约定.
+    /// @param result 由本轮布局持有. 拒绝粘贴时写入原因, 不将缓冲中保留的旧文字交给调用方确认.
+    /// @return 允许调用方解析该行时为真. 内容长度, 格式和领域范围仍由调用方验证.
+    [[nodiscard]] bool ConfirmLine(const char *id, const char *hint, std::span<char> buffer,
+                                   LineConfirmation &result, bool selectAll = true);
 
     /// @brief 将无法直接显示的码点写成可区分的预览. 结果不得作为输入, 路径或选择身份.
     [[nodiscard]] std::string Display(std::string_view text);

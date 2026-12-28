@@ -47,6 +47,7 @@ namespace Physara::Renderer
         std::uint32_t layers{};
         std::uint64_t layerBytes{};
         ShadowPlanReason reason = ShadowPlanReason::Budget;
+        ShadowGroupBudget budget{};
     };
 
     /// @brief 选择能容纳最高优先组的最大合法请求档. 同一布局中后续组复用该档位.
@@ -60,18 +61,21 @@ namespace Physara::Renderer
             return {.reason = ShadowPlanReason::DeviceSizeLimit};
         }
         const auto maxLayers = std::min(limits.maxLayers, MaxShadowLayers);
+        ShadowLayout offer;
         for (auto edge = deviceEdge; edge >= 256; edge /= 2)
         {
             const auto layerBytes = std::uint64_t(edge) * edge * RHI::GetFormatInfo(ShadowDepthFormat).bytesPerBlock;
-            const auto layers = static_cast<std::uint32_t>(std::min(std::uint64_t(maxLayers), byteLimit / layerBytes));
+            // D32 至少 256², 有效字节不超过 MaxShadowBytes. 即使没有一档能容纳首组也保留末档依据.
+            offer.budget = {edge, static_cast<std::uint32_t>(byteLimit / layerBytes)};
+            const auto layers = std::min(maxLayers, offer.budget.byteLayers);
             if (layers >= regions)
             {
                 const auto reason = edge < deviceEdge ? ShadowPlanReason::Budget :
                     (deviceEdge < requestedEdge ? ShadowPlanReason::DeviceSizeLimit : ShadowPlanReason::Planned);
-                return {edge, layers, layerBytes, reason};
+                return {edge, layers, layerBytes, reason, offer.budget};
             }
         }
-        return {};
+        return offer;
     }
 
     /// @brief 同类灯依赖运行期槽号和分配代给出固定顺序, 与紧凑灯数组的顺序无关.
@@ -157,7 +161,10 @@ namespace Physara::Renderer
             const auto offer = layout.edge == 0 ? ChooseLayout(settings.edge, regions, limits, statistics.byteLimit) : layout;
             if (regions > offer.layers - statistics.regions)
             {
+                // 拒绝不会锁定全局边长. 在下一盏灯尝试布局之前记下本组实际面对的上限和已用区域.
                 link.reason = offer.edge == 0 ? offer.reason : ShadowPlanReason::Budget;
+                link.budget = offer.budget;
+                link.budget.occupied = statistics.regions;
                 continue;
             }
 

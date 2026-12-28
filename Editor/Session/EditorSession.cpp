@@ -189,12 +189,13 @@ namespace Physara::Editor
         }
 
         /// @brief 每次提交或重放后, 先撤销失效的命中依据. 恢复同名实体不恢复旧选择.
-        void ObserveSceneEdit() noexcept
+        void ObserveSceneEdit(const Renderer::View *view) noexcept
         {
             if (documents)
             {
                 // 逐次重放也要观察中间的稀疏状态. 不能等到下一次布局, 届时原值可能已恢复.
                 workspace.Inspector().ObserveSceneEdit(documents->Active());
+                workspace.ObservePropertyTargets(documents->Active(), view);
             }
             // 只改相机图标时 MatchImage 仍可成功. 撤销旧拾取映射和请求, 让迟到的背景与命中一起失效.
             if (edits->TakeEntityVisibilityChange())
@@ -250,7 +251,7 @@ namespace Physara::Editor
             {
                 RetirePickImage();
                 workspace.CancelHierarchyInput();
-                workspace.Inspector().Cancel();
+                workspace.CancelPropertyInput();
                 assetBrowser.Cancel();
                 physicalEdits.Reset();
                 navigation.Reset();
@@ -286,7 +287,7 @@ namespace Physara::Editor
                     return error;
                 }
                 // 同一批里的下一项可立即恢复视口. 此时要等新图呈现, 不能再命中隐藏前的画面.
-                ObserveSceneEdit();
+                ObserveSceneEdit(view);
                 if (!edits->Snapshot().viewportVisible)
                 {
                     RetireViewportImage();
@@ -620,7 +621,7 @@ namespace Physara::Editor
         {
             state.CancelGizmo(&state.documents->Active(), &view);
             auto result = state.physicalEdits.ApplyScene(state.documents->Active(), view, *state.edits, command);
-            state.ObserveSceneEdit();
+            state.ObserveSceneEdit(&view);
             return result;
         }
         catch (const std::exception &error)
@@ -659,7 +660,10 @@ namespace Physara::Editor
         }
         try
         {
-            return state.edits->ApplyView(state.documents->Active(), view, std::move(requests), cameraCut);
+            auto error = state.edits->ApplyView(state.documents->Active(), view, std::move(requests), cameraCut);
+            // 单独的 View 事务也能切换取景来源. 立即观察生效值, 以免下一笔撤销掩盖这次切换.
+            state.workspace.ObservePropertyTargets(state.documents->Active(), &view);
+            return error;
         }
         catch (const std::exception &error)
         {
@@ -780,7 +784,7 @@ namespace Physara::Editor
                 }
                 // 浏览器在普通实例及物理编辑推进后查看文档终态, 再评估本轮采用资格.
                 state.assetBrowser.Advance(assets, state.documents->Active(), view, *state.edits, frozen);
-                state.ObserveSceneEdit();
+                state.ObserveSceneEdit(&view);
             }
         }
         return false;
@@ -1152,6 +1156,11 @@ namespace Physara::Editor
                 // Esc 关闭下拉时不应收起整组. 仍有按住项则必须让迟到的释放失去原控件.
                 state.workspace.Inspector().Cancel(escapePressed && !ImGui::IsAnyItemActive());
             }
+            // 确认合法原值或申请来源时可能没有同步写入. 先退役旧诊断, 再由本轮解析及领域结算报告新错.
+            if (workspace.physicalInput.entered && !discard && !frozen)
+            {
+                state.editError.reset();
+            }
             state.ApplyObject(workspace.object, scene, view, assets, interruptObject, claims.blockingPopup);
             // 完成旧项后才开启新项. 失效时输入为空, 沿原字段协议恢复已接受的预览.
             const auto &gestures = workspace.gestures;
@@ -1418,10 +1427,10 @@ namespace Physara::Editor
                 {
                     state.physicalEdits.Cancel();
                 }
-                if (workspace.physicalInputError || !workspace.physicalEdits.empty())
+                if (workspace.physicalInput.error || !workspace.physicalEdits.empty())
                 {
                     // 文本解析失败没有对应的领域命令. 保留本批首错, 同批其它字段仍逐项提交.
-                    state.editError = std::move(workspace.physicalInputError);
+                    state.editError = std::move(workspace.physicalInput.error);
                     for (const auto &edit : workspace.physicalEdits)
                     {
                         // 复选框, 下拉选项和重置也属于布局时的选择. 全局环境与介质独立.
@@ -1437,7 +1446,7 @@ namespace Physara::Editor
                         {
                             state.editError = error;
                         }
-                        state.ObserveSceneEdit();
+                        state.ObserveSceneEdit(view);
                     }
                 }
                 if (workspace.physicalSource)

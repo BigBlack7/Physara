@@ -26,6 +26,11 @@ namespace Physara::Editor
         std::size_t panelBuilds{}, textRefreshes{};
         double seconds{};
         std::optional<Scene::EntityHandle> light; ///< Inspector 中实际检查的灯.
+        /// Render 每页最多查询六盏灯. 只追加实际可见行, 另保留并排 Inspector 的独立目标.
+        static constexpr std::size_t LightsPerPage = 6;
+        std::array<Scene::EntityHandle, LightsPerPage> rows{};
+        std::size_t rowCount{}; ///< rows 的有效前缀长度. 行号只在本次布局内有意义.
+        bool shadowBudget{}; ///< 可独立请求总额. 如无单灯需求, Runtime 复制计划摘要后即可返回.
     };
 
     /// @brief 始终按接受票据保存 CPU 与异步 GPU 样本, 只在可见采样期间追加.

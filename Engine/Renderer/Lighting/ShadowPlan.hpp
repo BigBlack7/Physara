@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 单个 View 的 CPU 阴影请求、有限视图、逻辑分配和缓存版本.
+/// @brief 单个 View 的 CPU 阴影请求, 有限视图, 逻辑分配和缓存版本.
 /// 帧内索引由匹配的 SceneFrame 解释. 区域代表示逻辑分配, 所需内容代由后续深度生产消费.
 
 #include <array>
@@ -77,7 +77,7 @@ namespace Physara::Renderer
         bool operator==(const ShadowPlanningPolicy &) const = default;
     };
 
-    /// @brief 计划或单灯的结果. 成功、无请求、局部拒绝及整份计划不可用各有原因.
+    /// @brief 计划或单灯的结果. 成功, 无请求, 局部拒绝及整份计划不可用各有原因.
     enum class ShadowPlanReason : std::uint8_t
     {
         Planned,
@@ -171,7 +171,7 @@ namespace Physara::Renderer
         bool operator==(const LocalShadowProjection &) const = default;
     };
 
-    /// @brief 局部灯的有限体积、与区域同序的投影以及冻结 Primitive 下标. 点光六面共享 caster 集.
+    /// @brief 局部灯的有限体积, 与区域同序的投影以及冻结 Primitive 下标. 点光六面共享 caster 集.
     struct LocalShadowPlan
     {
         LocalShadowVolume volume;
@@ -181,7 +181,7 @@ namespace Physara::Renderer
         bool operator==(const LocalShadowPlan &) const = default;
     };
 
-    /// @brief 稳定的 CPU 子视图身份. Point 按轴 X/Y/Z、每轴正面在前的顺序交付.
+    /// @brief 稳定的 CPU 子视图身份. Point 按 X/Y/Z 顺序交付, 每轴正面在前.
     enum class ShadowSubview : std::uint8_t
     {
         Cascade0, Cascade1, Cascade2, Cascade3, Spot, PositiveX, NegativeX, PositiveY, NegativeY, PositiveZ, NegativeZ
@@ -216,6 +216,14 @@ namespace Physara::Renderer
         [[nodiscard]] std::span<const std::uint32_t> Casters(std::size_t region) const noexcept;
     };
 
+    /// @brief 整组因容量被拒时的最后一次实际评估. 后续灯可继续占用剩余层, 甚至选用另一边长.
+    struct ShadowGroupBudget
+    {
+        std::uint32_t edge{}; ///< 零表示没有逐组额度评估.
+        std::uint32_t byteLayers{}; ///< 仅按该边长和本轮有效字节预算可容纳的层数, 尚未截到设备和引擎上限.
+        std::uint32_t occupied{}; ///< 该灯按优先级参与评估时已准入的区域数, 空位可复用.
+    };
+
     /// @brief 按 PreparedView::lights 的顺序记录的灯. sceneLightIndex 索引同帧 SceneFrame::lights.
     /// plan 有值时索引本计划的 admitted, 空值由 reason 解释. Forward 另外按灯种类打包 GPU 行.
     struct ShadowLightLink
@@ -224,6 +232,7 @@ namespace Physara::Renderer
         std::uint32_t sceneLightIndex;
         std::optional<std::uint32_t> plan;
         ShadowPlanReason reason;
+        ShadowGroupBudget budget{};
     };
 
     /// @brief 可跨安全槽共享的不可变 CPU 计划. 只用匹配的 SceneFrame 解析其中的灯和 Primitive 索引.
@@ -292,7 +301,7 @@ namespace Physara::Renderer
         ~ShadowPlanCache();
 
         /// @brief 从已验证 View 输入准备完整计划. 失败或禁用时交付空分配及原因.
-        /// @pre 可见索引、相机和裁剪面来自同次稳定 View 准备; settings 已由所属 View 校验.
+        /// @pre 可见索引, 相机和裁剪面来自同次稳定 View 准备. settings 已由所属 View 校验.
         /// @return 可消费的计划通过只读共享引用保活. 单灯拒绝保存在该灯的关联记录中.
         /// @param diagnostic 此帧可消费的会话诊断. 缓存不会因只切换诊断选择而重建 CPU 计划.
         /// @param requireDiagnostic 布局只容纳线性诊断时, 在选中灯完整准入后才发布分配.

@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -482,93 +483,6 @@ namespace Physara::Editor::Detail
         m_Previous.reset();
     }
 
-    // 单行 InputText 在字符回调之前就会丢弃制表符, 替换换行, 插入时还可能截短 UTF-8.
-    // 在控件实际读取时只取一次原文, 按替换选区后的字节数和原始字符判断整次粘贴能否无损完成.
-    static bool FitsPaste(const ImGuiInputTextState &state, const char *text, int limit)
-    {
-        // 此版本的选区端点和 TextLen 都以 UTF-8 字节计. 反向选区也会被整段替换.
-        const int selected = std::abs(state.GetSelectionEnd() - state.GetSelectionStart());
-        const int available = limit - (state.TextLen - selected);
-        const std::string_view value(text);
-        if (available < 0 || value.size() > static_cast<std::size_t>(available))
-        {
-            return false;
-        }
-        const auto *end = text + value.size();
-        while (text < end)
-        {
-            unsigned int code{};
-            const int count = ImTextCharFromUtf8(&code, text, end);
-            // 解码器可能用替代字符消费坏字节. 回编码后还须与原始字节相同.
-            char encoded[5]{};
-            if (code < 0x20 || code == 0x7f || count <= 0 || ImTextCharToUtf8(encoded, code) != count ||
-                !std::equal(text, text + count, encoded))
-            {
-                return false;
-            }
-            text += count;
-        }
-        return true;
-    }
-
-    // 仅在一个同步 InputText 调用内接管剪贴板. 读写共用平台上下文, 转给原回调之前即恢复全部入口.
-    class ObjectClipboard final
-    {
-    public:
-        explicit ObjectClipboard(int limit) : m_Limit(limit)
-        {
-            m_IO.Platform_ClipboardUserData = this;
-            m_IO.Platform_GetClipboardTextFn = [](ImGuiContext *context) -> const char *
-            {
-                auto &guard = Restore(context);
-                const char *value = guard.m_Read ? guard.m_Read(context) : nullptr;
-                if (value && *value)
-                {
-                    guard.accepted = FitsPaste(context->InputTextState, value, guard.m_Limit);
-                    if (!*guard.accepted)
-                    {
-                        return nullptr;
-                    }
-                }
-                return value;
-            };
-            if (m_Write)
-            {
-                m_IO.Platform_SetClipboardTextFn = [](ImGuiContext *context, const char *value)
-                {
-                    Restore(context).m_Write(context, value);
-                };
-            }
-        }
-
-        ~ObjectClipboard() { Reset(); }
-        ObjectClipboard(const ObjectClipboard &) = delete;
-        ObjectClipboard &operator=(const ObjectClipboard &) = delete;
-
-        std::optional<bool> accepted; ///< 没有实际读取非空文字时为空.
-
-    private:
-        // 原回调可能读取自己的用户数据. 在转发前撤下临时入口, 局部 guard 仍存活到同步调用结束.
-        static ObjectClipboard &Restore(ImGuiContext *context)
-        {
-            auto &guard = *static_cast<ObjectClipboard *>(context->PlatformIO.Platform_ClipboardUserData);
-            guard.Reset();
-            return guard;
-        }
-
-        void Reset() noexcept
-        {
-            m_IO.Platform_GetClipboardTextFn = m_Read;
-            m_IO.Platform_SetClipboardTextFn = m_Write;
-            m_IO.Platform_ClipboardUserData = m_Data;
-        }
-
-        ImGuiPlatformIO &m_IO = ImGui::GetPlatformIO();
-        decltype(ImGuiPlatformIO::Platform_GetClipboardTextFn) m_Read = m_IO.Platform_GetClipboardTextFn;
-        decltype(ImGuiPlatformIO::Platform_SetClipboardTextFn) m_Write = m_IO.Platform_SetClipboardTextFn;
-        void *m_Data = m_IO.Platform_ClipboardUserData;
-        int m_Limit;
-    };
 
     // 两次绘制之间 ImGui 可能先激活后一项, 或先结束前一项. 分别保留两者直到 End.
     bool ObjectFields::Text(std::string original, const char *compact, const char *hint, bool path)
@@ -598,21 +512,10 @@ namespace Physara::Editor::Detail
         std::copy_n(shown, length, buffer.data());
         buffer[length] = 0;
 
-        constexpr auto flags = ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue;
+        // 对象页在转字段时也能确认. 拒绝标记须跟随原稿, 包括失活后重新取回的草稿.
         const auto *draft = previous ? &*m_Previous : rejected ? &*m_Rejected : nullptr;
         bool invalid = draft && draft->pasteRejected;
-        bool enter;
-        {
-            // 只有已激活的输入框会消费粘贴. 其它字段不触碰平台回调.
-            std::optional<ObjectClipboard> clipboard;
-            if (context.ActiveId == id)
-            {
-                clipboard.emplace(limit);
-            }
-            enter = ImGui::InputTextWithHint("##value", hint, buffer.data(), capacity, flags);
-            // 粘贴被拒后框内仍是原稿. 要有新的完整粘贴或实际编辑, 才能再次确认这份文字.
-            invalid = clipboard && clipboard->accepted ? !*clipboard->accepted : invalid && !ImGui::IsItemEdited();
-        }
+        const bool enter = PanelUi::InputLine("##value", hint, std::span(buffer).first(capacity), invalid);
         if (!m_Editable)
         {
             return false;

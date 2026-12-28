@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -11,6 +12,131 @@
 
 namespace Physara::Editor::Detail::PanelUi
 {
+    // 单行 InputText 在字符回调之前就会丢弃制表符, 替换换行, 插入时还可能截短 UTF-8.
+    // 在控件实际读取时只取一次原文, 按替换选区后的字节数和原始字符判断整次粘贴能否无损完成.
+    static bool FitsPaste(const ImGuiInputTextState &state, const char *text, int limit)
+    {
+        // 此版本的选区端点和 TextLen 都以 UTF-8 字节计. 反向选区也会被整段替换.
+        const int selected = std::abs(state.GetSelectionEnd() - state.GetSelectionStart());
+        const int available = limit - (state.TextLen - selected);
+        const std::string_view value(text);
+        if (available < 0 || value.size() > static_cast<std::size_t>(available))
+        {
+            return false;
+        }
+        const auto *end = text + value.size();
+        while (text < end)
+        {
+            unsigned int code{};
+            const int count = ImTextCharFromUtf8(&code, text, end);
+            // 解码器可能用替代字符消费坏字节. 回编码后还须与原始字节相同.
+            char encoded[5]{};
+            if (code < 0x20 || code == 0x7f || count <= 0 || ImTextCharToUtf8(encoded, code) != count ||
+                !std::equal(text, text + count, encoded))
+            {
+                return false;
+            }
+            text += count;
+        }
+        return true;
+    }
+
+    // 仅在一个同步 InputText 调用内接管剪贴板. 读写共用平台上下文, 转给原回调之前即恢复全部入口.
+    class LineClipboard final
+    {
+    public:
+        explicit LineClipboard(int limit) : m_Limit(limit)
+        {
+            m_IO.Platform_ClipboardUserData = this;
+            m_IO.Platform_GetClipboardTextFn = [](ImGuiContext *context) -> const char *
+            {
+                auto &guard = Restore(context);
+                const char *value = guard.m_Read ? guard.m_Read(context) : nullptr;
+                if (value && *value)
+                {
+                    guard.accepted = FitsPaste(context->InputTextState, value, guard.m_Limit);
+                    if (!*guard.accepted)
+                    {
+                        return nullptr;
+                    }
+                }
+                return value;
+            };
+            if (m_Write)
+            {
+                m_IO.Platform_SetClipboardTextFn = [](ImGuiContext *context, const char *value)
+                {
+                    Restore(context).m_Write(context, value);
+                };
+            }
+        }
+
+        ~LineClipboard() { Reset(); }
+        LineClipboard(const LineClipboard &) = delete;
+        LineClipboard &operator=(const LineClipboard &) = delete;
+
+        std::optional<bool> accepted; ///< 没有实际读取非空文字时为空.
+
+    private:
+        // 原回调可能读取自己的用户数据. 在转发前撤下临时入口, 局部 guard 仍存活到同步调用结束.
+        static LineClipboard &Restore(ImGuiContext *context)
+        {
+            auto &guard = *static_cast<LineClipboard *>(context->PlatformIO.Platform_ClipboardUserData);
+            guard.Reset();
+            return guard;
+        }
+
+        void Reset() noexcept
+        {
+            m_IO.Platform_GetClipboardTextFn = m_Read;
+            m_IO.Platform_SetClipboardTextFn = m_Write;
+            m_IO.Platform_ClipboardUserData = m_Data;
+        }
+
+        ImGuiPlatformIO &m_IO = ImGui::GetPlatformIO();
+        decltype(ImGuiPlatformIO::Platform_GetClipboardTextFn) m_Read = m_IO.Platform_GetClipboardTextFn;
+        decltype(ImGuiPlatformIO::Platform_SetClipboardTextFn) m_Write = m_IO.Platform_SetClipboardTextFn;
+        void *m_Data = m_IO.Platform_ClipboardUserData;
+        int m_Limit;
+    };
+
+    bool InputLine(const char *id, const char *hint, std::span<char> buffer, bool &rejected, bool selectAll)
+    {
+        const auto flags = ImGuiInputTextFlags_EnterReturnsTrue | (selectAll ? ImGuiInputTextFlags_AutoSelectAll : 0);
+        // 只有实际消费粘贴时才读平台原文. 也覆盖同轮激活并立即粘贴的控件.
+        LineClipboard clipboard(static_cast<int>(buffer.size()) - 5);
+        const bool enter = ImGui::InputTextWithHint(id, hint, buffer.data(), buffer.size(), flags);
+        // 全局框每帧由已接受值初始化. ImGui 仅回写旧稿也会标记 IsItemEdited,
+        // 只有输入状态中的实际增删才能解除拒绝, 否则 Enter 会误交粘贴前的草稿.
+        const auto *input = ImGui::GetInputTextState(ImGui::GetItemID());
+        rejected = clipboard.accepted ? !*clipboard.accepted : rejected && !(input && input->EditedThisFrame);
+        return enter;
+    }
+
+    bool ConfirmLine(const char *id, const char *hint, std::span<char> buffer,
+                     LineConfirmation &result, bool selectAll)
+    {
+        // 每个正文窗口至多有一个活动草稿. 只保留一个拒绝标记, 不为历次文档和资产代累积条目.
+        auto &storage = *ImGui::GetStateStorage();
+        const auto key = ImHashStr("Physara.RejectedPaste");
+        const auto field = ImGui::GetID(id);
+        const auto previous = static_cast<ImGuiID>(storage.GetInt(key));
+        // 离开全局字段即放弃未确认的输入. 同名字段再次激活时, 旧拒因不能锁住新稿.
+        bool rejected = previous == field && ImGui::GetActiveID() == field;
+        const bool enter = InputLine(id, hint, buffer, rejected, selectAll);
+        if (rejected || previous == field)
+        {
+            storage.SetInt(key, rejected && ImGui::IsItemActive() ? static_cast<int>(field) : 0);
+        }
+        if (rejected)
+        {
+            result.error.emplace("Paste rejected. Use one complete line within the field limit.");
+            return false;
+        }
+        result.entered |= enter;
+        return enter;
+    }
+
     // 同一段正文每轮只绘制一次. 展开时改向弹层输出, 预览按钮留在原面板.
     Report::Report(const char *id, int rows)
     {
@@ -26,10 +152,12 @@ namespace Physara::Editor::Detail::PanelUi
         const auto extent = ImGui::GetMainViewport()->Size;
         ImGui::SetNextWindowSize({std::min(27.f * em, extent.x * 0.9f), std::min(13.f * em, extent.y * 0.8f)});
         m_Expanded = ImGui::BeginPopup("Details", ImGuiWindowFlags_NoResize);
+        m_Visible = m_Expanded;
         if (!m_Expanded)
         {
             // 预览只裁剪正文. 滚轮和手势仍交给外层面板, 长文在独立弹层内滚动.
-            ImGui::BeginChild("Preview", {0.f, m_Height}, 0, ImGuiWindowFlags_NoInputs |
+            // BeginChild 返回 false 也要在析构时结束子窗口, 让外层仍按预留高度排版.
+            m_Visible = ImGui::BeginChild("Preview", {0.f, m_Height}, 0, ImGuiWindowFlags_NoInputs |
                 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
         }
         ImGui::PushTextWrapPos(0.f);

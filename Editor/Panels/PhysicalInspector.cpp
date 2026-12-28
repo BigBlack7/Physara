@@ -19,12 +19,12 @@
 
 #include "ConfirmNumber.hpp"
 #include "PanelUi.hpp"
+#include "ShadowInspection.hpp"
 #include "Viewport/Viewport.hpp"
 #include "Workspace.hpp"
 
 namespace Physara::Editor::Detail
 {
-    static constexpr auto Enter = ImGuiInputTextFlags_EnterReturnsTrue;
     static constexpr std::array TextureNames{"Base color texture [sRGB]", "Texture [Roughness = G, Metallic = B]",
         "Normal texture [linear]", "Occlusion texture [R]", "Emissive texture [sRGB]",
         "Specular strength texture [A]", "Specular color texture [sRGB]", "Clearcoat strength texture [R]",
@@ -303,7 +303,8 @@ namespace Physara::Editor::Detail
     static void DrawEnvironmentSource(const std::filesystem::path *source, Scene::SceneId target,
                                       WorkspaceFrame &frame)
     {
-        std::array<char, 2048> text{};
+        constexpr std::size_t limit = 2046;
+        std::array<char, limit + 5> text{};
         if (source)
         {
             const auto utf8 = source->generic_u8string();
@@ -312,10 +313,17 @@ namespace Physara::Editor::Detail
                 std::copy(utf8.begin(), utf8.end(), text.begin());
             }
         }
-        if (ImGui::InputTextWithHint(PanelUi::Field("Source path", 20.f).c_str(), "Assets/Environments/...exr",
-                                     text.data(), text.size(), Enter) && text[0] != '\0')
+        if (PanelUi::ConfirmLine(PanelUi::Field("Source path", 20.f).c_str(), "Assets/Environments/...exr",
+                                 text, frame.physicalInput, false) && text[0] != '\0')
         {
-            frame.physicalSource = PhysicalResourceIntent{target, text.data()};
+            if (std::char_traits<char>::length(text.data()) > limit)
+            {
+                frame.physicalInput.error.emplace("Environment path too long. Shorten and confirm it again.");
+            }
+            else
+            {
+                frame.physicalSource = PhysicalResourceIntent{target, text.data()};
+            }
         }
         if (source && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         {
@@ -1010,16 +1018,19 @@ namespace Physara::Editor::Detail
     }
 
     /// @brief 环境与所选实体独立. 角度转为环境到世界的单位旋转, 灯光与天空单独提交.
-    static void DrawEnvironment(const Scene::Scene &scene, WorkspaceFrame &frame)
+    static void DrawEnvironment(const Scene::Scene &scene, const WorldInput &input, WorkspaceFrame &frame)
     {
         PanelUi::Section("Scene environment");
         const auto &current = scene.Environment();
+        // 来源框始终属于 Scene. 上一请求成功安装时, 不能丢掉正在输入的下一条路径及选区.
         DrawEnvironmentSource(current ? &current->source->source : nullptr, scene.Id(), frame);
         if (!current)
         {
             ImGui::TextDisabled("No environment configured");
             return;
         }
+        // 这里按已安装的资产代和内容版本划分控件作用域. 尚在加载的候选不替换当前读数.
+        ImGui::PushID(static_cast<int>(input.source));
         if (ImGui::SmallButton("Remove environment"))
         {
             frame.physicalEdits.push_back({EnvironmentEdit{scene.Id(), std::monostate{}}, "Environment"});
@@ -1039,33 +1050,44 @@ namespace Physara::Editor::Detail
         const auto &q = settings.rotation;
         const auto euler = glm::degrees(glm::eulerAngles(glm::dquat(q[3], q[0], q[1], q[2])));
         const std::array previous{euler.x, euler.y, euler.z};
-        auto angles = previous;
-        if (ImGui::InputScalarN(PanelUi::Field("Environment rotation (deg)", 15.f).c_str(),
-                                ImGuiDataType_Double, angles.data(), 3,
-                                nullptr, nullptr, "%.17g", Enter) && angles != previous)
+        constexpr std::array labels{"Rotation X (deg)", "Rotation Y (deg)", "Rotation Z (deg)"};
+        for (std::size_t axis = 0; axis < labels.size(); ++axis)
         {
-            const glm::dquat rotation(glm::radians(glm::dvec3(angles[0], angles[1], angles[2])));
-            frame.physicalEdits.push_back({EnvironmentEdit{scene.Id(), SetField{&Settings::rotation,
-                std::array{rotation.x, rotation.y, rotation.z, rotation.w}}}, "Environment rotation"});
+            const auto next = ConfirmNumber<double>(labels[axis], previous[axis], frame.physicalInput);
+            if (next && *next != previous[axis])
+            {
+                auto angles = previous;
+                angles[axis] = *next;
+                const glm::dquat rotation(glm::radians(glm::dvec3(angles[0], angles[1], angles[2])));
+                frame.physicalEdits.push_back({EnvironmentEdit{scene.Id(), SetField{&Settings::rotation,
+                    std::array{rotation.x, rotation.y, rotation.z, rotation.w}}}, "Environment rotation"});
+            }
         }
-        auto intensity = settings.intensity;
-        if (ImGui::InputDouble(PanelUi::Field("Environment intensity").c_str(), &intensity, 0., 0., "%.17g", Enter) &&
-            intensity != settings.intensity)
+        const auto intensity = ConfirmNumber<double>("Intensity (x)", settings.intensity, frame.physicalInput);
+        if (intensity && *intensity != settings.intensity)
         {
-            frame.physicalEdits.push_back({EnvironmentEdit{scene.Id(), SetField{&Settings::intensity, intensity}},
+            frame.physicalEdits.push_back({EnvironmentEdit{scene.Id(), SetField{&Settings::intensity, *intensity}},
                                            "Environment intensity"});
         }
-        bool lighting = settings.lighting;
-        bool sky = settings.sky;
-        if (ImGui::Checkbox("Indirect lighting", &lighting))
+        // 不能以取消最后一个用途来隐式卸载来源. 整体移除有独立可重放的动作.
+        const auto role = [&](const char *label, bool Settings::*field, bool other)
         {
-            frame.physicalEdits.push_back({EnvironmentEdit{scene.Id(), SetField{&Settings::lighting, lighting}},
-                                           "Indirect lighting"});
-        }
-        if (ImGui::Checkbox("Sky background", &sky))
+            bool value = settings.*field;
+            ImGui::BeginDisabled(!other);
+            if (ImGui::Checkbox(label, &value) && other)
+            {
+                frame.physicalEdits.push_back({EnvironmentEdit{scene.Id(), SetField{field, value}}, label});
+            }
+            ImGui::EndDisabled();
+        };
+        ImGui::PushID(static_cast<int>(input.roles));
+        role("Indirect lighting", &Settings::lighting, settings.sky);
+        role("Sky background", &Settings::sky, settings.lighting);
+        ImGui::PopID();
+        ImGui::PopID();
+        if (!settings.lighting || !settings.sky)
         {
-            frame.physicalEdits.push_back({EnvironmentEdit{scene.Id(), SetField{&Settings::sky, sky}},
-                                           "Sky background"});
+            ImGui::TextWrapped("Keep one use enabled or choose Remove environment.");
         }
     }
 
@@ -1091,7 +1113,7 @@ namespace Physara::Editor::Detail
         const auto draw = [&](const char *label, double Medium::*field)
         {
             const auto previous = (*current).*field;
-            if (const auto value = ConfirmNumber<double>(label, previous, frame.physicalInputError);
+            if (const auto value = ConfirmNumber<double>(label, previous, frame.physicalInput);
                 value && *value != previous)
             {
                 frame.physicalEdits.push_back({HeightFogEdit{scene.Id(), SetField{field, *value}}, label});
@@ -1107,7 +1129,7 @@ namespace Physara::Editor::Detail
         {
             const auto previous = current->scatterRadiance[channel];
             const auto label = channels[channel];
-            if (const auto value = ConfirmNumber<double>(label, previous, frame.physicalInputError);
+            if (const auto value = ConfirmNumber<double>(label, previous, frame.physicalInput);
                 value && *value != previous)
             {
                 auto scatter = current->scatterRadiance;
@@ -1158,63 +1180,57 @@ namespace Physara::Editor::Detail
         PopIdentity();
     }
 
-    /// @brief 将当前选择交给下一次灯光准备. 本轮读取已发布的 CPU 结果和同一实体的最近受光回执.
-    static void DrawLightInspection(const Scene::Scene &scene, Scene::EntityHandle light, const Renderer::View &view,
-                                    const FrameStatistics &statistics, WorkspaceFrame &frame,
-                                    const std::optional<Renderer::ViewportRequest> &viewport)
+    // 只比较已安装的目标. 移除后即使撤销到相同版本, 旧按下和输入仍属于移除前的控件.
+    void WorldInput::Observe(const Scene::Scene &scene) noexcept
     {
-        frame.diagnostics.light = light;
-        const auto matches = [&](const LightInspection &status)
+        const auto &current = scene.Environment();
+        const auto asset = current ? current->source->asset : Asset::AssetId{};
+        const auto revision = current ? current->source->revision : Asset::ContentRevision{};
+        if (m_Asset != asset || m_Revision != revision)
         {
-            return status.scene == scene.Id() && status.view == view.Id() && status.light == light;
-        };
-        // 相机实体的世界变换可只推进 Scene 相机代. 空相机请求表示导航, 与找不到所请求的实体分开判断.
-        const auto cameraSource = view.DocumentRequests().cameraEntityId;
-        const auto camera = cameraSource ? scene.Find(*cameraSource) : std::nullopt;
-        const auto &current = statistics.light;
-        const bool sameLight = current && matches(*current);
-        // 显示画布决定自适应宽高比. 渲染像素范围和会话模式也会改变相机的稳定裁剪边界.
-        // View Settings 在本轮先写入意图, 会话要等布局结束才更新 View. 选中当帧就按新模式判断旧结果.
-        const auto preview = frame.preview.value_or(view.Preview());
-        const bool samePreparation = sameLight && viewport && current->preview == preview &&
-            current->renderExtent == viewport->renderExtent && current->outputExtent == viewport->outputExtent &&
-            current->contentRevision == scene.Versions().renderContent &&
-            current->documentRevision == view.DocumentRevision() &&
-            current->sceneCameraRevision == scene.Versions().camera && current->cameraRevision == view.CameraRevision() &&
-            current->camera == camera && (!cameraSource || camera) &&
-            current->shadowRevision == view.ShadowRequestRevision();
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        if (samePreparation && current->visible)
+            ++source;
+            m_Asset = asset;
+            m_Revision = revision;
+        }
+        // 最后一个用途变为只读时只取消用途按钮. 同源的旋转和倍率仍然可编辑.
+        const bool lighting = current && current->settings.lighting;
+        const bool sky = current && current->settings.sky;
+        if (m_Lighting != lighting || m_Sky != sky)
         {
-            if (*current->visible)
-            {
-                ImGui::Text("Light prepared / shadows %s / host round %llu", ShadowStatus(current->shadowReason),
-                            current->sequence);
-            }
-            else
-            {
-                ImGui::Text("Light outside the prepared View / host round %llu", current->sequence);
-            }
+            ++roles;
+            m_Lighting = lighting;
+            m_Sky = sky;
+        }
+        if (m_Medium != scene.HeightFog().has_value())
+        {
+            ++medium;
+            m_Medium = scene.HeightFog().has_value();
+        }
+    }
+
+    // 环境和贴图共用一份来源状态, 按目标类型分别展示. 切页不改变已确认请求的投递目标.
+    void DrawWorld(const Scene::Scene &scene, const PhysicalResourceStatus &resource,
+                   const WorldInput &input, bool medium, bool allowEdits, WorkspaceFrame &frame)
+    {
+        ImGui::BeginDisabled(!allowEdits);
+        if (medium)
+        {
+            ImGui::PushID(static_cast<int>(input.medium));
+            DrawHeightFogMedium(scene, frame);
+            ImGui::PopID();
         }
         else
         {
-            // 旧可见集的输入已失效时, 等待与当前请求匹配的准备. 历史票据单独展示.
-            const auto reason = sameLight && current->visible ? Renderer::ViewSettingReason::None :
-                                view.Settings().reason;
-            ImGui::TextWrapped("Light prep - %s", reason == Renderer::ViewSettingReason::None ?
-                               "Pending - matching owner snapshot" : ViewStatus(reason));
+            DrawEnvironment(scene, input, frame);
+            if (std::holds_alternative<Scene::SceneId>(resource.target) && resource.phase != PhysicalResourcePhase::Idle)
+            {
+                DrawResourceStatus(scene, resource, frame);
+            }
         }
-        // 同一实体的新请求可能尚未提交. 历史行保留其自己的票据, 只说明当时是否绑定了该灯的影图.
-        if (const auto &accepted = statistics.acceptedLight; accepted && matches(*accepted))
-        {
-            ImGui::Text("Last accepted light / ticket %llu / %s", accepted->ticket,
-                        accepted->sampledShadow ? "shadow lookup bound" : "no shadow lookup for this light");
-        }
-        ImGui::PopStyleColor();
+        ImGui::EndDisabled();
     }
 
     // 实体控件嵌在文档作用域内, 表面再按固定模型版本和源槽区分.
-    // 离开实体作用域后再画场景级字段, 切换选择不会改变环境和介质的控件身份.
     void DrawPhysicalInspector(const Scene::Scene &scene, std::optional<Scene::EntityHandle> selected,
                                const PhysicalResourceStatus &resource, bool allowEdits, WorkspaceFrame &frame,
                                ObjectFields &fields, const Renderer::View *view, const FrameStatistics *statistics,
@@ -1230,11 +1246,11 @@ namespace Physara::Editor::Detail
             if (entity->record.properties.light)
             {
                 DrawLight(*selected, *entity->record.properties.light, fields, frame);
-                PanelUi::Report report("Light", 3);
+                PanelUi::Report report("Light", 4);
                 // 在回执自己的裁剪区检查可见性. 展开时由弹层决定是否请求下一轮灯光明细.
-                if (view && statistics && ImGui::IsRectVisible({1.f, ImGui::GetTextLineHeightWithSpacing()}))
+                if (view && statistics && report.Visible())
                 {
-                    DrawLightInspection(scene, *selected, *view, *statistics, frame, viewport);
+                    DrawSelectedLight(scene, *selected, *view, *statistics, frame, viewport);
                 }
             }
             if (entity->model)
@@ -1264,12 +1280,11 @@ namespace Physara::Editor::Detail
         }
         PopIdentity();
         fields.End(frame.object);
-        // 全局控件只绑定场景, 不使用对象激活代或当前选择.
-        PushIdentity(scene.Id().generation);
-        DrawEnvironment(scene, frame);
-        DrawHeightFogMedium(scene, frame);
-        DrawResourceStatus(scene, resource, frame);
+        // 已确认的贴图操作可晚于选择切换. 将回执放在对象输入区之外, 取消仍指向回执里的原操作.
+        if (std::holds_alternative<TextureTarget>(resource.target))
+        {
+            DrawResourceStatus(scene, resource, frame);
+        }
         ImGui::EndDisabled();
-        PopIdentity();
     }
 }

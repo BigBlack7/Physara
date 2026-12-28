@@ -13,6 +13,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "ConfirmNumber.hpp"
 #include "PanelUi.hpp"
 #include "Workspace.hpp"
 
@@ -79,171 +80,182 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 以面板单位呈现已接受的值, 确认时只交付本字段的领域值.
-    /// 输入草稿由 ImGui 保有, Enter 才产生提交; 值域及派生失败由 View 事务统一报告.
+    // 物理相机只提交当前字段. 保留未改值的米制精度, 无法用毫米表达时不伪造零值.
     static void DrawPhysicalField(const char *label, const Renderer::PhysicalCameraRequest &camera,
-                                  PhysicalCameraEdit::Field field, double displayScale, WorkspaceFrame &frame)
+                                  PhysicalCameraEdit::Field field, WorkspaceFrame &frame, double scale = 1.0)
     {
-        auto displayed = (camera.*field) * displayScale;
-        if (!std::isfinite(displayed))
+        const auto current = (camera.*field) * scale;
+        const std::optional<double> displayed = std::isfinite(current) ? std::optional{current} : std::nullopt;
+        const auto value = ConfirmNumber<double>(label, displayed, frame.physicalInput, "Outside display range");
+        if (value)
         {
-            // 米制请求可能可表示而毫米显示溢出. 零只作输入框占位, 不替换 View 的已接受值.
-            ImGui::TextWrapped("%s: current value exceeds the display range", label);
-            displayed = 0.0;
-        }
-        // 可往返的精度和显示单位下的同值判断, 避免只按 Enter 时重写领域长度.
-        const auto initial = displayed;
-        if (ImGui::InputDouble(PanelUi::Field(label).c_str(), &displayed, 0.0, 0.0, "%.17g",
-                               ImGuiInputTextFlags_EnterReturnsTrue) &&
-            displayed != initial)
-        {
-            frame.physicalCamera = PhysicalCameraEdit{field, displayed / displayScale};
+            // 修正回原值也要结清先前的错误, 用原始米制值避免来回换算产生净变化.
+            frame.physicalCamera = PhysicalCameraEdit{field, value == displayed ? camera.*field : *value / scale};
         }
     }
 
-    /// @brief 展示 View 的物理请求, 当前曝光和已接受的场景曝光. 几何来源由当前相机选择决定.
-    static void DrawPhysicalCamera(const Scene::Scene *scene, const Scene::Camera *projection,
-                                   const Renderer::View &view, bool allowEdits, WorkspaceFrame &frame,
-                                   bool showLens)
+    // 名称只用于阅读. 对同名和空名相机同时给出持久化 ID.
+    static std::string CameraLabel(const Scene::EntityRecord &record)
     {
-        const auto &requests = view.DocumentRequests();
-        const auto &physical = requests.physicalCamera;
-        const bool navigation = !requests.cameraEntityId;
-        constexpr double MillimetersPerMeter = 1000.0;
+        const auto &name = record.properties.name;
+        return PanelUi::Display(name.empty() ? "(Unnamed camera)" : name) + " / " + PanelUi::Display(record.id);
+    }
+
+    // Shot 与 Render 共用请求说明. 稳定引用失效时保留明确的缺失状态, 不能把它解释为导航相机.
+    void ScenePanels::DrawCameraSource(const Scene::Scene &scene, const Renderer::View &view)
+    {
+        const auto &source = view.DocumentRequests().cameraEntityId;
+        if (!source)
+        {
+            ImGui::TextWrapped("Navigation / Perspective");
+            return;
+        }
+        const auto id = scene.Find(*source);
+        const auto entity = id ? scene.Get(*id) : std::nullopt;
+        if (!entity || !entity->record.properties.camera)
+        {
+            ImGui::TextWrapped("Camera unavailable - choose a source in Shot");
+            return;
+        }
+        const auto lens = view.ResolveLens(&*entity->record.properties.camera);
+        ImGui::TextWrapped("%s / %s", lens.yfov ? "Perspective" : "Orthographic",
+                           CameraLabel(entity->record).c_str());
+    }
+
+    // 正交不产生透视焦距. 绑定透视相机时保留源投影, 传感器只用于计算等效焦距.
+    static void DrawLens(const Renderer::View &view, const Scene::Camera *projection, WorkspaceFrame &frame)
+    {
         using Request = Renderer::PhysicalCameraRequest;
-
-        // 场景替换后使用新的控件 ID, 旧文档尚未提交的输入不能写入新文档.
-        const auto generation = scene ? scene->Id().generation : 0;
-        ImGui::PushID(static_cast<int>(generation));
-        ImGui::PushID(static_cast<int>(generation >> 32));
-        ImGui::BeginDisabled(!allowEdits || !scene);
-        DrawPhysicalField("Aperture (f-number)", physical, &Request::fNumber, 1.0, frame);
-        DrawPhysicalField("Shutter (s)", physical, &Request::shutterSeconds, 1.0, frame);
-        DrawPhysicalField("ISO", physical, &Request::iso, 1.0, frame);
-        DrawPhysicalField("Exposure compensation (EV)", physical, &Request::exposureCompensationEv, 1.0, frame);
-        // Inspector 与 View Settings 读同一曝光请求. 只有展示镜头的入口才需要当前相机投影.
-        if (showLens)
+        const auto &request = view.DocumentRequests();
+        const auto &camera = request.physicalCamera;
+        DrawPhysicalField("Sensor height (mm)", camera, &Request::sensorHeightMeters, frame, 1000.);
+        DrawPhysicalField("Focus distance (m)", camera, &Request::focusDistanceMeters, frame);
+        if (!request.cameraEntityId)
         {
-            DrawPhysicalField("Sensor height (mm)", physical, &Request::sensorHeightMeters, MillimetersPerMeter, frame);
-            if (navigation)
-            {
-                DrawPhysicalField("Navigation focal length (mm)", physical, &Request::navigationFocalLengthMeters,
-                                  MillimetersPerMeter, frame);
-            }
-            DrawPhysicalField("Focus distance (m)", physical, &Request::focusDistanceMeters, 1.0, frame);
-        }
-        ImGui::EndDisabled();
-        ImGui::PopID();
-        ImGui::PopID();
-
-        if (showLens && (navigation || projection))
-        {
-            const auto lens = view.ResolveLens(projection);
-            if (lens.yfov)
-            {
-                ImGui::Text("Vertical FOV %.6g deg", *lens.yfov * (180.0 / std::numbers::pi));
-                if (!navigation)
-                {
-                    const double focalMm = lens.focalLengthMeters.value_or(0.0) * MillimetersPerMeter;
-                    if (focalMm > 0.0 && std::isfinite(focalMm))
-                    {
-                        ImGui::Text("Effective focal length %.9g mm", focalMm);
-                    }
-                    else
-                    {
-                        ImGui::TextUnformatted("Effective focal length unavailable");
-                    }
-                }
-            }
-            else
-            {
-                ImGui::TextUnformatted("Orthographic projection");
-            }
-        }
-
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        const auto exposure = view.Exposure();
-        // 当前值可以先于新场景帧生效. 最后渲染记录保留原场景归属, 不能把测试图当成曝光确认.
-        ImGui::Text("Requested EV100 %.6g", exposure.ev100);
-        ImGui::Text("Requested pre-exposure %.9g", static_cast<double>(exposure.preExposure));
-        PanelUi::Report report("Exposure", 2);
-        if (const auto &last = view.LastRenderedScene())
-        {
-            const auto *label = scene && last->scene == scene->Id() ? "Last rendered pre-exposure" :
-                "Previous scene pre-exposure";
-            ImGui::Text("%s %.9g", label, static_cast<double>(last->camera.exposure.preExposure));
+            DrawPhysicalField("Navigation focal length (mm)", camera, &Request::navigationFocalLengthMeters,
+                              frame, 1000.);
         }
         else
         {
-            ImGui::TextUnformatted("Last rendered pre-exposure: pending");
+            ImGui::TextWrapped("Source projection is read only. Switch to Navigation to edit focal length.");
+            if (!projection)
+            {
+                return;
+            }
         }
-        ImGui::PopStyleColor();
+        const auto lens = view.ResolveLens(projection);
+        if (lens.yfov)
+        {
+            ImGui::TextWrapped("Vertical FOV %.6g deg", *lens.yfov * (180.0 / std::numbers::pi));
+            const auto mm = lens.focalLengthMeters.value_or(0.0) * 1000.;
+            if (mm > 0.0 && std::isfinite(mm))
+            {
+                ImGui::TextWrapped("Effective focal length %.9g mm", mm);
+            }
+            else
+            {
+                ImGui::TextWrapped("Effective focal length unavailable");
+            }
+        }
+        else
+        {
+            ImGui::TextWrapped("Orthographic - no perspective focus or depth of field.");
+        }
+        ImGui::TextWrapped("Aperture f/%.6g (edit in Exposure)", camera.fNumber);
     }
 
-    void ScenePanels::DrawExposure(const Scene::Scene *scene, const Renderer::View &view, bool allowEdits,
-                                   WorkspaceFrame &frame)
+    // 菜单与输入分别绑定候选及当前来源. 选择实体不能改写取景请求.
+    void ScenePanels::DrawCamera(const Scene::Scene &scene, const Renderer::View &view, bool lens, bool allowEdits,
+                                 WorkspaceFrame &frame)
     {
-        PanelUi::Section("Main View exposure");
-        DrawPhysicalCamera(scene, nullptr, view, allowEdits, frame, false);
-    }
-
-    // 下拉框打开时才遍历相机实体. 标签可重名, 控件身份用 handle, 提交引用用持久化稳定 ID.
-    void ScenePanels::DrawCamera(const Scene::Scene *scene, const Renderer::View &view, bool allowEdits,
-                                  WorkspaceFrame &frame)
-    {
-        // 镜头从主 View 的请求解析. 层级选中或新建相机不会向此选择器提交来源变更.
+        using Request = Renderer::PhysicalCameraRequest;
         const auto &source = view.DocumentRequests().cameraEntityId;
-        const auto handle = source && scene ? scene->Find(*source) : std::nullopt;
-        const auto entity = handle ? scene->Get(*handle) : std::nullopt;
-        const char *label = !source ? "Navigation camera" : !entity ? "Camera unavailable" :
-            entity->record.properties.name.empty() ? "(Unnamed camera)" : entity->record.properties.name.c_str();
-        ImGui::BeginDisabled(!allowEdits || !scene);
+        const auto handle = source ? scene.Find(*source) : std::nullopt;
+        const auto entity = handle ? scene.Get(*handle) : std::nullopt;
+        const auto *projection = entity && entity->record.properties.camera ? &*entity->record.properties.camera :
+            nullptr;
+        ImGui::BeginDisabled(!allowEdits);
         if (ImGui::BeginCombo(PanelUi::Field("Camera", 12.f).c_str(), nullptr))
         {
             if (ImGui::Selectable("Navigation camera", !source) && allowEdits)
             {
                 frame.camera = CameraSource{std::nullopt};
             }
-            if (scene)
+            scene.VisitEntities([&](Scene::EntityHandle id, const Scene::EntityView &candidate)
             {
-                scene->VisitEntities([&](Scene::EntityHandle id, const Scene::EntityView &candidate)
+                if (candidate.record.properties.camera)
                 {
-                    if (candidate.record.properties.camera)
+                    PushEntityId(id);
+                    if (PanelUi::SelectText(CameraLabel(candidate.record), source == candidate.record.id) && allowEdits)
                     {
-                        PushEntityId(id);
-                        const auto &name = candidate.record.properties.name;
-                        const auto display = PanelUi::Display(name.empty() ? "(Unnamed camera)" : name);
-                        if (PanelUi::SelectText(display, source == candidate.record.id) && allowEdits)
-                        {
-                            frame.camera = CameraSource{candidate.record.id};
-                        }
-                        PopEntityId();
+                        frame.camera = CameraSource{candidate.record.id};
                     }
-                });
-            }
+                    PopEntityId();
+                }
+            });
             ImGui::EndCombo();
         }
-        // 弹层关闭后仍显示本轮快照的来源. 新选择经 View 接受后才会成为后续预览值.
-        PanelUi::ComboPreview(PanelUi::Display(label));
+        PanelUi::ComboPreview(!source ? "Navigation camera" : entity ? CameraLabel(entity->record) :
+                              "Camera unavailable");
+        DrawCameraSource(scene, view);
+        if (handle)
+        {
+            PushEntityId(*handle);
+        }
+        if (lens)
+        {
+            DrawLens(view, projection, frame);
+        }
+        else
+        {
+            const auto &camera = view.DocumentRequests().physicalCamera;
+            DrawPhysicalField("Aperture (f-number)", camera, &Request::fNumber, frame);
+            DrawPhysicalField("Shutter (s)", camera, &Request::shutterSeconds, frame);
+            DrawPhysicalField("ISO", camera, &Request::iso, frame);
+            DrawPhysicalField("Exposure compensation (EV)", camera, &Request::exposureCompensationEv, frame);
+            const auto exposure = view.Exposure();
+            ImGui::TextWrapped("Requested EV100 %.6g / pre-exposure %.9g", exposure.ev100,
+                               double(exposure.preExposure));
+        }
+        if (handle)
+        {
+            PopEntityId();
+        }
         ImGui::EndDisabled();
-        const auto *projection = entity && entity->record.properties.camera ? &*entity->record.properties.camera :
-            nullptr;
-        DrawPhysicalCamera(scene, projection, view, allowEdits, frame, true);
-        // 首帧尚未接受时也预留同样的行数, 避免相机回执到达时推动下方的预览选择框.
-        PanelUi::Report report("Camera", 3);
-        // 实体相机的投影和位姿可独立于 View 文档换代. 历史曝光和裁剪面始终从同一张已接受颜色读取.
+        if (!source)
+        {
+            ImGui::TextWrapped("Right mouse + WASD/QE: Fly. Alt + left mouse: Orbit. Middle mouse: Pan.");
+        }
+        else
+        {
+            ImGui::TextWrapped("Switch to Navigation to fly, orbit or pan.");
+        }
+        // 最近场景色可以早于新请求, 也可以是诊断图. 投影, 镜头和曝光均取自该票据的相机快照.
+        // 只用原句柄回查名称. 删除或换代后不按稳定 ID 将历史归给替代相机.
+        PanelUi::Report report("Camera", 5);
         if (const auto &accepted = view.LastRenderedScene())
         {
-            const bool matches = scene && accepted->scene == scene->Id() &&
-                accepted->documentRevision == view.DocumentRevision() && accepted->camera.entity == handle &&
-                accepted->camera.sceneCameraRevision == scene->Versions().camera && (!source || handle);
             const auto &camera = accepted->camera;
-            ImGui::TextWrapped("%s %s / %s / Scene #%llu / View #%llu / ticket %llu",
-                matches ? "Accepted camera" : "Previous camera", camera.entity ? "scene camera" : "navigation camera",
-                camera.orthographic ? "Orthographic" : "Perspective", accepted->scene.generation,
-                view.Id().generation, accepted->submission);
-            ImGui::Text("Accepted EV100 %.3f / pre-exposure %.6g / near %.4g m", camera.exposure.ev100,
-                        double(camera.exposure.preExposure), camera.nearPlane);
+            ImGui::TextWrapped("%s / %s / ticket %llu", view.CurrentScenePreview(scene) ? "Accepted" : "Previous",
+                               camera.orthographic ? "Orthographic" : "Perspective", accepted->submission);
+            ImGui::TextWrapped("EV100 %.6g / pre-exposure %.9g", camera.exposure.ev100,
+                               double(camera.exposure.preExposure));
+            if (camera.entity)
+            {
+                const auto previous = scene.Get(*camera.entity);
+                ImGui::TextWrapped("Camera %u:%llu / %s", camera.entity->index, camera.entity->generation,
+                                   previous ? CameraLabel(previous->record).c_str() : "Retired");
+            }
+            else
+            {
+                ImGui::TextUnformatted("Navigation camera");
+            }
+            ImGui::TextWrapped("Near %.5g m / aspect %.5g / f/%.5g / focus %.6g m", camera.nearPlane,
+                               camera.aspectRatio, camera.lens.fNumber, camera.lens.focusDistanceMeters);
+        }
+        else
+        {
+            ImGui::TextUnformatted("Camera unconfirmed");
         }
     }
 }

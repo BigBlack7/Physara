@@ -237,23 +237,38 @@ namespace Physara::Editor
         std::optional<Core::BoundedText> deliveryFailure;
     };
 
-    /// @brief 选中灯的 CPU 规划及最近一次接受记录共用此值类型. sequence 标记准备轮次.
-    /// visible 缺值表示未取得可见集, false 表示已裁剪出局. sampledShadow 只在有提交票据时有意义.
+    /// @brief 主视图本轮可见行的准备明细. 只复制逻辑区域, 不跨帧持有计划中的投射物和指针.
     struct LightInspection
     {
-        Scene::EntityHandle light;
-        Scene::SceneId scene;
+        /// @brief 一个请求目标的准备结果. 有行才可解释其可见性, 未请求的灯不在表中.
+        struct Row
+        {
+            Scene::EntityHandle light;
+            bool visible{}; ///< 是否在这一轮主视图的可见灯表中, 与影图是否分配分开判断.
+            Renderer::ShadowPlanReason reason = Renderer::ShadowPlanReason::ViewUnavailable;
+            Renderer::ShadowGroupBudget budget{}; ///< 拒绝时的评估, 不从整轮结束后的层余额反推.
+            std::array<Renderer::ShadowRegion, Renderer::MaxShadowSubviews> regions{};
+            std::uint32_t count{}; ///< 逻辑区域的有效前缀长度, 按组内子视图顺序排列.
+        };
+
         Renderer::ViewId view;
-        std::uint64_t contentRevision{}, documentRevision{}, shadowRevision{}, sequence{}, ticket{};
-        Renderer::PreviewMode preview = Renderer::PreviewMode::BaseColor; ///< 冻结的会话模式, 决定裁剪使用的采样范围.
-        /// 准备时冻结的相机身份和代. 实体相机位姿可在内容与 View 文档均不变时更新.
+        Renderer::ShadowPlanStatistics plan; ///< 与 rows 对应的同轮上限, 层跨度和版本.
+        Renderer::ShadowPlanningLimits limits; ///< 冻结的设备和规划输入, 与作者请求及合并后的上限分开.
+        std::uint64_t documentRevision{}, layoutRevision{}, sequence{};
+        Renderer::PreviewMode preview{};
         std::uint64_t cameraRevision{}, sceneCameraRevision{};
         std::optional<Scene::EntityHandle> camera;
-        /// 两张画布的像素范围. 调整窗口时请求代可不变, 裁剪仍需核对这次投影和采样所用的范围.
         Renderer::ViewExtent renderExtent, outputExtent;
-        std::optional<bool> visible;
-        Renderer::ShadowPlanReason shadowReason = Renderer::ShadowPlanReason::ViewUnavailable;
-        bool sampledShadow{};
+        std::array<Row, DiagnosticsDemand::LightsPerPage + 1> rows{};
+        std::size_t count{}; ///< 合并同灯后的有效行数. 仅查询总额时为零.
+    };
+
+    /// @brief 最近正常受光提交使用的紧排查询层. sampling 为空表示该票据没有使用影图.
+    /// @note source 标记原图, 与当前准备轮次无关. 层表只记录绑定的灯, 不能据此还原当时的全场实体.
+    struct AcceptedLightInspection
+    {
+        SceneFrameIdentity source;
+        std::optional<Renderer::ShadowHistorySampling> sampling;
     };
 
     /// @brief 场景, 计时, 图准入和灯光准备分别发布. 当前准备可先于首次场景提交出现.
@@ -275,8 +290,9 @@ namespace Physara::Editor
         std::optional<Core::BoundedText> logFailure;
         std::optional<GraphDetails> graphDetails;
         bool graphDetailsUnavailable{};
-        // light 随本轮准备替换或清空. acceptedLight 只随匹配的正常受光票据更新, 可能属于先前选择.
-        std::optional<LightInspection> light, acceptedLight;
+        // 准备按实际可见需求复制. 受光查询随普通主路颜色发布, 诊断不替换它.
+        std::optional<LightInspection> light;
+        std::optional<AcceptedLightInspection> acceptedLight;
         std::optional<GraphFrameSummary> latestGraph;
         // 本次窗口取得内的最近拒绝和最近一组预览对照. 两者各带尝试身份, 与 latestGraph 可以来自不同候选.
         std::optional<GraphAdmissionRejection> graphRejection;

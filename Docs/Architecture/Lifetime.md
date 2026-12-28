@@ -69,6 +69,8 @@ Event 捕获设置时已接受的提交。零快照没有待观察的工作，�
 
 [FrameStatistics](../../Runtime/FrameStatistics.hpp) 从实际所有者汇总快照。[诊断面板](../../Editor/Diagnostics/Panels.cpp)只在需要时整理展示内容，不通过隐藏面板改变工作是否已完成。
 
+[逐灯阴影](../../Editor/Panels/ShadowInspection.cpp)同时读两类快照。当前准备按场景、主 View、相机、画幅、请求和灯身份匹配，按需提供有限行。逻辑字节按含空位的层跨度计，空位仍可分配。最近一次接受的普通受光查询另取该票据的紧排物理层。诊断、准备、其它 View 和安全界面都不能推进它。新受光图没有阴影查询时要明确清空旧映射。
+
 | 面板 | 首先查什么 |
 |---|---|
 | Frame Statistics | 最近接受场景的票据、CPU 分项、GPU 查询状态、帧槽背压与呈现等待 |

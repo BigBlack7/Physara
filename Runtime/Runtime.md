@@ -39,9 +39,10 @@
 ## 打开参考场景，编辑并另存
 
 1. 选择 `File > Open Scene` 或按 Ctrl+O。输入 `Assets/Scenes/ForwardReference.scene.json`，确认后等待模型和环境就绪。
-2. 确认视口请求已自动切到 `Physical Lighting`。等只读旧图或占位消失后，应能看到材质球、灰板、彩色标记和环境。在 `View Settings > Requested opaque path` 切换 Forward、Forward+ 或 Deferred，核对 `Effective opaque path`。单样本支持 None、FXAA 和 1:1 HDR TAA。
-3. 在左侧 `Hierarchy` 中选择 `Directional 96 lux`，切回右侧 `Inspector`，将灯光的 `Intensity (lux)` 改成 48 后按 Enter。中央画面可直接观察照度变化。
-4. 用 `File > Save Scene As` 或 Ctrl+Shift+S 另存为 `Assets/Scenes/MyLighting.scene.json`。确认保存成功后退出，再次启动并打开这个新文件，检查灯光强度。保留原始参考文件可随时对照。
+2. 确认视口请求已自动切到 `Physical Lighting`。等只读旧图或占位消失后，应能看到材质球、灰板、彩色标记和环境。在 `Render > Path & quality > Requested opaque path` 切换 Forward、Forward+ 或 Deferred，核对 `Effective opaque path`。单样本支持 None、FXAA 和 1:1 HDR TAA。
+3. 在左侧 `Hierarchy` 中选择 `Directional 96 lux`，切回右侧 `Object`，将灯光的 `Intensity (lux)` 改成 48 后按 Enter。观察受光面。名称仍是作者写下的 `Directional 96 lux`。
+4. 点 `Shot > Exposure`，把 `Exposure compensation (EV)` 改为 2 并确认。再到 `World > Environment`，只关掉 `Sky background`，保留 `Indirect lighting`。检查背景、球面反光和各页的实际结果。按 Ctrl+Z 依次撤销三次，再用 Ctrl+Y 重做。
+5. 用 `File > Save Scene As` 或 Ctrl+Shift+S 另存为 `Assets/Scenes/MyLighting.scene.json`。确认保存成功后退出，再次启动并打开这个新文件，检查照度、曝光补偿和天空用途。保留原始参考文件可随时对照。
 
 项目使用只读的静态 glTF/GLB 模型。模型及其外部文件放在 `Assets/Models`，环境放在 `Assets/Environments`，场景 JSON 只保存引用与编辑结果。不要拆散模型与它引用的文件。动画播放、蒙皮和形变不在支持范围内。
 
@@ -58,19 +59,19 @@
 - **场景文件**　在 `File` 中新建、打开、保存、另存的快捷键分别为 Ctrl+N、Ctrl+O、Ctrl+S、Ctrl+Shift+S。首次保存请填写项目相对路径，例如 `Assets/Scenes/Example.scene.json`，并确认目标目录已存在。`Close Scene` 回到空白未命名场景。通过 `Scene status` 核对路径、进度和失败原因。确认期间如有新编辑，原来的放弃操作会失效。检查内容后重新确认。`After save` 表示保存已经完成，后续打开、替换或关闭未能开始。
 - **选择**　在 `Hierarchy` 选实体，或在正常的 `Direct Lighting`、`Physical Lighting` 画面中单击。可见手柄优先，其次是未被挡住的灯和相机图标，再是最近的有效表面。MASK 孔洞和普通 BLEND 让点击穿过，物理受光中写入深度的透射入口可选。命中背景会清空选择。选中后查看层级高亮、`Inspector` 或视口 `Guide` 中的名称和 ID。
 - **查找与定位**　在 `Hierarchy` 顶部输入名称或稳定 ID 的一部分，英文字母忽略大小写。搜索会展开匹配路径，浅灰色祖先给出位置。悬停查看完整名称和 ID。点 `X` 清空查询。若从画面选中了搜索结果外的对象，点 `Locate`（窄栏中为 `Go`）清空查询并定位一次。折叠状态会保留，定位时会展开必要的父行。
-- **创建**　空场景也能点层级里的 `Add`。空组、相机、方向灯、点灯和聚光灯都建在根级并自动选中。新相机复制导航位姿和透视镜头。选行只选择对象，需要换镜头时到 `View Settings > Camera` 选择来源。方向灯从 1 lux 开始，点灯和聚光灯从 (0, 0, 2) m、1 cd 开始。可在 `Inspector` 提高强度观察受光。
+- **创建**　空场景也能点层级里的 `Add`。空组、相机、方向灯、点灯和聚光灯都建在根级并自动选中。新相机复制导航位姿和透视镜头。选行只选择对象，需要换镜头时到 `Shot > Camera` 选择来源。方向灯从 1 lux 开始，点灯和聚光灯从 (0, 0, 2) m、1 cd 开始。可在 `Inspector` 提高强度观察受光。
 - **改名与显隐**　选行后点层级里的 `Edit > Rename`，输入例如 `Key Light`，按 Enter 或点 `Apply` 确认，Esc 取消。空名显示为 `(Unnamed)`。含换行或空字符的原名不能在此单行框修改。`Visible` 控制该对象自己的表面、灯光和图标，窄栏时从 `Edit` 找到它。按住期间若该值已改变，松开会保留新值并提示重新确认。带 `[off]` 的对象仍可在层级编辑，其手柄与轮廓隐藏。子节点保持各自状态，隐藏相机仍能取景。
 - **改父级**　从行的名称拖到目标行，或拖到上方的 `Root` 落点移回根级。放下后保持世界姿态。拖到空白处或按 Esc 取消。自身、后代、零缩放父级或无法用本地变换表示的结果会被拒绝，可在 `Guide !` 或层级的 `Edit` 查看原因。
 - **等待拾取**　首次点击可能需要分帧准备。看到 `Picking...` 时可以打开或收起 `Guide`，原点击仍可完成。较新点击或层级选择会取代旧意图。切换预览、叠加、实体显隐、取景或失去有效图像会撤销原请求。隐藏视口后即使立即撤销隐藏，也要等新图显示后重新点击。若显示 `Pick failed`，在 `Guide` 查看原因，恢复后重新点击。旧图、测试图、占位、材质和阴影诊断都不能拾取或启动手柄。
 - **取景**　按 F 或在视口用 `Frame > Frame Selection` 聚焦选中实体或组。没有选择时 F 不执行取景。无几何时对准该实体的世界位置。`Frame All` 容纳全部可见几何，没有几何时可按灯和相机取景。绑定场景相机时，按钮上的 `F->Nav` 提示聚焦会切到 `Navigation`。切换和取景一起保存、撤销和重做。聚焦不改变显隐或遮挡关系，F11 只切换布局。
 - **编辑叠加**　`Overlays` 一起控制网格、图标、轮廓和手柄。关闭后可点选原图标后方的几何。选择和保存状态保持不变。开关在换文档时保留，新会话默认开启。
-- **操作手柄**　选中可见对象后，用 W 移动、E 旋转、R 缩放，或在视口选择 `Move`、`Rotate`、`Scale`。`World` 和 `Local` 分别沿世界轴和本地轴操作。空间不足时打开 `Tools`，再窄时用视口内的 `View` 找到工具、预览、取景和叠加。左键拖动，松开提交一次编辑，Esc 或失焦取消。也可在 `Inspector > Local Transform` 调节数值或 Ctrl+单击输入。旋转用 XYZ 度数，缩放保留符号。编辑取景相机或其祖先前先切换相机。父变换导致无法表达本地变换时查看面板提示。
+- **操作手柄**　选中可见对象后，用 W 移动、E 旋转、R 缩放，或在视口选择 `Move`、`Rotate`、`Scale`。`World` 和 `Local` 分别沿世界轴和本地轴操作。空间不足时打开 `Tools`，再窄时用视口内的 `View` 找到工具、预览、取景和叠加。左键拖动，松开提交一次编辑，Esc 或失焦取消。也可在 `Object > Local Transform` 调节数值或 Ctrl+单击输入。旋转用 XYZ 度数，缩放保留符号。编辑取景相机或其祖先前先切换相机。父变换导致无法表达本地变换时查看面板提示。
 - **删除与历史记录**　用层级的 `Edit > Delete`、顶栏的 `Edit > Delete` 或 Delete 键删除所选子树。删除模型实例根时，先前移到别处的源节点和它们的子树也会删除，搜索和折叠不能保护它们。若取景相机被删除，视口回到导航。Ctrl+Z 一次撤销删除并恢复取景，需重新选择要编辑的对象。Ctrl+Y 重做。主视口显隐与比例也可通过 `Edit` 撤销。
-- **对象属性**　在 `Inspector` 顶部核对名称和 ID。网格有多个源 Primitive 时用 `Surface` 切换。选择灯时可调线性颜色、照度（lux）或光强（cd）、范围（m）及适用的内外锥角（度）。环境、雾和主视图曝光不依赖选择。
+- **对象属性**　在 `Inspector > Object` 顶部核对名称和 ID。网格有多个源 Primitive 时用 `Surface` 切换。选择灯时可调线性颜色、照度（lux）或光强（cd）、范围（m）及适用的内外锥角（度）。环境、雾和主视图曝光不依赖选择。
 - **关闭窗口**　未保存时可选 `Save and Close`、`Discard` 或 `Cancel`。若提示期间文档变化，请重新确认。保存失败或期间又有修改时，检查 `Scene status` 并重试。下次启动从空场景开始，请重新打开保存的文件。
 
 <a id="object-fields"></a>
-### 在 Inspector 调整对象
+### 在 Inspector 的 Object 页调整对象
 
 1. 打开参考场景，选中 `Smooth dielectric`。单击 `Roughness`，输入 `0.85`，直接点 `Metallic`。粗糙度从继承的 `0.24` 变成实例覆盖。按 Enter 或用 Tab、Shift+Tab 转到另一输入框也能确认。只看数值不会把显示小数写回文件。粘贴数值或路径时请使用完整单行。制表符、换行或超长粘贴会整段拒绝。输入有误时，在原框改正后重新确认，或用 Esc 放弃。
 2. 从尚未激活的数值框按住左键水平拖动，观察视口变化，松开完成一次编辑。进入文字编辑后，拖动用于选择文字。按 Esc、系统失焦或切换目标会放弃未完成的编辑。一次撤销恢复拖动前的状态。窄栏会把分量或操作放到下一行。
@@ -81,7 +82,16 @@
 <a id="view"></a>
 ## 画面设置
 
-默认布局中央是 `Viewport`，右栏在 `Inspector` 和 `View Settings` 间切换。底部点击 `Assets`、`Log` 或 `Diagnostics` 打开资产、日志或帧统计，拖分隔线调高度，再点当前入口收起。其它诊断从 `View` 打开。窗口缩小时会先收起底区和左栏，可从底栏或 `View` 找回面板。
+默认布局中央是 `Viewport`。右栏顶端的四个按钮可直接换页，目标面板关闭时也能重新打开。两个窗口可分开停靠。选择变化不会把你从正在编辑的全局页带走。切页前按 Enter 确认正在输入的全局数字，未确认的草稿不会带到另一页。
+
+| 窗口 | 页 | 用途 |
+|---|---|---|
+| Inspector | `Object` | 当前实体的变换和组件。选灯后可用 `Inspect shadows in Render` 前往阴影设置 |
+| Inspector | `World` | 场景环境和雾介质，无选择时也能编辑 |
+| View Settings | `Shot` | 取景相机、曝光、镜头和对焦。选灯时也从这里改曝光 |
+| View Settings | `Render` | 当前视图的路径与质量、阴影、屏幕效果和成像。各组显示取景来源 |
+
+底部点击 `Assets`、`Log` 或 `Diagnostics` 打开资产、日志或帧统计，拖分隔线调高度，再点当前入口收起。其它诊断从 `View` 打开。窗口缩小时会先收起底区和左栏，可从底栏或 `View` 找回面板。
 
 工作区保持英文。切换显示器时，字号、控件间距和滚动条跟随当前屏幕缩放。青色边框标出键盘焦点，较暗的辅助文字显示最近结果。菜单和弹层盖住下方内容，操作前可先看当前选项、单位和禁用提示。
 
@@ -99,26 +109,38 @@
 - `Frame` 分列当前输出、请求、最近接受的画面和故障。`Old image` 只供查看。可恢复的问题会自动重试，匹配输出后在 `Frame history` 保留首错及恢复结果。`Previous document` 和 `Request replaced` 指向原目标。
 - `Capture` 按请求号追踪截图。`Window` 核对同步策略、确认结果和拒因。
 
-`Requested` 是请求值，`Effective` 或 `Last accepted preview` 显示已生效的结果。等待资源时可能看到上次画面或带原因的占位。
+`Requested` 是请求值，`Effective` 或 `Last accepted preview` 显示已生效的结果。等待资源时可能看到上次画面或带原因的占位。在属性页下方点最近场景票据旁的 `...`，即使关闭了视口也能查上次接受的渲染路径、画幅、抗锯齿、显示配置和调色。重新打开视口后，对照当前画面和新票据。
 
-视口下拉框与 `View Settings > Preview` 共用基础模式。每次成功打开场景自动请求物理受光并退出阴影诊断，随后可自行改选。空场景启动仍请求基色。直接关闭 `Shadow diagnostic` 恢复原基础模式。用视口的 `Return to Physical Lighting`（窄栏为 `Return`）同时退出阴影诊断并请求物理受光，等待时也可操作。预览选择不写入文件。
+视口下拉框与 `Render > Path & quality > Preview` 共用基础模式。每次成功打开场景自动请求物理受光并退出阴影诊断，随后可自行改选。空场景启动仍请求基色。直接关闭 `Shadow diagnostic` 恢复原基础模式。用视口的 `Return to Physical Lighting`（窄栏为 `Return`）同时退出阴影诊断并请求物理受光，等待时也可操作。预览选择不写入文件。
 
 图像上方的摘要说明实际显示内容。`Guide` 展开最近窗口回执的图例、选择和限制。`candidates` 是视锥裁剪后进入准备的对象数，`missing` 表示整个对象缺席，`partial` 表示部分源槽缺席。详情按原因列出对象数和源槽数，同一对象可涉及多个原因。被遮挡不算缺席。透射需要普通物理受光，普通 BLEND 仍参与颜色。全部跳过时查看这次请求的拒因和数量。准备提前中止时统计未确认，旧图只说明原来的画面。
 
 | 操作 | 位置与效果 |
 |---|---|
 | 导航 | 选择导航相机，在有效图像内按住右键配合鼠标和 WASD/QE 飞行，W 前进，E 上升。已用于切换工具或输入文字的 W/E 需松开再按，窗口暂停恢复后也一样。Alt+左键环绕，中键平移，Esc 取消手势 |
-| 取景与曝光 | 在 `View Settings` 选择相机。光圈、快门、ISO、曝光补偿、传感器高度、导航焦距及对焦距离按 Enter 提交。快门用秒，传感器与焦距用毫米，对焦距离用米。场景透视相机由视场角换算焦距 |
+| 取景与曝光 | 在 `Shot` 的 Camera 选择相机。`Exposure` 集中编辑光圈 f 数、快门秒数、ISO 和 EV 补偿，按 Enter 确认。可比较请求和最近接受的 EV100、预曝光与票据。正交相机也可调曝光 |
+| 镜头 | `Shot > Lens & focus` 以毫米编辑传感器高度和导航焦距，对焦距离用米。场景透视相机保留源视角并显示等效焦距。要改导航焦距或使用飞行操作，先切回 Navigation |
 | 材质诊断 | `Base Color` 看基色，`World Normal` 把世界着色法线映射到 RGB，`Material Channels` 的 R 为材质遮蔽、G 为感知粗糙度、B 为金属度，`Emissive` 看线性自发光。Unlit 在这四种模式均显示基色 |
-| 受光 | `Direct Lighting` 看直接光与自发光，和材质诊断一样按线性值限幅。`Physical Lighting` 使用物理曝光与 ACES 显示，`Guide` 说明实际环境光照和天空用途。在 `Inspector` 中为环境指定 `Assets/Environments` 下的 EXR |
-| 缩放与抗锯齿 | `Render scale` 调节场景栅格，范围为 0.50 至 1.00。视口按面板物理像素显示。在物理受光模式选择 None、FXAA 或 TAA，诊断预览使用自身的显示设置 |
-| 颜色 | 修改调色值后按 Enter，或用 `Reset color grading` 恢复中性。物理画面使用 SDR sRGB 输出。`Pending acceptance` 表示新画面待确认，旧画面保留原提交票据与原因 |
-| 阴影 | 在 `View Settings` 开启 `Shadows`，调整 Hard/PCF、分辨率和预算。`Shadow diagnostic` 用色相区分级联权重或点光面，明暗表示可见性。退出诊断后恢复原预览 |
-| 表面与反射 | `View > Surface Preview` 可检查深度、法线、粗糙度和屏幕环境遮蔽等。`View Settings` 可调 `Screen Ambient Occlusion`、`Contact shadows` 和 `Screen space reflections`。正交相机使用环境反射 |
+| 受光 | `Direct Lighting` 看直接光与自发光，和材质诊断一样按线性值限幅。`Physical Lighting` 使用物理曝光与 ACES 显示，`Guide` 说明实际环境光照和天空用途。在 `World > Environment` 输入 `Assets/Environments` 下的 EXR 路径并按 Enter。可取消来源编辑、调整旋转角度和倍率。天空与间接光照至少保留一项，全部关闭请用 `Remove environment` |
+| 缩放与抗锯齿 | `Render > Path & quality` 的 `Render scale` 调节场景栅格，范围为 0.50 至 1.00。视口按面板物理像素显示。在 `Render > Imaging` 选择 None、FXAA 或 TAA，诊断预览使用自身的显示设置 |
+| 雾与景深 | `World > Fog medium` 设置雾介质，未指定 EXR 也可添加。`Render > Imaging` 选择 Analytic 雾、Physical 景深和 Bloom。点 `Edit medium in World` 或 `Focus and lens in Shot` 调整输入。物理景深需要透视镜头和大于有效焦距的对焦距离 |
+| 颜色 | 在 `Render > Imaging` 修改调色值后按 Enter，或用 `Reset color grading` 恢复中性。物理画面使用 SDR sRGB 输出。`Pending acceptance` 表示新画面待确认，旧画面保留原提交票据与原因 |
+| 阴影 | 在 [Render > Shadows](#shadow-settings) 开启普通阴影，核对过滤、分辨率、预算、逐灯分配和接触追踪 |
+| 表面与反射 | `View > Surface Preview` 可检查深度、法线、粗糙度和屏幕环境遮蔽等。`Render > Screen effects` 可调屏幕 AO 和 SSR。正交相机保留 SSR 请求并使用环境反射。切换透视后可查建立历史或实际追踪的结果 |
 | 窗口同步 | OpenGL 中 `Window > VSync` 的勾选表示请求。用 `Effective interval` 看生效值，失败时保留上次确认或标明未确认，可再次请求。Vulkan 固定 FIFO，只读。`Presentation not confirmed` 表示尚无当前交换链确认，确认后显示 `Vulkan presentation: FIFO`。 |
 | 窗口标题 | 在 `Window > Title` 输入标题并回车，核对请求和实际结果。字库缺字时，标题回执可显示 Unicode 码点 |
 
 正常退出时，主窗口的停靠位置、分组和浮窗保存在 `%LOCALAPPDATA%\Physara\imgui.ini`。新会话恢复普通布局，按缺省显隐打开面板，选择和撤销记录为空。旧版原始四页叠放会升级，无法确定的布局保留，想改用新分区可点 `Reset Layout`。缺少可用配置时采用默认布局。布局写入失败时保留原文件，不影响场景保存。
+
+<a id="shadow-settings"></a>
+### 哪盏灯在投影
+
+在 `Render > Shadows` 先看普通阴影开关、过滤、边长和每视图预算。向下滚到 `Shadow budget and lights`，点每盏灯旁的 `...` 查看完整结果。灯多时可翻页，不用改变层级选择。关闭普通阴影后仍可查看灯是否隐藏、是否进入本轮视野或还在等待准备。
+
+- **分配**　参考场景三灯都有覆盖时，开启 `Shadows`，以 1024、32 MiB 为例。每层 D32 占 4 MiB，设备允许时共 8 层。主方向光用 4 级，聚光用 1 层，余下 3 层放不下点光的 6 面。点光仍参与照明。改为 PCF 3×3 和 512，额度允许时可见共 11 层。
+- **容量**　`at admission` 是轮到该灯时可用的层数，`Final` 是后续分配结束时的余额。设备层数不足时，加大字节预算也无法容纳整组。删除再撤销恢复的灯在新受光图确认前显示 `unconfirmed`。
+- **画面**　`Plan` 列逻辑层和分配代，按含空位的跨度计算字节。`Last lit` 下的物理层来自该次受光票据，可能与逻辑层号不同。用 `Shadow diagnostic` 看方向光级联、聚光或点光面，色相区分级联权重或点光面，明暗表示可见性。没有完整分配时可退回基础画面。选 Off 退出诊断。
+- **接触阴影**　`Contact shadows` 请求随场景保存。普通阴影开关、过滤、边长、预算和诊断仅在当前会话使用。新进程打开作品后请重新开启普通阴影并核对配置。接触阴影只补充已分配普通阴影的主方向光，还需要可用的不透明受光表面和屏幕输入。查看实际灯、档位、步数上限与票据。只有普通受光能确认追踪，High 请求在条件不足时仍可保留。
 
 <a id="capture"></a>
 ## 截图
