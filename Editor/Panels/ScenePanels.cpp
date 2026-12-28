@@ -1,14 +1,13 @@
 #include "ScenePanels.hpp"
 
 /// @file
-/// @brief 将 Scene 的身份, 父链接和展示名投影到可裁剪行, 直接读取选中实体的本地字段.
+/// @brief Inspector 直接读取选中实体的本地字段, 层级投影在 Hierarchy.cpp 中构建.
 /// View 面板从同一 owner 读取物理请求和渲染记录, 单位换算后只提交字段意图.
 /// 欧拉角只用于活动控件, 领域入口消费 xyzw 四元数; 所有写入均留给 Session 的编辑边界.
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <unordered_map>
 #include <utility>
 
 #include <glm/gtc/quaternion.hpp>
@@ -16,95 +15,12 @@
 #include <imgui_internal.h>
 
 #include "PanelUi.hpp"
-#include "ImGui/EditorIcons.hpp"
 #include "Workspace.hpp"
 
 namespace Physara::Editor::Detail
 {
-    // 保留同一文档中仍存活节点的展开状态, 只投影 UI 所需的字段.
-    void ScenePanels::RefreshHierarchy(const Scene::Scene &scene)
-    {
-        const auto version = scene.Versions().document;
-        if (m_Scene == scene.Id() && m_Revision == version)
-        {
-            return;
-        }
-        std::unordered_map<std::uint32_t, const Node *> previous;
-        if (m_Scene == scene.Id())
-        {
-            previous.reserve(m_Nodes.size());
-            for (const auto &node : m_Nodes)
-            {
-                previous.emplace(node.handle.index, &node);
-            }
-        }
-        std::vector<Node> nodes;
-        std::vector<std::optional<Scene::EntityId>> parents;
-        scene.VisitEntities([&](Scene::EntityHandle handle, const Scene::EntityView &entity)
-        {
-            const auto old = previous.find(handle.index);
-            const bool known = old != previous.end() && old->second->handle == handle;
-            nodes.push_back({handle, entity.record.id, entity.record.properties.name, {},
-                             !known || old->second->expanded, std::nullopt});
-            parents.push_back(entity.record.parent);
-        });
-        std::unordered_map<std::string_view, std::size_t> byId;
-        byId.reserve(nodes.size());
-        for (std::size_t i = 0; i < nodes.size(); ++i)
-        {
-            byId.emplace(nodes[i].id, i);
-        }
-        std::vector<std::size_t> roots;
-        for (std::size_t i = 0; i < nodes.size(); ++i)
-        {
-            if (parents[i])
-            {
-                nodes[i].parent = byId.at(*parents[i]);
-                nodes[*nodes[i].parent].children.push_back(i);
-            }
-            else
-            {
-                roots.push_back(i);
-            }
-        }
-        m_Nodes = std::move(nodes);
-        m_Roots = std::move(roots);
-        m_Scene = scene.Id();
-        m_Revision = version;
-        m_RowsDirty = true;
-    }
-
-    // 用显式栈展开可见分支, 允许文档中合法的深层级, 裁剪发生在绘制阶段.
-    void ScenePanels::RebuildVisibleRows()
-    {
-        std::vector<Row> pending;
-        const auto push = [&](const std::vector<std::size_t> &children, std::size_t depth)
-        {
-            for (auto i = children.rbegin(); i != children.rend(); ++i)
-            {
-                pending.push_back({*i, depth});
-            }
-        };
-        m_Rows.clear();
-        m_MaxDepth = 0;
-        push(m_Roots, 0);
-        while (!pending.empty())
-        {
-            const auto row = pending.back();
-            pending.pop_back();
-            m_Rows.push_back(row);
-            m_MaxDepth = std::max(m_MaxDepth, row.depth);
-            const auto &node = m_Nodes[row.node];
-            if (node.expanded)
-            {
-                push(node.children, row.depth + 1);
-            }
-        }
-        m_RowsDirty = false;
-    }
-
     // 组合槽位与代, 避免同名实体或已删除槽位共享 ImGui 控件状态.
-    static void PushEntityId(Scene::EntityHandle id)
+    void ScenePanels::PushEntityId(Scene::EntityHandle id)
     {
         ImGui::PushID(static_cast<int>(id.scene.generation));
         ImGui::PushID(static_cast<int>(id.scene.generation >> 32));
@@ -114,137 +30,12 @@ namespace Physara::Editor::Detail
     }
 
     // 与 PushEntityId 成对结束完整实体身份作用域, 简单子控件共用该前缀.
-    static void PopEntityId()
+    void ScenePanels::PopEntityId()
     {
         for (int i = 0; i < 5; ++i)
         {
             ImGui::PopID();
         }
-    }
-
-    // 先刷新有版本的树投影, 再只绘制展开分支中的可见行; 选择意图保留运行期完整身份.
-    void ScenePanels::DrawHierarchy(const Scene::Scene *scene, const std::optional<Scene::EntityHandle> &selection,
-                                    bool allowActions, WorkspaceFrame &frame, EditorIcons *icons)
-    {
-        if (!scene)
-        {
-            ImGui::TextUnformatted("No scene document.");
-            return;
-        }
-        RefreshHierarchy(*scene);
-        // 仅在可见面板首次观察到新目标时展开祖先. 用户随后可自由折叠和滚动, 不改键盘焦点.
-        const bool reveal = selection && selection != m_ShownSelection;
-        m_ShownSelection = selection;
-        if (reveal)
-        {
-            const auto found = std::ranges::find(m_Nodes, *selection, &Node::handle);
-            if (found != m_Nodes.end())
-            {
-                for (auto parent = found->parent; parent; parent = m_Nodes[*parent].parent)
-                {
-                    auto &node = m_Nodes[*parent];
-                    m_RowsDirty |= !node.expanded;
-                    node.expanded = true;
-                }
-            }
-        }
-        if (m_RowsDirty)
-        {
-            RebuildVisibleRows();
-        }
-        if (m_Rows.empty())
-        {
-            ImGui::TextWrapped("Empty scene. Use File > Import Model.");
-            return;
-        }
-        ImGui::BeginDisabled(!allowActions);
-        // 在整棵展开树上统一压缩缩进. 扣除箭头后至少留出三分之二给名称和选择,
-        // 只滚动列表时步长不随裁剪范围变化.
-        const float labelSpace = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
-        const float steps = static_cast<float>(std::max(std::size_t{1}, m_MaxDepth));
-        const float step = std::min(ImGui::GetStyle().IndentSpacing, std::max(0.f, labelSpace) / (3.f * steps));
-        ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(m_Rows.size()));
-        if (reveal)
-        {
-            // 把目标行加入这次裁剪范围, 才能用它的实际行高定位原来在屏幕外的项.
-            const auto row = std::ranges::find_if(m_Rows, [&](const Row &item)
-            {
-                return m_Nodes[item.node].handle == selection;
-            });
-            if (row != m_Rows.end())
-            {
-                clipper.IncludeItemByIndex(static_cast<int>(row - m_Rows.begin()));
-            }
-        }
-        while (clipper.Step())
-        {
-            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
-            {
-                const auto &row = m_Rows[static_cast<std::size_t>(i)];
-                auto &node = m_Nodes[row.node];
-                const float indent = static_cast<float>(row.depth) * step;
-                // ImGui 把 Indent(0) 解释为使用默认步长. 根行和没有缩进余量的行都跳过这对调用.
-                if (indent > 0)
-                {
-                    ImGui::Indent(indent);
-                }
-                PushEntityId(node.handle);
-                auto flags = ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth |
-                             ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick;
-                if (node.children.empty())
-                {
-                    flags |= ImGuiTreeNodeFlags_Leaf;
-                }
-                if (selection == node.handle)
-                {
-                    flags |= ImGuiTreeNodeFlags_Selected;
-                }
-                ImGui::SetNextItemOpen(node.expanded, ImGuiCond_Always);
-                // 固定 ID 配合实体作用域, 另传格式化正文. 名称里的井号和百分号都属于显示内容.
-                const auto name = PanelUi::Display(node.name.empty() ? "(Unnamed)" : node.name);
-                // 叶节点借用空箭头列, 高 DPI 下也给名称后缀留足空间. 有子项时保留独立的展开箭头.
-                const auto entity = scene->Get(node.handle);
-                auto start = ImGui::GetCursorScreenPos();
-                const float spacing = ImGui::GetTreeNodeToLabelSpacing();
-                const bool leaf = node.children.empty();
-                const float gap = leaf ? 0.f : ImGui::CalcTextSize("   ").x;
-                const bool light = icons && entity && entity->record.properties.light &&
-                    (leaf || ImGui::GetContentRegionAvail().x >= spacing + gap + 4 * ImGui::GetFontSize());
-                const bool open = ImGui::TreeNodeEx("Entity", flags, "%s%s", light && !leaf ? "   " : "", name.c_str());
-                if (reveal && selection == node.handle && !ImGui::IsItemVisible())
-                {
-                    ImGui::SetScrollHereY(0.5f);
-                }
-                // Draw 只追加绘制命令. 后续点击, 展开状态和完整名称提示仍查询同一树节点.
-                if (light && ImGui::IsItemVisible())
-                {
-                    start.x += leaf ? std::floor((spacing - ImGui::GetFontSize()) * 0.5f) : spacing;
-                    icons->Draw(Icon::Light, start, ImGui::GetFontSize());
-                }
-                if (allowActions && ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
-                {
-                    frame.selection = node.handle;
-                }
-                if (allowActions && !node.children.empty() && open != node.expanded)
-                {
-                    // 裁剪器仍按本轮行数推进. 下一轮再按新的展开范围调整行序和整栏缩进.
-                    node.expanded = open;
-                    m_RowsDirty = true;
-                }
-                if (ImGui::CalcTextSize(name.c_str()).x + spacing + (light ? gap : 0.f) >
-                    ImGui::GetContentRegionAvail().x)
-                {
-                    PanelUi::Tooltip(name);
-                }
-                PopEntityId();
-                if (indent > 0)
-                {
-                    ImGui::Unindent(indent);
-                }
-            }
-        }
-        ImGui::EndDisabled();
     }
 
     // 将 XYZ 度转换为 Rz * Ry * Rx 的单位四元数, 沿当前值的半球保持表示连续.
@@ -478,6 +269,7 @@ namespace Physara::Editor::Detail
     void ScenePanels::DrawCamera(const Scene::Scene *scene, const Renderer::View &view, bool allowEdits,
                                   WorkspaceFrame &frame)
     {
+        // 镜头从主 View 的请求解析. 层级选中或新建相机不会向此选择器提交来源变更.
         const auto &source = view.DocumentRequests().cameraEntityId;
         const auto handle = source && scene ? scene->Find(*source) : std::nullopt;
         const auto entity = handle ? scene->Get(*handle) : std::nullopt;

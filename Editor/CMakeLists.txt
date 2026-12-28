@@ -5,6 +5,7 @@ physara_add_shader_program(EditorUi EditorUi "../Shaders/UI/EditorUi.json" "../S
 
 # Editor 拥有 UI 会话, 编辑历史, 工作区, 原生输入适配及公共 RHI 绘制入口.
 # Commands 随会话编译, 通过 Scene/View 的领域入口应用和重放事务.
+# Hierarchy.cpp 与 Inspector 共用 ScenePanels. HierarchyEdit 只转换意图, 无需依赖 ImGui 控件.
 # WorkspaceLayout 负责面板分区, WorkspaceIni 供 GLFW 适配在导入前检查本机配置.
 # 两者均随 Editor 编译, Runtime 只通过会话选择交互或固定布局.
 # WorkspaceFeedback 与菜单共用工作区快照和动作入口, 文件作业和设备回执仍由各自模块推进.
@@ -17,6 +18,7 @@ physara_add_shader_program(EditorUi EditorUi "../Shaders/UI/EditorUi.json" "../S
 # Panels 只收集展示意图, ViewportNavigation 生成相机字段手势; 两者通过 Session/Commands 写领域 owner.
 # 截图菜单与 Runtime 共用 Session 的值类型, 图像编码库由 Runtime 私有链接.
 add_library(PhysaraEditor STATIC
+    Commands/HierarchyEdit.hpp Commands/HierarchyEdit.cpp
     Commands/EditHistory.hpp
     Commands/EditHistory.cpp
     Commands/PhysicalEdits.hpp Commands/PhysicalEdits.cpp
@@ -45,7 +47,7 @@ add_library(PhysaraEditor STATIC
     Panels/WorkspaceLayout.cpp
     Panels/AssetPanel.hpp Panels/AssetPanel.cpp
     Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp
-    Panels/ScenePanels.hpp Panels/ScenePanels.cpp
+    Panels/ScenePanels.hpp Panels/ScenePanels.cpp Panels/Hierarchy.cpp
     Panels/PhysicalInspector.hpp Panels/PhysicalInspector.cpp
     Panels/ConfirmNumber.hpp
     Viewport/Viewport.hpp

@@ -9,6 +9,7 @@
 #include <charconv>
 #include <cmath>
 #include <limits>
+#include <string_view>
 #include <tuple>
 #include <unordered_set>
 #include <utility>
@@ -30,15 +31,45 @@ namespace Physara::Scene
         return {};
     }
 
-    void Reject(std::string_view id, std::string_view field, std::string_view reason)
+    // 只在诊断中缩短 ID, 查找和保存仍用原值. 反斜杠及可打印 ASCII 以外的内容按原字节转义,
+    // 避免内嵌零提前结束显示, 也能区分字面反斜杠与转义序列.
+    // 48 字节按显示文本计, 不拆开转义单元. 缩短标记另计, 与字段和拒因共用剩余空间.
+    static void AppendDiagnosticId(Core::BoundedText &error, std::string_view id) noexcept
+    {
+        constexpr char Hex[] = "0123456789ABCDEF";
+        std::size_t remaining = 48;
+        for (const char value : id)
+        {
+            const auto byte = static_cast<unsigned char>(value);
+            const bool literal = byte >= 0x20 && byte <= 0x7e && value != '\\';
+            const char escaped[]{'\\', 'x', Hex[byte >> 4], Hex[byte & 15]};
+            const auto part = literal ? std::string_view(&value, 1) : std::string_view(escaped, sizeof(escaped));
+            if (part.size() > remaining)
+            {
+                error.Append("...[shortened]");
+                break;
+            }
+            error.Append(part);
+            remaining -= part.size();
+        }
+    }
+
+    // 计划失败会抛出有界错误, 重放可以直接返回同格式的值. 两者只缩短显示用身份.
+    static Core::BoundedText EntityError(std::string_view id, std::string_view field, std::string_view reason) noexcept
     {
         Core::BoundedText error("Entity ");
-        error.Append(id);
+        AppendDiagnosticId(error, id);
         error.Append(".");
         error.Append(field);
         error.Append(": ");
         error.Append(reason);
-        throw error;
+        return error;
+    }
+
+    // 用有界错误中止计划或事务预检. 先限制来自文档的 ID, 让调用方提供的字段和原因仍可读.
+    void Reject(std::string_view id, std::string_view field, std::string_view reason)
+    {
+        throw EntityError(id, field, reason);
     }
 
     void RejectPrimitiveOverride(std::string_view id, std::uint32_t slot, std::string_view reason)
@@ -253,7 +284,7 @@ namespace Physara::Scene
         return false;
     }
 
-    /// @brief 约束层级根刚体旋转即可让同一世界旋转作用于后代中的相机及定向灯.
+    // 按实际子树寻找相机, 方向灯或聚光灯. 任一命中都要约束重挂根的旋转, 不能只按几何分解负缩放.
     [[nodiscard]] static bool HasOrientedComponent(const SceneNode &root)
     {
         std::vector<const SceneNode *> pending{&root};
@@ -600,7 +631,7 @@ namespace Physara::Scene
             }
         }
 
-        /// @brief 以当前已接受的 world 推导候选 local, 环及最终组合范围在提交时检查.
+        /// @brief 同父级时不生成记录. 换父时保留原局部值或按 KeepWorld 反解候选, 交由事务校验.
         void Prepare(const Reparent &command)
         {
             const auto &node = Target(command.entity);
@@ -615,17 +646,26 @@ namespace Physara::Scene
             {
                 // 约束覆盖实际层级子树. 无相机或定向灯时仍允许原有的几何 TRS 分解自由度.
                 const bool preservePose = HasOrientedComponent(node);
+                // 求解只读已提交的世界值. 计划只带走目标父级 ID 和求出的创作值,
+                // 不保存节点指针, 也不提前改动现有父子关系.
                 const auto local = RelativeLocal(node.world, parent ? &parent->world : nullptr, preservePose);
                 if (!local)
                 {
+                    // orientation 累乘整条父链的缩放符号. 零轴可来自祖先, 其它逆解或拟合失败不能归因于零轴.
+                    if (parent && parent->world.orientation == 0)
+                    {
+                        Reject(after.id, "parent", "The new parent has a zero scale axis in its hierarchy");
+                    }
                     Reject(after.id, "parent", "World pose cannot be preserved with a local TRS");
                 }
                 after.properties.local = *local;
+                // 计划与提交可以分开. 记录策略, 让首次提交及正反重放都按当时的父链检查精度和子树.
+                m_Change.keepWorld = true;
             }
             Replace(node, std::move(after));
         }
 
-        /// @brief 替换创作值; 移除 MeshRenderer 后同步清掉依附它的实例覆盖.
+        /// @brief 替换创作值. 移除 MeshRenderer 后同步清掉依附它的实例覆盖.
         void Prepare(const EditProperties &command)
         {
             const auto &node = Target(command.entity);
@@ -709,6 +749,7 @@ namespace Physara::Scene
         Change m_Change;
     };
 
+    // 直接应用在同一次调用内完成计划和提交. 分开执行的编辑由 Replay 复查计划依赖.
     Scene::EditResult Scene::Apply(const Command &command)
     {
         auto planned = Plan(command);
@@ -749,6 +790,7 @@ namespace Physara::Scene
         {
             return Core::BoundedText("Scene history belongs to an expired scene");
         }
+        // 核对本次将替换的创作记录. 重挂只改根记录, 父级和后代的派生值不在此快照中.
         const auto &expected = undo ? change.after : change.before;
         for (const auto &record : expected)
         {
@@ -760,10 +802,26 @@ namespace Physara::Scene
         }
         if (!undo)
         {
+            // 计划之后, 新父或其祖先可能变成不可逆. 子树自身也有零轴时, 世界值相等仍不能证明可逆.
+            // 撤销直接恢复原记录, 原父级可以有零轴, 不需要为它重新求逆.
+            if (change.keepWorld)
+            {
+                for (const auto &record : change.after)
+                {
+                    // 计划中的目标父级 ID 仍交给事务解析. 指定的父级已被删除时, Resolve 会报告缺失父级.
+                    const auto *parent = record.parent ? m_State->Find(*record.parent) : nullptr;
+                    if (parent && !CanInvertParent(parent->world))
+                    {
+                        return EntityError(record.id, "parent", "The new parent transform is no longer invertible");
+                    }
+                }
+            }
             return m_State->Commit(change);
         }
+        // 反向重放交换创作记录, 仍按原操作的约束检查换绑和重挂. 世界数据从反向候选重新计算.
         Change reversed{change.scene, change.after, change.before};
         reversed.modelRebind = change.modelRebind;
+        reversed.keepWorld = change.keepWorld;
         if (change.environment)
         {
             // Commit 用 before 核对当前值. 交换两端后, 撤销与重做共用同一个校验和版本推进入口.

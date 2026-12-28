@@ -20,7 +20,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    // Open 只冻结文档条目; 显隐仍可重放. 任何活动字段手势都占用整条历史的重放边界.
+    // Open 只冻结文档条目, 主视口面板的显隐仍可重放. 任何活动字段手势都暂停整条历史的重放.
     EditState EditHistory::Snapshot(bool frozen) const noexcept
     {
         const auto mayReplay = [this, frozen](std::size_t index)
@@ -38,7 +38,22 @@ namespace Physara::Editor::Detail
             m_Entries[i] = VisibilityChange{};
         }
         m_Count = m_Applied = 0;
+        m_EntityVisibilityChanged = false;
         m_Active.reset();
+    }
+
+    bool EditHistory::TakeEntityVisibilityChange() noexcept
+    {
+        return std::exchange(m_EntityVisibilityChanged, false);
+    }
+
+    // 当前只有单实体属性命令能修改存活实体的本地显隐. 比较同一 ID 的两端, 正反向重放共用判断.
+    // 仅影响相机图标时, 静态内容和镜头代都可能没有变化.
+    static bool EntityVisibilityChanged(const Scene::Change &change) noexcept
+    {
+        return change.before.size() == 1 && change.after.size() == 1 &&
+            change.before.front().id == change.after.front().id &&
+            change.before.front().properties.visible != change.after.front().properties.visible;
     }
 
     std::optional<Core::BoundedText> EditHistory::CancelGesture(Scene::Scene *scene, Renderer::View *view)
@@ -271,6 +286,7 @@ namespace Physara::Editor::Detail
                 {
                     return error;
                 }
+                m_EntityVisibilityChanged |= EntityVisibilityChanged(sceneChange->change);
             }
             if (viewUpdate)
             {
@@ -379,6 +395,7 @@ namespace Physara::Editor::Detail
         std::optional<Renderer::ViewDocumentUpdate> viewUpdate;
         if (current.cameraEntityId)
         {
+            // 删除集合可能沿实例来源越过当前父链. 以计划中实际消失的相机为准, 隐藏相机仍保留引用.
             const auto &id = *current.cameraEntityId;
             const auto hasCamera = [&id](const Scene::EntityRecord &record)
             {
@@ -403,6 +420,7 @@ namespace Physara::Editor::Detail
             return failure;
         }
         // Scene 已接受实际前后记录, 此后的 View 发布和历史移动都不再分配.
+        m_EntityVisibilityChanged |= EntityVisibilityChanged(entry.change);
         if (viewUpdate)
         {
             view.PublishDocumentUpdate(std::move(*viewUpdate));

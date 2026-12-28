@@ -2,7 +2,7 @@
 
 /// @file
 /// @brief Scene 实现中的 ECS 实体及事务共享入口. EnTT 类型由此文件隔离.
-/// 命令计划借用活动节点, 提交先准备记录、关系与世界数据, 成功后才共同发布及推进版本.
+/// 命令计划借用活动节点. 提交先准备记录和关系, 算出世界数据后才共同发布并推进版本.
 
 #include "Scene.hpp"
 
@@ -23,6 +23,7 @@ namespace Physara::Scene
         EntityRecord record;
         SceneNode *parent{}; ///< 创作层级, 与 instance 来源关系分别维护.
         std::vector<SceneNode *> children;
+        // instance 指向源节点所属的模型实例根. 改父级不转移来源.
         SceneNode *instance{};
         std::vector<SceneNode *> sourceNodes; ///< 实例根的反向来源索引, 覆盖已移出其层级的节点.
         const Asset::ModelNode *sourceNode{};
@@ -33,7 +34,9 @@ namespace Physara::Scene
         std::vector<std::uint64_t> overrideRevisions;
 
         SceneNode(entt::entity native, EntityHandle handle, EntityId id);
+        /// @brief 借用实例根或自身持有的模型版本. 无模型时返回空, 编辑后须从当前节点重新取得.
         [[nodiscard]] const Asset::ModelVersion *Model() const noexcept;
+        /// @brief 记录和世界值均借自当前状态, 不能跨场景编辑保存这一视图.
         [[nodiscard]] EntityView Read() const noexcept;
     };
 
@@ -58,7 +61,8 @@ namespace Physara::Scene
         /// @brief 先核对 Scene 与 ECS 槽存活, 再比较独立的非回绕 generation, 拒绝删除前的 handle.
         [[nodiscard]] const SceneNode *Find(EntityHandle handle) const noexcept;
 
-        /// @brief 预检变更集和受影响的世界数据, 一次提交关系、记录及版号.
+        /// @brief 预检变更集和受影响的世界数据, 将关系和记录与版号一同提交.
+        /// @return 成功时返回空. 拒绝或取消时返回原因, 活动层级和版本保持不变.
         [[nodiscard]] std::optional<Core::BoundedText> Commit(const Change &change, std::stop_token stop = {});
 
         /// @brief 预检异步准备所需的变更, 临时节点在返回前释放, 活动记录和代保持有效.
@@ -80,16 +84,24 @@ namespace Physara::Scene
     [[nodiscard]] std::optional<Core::BoundedText> CheckEnvironment(const SceneEnvironment &environment) noexcept;
     /// @brief 候选文档与编辑共用的介质值域, 失败信息包含 v1 字段名.
     [[nodiscard]] const char *HeightFogError(const HeightFogMedium &medium) noexcept;
-    /// @brief 将已导入的矩阵或 TRS 转为 Scene local; 无法表示为有限 TRS 时返回空.
+    /// @brief 将已导入的矩阵或 TRS 转为 Scene local. 无法表示为有限 TRS 时返回空.
     [[nodiscard]] std::optional<LocalTransform> ImportLocal(const Asset::ModelTransform &value) noexcept;
-    /// @brief 反解新父级下可保持原 world 的 local. 空父级表示根.
-    /// @param preservePose 同时要求保留刚体朝向, 任一要求无法表示为有限 TRS 时返回空.
+    /// @brief 原点, 单位基列和图元位移按世界坐标分量分别使用这个绝对上限, 不随图元尺寸变化.
+    /// @note 仅用于 KeepWorld. 事务据此筛查两侧父链的平移量级, 再按组件和三角形的实际尺度收紧限值.
+    inline constexpr double WorldToleranceMeters = 1.e-8;
+    /// @brief 用求解时的条件复查新父级当前的世界基列能否求逆. 正向重放保留已记录的局部解.
+    [[nodiscard]] bool CanInvertParent(const WorldState &parent) noexcept;
+    /// @brief 以重挂根和新父级的已提交世界值反解局部 TRS. parent 为空表示改挂到根级.
+    /// @param preservePose 子树有相机或定向光源时为真, 分解几何矩阵还需服从刚体朝向.
+    /// @note 仅在求解期间借用世界值. 返回的候选自持局部 TRS, 历史重放直接使用记录中的值.
+    /// @return 新父级无法求逆或未得到候选时返回空. 事务仍须排除环, 检查精度并按实际父链校验整棵子树.
     [[nodiscard]] std::optional<LocalTransform> RelativeLocal(const WorldState &world, const WorldState *parent,
                                                               bool preservePose) noexcept;
     /// @brief 换算世界增量并检验固定字段下能否表示, 保留初始轴符号和指定的刚体朝向.
     [[nodiscard]] LocalTransformResult SolveLocalDelta(const LocalTransform &start, const WorldState *parent,
         const WorldTransformDelta &delta, bool preservePose) noexcept;
-    /// @brief 合成 world、刚体位姿、绕序及可选网格范围, 非有限结果返回空.
+    /// @brief 合成世界矩阵, 刚体位姿, 绕序及可选网格范围. 矩阵或包围盒超出表示范围时返回空.
+    /// @note 空父级按单位变换处理. 传入空网格只跳过范围计算.
     [[nodiscard]] std::optional<WorldState> ComputeWorld(const LocalTransform &local, const WorldState *parent,
                                                          const Asset::ModelMesh *mesh);
 

@@ -142,6 +142,21 @@ namespace Physara::Editor::Detail
         float m_Shadow;
     };
 
+    bool GizmoTarget::Matches(const Scene::Scene &scene, Scene::EntityHandle selection,
+                              GizmoSettings current) const noexcept
+    {
+        if (entity != selection || settings != current)
+        {
+            return false;
+        }
+        // 空组的变换不必改变受光图. 直接比较构造代理时复制的世界值, 不用文档版本推断手柄是否移动.
+        // World 轴不随实体旋转. Local 轴还会受祖先旋转影响, 因而核对世界刚体朝向.
+        const auto selected = scene.Get(entity);
+        return selected && selected->record.properties.visible &&
+            pose.translation == selected->world.pose.translation &&
+            (!settings.local || pose.rotation == selected->world.pose.rotation);
+    }
+
     void ViewportGizmo::BeginFrame()
     {
         ClearGeometry();
@@ -160,6 +175,7 @@ namespace Physara::Editor::Detail
         ClearGeometry();
     }
 
+    // 活动场景已保证父引用可解析. 即使父句柄未变, 祖先的缩放也可能改变手势反解所用的世界矩阵.
     std::optional<ViewportGizmo::Parent> ViewportGizmo::ReadParent(const Scene::Scene &scene,
                                                                 const Scene::EntityView &target) noexcept
     {
@@ -218,7 +234,7 @@ namespace Physara::Editor::Detail
         }
         const auto operation = m_Drag ? m_Drag->settings : settings;
         const auto rect = LogicalImageRect(image.region, image.pixels);
-        // 每次由同一代理发起. 平移的库增量与屏幕比例以原枢轴为基准, Align 再交付实际预览位置.
+        // 新按下用当前实体位姿重建代理. 捕获后固定起始枢轴和轴向, Align 再按实际预览位置移动列表.
         const auto pivot = m_Drag ? glm::dvec3(glm::make_vec3(m_Drag->pivot.data())) :
             RelativePivot(image.camera, entity->world.pose);
         const auto center = Project(image.camera, pivot, rect);
@@ -305,7 +321,13 @@ namespace Physara::Editor::Detail
             draw.ClipRect.z = std::min(draw.ClipRect.z, clip[2]);
             draw.ClipRect.w = std::min(draw.ClipRect.w, clip[3]);
         }
-        m_Drawn = Drawn{target, image.camera, image.region, image.pixels, *center};
+        // 列表随本次采样保存设置. 即使本次 Release 结束拖动, 后续工具键也不能改变已生成的顶点.
+        m_Drawn = Drawn{target, image.camera, image.region, image.pixels, *center, operation, {}};
+        // 普通绘制和未命中的按下都生成常态列表. Release 采样时旧拖动尚在, 不能给反馈顶点授予命中资格.
+        if (!m_Drag && !began)
+        {
+            m_Drawn->restingPose = Scene::Pose{entity->world.pose.translation, axes};
+        }
         if (began)
         {
             const auto activeCamera = image.camera.entity ? scene.Get(*image.camera.entity) : std::nullopt;
@@ -375,10 +397,34 @@ namespace Physara::Editor::Detail
         return gesture;
     }
 
+    bool ViewportGizmo::NeedsRestingDraw() const noexcept
+    {
+        // Release 沿用手势起点的代理. 仅平移这些顶点不能还原新深度下的投影或旋转后的 Local 轴.
+        return m_Drawn && !m_Drag && !m_Drawn->restingPose && m_Drawn->settings == settings;
+    }
+
+    std::optional<GizmoTarget> ViewportGizmo::HitTarget() const noexcept
+    {
+        if (!m_Drawn || !m_Drawn->restingPose)
+        {
+            return std::nullopt;
+        }
+        return GizmoTarget{m_Drawn->target, m_Drawn->settings, *m_Drawn->restingPose};
+    }
+
     void ViewportGizmo::Align(const Scene::Scene &scene) noexcept
     {
         if (!m_Drawn)
         {
+            return;
+        }
+        if (const auto target = HitTarget())
+        {
+            // 一次未命中的 Press 之后同批仍可能重放历史. 不把旧轴向的列表移到新位置.
+            if (!target->Matches(scene, target->entity, settings))
+            {
+                ClearGeometry();
+            }
             return;
         }
         const auto &drawn = *m_Drawn;
@@ -403,8 +449,10 @@ namespace Physara::Editor::Detail
     ImDrawList *ViewportGizmo::Geometry(const Renderer::RenderedScene &scene,
         const Renderer::ViewImageLayout &layout, std::optional<Scene::EntityHandle> selection) noexcept
     {
-        return m_Drawn && selection == m_Drawn->target && selection->scene == scene.scene &&
-            m_Drawn->layout == layout && SameStableCamera(m_Drawn->camera, scene.camera) &&
+        // Release 已生成的旧列表不能代表此后选定的工具. 本次跳过后, 新采样随下次正常交换取得命中资格.
+        return m_Drawn && m_Drawn->settings == settings && selection == m_Drawn->target &&
+            selection->scene == scene.scene && m_Drawn->layout == layout &&
+            SameStableCamera(m_Drawn->camera, scene.camera) &&
             !m_Geometry->IdxBuffer.empty() ? &*m_Geometry : nullptr;
     }
 }

@@ -108,7 +108,7 @@ cmake --install build/package/product --config Release --prefix build/package/st
 <a id="scene-files"></a>
 ### 检查安装结果
 
-从无关工作目录启动可写副本。用 `File > Open Scene` 打开 `Assets/Scenes/ForwardReference.scene.json`，确认已自动请求 `Physical Lighting`。等待主图匹配后核对实际路径，单击球体并检查层级与 `Inspector`。用 `Frame > Frame Selection` 聚焦，一次撤销回到文件相机。切换材质诊断查看 `Guide`，用 `Return to Physical Lighting` 恢复。修改灯光后另存并重开。
+从无关工作目录启动可写副本。用 `File > Open Scene` 打开 `Assets/Scenes/ForwardReference.scene.json`，确认已自动请求 `Physical Lighting`。等待主图匹配后核对实际路径。在 `Hierarchy > Add` 新增灯，用层级的 `Edit > Rename` 改成 `Key Light`。单击球体并核对层级与 `Inspector`。按 F 聚焦，切换 W、E、R 并拖动一次手柄。撤销变换，再撤销取景回到文件相机。用 `Frame > Frame Selection` 对照同一目标。切换材质诊断查看 `Guide`，用 `Return to Physical Lighting` 恢复。修改灯光后另存并重开。
 
 从底栏 `Details` 查看文件与主视口的请求、故障和恢复情况，或从顶栏 `Scene status`、`Frame status` 直达。核对原场景和失败目标，复制原因后修正路径，通过原文件对话框重新确认。启动失败查标准错误。
 

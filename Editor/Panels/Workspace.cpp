@@ -52,11 +52,18 @@ namespace Physara::Editor::Detail
         CommandItem{ActionId::Redo, "Redo", "Ctrl+Y", Platform::Key::Y, Control},
         CommandItem{ActionId::DeleteSelection, "Delete", "Delete", Platform::Key::Delete, 0}};
 
+    static constexpr std::array ToolItems{
+        CommandItem{ActionId::Move, "Move", "W", Platform::Key::W, 0},
+        CommandItem{ActionId::Rotate, "Rotate", "E", Platform::Key::E, 0},
+        CommandItem{ActionId::Scale, "Scale", "R", Platform::Key::R, 0}};
+    static constexpr CommandItem FrameCommand{
+        ActionId::FrameSelection, "Frame Selection", "F", Platform::Key::F, 0};
+
     static constexpr CommandItem FocusCommand{
         ActionId::FocusViewport, "Focus Viewport", "F11", Platform::Key::F11, 0};
     static constexpr CommandItem InspectorCommand{
         ActionId::ToggleInspector, "Inspector", "Ctrl+Shift+I", Platform::Key::I, Control | Shift};
-    static constexpr std::array ViewItems{FocusCommand, InspectorCommand};
+    static constexpr std::array ViewItems{FocusCommand, InspectorCommand, FrameCommand};
 
     /// @brief 将当前 View 请求的状态转换为面板用语. 是否存在仍可显示的上一代颜色另由 View 提供.
     const char *ViewStatus(Renderer::ViewSettingReason reason) noexcept
@@ -1047,7 +1054,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    // 文件操作, 历史和删除统一使用当前快照的启用条件. 实际应用仍由 owner 核对身份.
+    // 文件, 历史, 层级删除和视口动作共用当前快照. 能切换工具并不授予手柄捕获资格.
     const char *Workspace::DisabledReason(ActionId action, const WorkspaceState &state) noexcept
     {
         if (!state.allowActions)
@@ -1073,6 +1080,17 @@ namespace Physara::Editor::Detail
             return state.edits.viewportVisible ? nullptr : "Reopen Viewport first";
         case ActionId::ResetLayout:
             return nullptr;
+        case ActionId::Move:
+        case ActionId::Rotate:
+        case ActionId::Scale:
+        case ActionId::WorldAxes:
+        case ActionId::LocalAxes:
+        case ActionId::FrameSelection:
+            if (!state.edits.viewportVisible)
+            {
+                return "Reopen Viewport first";
+            }
+            [[fallthrough]];
         case ActionId::DeleteSelection:
             if (state.frozen)
             {
@@ -1138,6 +1156,22 @@ namespace Physara::Editor::Detail
         case CloseScene: m_Documents.Request(SceneFileAction::Close, *state.document, frame); break;
         case ImportModel: m_Documents.RequestImport(state.document->version.scene); break;
         case DeleteSelection: frame.edits.emplace_back(Scene::EraseSubtree{*state.selection}); break;
+        case Move:
+        case Rotate:
+        case Scale:
+        {
+            const auto field = action == Move ? TransformField::Translation :
+                action == Rotate ? TransformField::Rotation : TransformField::Scale;
+            frame.gizmo = ToolIntent{*state.selection, {field, state.gizmo.local}};
+            break;
+        }
+        case WorldAxes:
+        case LocalAxes:
+            frame.gizmo = ToolIntent{*state.selection, {state.gizmo.operation, action == LocalAxes}};
+            break;
+        case FrameSelection:
+            frame.framing = FramingIntent{state.scene->Id(), state.view->Id(), state.selection};
+            break;
         case Undo: frame.edits.emplace_back(HistoryAction::Undo); break;
         case Redo: frame.edits.emplace_back(HistoryAction::Redo); break;
         }
@@ -1418,7 +1452,6 @@ namespace Physara::Editor::Detail
     // 展开与预览使用同一组图文. 选择仍由组合框独占, 只在当前值确实变化时发布设置.
     static bool ChooseOperation(EditorIcons *icons, int &operation)
     {
-        static constexpr const char *Names[]{"Move", "Rotate", "Scale"};
         static constexpr Icon Images[]{Icon::Translate, Icon::Rotation, Icon::Scale};
         const float edge = ImGui::GetFontSize();
         const auto &style = ImGui::GetStyle();
@@ -1431,13 +1464,13 @@ namespace Physara::Editor::Detail
                 icons->Draw(Images[i], pos, edge);
                 pos.x += gap;
             }
-            ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), Names[i]);
+            ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), ToolItems[i].label);
         };
         // 弹层进入时的选中项决定默认焦点. 新选择只更新预览和本轮意图.
         const int previous = operation;
         // 可选行使用隐藏 ID, 手绘文字不参与弹层的自动宽度. 弹层独立容纳最长项,
         // 不扩大窄浮窗中的组合框. 极窄时先让出图槽, 再以悬停提示补足正文.
-        const float popupWidth = ImGui::CalcTextSize("Rotate").x + gap + 2.f * style.FramePadding.x;
+        const float popupWidth = ImGui::CalcTextSize("Rotate   E").x + gap + 2.f * style.WindowPadding.x;
         ImGui::SetNextWindowSizeConstraints({popupWidth, 0.f}, {FLT_MAX, FLT_MAX});
         if (ImGui::BeginCombo("##GizmoOperation", nullptr))
         {
@@ -1451,12 +1484,18 @@ namespace Physara::Editor::Detail
                 }
                 if (ImGui::IsItemVisible())
                 {
-                    const float width = ImGui::CalcTextSize(Names[i]).x;
+                    const float width = ImGui::CalcTextSize(ToolItems[i].label).x;
                     const float space = ImGui::GetContentRegionAvail().x;
                     label(i, pos, icons && icons->Available(Images[i]) && space >= width + gap);
-                    if (space < width)
+                    const float keyWidth = ImGui::CalcTextSize(ToolItems[i].shortcut).x;
+                    if (space >= width + gap + keyWidth)
                     {
-                        PanelUi::Tooltip(Names[i]);
+                        ImGui::GetWindowDrawList()->AddText({pos.x + space - keyWidth, pos.y},
+                            ImGui::GetColorU32(ImGuiCol_TextDisabled), ToolItems[i].shortcut);
+                    }
+                    else
+                    {
+                        PanelUi::Tooltip(ToolItems[i].label);
                     }
                 }
                 if (i == previous)
@@ -1469,10 +1508,10 @@ namespace Physara::Editor::Detail
         }
         const float space = ImGui::GetItemRectSize().x - ImGui::GetFrameHeight() -
                             2.f * ImGui::GetStyle().FramePadding.x;
-        const auto width = ImGui::CalcTextSize(Names[operation]).x;
+        const auto width = ImGui::CalcTextSize(ToolItems[operation].label).x;
         if (space < width)
         {
-            PanelUi::Tooltip(Names[operation]);
+            PanelUi::Tooltip(ToolItems[operation].label);
         }
         if (ImGui::BeginComboPreview())
         {
@@ -1486,8 +1525,8 @@ namespace Physara::Editor::Detail
     }
 
     // 工具设置只产生会话意图. 画面是否实际交付这套手柄, 要等合成和窗口交换后才能确认.
-    static void DrawTransformTools(const WorkspaceState &state, bool allowEdits, WorkspaceFrame &frame,
-                                   float operationWidth, float toolWidth)
+    void Workspace::DrawTransformTools(const WorkspaceState &state, WorkspaceFrame &frame,
+                                       float operationWidth, float toolWidth)
     {
         auto tool = state.gizmo;
         int operation = static_cast<int>(tool.operation);
@@ -1496,9 +1535,7 @@ namespace Physara::Editor::Detail
         const auto selected = state.selection.value_or(Scene::EntityHandle{});
         PushTarget(selected.scene.index, selected.scene.generation);
         PushTarget(selected.index, selected.generation);
-        const char *reason = !state.selection || !state.scene || !state.scene->Get(selected) ? "Select an entity to use the transform tools" :
-            state.gizmoActive ? "Finish the active handle first" :
-            !allowEdits ? "Transform tools require an editable viewport" : nullptr;
+        const auto *reason = DisabledReason(ToolItems[operation].action, state);
         ImGui::BeginDisabled(reason != nullptr);
         const float available = ImGui::GetContentRegionAvail().x;
         ImGui::SetNextItemWidth(std::min(available, operationWidth));
@@ -1520,9 +1557,13 @@ namespace Physara::Editor::Detail
         }
         ImGui::PopID();
         ImGui::PopID();
-        if (!reason && (operationChanged || spaceChanged))
+        if (operationChanged)
         {
-            frame.gizmo = GizmoSettings{static_cast<TransformField>(operation), space == 1};
+            Activate(ToolItems[operation].action, state, frame);
+        }
+        else if (spaceChanged)
+        {
+            Activate(space ? ActionId::LocalAxes : ActionId::WorldAxes, state, frame);
         }
     }
 
@@ -1549,7 +1590,7 @@ namespace Physara::Editor::Detail
     }
 
     // 按钮放在变化的名称和拒因之前. 目标或相机来源变化时, 原按下不能归给替代对象.
-    static void DrawFraming(const WorkspaceState &state, bool enabled, WorkspaceFrame &frame)
+    void Workspace::DrawFraming(const WorkspaceState &state, bool enabled, WorkspaceFrame &frame)
     {
         const auto &camera = state.view->DocumentRequests().cameraEntityId;
         ImGui::TextUnformatted(camera ? "Framing switches to Navigation" : "Using Navigation");
@@ -1557,10 +1598,11 @@ namespace Physara::Editor::Detail
         ImGui::BeginDisabled(!enabled || !state.scene);
         const auto target = state.selection.value_or(Scene::EntityHandle{});
         PushTarget(target.index, target.generation);
-        ImGui::BeginDisabled(!state.selection);
-        if (ImGui::Button("Frame Selection", {-1.f, 0.f}))
+        const auto *reason = DisabledReason(FrameCommand.action, state);
+        ImGui::BeginDisabled(reason != nullptr);
+        if (ImGui::Button("Frame Selection  (F)", {-1.f, 0.f}))
         {
-            frame.framing = FramingIntent{state.scene->Id(), state.view->Id(), state.selection};
+            Activate(FrameCommand.action, state, frame);
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndDisabled();
@@ -1572,9 +1614,9 @@ namespace Physara::Editor::Detail
         }
         ImGui::EndDisabled();
         ImGui::PopID();
-        if (!state.selection)
+        if (reason)
         {
-            ImGui::TextWrapped("Select an object in Hierarchy or pick a surface first.");
+            ImGui::TextWrapped("%s", reason);
         }
         if (state.editError)
         {
@@ -1605,7 +1647,10 @@ namespace Physara::Editor::Detail
         const float previewWidth = std::max(buttonWidth("Material Channels"), buttonWidth("Physical Lighting")) +
             ImGui::GetFrameHeight();
         const float guideWidth = buttonWidth("Guide !");
-        const float others = previewWidth + buttonWidth("Frame") + guideWidth + ImGui::GetFrameHeight() +
+        // 在快捷键生效前提示相机切换. 专注和窄栏也能从可见按钮辨认 F 的作用.
+        const bool bound = state.view->DocumentRequests().cameraEntityId.has_value();
+        const char *frameLabel = bound ? "Frame F->Nav" : "Frame";
+        const float others = previewWidth + buttonWidth(frameLabel) + guideWidth + ImGui::GetFrameHeight() +
             style.ItemInnerSpacing.x + ImGui::CalcTextSize("Overlays").x + 3 * gap;
         const bool inlineTools = available >= others + operationWidth + spaceWidth + 2 * gap;
         const bool compact = !inlineTools && available < others + buttonWidth("Tools") + gap;
@@ -1631,13 +1676,17 @@ namespace Physara::Editor::Detail
         };
         if (inlineTools)
         {
-            DrawTransformTools(state, allowEdits, frame, operationWidth, spaceWidth);
+            DrawTransformTools(state, frame, operationWidth, spaceWidth);
         }
         else
         {
-            if (ImGui::Button(compact ? "View" : "Tools"))
+            if (ImGui::Button(compact ? (bound ? "View F->Nav" : "View") : "Tools"))
             {
                 ImGui::OpenPopup("Viewport tools");
+            }
+            if (compact && bound)
+            {
+                PanelUi::Tooltip("F frames the selection and switches to Navigation.");
             }
             if (popup("Viewport tools", 22))
             {
@@ -1646,7 +1695,7 @@ namespace Physara::Editor::Detail
                     DrawPreviewChoice(state, allowEdits, frame);
                     overlays();
                 }
-                DrawTransformTools(state, allowEdits, frame, operationWidth, spaceWidth);
+                DrawTransformTools(state, frame, operationWidth, spaceWidth);
                 if (compact)
                 {
                     ImGui::Separator();
@@ -1663,10 +1712,11 @@ namespace Physara::Editor::Detail
             ImGui::SameLine();
             DrawPreviewChoice(state, allowEdits, frame, previewWidth);
             ImGui::SameLine();
-            if (ImGui::Button("Frame"))
+            if (ImGui::Button(frameLabel))
             {
                 ImGui::OpenPopup("Frame viewport");
             }
+            PanelUi::Tooltip(bound ? "F frames the selection and switches to Navigation." : "F frames the selection.");
             if (popup("Frame viewport", 22))
             {
                 DrawFraming(state, enabled, frame);
@@ -1780,6 +1830,7 @@ namespace Physara::Editor::Detail
             }
             ImGui::End();
         }
+        bool hierarchyDrawn = false;
         const char *inspectorWindow = nullptr;
         for (const auto &panel : Panels)
         {
@@ -1806,7 +1857,11 @@ namespace Physara::Editor::Detail
                     break;
                 }
                 case ActionId::ToggleHierarchy:
-                    m_ScenePanels.DrawHierarchy(state.scene, state.selection, state.allowActions, frame, state.icons);
+                    hierarchyDrawn = true;
+                    if (m_ScenePanels.DrawHierarchy(state, frame, DisabledReason(ActionId::DeleteSelection, state)))
+                    {
+                        Activate(ActionId::DeleteSelection, state, frame);
+                    }
                     break;
                 case ActionId::ToggleStatistics:
                     m_Diagnostics.Draw(DiagnosticPanel::Statistics, state, frame);
@@ -1920,6 +1975,10 @@ namespace Physara::Editor::Detail
                 SetVisible(panel.action, false, frame);
             }
         }
+        if (!hierarchyDrawn)
+        {
+            m_ScenePanels.CancelHierarchyInput();
+        }
         bool inspectorDrawn = false;
         if (inspectorWindow)
         {
@@ -1977,6 +2036,7 @@ namespace Physara::Editor::Detail
         {
             return;
         }
+        // 使用本次按下自带的修饰键, 避免同批稍后的松开改变快捷键含义. 锁定键不参与命令匹配.
         const auto modifiers = static_cast<unsigned>(key.modifiers) & ShortcutModifiers;
         const auto dispatch = [&](std::span<const CommandItem> items)
         {
@@ -1993,7 +2053,10 @@ namespace Physara::Editor::Detail
         };
         if (!dispatch(ViewItems) && !dispatch(FileItems))
         {
-            static_cast<void>(dispatch(EditItems));
+            if (!dispatch(EditItems))
+            {
+                static_cast<void>(dispatch(ToolItems));
+            }
         }
     }
 }

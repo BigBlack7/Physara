@@ -73,7 +73,7 @@
 <a id="i01-d02"></a>
 ## I01-D02 · 联动视口、Inspector 与场景诊断
 
-**2026-12-26 · [I01-D02-T01 已归档](../../../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result)。** [I01-D02-T02](#i01-d02-t02) 可调度，待维护者指定。T02 至 T05 和 D02 整体验收尚未完成。A 建议[开发 M 档](../AgentModels.md#development-tier)（GPT-6.3 Astra，`xhigh`）。预览模式、已呈现图像、拾取回执和当前选择需要对应同一个对象。还要让层级、手柄和 Inspector 的编辑事务、撤销及诊断在切换文档或失焦时保持一致。
+**2026-12-28 · [I01-D02-T02 已归档](../../../openspec/changes/archive/2026-12-28-complete-hierarchy-editing-and-transform-shortcuts/tasks.md#archive-result)。** [T03](#i01-d02-t03) 前置已满足，待维护者指定。A 建议[开发 M 档](../AgentModels.md#development-tier)（GPT-6.3 Astra，`xhigh`）。预览模式、已呈现图像、拾取回执和当前选择需要对应同一个对象。还要让层级、手柄和 Inspector 的编辑事务、撤销及诊断在切换文档或失焦时保持一致。
 
 **问题与方案**　默认查看基色时网格不可点，原来选中的灯却能被手柄旋转。改粗糙度时小数过长，点下一栏可能丢草稿。相机、灯和环境挤在同一页。让当前编辑对象、数值的作用范围和最终图像在操作中保持对应。
 
@@ -84,7 +84,7 @@
 | 任务 | 可观察结果与验收边界 | 前置 | 状态与 change |
 |---|---|---|---|
 | <a id="i01-d02-t01"></a>I01-D02-T01 | 正常打开场景默认 Physical Lighting。模式切换有图例、可选范围和跳过对象的原因。选中名称、轮廓、层级与手柄一致。可聚焦选择、回到全场景、切换叠加 | I01-D01 | 已归档 · [align-viewport-preview-and-selection](../../../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/review-signed.md#b2-signoff) |
-| <a id="i01-d02-t02"></a>I01-D02-T02 | 层级支持搜索定位、重命名、显隐、添加空组、相机及三类灯、受控改父级和删除。变换工具提供世界与本地空间，导航与快捷键互斥。操作可撤销、重做和重开验证 | I01-D02-T01 | 待启动 |
+| <a id="i01-d02-t02"></a>I01-D02-T02 | 层级支持搜索定位、重命名、显隐、添加空组、相机及三类灯、受控改父级和删除。变换工具提供世界与本地空间，导航与快捷键互斥。操作可撤销、重做和重开验证 | I01-D02-T01 | 已归档 · [complete-hierarchy-editing-and-transform-shortcuts](../../../openspec/changes/archive/2026-12-28-complete-hierarchy-editing-and-transform-shortcuts/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-28-complete-hierarchy-editing-and-transform-shortcuts/review-signed.md#b12-result) |
 | <a id="i01-d02-t03"></a>I01-D02-T03 | 对象页支持紧凑数值、颜色、贴图槽、继承与覆盖、常用和扩展材质分组。拖动有预览，合法输入按 Enter 或转到另一字段均提交一次，Esc 取消，错误可就地改正 | I01-D02-T02 | 待启动 |
 | <a id="i01-d02-t04"></a>I01-D02-T04 | 世界、镜头、渲染页归并重复入口，显示当前相机、单位、请求与画面差异。逐灯显示阴影层、预算与接触阴影依赖。关闭不支持的操作并给原因 | I01-D02-T03 | 待启动 |
 | <a id="i01-d02-t05"></a>I01-D02-T05 | 图形化检查表面、帧耗时、资源和 Pass 依赖。区分当前窗口与最近正常场景。编译、上传和呈现问题可由状态直达相应记录，隐藏面板停止昂贵刷新 | I01-D02-T04 | 待启动 |

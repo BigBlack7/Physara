@@ -5,6 +5,7 @@
 /// 原生回调链负责向 ImGui 和宿主投递, 本层只为 Editor 动作选择消费者.
 
 #include <cstdint>
+#include <span>
 
 #include <Input.hpp>
 
@@ -33,6 +34,24 @@ namespace Physara::Editor::Detail
         Platform::CursorMode cursorMode = Platform::CursorMode::Normal;
         /// @brief 当前逻辑鼠标位置命中未被遮挡的视口内容区.
         bool viewportHit = false;
+    };
+
+    /// @brief 记录 W 前进和 E 上升各自的输入占用, 供导航读取批末持续状态时过滤.
+    class FlyKeyClaims final
+    {
+    public:
+        /// @brief 在逐键派发前观察整批边沿. ui 表示本批键盘归 UI, discard 时不认领新按下.
+        /// @note events 与 state 来自同一批. 暂停后仍连续按住的已消费键保持占用, 释放后重按才可重新分配.
+        void Observe(std::span<const Platform::InputEvent> events, const Platform::InputSnapshot &state,
+                     bool discard, bool ui) noexcept;
+        /// @brief 工具意图生成后登记占用. remaining 仅含该次按下之后的事件, 用于区分释放后的重按.
+        void ClaimTool(Platform::Key key, std::span<const Platform::InputEvent> remaining) noexcept;
+        /// @brief 只过滤副本的 down 位. 返回值仍借用原事件区间, 不延长宿主发布的寿命.
+        [[nodiscard]] Platform::HostFrameInput ForNavigation(Platform::HostFrameInput input) const noexcept;
+
+    private:
+        bool m_Forward = false;
+        bool m_Up = false;
     };
 
     /// @brief 为单个键鼠事件选择唯一归属, 调用方按返回值派发动作.

@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief CPU 静态场景的实体身份、编辑事务和拥有型记录.
+/// @brief CPU 静态场景的实体身份, 编辑事务和拥有型记录.
 /// 活动 Scene 在 owner 线程编辑. 候选可在 worker 独立构建, 移交之后由接收方独占.
 
 #include <array>
@@ -104,7 +104,7 @@ namespace Physara::Scene
         bool operator==(const EntityProperties &) const = default;
     };
 
-    /// @brief 自持的实体记录, 可用于快照、候选或历史. model 只在实例根存在.
+    /// @brief 自持的实体记录, 可用于快照, 候选或历史. model 只在实例根存在.
     struct EntityRecord
     {
         EntityId id;
@@ -322,7 +322,8 @@ namespace Physara::Scene
         std::optional<HeightFogMedium> after;
     };
 
-    /// @brief 一次已接受的变更. 历史保有受影响记录及其版本, 重放解析同一 Scene 内的稳定 ID.
+    /// @brief 一次事务涉及的前后记录及资产版本. Plan 返回候选, 成功提交后才可作为历史重放.
+    /// @note 重放按同一 Scene 内的稳定 ID 解析. 记录不含后代派生值, 提交时按实际父链重新传播.
     struct Change
     {
         SceneId scene;
@@ -331,13 +332,14 @@ namespace Physara::Scene
         std::optional<EnvironmentChange> environment{};
         std::optional<HeightFogChange> heightFog{};
         bool modelRebind{}; ///< 专用兼容换绑及其历史重放, 各源节点与固定版本在同一事务重新解析.
+        bool keepWorld{}; ///< 重挂及其重放在提交前逐节点核对实际传播结果, 不将求得的 local 视为成功证明.
 
         [[nodiscard]] bool Empty() const noexcept { return before.empty() && after.empty() && !environment && !heightFog; }
     };
 
     struct SceneState;
 
-    /// @brief 静态领域 owner. 成功提交后提供一致的层级、世界数据和版本.
+    /// @brief 静态场景的状态所有者. 成功提交后提供一致的层级, 世界数据和版本.
     class Scene final
     {
     public:

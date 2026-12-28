@@ -13,6 +13,7 @@
 #include <DeviceHost.hpp>
 
 #include "Commands/EditHistory.hpp"
+#include "Commands/HierarchyEdit.hpp"
 #include "Commands/PhysicalEdits.hpp"
 #include "Diagnostics/Panels.hpp"
 #include "AssetPanel.hpp"
@@ -59,6 +60,12 @@ namespace Physara::Editor::Detail
         CloseScene,
         ImportModel,
         DeleteSelection,
+        Move,
+        Rotate,
+        Scale,
+        WorldAxes,
+        LocalAxes,
+        FrameSelection,
         Undo,
         Redo
     };
@@ -67,6 +74,13 @@ namespace Physara::Editor::Detail
     struct CameraSource
     {
         std::optional<Scene::EntityId> entity; ///< 空引用选择导航相机.
+    };
+
+    /// @brief 操作和轴向仍属于会话, 触发时的选择用于阻止旧激活转交给另一目标.
+    struct ToolIntent
+    {
+        Scene::EntityHandle target;
+        GizmoSettings settings;
     };
 
     /// @brief 只接受原文档和主 View 的离散取景. target 为空仅表示用户明确选择了 Frame All.
@@ -181,13 +195,14 @@ namespace Physara::Editor::Detail
         std::optional<bool> screenTiming; ///< 用户本轮确认的分项采集请求.
         DiagnosticsDemand diagnostics;
         ViewportLayout viewport;
-        // 仅在工具栏选项变化时交给会话. 已开始的手势持有其自己的操作与轴空间.
-        std::optional<GizmoSettings> gizmo;
+        // 工具栏和快捷键都绑定当次选择. 已开始的手势持有其自己的操作与轴空间.
+        std::optional<ToolIntent> gizmo;
         ViewportImage displayStatus; ///< View Settings 的封存文字区域, 准备时随实际视口颜色绘制.
         std::optional<Renderer::SurfacePreviewRequest> surfacePreview;
         ViewportImage surfacePreviewImage; ///< 封存诊断画布, 当前颜色和状态由 UI 准备解析.
         FieldGestures gestures;
         std::optional<Scene::EntityHandle> selection;
+        std::optional<HierarchyEdit> hierarchy; ///< 层级离散操作, 删除仍走共享动作表.
         std::optional<CameraSource> camera;
         std::optional<FramingIntent> framing;
         std::optional<PhysicalCameraEdit> physicalCamera;
@@ -279,6 +294,9 @@ namespace Physara::Editor::Detail
         void ApplyShortcut(const Platform::InputEvent &event, const InputClaims &claims, const WorkspaceState &state,
                            WorkspaceFrame &frame);
         void EndRotationInput() noexcept { m_ScenePanels.EndRotationInput(); }
+        void CancelHierarchyInput() noexcept { m_ScenePanels.CancelHierarchyInput(); }
+        void CancelVisibilityInput() noexcept { m_ScenePanels.CancelVisibilityInput(); }
+        void ObserveVisibility(const Scene::Scene &scene) noexcept { m_ScenePanels.ObserveVisibility(scene); }
         /// @brief 普通工作区至少完成过一次建树或恢复. 退出时据此区分未布局和临时专注.
         [[nodiscard]] bool HasLayout() const noexcept { return m_LayoutReady; }
         /// @brief 文件模态共用快捷键门控. HasWindowClose 只覆盖提示阶段, 保存跟进另由文件操作持有.
@@ -367,6 +385,11 @@ namespace Physara::Editor::Detail
         void DrawFrameFeedback(const WorkspaceState &state);
         /// @brief 在当前可见容器内测量工具栏后的画布, 将绘制借用交给当轮会话封存.
         void DrawViewport(const WorkspaceState &state, const Viewport &viewport, bool allowEdits, WorkspaceFrame &frame);
+        /// @brief 工具栏和窄栏弹层共用的选择器. 两项宽度按逻辑像素传入, 工具切换保留轴空间.
+        void DrawTransformTools(const WorkspaceState &state, WorkspaceFrame &frame,
+                                float operationWidth, float toolWidth);
+        /// @brief 明示切换到导航的影响. 聚焦需要当前选择, 全景允许空目标, 位姿由会话在封存后求解.
+        void DrawFraming(const WorkspaceState &state, bool enabled, WorkspaceFrame &frame);
         /// @brief 在视口弹层内解释最近一次窗口交接. 本帧实际颜色由封存后的独立摘要说明.
         static void DrawViewportGuide(const WorkspaceState &state);
         /// @brief 名称只作展示, 同名实体由当前场景内的文档 ID 区分.

@@ -6,11 +6,16 @@
 #include <algorithm>
 #include <cassert>
 #include <charconv>
+#include <cmath>
 #include <limits>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <variant>
+
+#include <glm/geometric.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 namespace Physara::Scene
 {
@@ -76,7 +81,7 @@ namespace Physara::Scene
             ValidateModelGroups();
             ValidateHierarchy();
             PrepareLinks();
-            PrepareWorld();
+            PrepareWorld(change.keepWorld);
             if (!Core::AdvanceGeneration(m_Revision.document) ||
                 (m_RenderChanged && !Core::AdvanceGeneration(m_Revision.renderContent)) ||
                 (m_StructureChanged && !Core::AdvanceGeneration(m_Revision.renderStructure)) ||
@@ -211,7 +216,7 @@ namespace Physara::Scene
             std::vector<SceneNode *> sources;
         };
 
-        /// @brief 发布前独立持有的一项派生数据, 包括完整矩阵、刚体位姿及网格范围.
+        /// @brief 发布前独立持有的一项派生数据, 包括完整矩阵, 刚体位姿及网格范围.
         struct WorldUpdate
         {
             SceneNode *node;
@@ -819,8 +824,223 @@ namespace Physara::Scene
             }
         }
 
+        // 同样的米数可能跨过整个微小物体. 位置还要限制在自身尺度的这一比例内, 不设绝对下限.
+        static constexpr double RelativePositionTolerance = 1.e-8;
+
+        // 从一米开始, 用组件自身的长度收紧原点容差. 相机和灯共用实体原点,
+        // 但镜头参数和灯的作用距离不随实体缩放. 近远面间距也参与各分量共用的尺度计算.
+        static double PositionScale(const EntityProperties &properties) noexcept
+        {
+            double scale = 1;
+            if (properties.camera)
+            {
+                if (const auto *ortho = std::get_if<Asset::ModelOrthographic>(&*properties.camera))
+                {
+                    scale = std::min({scale, ortho->xmag, ortho->ymag, ortho->zfar - ortho->znear});
+                }
+                else
+                {
+                    const auto &lens = std::get<Asset::ModelPerspective>(*properties.camera);
+                    // 用近面距离和以弧度表示的垂直视角估计取景尺度. 只让窄视角和窄画幅收紧上限,
+                    // 未指定宽高比时不依赖当前视口, 保证文档在不同窗口重放时使用相同判据.
+                    scale = std::min(scale, lens.znear * std::min(1., lens.yfov) *
+                                            std::min(1., lens.aspectRatio.value_or(1.)));
+                    if (lens.zfar)
+                    {
+                        scale = std::min(scale, *lens.zfar - lens.znear);
+                    }
+                }
+            }
+            if (properties.light && properties.light->type != Asset::ModelLightKind::Directional)
+            {
+                scale = std::min(scale, properties.light->range.value_or(1.));
+            }
+            return scale;
+        }
+
+        /// @brief 从重挂根沿一侧父链逐级估计平移的舍入风险. 只在 KeepWorld 改变父级时调用.
+        /// @pre 换父只改子树根的记录. 两侧父链已验证无环, 可沿未改动的父节点读取世界基列.
+        static bool HasPositionPrecision(const LocalTransform &local, const SceneNode *parent) noexcept
+        {
+            // 用量级乘双精度相对间距估计可分辨的步长. 这是保守的拒绝条件, 通过后仍须核对实际世界结果.
+            constexpr double MaxMagnitude = WorldToleranceMeters / std::numeric_limits<double>::epsilon();
+            const auto *translation = &local.translation;
+            while (parent)
+            {
+                // 每一级单独估计这个原点的世界坐标. 父平移和各轴投影可能相消, 逐行先取绝对值再相加.
+                const auto &matrix = parent->world.worldFromLocal;
+                for (std::size_t row = 0; row < 3; ++row)
+                {
+                    double magnitude = std::abs(matrix[12 + row]);
+                    for (std::size_t axis = 0; axis < 3; ++axis)
+                    {
+                        magnitude += std::abs(matrix[axis * 4 + row] * (*translation)[axis]);
+                    }
+                    if (!(magnitude <= MaxMagnitude))
+                    {
+                        return false;
+                    }
+                }
+                translation = &parent->record.properties.local.translation;
+                parent = parent->parent;
+            }
+            // 路径顶端的局部平移就是世界坐标. 一开始就没有父级时, 这里直接检查重挂根自身.
+            return std::ranges::all_of(*translation, [](double value) { return std::abs(value) <= MaxMagnitude; });
+        }
+
+        // KeepWorld 比较前后两份已舍入的世界值. 原点容差与到世界原点的距离无关,
+        // 但已在传播时舍去的相对位移无法在此恢复. 因此先由 HasPositionPrecision 检查两条父链.
+        // 各基列按两端的最大绝对分量定标, 同时限制一米局部位移映射后的误差. 正反向判据相同.
+        // 基列误差会随局部坐标放大. 有网格的节点还须通过 PreservesGeometry.
+        static bool PreservesWorld(const WorldState &before, const WorldState &after,
+                                   const EntityProperties &properties) noexcept
+        {
+            constexpr double RelativeTolerance = 1.e-12;
+            if (before.orientation != after.orientation)
+            {
+                return false;
+            }
+            double positionScale = PositionScale(properties);
+            double displacement = 0;
+            for (std::size_t axis = 0; axis < 3; ++axis)
+            {
+                displacement = std::max(displacement, std::abs(before.pose.translation[axis] -
+                                                                after.pose.translation[axis]));
+                double scale = 0;
+                double error = 0;
+                for (std::size_t row = 0; row < 3; ++row)
+                {
+                    const auto index = axis * 4 + row;
+                    const auto a = before.worldFromLocal[index];
+                    const auto b = after.worldFromLocal[index];
+                    scale = std::max({scale, std::abs(a), std::abs(b)});
+                    error = std::max(error, std::abs(a - b));
+                }
+                if (error > std::min(WorldToleranceMeters, RelativeTolerance * scale))
+                {
+                    return false;
+                }
+                // 取短轴, 避免沿长轴拉伸后放宽整个实体的平移误差. 零列本身已要求完全相等.
+                if (scale > 0)
+                {
+                    positionScale = std::min(positionScale, scale);
+                }
+            }
+            if (displacement > std::min(WorldToleranceMeters, RelativePositionTolerance * positionScale))
+            {
+                return false;
+            }
+
+            // 零缩放可能完全遮住旋转. 对有朝向约束的组件另验单位四元数, q 和 -q 表示同一姿态.
+            if (!properties.camera && (!properties.light || properties.light->type == Asset::ModelLightKind::Point))
+            {
+                return true;
+            }
+            bool same = true;
+            bool opposite = true;
+            for (std::size_t i = 0; i < before.pose.rotation.size(); ++i)
+            {
+                const auto a = before.pose.rotation[i];
+                const auto b = after.pose.rotation[i];
+                same &= std::abs(a - b) <= RelativeTolerance;
+                opposite &= std::abs(a + b) <= RelativeTolerance;
+            }
+            return same || opposite;
+        }
+
+        // 最短高为两倍面积除以最长边. 用世界边向量消去平移, 归一化后再求叉积, 避免面积溢出.
+        // 输入是从同一局部顶点出发的两条边. 最后恢复米制尺度, 返回各分量允许的最大位移.
+        // 局部有面积的面也可能被零缩放压成线. 无法确定非零高度时只接受位移上界为零的候选.
+        static double TriangleTolerance(const glm::dmat3 &linear, glm::dvec3 ab, glm::dvec3 ac) noexcept
+        {
+            auto u = linear * ab;
+            auto v = linear * ac;
+            const auto extent = glm::max(glm::abs(u), glm::abs(v));
+            const double scale = std::max({extent.x, extent.y, extent.z});
+            if (!(scale > 0) || !std::isfinite(scale))
+            {
+                return 0;
+            }
+            u /= scale;
+            v /= scale;
+            const auto w = v - u;
+            const auto longest = std::sqrt(std::max({glm::dot(u, u), glm::dot(v, v), glm::dot(w, w)}));
+            return (scale * RelativePositionTolerance) * (glm::length(glm::cross(u, v)) / longest);
+        }
+
+        // 世界盒相同也可能有顶点移动. 对每个图元, 在局部盒上界定同一点经两次仿射映射后的差值.
+        // 每行从平移差开始, 各列按该轴离原点最远的坐标放大. 逐项取绝对值, 不依赖不同方向的误差相消.
+        // 此处只核对传入的两份世界结果. 上界超限会否决当前候选, 不判断是否还存在其它局部解.
+        bool PreservesGeometry(const WorldState &before, const WorldState &after, const Asset::ModelMesh &mesh) const
+        {
+            // 相同矩阵对该网格的映射相同. 这里不比较生成矩阵的局部记录, 也不重新求解重挂位置.
+            if (before.worldFromLocal == after.worldFromLocal)
+            {
+                return true;
+            }
+            const glm::dmat3 a(glm::make_mat4(before.worldFromLocal.data()));
+            const glm::dmat3 b(glm::make_mat4(after.worldFromLocal.data()));
+            const glm::dmat3 delta(glm::abs(a[0] - b[0]), glm::abs(a[1] - b[1]), glm::abs(a[2] - b[2]));
+            const auto shift = glm::abs(glm::make_vec3(before.pose.translation.data()) -
+                                        glm::make_vec3(after.pose.translation.data()));
+            const auto bound = [&](glm::dvec3 extent)
+            {
+                const auto offset = shift + delta * extent;
+                return std::max({offset.x, offset.y, offset.z});
+            };
+            for (const auto &primitive : mesh.primitives)
+            {
+                // 导入器保留空表面的源槽. 它没有有效三角形, 后面的图元仍须逐一核对.
+                if (!primitive.bounds)
+                {
+                    continue;
+                }
+                const auto &box = *primitive.bounds;
+                const auto distances = glm::max(glm::abs(glm::make_vec3(box.minimum.data())),
+                                                glm::abs(glm::make_vec3(box.maximum.data())));
+                const auto offset = bound(glm::dvec3(distances));
+                if (offset > WorldToleranceMeters)
+                {
+                    return false;
+                }
+                // 例如矩阵只在 Z 列有差异, 而该图元所有顶点的局部 Z 都为零. 此时无需再取三角形.
+                if (offset == 0)
+                {
+                    continue;
+                }
+
+                // 一个图元内也能同时有大面和小面. 按导入器保留的三角形分别定标, 两端都要成立,
+                // 使撤销和重做使用同一判据. 仅对有残差的图元访问索引和顶点.
+                // 固定模型已将条带和扇形展开为完整的索引三元组. 按每面的实际顶点重算坐标范围,
+                // 避免把远处大面的位移上界套到靠近原点的小面上.
+                const auto vertex = [&](std::size_t index)
+                {
+                    const auto &position = primitive.vertices[primitive.indices[index]].position;
+                    return glm::dvec3(glm::make_vec3(position.data()));
+                };
+                for (std::size_t i = 0; i < primitive.indices.size(); i += 3)
+                {
+                    if (i % (4096 * 3) == 0)
+                    {
+                        CheckStop();
+                    }
+                    const auto p = vertex(i);
+                    const auto q = vertex(i + 1);
+                    const auto r = vertex(i + 2);
+                    const auto extent = glm::max(glm::abs(p), glm::max(glm::abs(q), glm::abs(r)));
+                    const auto error = bound(extent);
+                    if (!(error <= TriangleTolerance(a, q - p, r - p) &&
+                          error <= TriangleTolerance(b, q - p, r - p)))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
         /// @brief 合并被脏祖先覆盖的根, 以父结果索引传递世界数据, 避免 vector 扩容使指针失效.
-        void PrepareWorld()
+        void PrepareWorld(bool keepWorld)
         {
             static constexpr auto UseActiveParent = std::numeric_limits<std::size_t>::max();
             struct Visit
@@ -851,10 +1071,29 @@ namespace Physara::Scene
                 const auto *parentWorld = parentResult == UseActiveParent ? (parent ? &parent->world : nullptr) :
                     &m_World[parentResult].world;
                 const auto &record = Record(node);
-                auto world = ComputeWorld(record.properties.local, parentWorld, ProposedMesh(node, record));
+                // 即使当前隐藏或不投射阴影, 网格仍属于实体. 世界盒和重挂检查使用同一候选来源.
+                const auto *mesh = ProposedMesh(node, record);
+                auto world = ComputeWorld(record.properties.local, parentWorld, mesh);
                 if (!world)
                 {
                     Reject(record.id, "local", "World transform or bounds exceeds representation");
+                }
+                // 旧路径可能在求解前就丢失位移, 新路径也可能在传播时丢失位移. 只在改挂根检查两侧.
+                // 撤销已交换记录, 此处的 node 始终属于当前状态, record 属于待提交状态.
+                if (keepWorld && node->parent != parent &&
+                    (!HasPositionPrecision(node->record.properties.local, node->parent) ||
+                     !HasPositionPrecision(record.properties.local, parent)))
+                {
+                    Reject(record.id, "parent", "Insufficient position precision to reparent at this coordinate scale");
+                }
+                // 包括重挂根的未编辑后代. 此处仍在私有候选上, 拒绝不会发布父链, 世界数据或版本.
+                if (keepWorld && !PreservesWorld(node->world, *world, record.properties))
+                {
+                    Reject(record.id, "parent", "Reparenting cannot preserve this entity's world transform");
+                }
+                if (keepWorld && mesh && !PreservesGeometry(node->world, *world, *mesh))
+                {
+                    Reject(record.id, "parent", "Reparenting cannot preserve mesh positions");
                 }
                 const auto index = m_World.size();
                 m_World.push_back({node, std::move(*world), false, false});
@@ -909,6 +1148,7 @@ namespace Physara::Scene
         }
     }
 
+    // 只运行提交的准备阶段. 离开作用域即释放临时槽, 真正提交仍须对当时的活动状态重新校验.
     std::optional<Core::BoundedText> SceneState::Validate(const Change &change)
     {
         try

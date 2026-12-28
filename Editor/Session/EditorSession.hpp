@@ -99,8 +99,9 @@ namespace Physara::Editor
         [[nodiscard]] std::optional<SceneDocumentStatus> SceneStatus(const Renderer::View &view) const;
         /// @brief 借用会话实际建立的 UI 程序内容摘要. 仅 CPU 会话时为空, 跨会话留存须复制.
         [[nodiscard]] std::string_view UiProgramContent() const noexcept;
+        /// @brief 返回会话选择, 可包含隐藏实体. 需要对齐已封存面板的绘制方使用 OverlaySelection.
         [[nodiscard]] std::optional<Scene::EntityHandle> Selection() const noexcept;
-        /// @brief 只有封存面板与当前选择一致时才交给本轮图标, 轮廓和手柄.
+        /// @brief 仅向本轮图标, 轮廓和手柄交付仍可见且与封存面板一致的选择.
         [[nodiscard]] std::optional<Scene::EntityHandle> OverlaySelection() const noexcept;
         /// @brief 只接受活动 Scene 中仍有效的 handle, 空值清除选择; 选择不改变文档保存版本.
         /// @note 成功重选原实体或再次清空也会撤销旧拾取. 请求无效时不替代已有意图.
@@ -108,6 +109,7 @@ namespace Physara::Editor
 
         /// @brief CPU 编辑边界的类型化入口. 当前文档的有效修改和历史共享同一提交路径.
         /// @note Open 冻结期间拒绝文档编辑. 删除或撤销后退役无效选择, 相机回退由同一历史事务处理.
+        /// 本地显隐变化保留选择, 同步撤销旧图的拾取资格. 已发出的复制仍由 Runtime 回收.
         [[nodiscard]] std::optional<Core::BoundedText>
             EditScene(Scene::SceneId scene, Renderer::View &view, const Scene::Command &command);
         /// @brief 对活动文档提交完整的主 View 请求. 冻结, 身份失效或预检失败时保留原请求和历史.
@@ -202,6 +204,7 @@ namespace Physara::Editor
         /// @brief 准备, 录制或查询失败时仅收束同号意图并保留具体原因, 选择保持现值.
         void DiscardPick(std::uint64_t id, std::string_view reason) noexcept;
         /// @brief 本轮输入处理完后应用命中或背景, 仍须匹配原请求与当前实体代.
+        /// @note 过期背景也不能清空选择. 命中还须确认该实体当前的本地可见性.
         /// @pre 读回方已确认提交和查询完成, 并用该次捕获表解码. 只有合法的零索引传空值.
         /// @return 已应用选择时为 true. 过期结果不覆盖当前选择, 复制资源的退休仍由读回方负责.
         [[nodiscard]] bool CompletePick(const Renderer::PickRequest &request,

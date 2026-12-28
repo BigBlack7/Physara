@@ -9,7 +9,7 @@
 
 | 执行中的任务 | 已指定的下一项 | 活动 change | 下一步 |
 |---|---|---|---|
-| 无 | 无 | 无 | [I01-D02-T01 已归档](../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) · [双项签收](../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/review-signed.md#b2-signoff)。[I01-D02-T02](Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 可调度，待维护者指定。[D02 建议 M 档](Iteration/Active/I01-EditorWorkspace.md#i01-d02)。C 待同步[拾取等待决定](../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/design.md#cold-pick)和[英文验收范围](../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision) |
+| 无 | 无 | 无 | [I01-D02-T02 已归档](../openspec/changes/archive/2026-12-28-complete-hierarchy-editing-and-transform-shortcuts/tasks.md#archive-result) · [双项签收](../openspec/changes/archive/2026-12-28-complete-hierarchy-editing-and-transform-shortcuts/review-signed.md#b12-result)。[I01-D02-T03](Iteration/Active/I01-EditorWorkspace.md#i01-d02-t03) 前置已满足，待维护者指定。[D02 建议 M 档](Iteration/Active/I01-EditorWorkspace.md#i01-d02)。C 待同步[拾取等待决定](../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/design.md#cold-pick)和[英文验收范围](../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision) |
 
 已确认的计划见[迭代索引](#index)。维护者指定完整的 `Ixx-Dxx-Txx` 后才启动 A。审查期间从[本轮交接](CodeReview.md#handoff)查候选版本、轮次与责任人。
 

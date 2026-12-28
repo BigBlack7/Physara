@@ -1,13 +1,17 @@
 #include "SceneState.hpp"
 
 /// @file
-/// @brief 场景局部 TRS、世界矩阵和包围盒. 仅在外部值或父子组合改变时求值.
-/// 几何沿完整仿射链传播, 刚体朝向沿单位四元数链传播; KeepWorld 检查二者能否共同保留.
+/// @brief 求解局部 TRS 并合成世界矩阵和包围盒. 几何沿完整仿射链传播, 刚体朝向沿单位四元数链传播.
+/// KeepWorld 在此生成候选, 由场景事务沿实际父链检查目标和后代.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <span>
 #include <type_traits>
 
 #include <glm/gtc/quaternion.hpp>
@@ -15,6 +19,7 @@
 
 namespace Physara::Scene
 {
+    // 用于单位四元数和局部轴拟合. 世界位置及图元位移另由事务按米和自身尺度约束.
     static constexpr double TransformTolerance = 1.e-5;
 
     /// @brief 拒绝不适合保存或矩阵表示的数值.
@@ -183,6 +188,7 @@ namespace Physara::Scene
             {
                 return std::nullopt;
             }
+            // 先用列长作为缩放幅值. FitRotation 按所选旋转补符号, 列长的舍入会保留在候选里.
             local.scale[i] = length;
             if (length == 0.0)
             {
@@ -238,10 +244,13 @@ namespace Physara::Scene
     /// @brief 父级逆矩阵按单位列和尺度分开, 可对位置增量或仿射列使用同一解算.
     struct ParentInverse
     {
+        // 正向矩阵用于扣除父平移, 也供手柄把局部轴变换到世界空间.
         glm::dmat4 world{1.0};
         glm::dmat3 inverseBasis{1.0};
         glm::dvec3 lengths{1.0};
 
+        // 父级线性部分等于单位列矩阵乘对角尺度. 先解出沿各列的分量, 再分别除以列长.
+        // 输入是向量. 换算点时由调用方先减去父级世界原点.
         [[nodiscard]] glm::dvec3 Apply(glm::dvec3 vector) const noexcept
         {
             const auto value = inverseBasis * vector;
@@ -249,18 +258,19 @@ namespace Physara::Scene
         }
     };
 
-    /// @brief 避免直接对巨量或微小的父级尺度取行列式. 根使用单位矩阵.
+    /// @brief 根使用单位矩阵. 真实父链中已有零轴时, 不可用舍入后看似可逆的矩阵代替.
     static std::optional<ParentInverse> InvertParent(const WorldState *parent) noexcept
     {
-        ParentInverse inverse;
         if (!parent)
         {
-            return inverse;
+            return ParentInverse{};
         }
         if (parent->orientation == 0)
         {
             return std::nullopt;
         }
+        // 按列分离长度与方向, 避免原尺度直接参与行列式运算.
+        ParentInverse inverse;
         inverse.world = glm::make_mat4(parent->worldFromLocal.data());
         glm::dmat3 basis(inverse.world);
         for (glm::length_t i = 0; i < 3; ++i)
@@ -278,8 +288,18 @@ namespace Physara::Scene
         {
             return std::nullopt;
         }
+        // 近乎共线的父轴即使行列式非零, 求逆也可能溢出. 重挂和手柄都需要有限的逆基.
         inverse.inverseBasis = glm::inverse(basis);
+        if (!Finite(std::span(glm::value_ptr(inverse.inverseBasis), 9)))
+        {
+            return std::nullopt;
+        }
         return inverse;
+    }
+
+    bool CanInvertParent(const WorldState &parent) noexcept
+    {
+        return InvertParent(&parent).has_value();
     }
 
     std::optional<LocalTransform> RelativeLocal(const WorldState &world, const WorldState *parent,
@@ -293,12 +313,14 @@ namespace Physara::Scene
             {
                 return std::nullopt;
             }
+            // 只有原点要扣除父平移, 三个基列均按向量反解. 保留仿射矩阵的末行.
             local[3] -= inverse->world[3];
             for (glm::length_t i = 0; i < 4; ++i)
             {
                 local[i] = {inverse->Apply(glm::dvec3(local[i])), i == 3 ? 1.0 : 0.0};
             }
         }
+        // 移回根级时仍须分解. 原父链的旋转和非均匀缩放叠加后, 世界矩阵可能含剪切.
         if (!preservePose)
         {
             return Decompose(local);
@@ -316,7 +338,7 @@ namespace Physara::Scene
         return parent.Apply(worldDelta * (glm::dmat3(parent.world) * axis));
     }
 
-    /// @brief 核对所得旋转是否能在保持原有尺度符号和大小时精确重组非零列.
+    /// @brief 核对所得旋转在保留原缩放时, 能否在局部轴容差内重组各非零列.
     static bool MatchesRotation(const glm::dmat4 &axes, const glm::dquat &rotation) noexcept
     {
         const auto basis = glm::mat3_cast(rotation);

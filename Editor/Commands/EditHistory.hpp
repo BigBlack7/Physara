@@ -107,8 +107,10 @@ namespace Physara::Editor::Detail
         [[nodiscard]] EditSessionId Id() const noexcept { return m_Id; }
         [[nodiscard]] EditState Snapshot(bool frozen = false) const noexcept;
         [[nodiscard]] bool HasGesture() const noexcept { return m_Active.has_value(); }
-        /// @brief 退役旧文档的历史, 固定资产引用及活动手势, 保留会话实际视口显隐.
+        /// @brief 退役旧文档的历史, 固定资产引用, 实体显隐通知及活动手势, 保留会话实际视口显隐.
         void Clear() noexcept;
+        /// @brief 取走自上次消费后已接受的实体显隐变化. 同批反向重放也不能抹去中间失效边沿.
+        [[nodiscard]] bool TakeEntityVisibilityChange() noexcept;
         /// @brief 先释放活动记录, 再通过原 owner 恢复首值. 目标退役时不向新目标写入, 返回拒绝原因.
         [[nodiscard]] std::optional<Core::BoundedText> CancelGesture(Scene::Scene *scene, Renderer::View *view);
         /// @brief 应用本轮手势的末值, 完成时只为净变化写一条历史. 空目标取消尚未完成的手势.
@@ -151,6 +153,7 @@ namespace Physara::Editor::Detail
             FieldValue after;
         };
 
+        /// @brief 只记录主视口面板的开关. 实体显隐属于 SceneChange, 受文档冻结约束.
         struct VisibilityChange
         {
             bool before;
@@ -183,6 +186,7 @@ namespace Physara::Editor::Detail
         /// @brief 经原领域入口写单字段. replay 仅放宽本地实体的运行期代, 仍要求同一 Scene 和稳定 ID.
         [[nodiscard]] static std::optional<Core::BoundedText> WriteField(Scene::Scene *scene, Renderer::View *view,
             const FieldChange &field, const FieldValue &value, bool replay);
+        /// @brief 重放游标相邻的一项. 不可用时跳过, 领域拒绝时保留原游标并交回原因.
         [[nodiscard]] std::optional<Core::BoundedText> Replay(Renderer::View *view, Scene::Scene *scene,
                                                               HistoryAction action, bool frozen);
 
@@ -193,5 +197,6 @@ namespace Physara::Editor::Detail
         std::size_t m_Applied = 0;
         std::optional<FieldChange> m_Active;
         bool m_ViewportVisible = true;
+        bool m_EntityVisibilityChanged = false;
     };
 }

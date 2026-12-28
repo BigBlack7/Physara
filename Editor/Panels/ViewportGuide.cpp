@@ -154,8 +154,10 @@ namespace Physara::Editor::Detail
         {
             ImGui::TextUnformatted("No viewport picking or handles across this image.");
         }
-        ImGui::TextUnformatted("Select by name in Hierarchy, then use Frame Selection. "
+        ImGui::TextUnformatted("Find a name or ID in Hierarchy. F frames the selection and switches to Navigation. "
                                "Framing keeps hidden and occluded objects as they are.");
+        ImGui::TextUnformatted("W Move, E Rotate, R Scale. In right-button flight, W moves forward and E moves up.");
+        // 限制覆盖整条取景相机父链. 即使选中的是空组, 移动它也会同时移动观察点.
         if (state.scene && state.view && state.selection && state.view->DocumentRequests().cameraEntityId)
         {
             const auto camera = state.scene->FindCamera(*state.view->DocumentRequests().cameraEntityId);
