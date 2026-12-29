@@ -9,6 +9,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <DeviceHost.hpp>
@@ -25,6 +26,7 @@
 #include "ScenePanels.hpp"
 #include "Session/AssetBrowser.hpp"
 #include "Session/FrameStatistics.hpp"
+#include "Session/RecentProjects.hpp"
 #include "Session/SceneDocumentTypes.hpp"
 #include "Session/ScreenshotTypes.hpp"
 #include "Session/UiFrame.hpp"
@@ -236,6 +238,11 @@ namespace Physara::Editor::Detail
         std::optional<Platform::SetWindowVSync> vsync;
         std::optional<std::uint64_t> cancelDocument; ///< 本轮看到的文件操作编号, 会话接受时再次核对资格.
         std::optional<FileIntent> file;
+        // 选择目录由下一次宿主轮询前的原生对话框完成. 其余三项自持菜单选择或确认结果.
+        bool pickProject{};
+        std::optional<std::filesystem::path> recentProject;
+        std::optional<RemoveRecent> removeRecent;
+        std::optional<ProjectDecision> project;
         // 窗口处置独立于 Close Scene. 文档已换代时只报告失效, 取消则两个字段都保持默认值.
         std::optional<WindowCloseIntent> windowClose;
         bool staleWindowClose = false; ///< 对话框等待期间活动文档已替换.
@@ -282,6 +289,9 @@ namespace Physara::Editor::Detail
         const std::optional<Core::BoundedText> &gizmoError;
         const ScreenshotSnapshot *screenshots; ///< 仅本轮 Draw 借用. 无截图 owner 时省去该子菜单.
         bool showOverlays = true;
+        // 只借看本轮列表. 文件操作和连续编辑手势都可能暂时占用项目切换入口.
+        const RecentProjects *recents;
+        bool projectGesture;
         std::string_view pickError; ///< 最新有效点击的拒因, 新选择或换文档时清除.
     };
 
@@ -312,6 +322,11 @@ namespace Physara::Editor::Detail
         /// @brief 文件模态共用快捷键门控. HasWindowClose 只覆盖提示阶段, 保存跟进另由文件操作持有.
         [[nodiscard]] bool HasFileDialog() const noexcept { return m_Documents.HasDialog(); }
         [[nodiscard]] bool HasWindowClose() const noexcept { return m_Documents.HasWindowClose(); }
+        /// @brief 登记已核实的切换目标. 下次可布局时询问原文档的处置, 本次调用不替换文档.
+        void ConfirmProject(Core::ProjectRoot target, SceneDocumentVersion version)
+        {
+            m_Documents.ConfirmProject(std::move(target), version);
+        }
         /// @brief 在 UI 帧外登记关闭目标. Draw 在可交互时将选择交回会话, 不在此处操作宿主窗口.
         void RequestWindowClose(SceneDocumentVersion version) { m_Documents.RequestWindowClose(version); }
         /// @brief 保存主视口和预览同时接受时的回执. 当前通道切换或临时不可用不改写该历史值.
@@ -461,6 +476,11 @@ namespace Physara::Editor::Detail
         /// @return 可用时返回空指针, 否则返回可直接显示的静态原因. 领域动作仍由会话复验.
         [[nodiscard]] static const char *DisabledReason(ActionId action, const WorkspaceState &state) noexcept;
         void Activate(ActionId action, const WorkspaceState &state, WorkspaceFrame &frame);
+        /// @brief 在刚绘制的禁用文件入口接住按下, 防止松手时误触已恢复或相邻的菜单项.
+        /// @pre 依赖 ImGui 的上一项, 紧跟该入口调用, 先于提示或下一控件.
+        static void BlockDisabledFilePress();
+        /// @brief 借用当前项目和最近列表绘制 File 菜单的项目区. 重开场景仍经过文档确认入口.
+        void DrawProjects(const WorkspaceState &state, WorkspaceFrame &frame);
         /// @brief 绘制文件, 编辑及面板入口. 窗口参数另向宿主提交, 预览只交出本帧的采样需求.
         void DrawActions(const WorkspaceState &state, WorkspaceFrame &frame);
         void DrawWindowMenu(const WorkspaceState &state, WorkspaceFrame &frame);

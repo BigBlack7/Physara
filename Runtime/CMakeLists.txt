@@ -27,6 +27,20 @@ endforeach()
 add_custom_target(PhysaraEditorIcons DEPENDS ${editorIcons})
 add_dependencies(Physara PhysaraEditorIcons)
 
+# 开发副本用独立数据文件指向本次配置的源项目, 安装只交付无机器路径的标记.
+# 将部署声明为构建输出, 删除目标文件后即使 exe 不需重新链接也能恢复.
+set(projectDefaults "${CMAKE_CURRENT_BINARY_DIR}/Private/$<CONFIG>")
+set(defaultProject "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/Resources/DefaultProject.txt")
+file(GENERATE OUTPUT "${projectDefaults}/Development.txt" CONTENT "development\n${PROJECT_SOURCE_DIR}\n")
+file(GENERATE OUTPUT "${projectDefaults}/Installed.txt" CONTENT "installed\n")
+add_custom_command(OUTPUT "${defaultProject}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/Resources"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${projectDefaults}/Development.txt" "${defaultProject}"
+    DEPENDS "${projectDefaults}/Development.txt"
+    VERBATIM)
+add_custom_target(PhysaraDefaultProject DEPENDS "${defaultProject}")
+add_dependencies(Physara PhysaraDefaultProject)
+
 # 从唯一包 target 取得配置产物, 生成相对实际 exe 目录的路径, 不固化本机绝对资源根.
 get_target_property(editorUiPackage PhysaraEditor PHYSARA_UI_PACKAGE)
 get_target_property(editorUiPackageTarget PhysaraEditor PHYSARA_UI_PACKAGE_TARGET)
@@ -88,7 +102,7 @@ foreach(program IN LISTS iridescencePrograms)
     string(APPEND iridescenceResourcePaths "        ${program}PackageRelative,\n")
 endforeach()
 # 每个构建配置生成自己的私有路径头. Resources.cpp 以 Win32 查询到的 exe 目录为基准拼接.
-# CPU 资产根直接使用该 exe 目录, 不把开发机的项目源目录写入产品.
+# 开发项目路径只随开发目录部署, 不写入生成头.
 set(editorUiRelative "$<PATH:RELATIVE_PATH,${editorUiPackage},$<TARGET_FILE_DIR:Physara>>")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Private/$<CONFIG>/RuntimeResources.hpp"
     CONTENT "#pragma once\nnamespace Physara::Runtime\n{\n    inline constexpr auto EditorUiPackageRelative = \"${editorUiRelative}\";\n${forwardResourcePaths}    inline constexpr const char *IorSpecularPackageRelatives[]{\n${iorSpecularResourcePaths}    };\n    inline constexpr const char *ClearcoatPackageRelatives[]{\n${clearcoatResourcePaths}    };\n    inline constexpr const char *SheenPackageRelatives[]{\n${sheenResourcePaths}    };\n    inline constexpr const char *AnisotropyPackageRelatives[]{\n${anisotropyResourcePaths}    };\n    inline constexpr const char *IridescencePackageRelatives[]{\n${iridescenceResourcePaths}    };\n    inline constexpr const char *RefractionPackageRelatives[]{\n${refractionResourcePaths}    };\n}\n")
@@ -128,7 +142,9 @@ if(PROJECT_IS_TOP_LEVEL)
     # 从所选配置的部署结果安装. 缺图时让安装失败, 不从源码目录补入未经本次构建的副本.
     install(FILES ${editorIcons} DESTINATION "${runtimeDirectory}/Resources/Editor")
 
-    # 仅安装已有随项目分发授权的参考文档及其原始依赖. 用户项目根始终为 exe 目录.
+    # 随包默认项目与 exe 同级. 只安装已有随项目分发授权的参考文档及其原始依赖.
+    install(FILES "${projectDefaults}/Installed.txt" DESTINATION "${runtimeDirectory}/Resources"
+        RENAME "DefaultProject.txt")
     set(assets "${PROJECT_SOURCE_DIR}/Assets")
     install(FILES "${assets}/Scenes/ForwardReference.scene.json" DESTINATION "${runtimeDirectory}/Assets/Scenes")
     install(FILES "${assets}/Models/ForwardReference/Reference.gltf" "${assets}/Models/ForwardReference/Geometry.bin"

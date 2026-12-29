@@ -115,7 +115,7 @@ UI 可以在暂时没有可用帧槽时继续处理操作。可绘制轮次先�
 <a id="asset-persistence"></a>
 ### 3.4 打开与保存的提交点
 
-[参考场景](../../Assets/Scenes/ForwardReference.scene.json)展示实际格式。UTF-8 `*.scene.json` 保存在 `Assets/Scenes`。模型、外置纹理和环境分别从 `Assets/Models`、`Assets/Textures`、`Assets/Environments` 解析。路径相对于项目资源根，文件边界检查真实位置和访问范围。
+[参考场景](../../Assets/Scenes/ForwardReference.scene.json)展示实际格式。UTF-8 `*.scene.json` 保存在 `Assets/Scenes`。模型、外置纹理和环境分别从 `Assets/Models`、`Assets/Textures`、`Assets/Environments` 解析。[项目根](../../Engine/Core/ResourceIO.cpp)记录已确认目录和 `Assets` 的实际身份。目录枚举、读取、核对源与写入都先匹配这两者，再核实所属分类和实际文件或写入目录。文档只存项目相对路径。
 
 | 写入文档 | 留在当前会话 |
 |---|---|
@@ -128,6 +128,7 @@ UI 可以在暂时没有可用帧槽时继续处理操作。可绘制轮次先�
 - **打开** 冻结文档修改，仍可显示进度或取消。验证格式、引用、依赖和参数，完整候选在 CPU 边界一起替换活动 Scene 与主 View 请求。失败仍保留原文档。
 - **保存** 捕获独立快照，允许继续编辑。先写目标目录中的临时文件，写完关闭后才替换。成功只确认捕获的版本。此后有新编辑仍显示未保存。另存成功才改变路径。
 - **关闭** 对未保存内容处理保存、放弃或取消。等待保存时又发生编辑，需要重新确认。已经进入文件提交阶段的请求按实际结果处理。
+- **切项目** 当前根负责保存，确认绑定原文档及 Scene、主 View 版本。文件操作完成后，在旧实例与属性请求发布之前核对目标身份，预备独立资产服务、空 Scene 和主 View 默认请求。预检失败保留原文档及已成功的保存。确认后一次交接，收拢旧目录、候选与缩略图，撤销旧选择及拾取。已提交的工作按原票据退休。最近项目按实际根分组，最近场景经同一打开流程验证。
 
 [持久化规格](../../openspec/specs/scene-document-persistence/spec.md) · [用户操作](../../Runtime/Runtime.md#edit)
 

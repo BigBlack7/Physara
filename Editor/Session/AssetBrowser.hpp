@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 编辑会话的资产选择、模型采用意图及后台源复查. 面板只读取状态并返回动作.
+/// @brief 编辑会话的资产选择, 模型采用意图及后台源复查. 面板只读取状态并返回动作.
 
 #include <filesystem>
 #include <memory>
@@ -64,7 +64,9 @@ namespace Physara::Editor::Detail
         AssetBrowser(const AssetBrowser &) = delete;
         AssetBrowser &operator=(const AssetBrowser &) = delete;
 
-        void SetRoot(std::filesystem::path root);
+        /// @brief 切换项目后丢弃旧目录及选择, 保留候选序号和待交给 Runtime 的释放通知.
+        /// @note 在主线程收拢源复查. 共享导入由旧资产服务停止, 已发设备工作按原提交退休.
+        void ResetProject() noexcept;
         /// @brief 首次可见时启动目录枚举, 后续刷新由明确的面板动作触发.
         void ShowCatalog(Asset::AssetManager &assets);
         /// @brief 应用 UI 已封存的意图. 加载走共享服务, 冻结时仅处理允许的浏览动作.

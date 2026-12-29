@@ -214,7 +214,7 @@ namespace Physara::Asset::Gltf
     }
 
     std::shared_ptr<ModelRecord>
-    DecodeModel(const Core::ResourceBytes &source, const std::filesystem::path &root,
+    DecodeModel(const Core::ResourceBytes &source, const Core::ProjectRoot &root,
                 ModelImportOptions options, const ImportLimits &limits,
                 const std::optional<Core::Sha256Digest> &previous, const std::shared_ptr<ByteBudget> &pixels,
                 const std::shared_ptr<ByteBudget> &geometry, std::stop_token stop)

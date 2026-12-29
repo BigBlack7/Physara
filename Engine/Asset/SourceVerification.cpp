@@ -25,7 +25,7 @@ namespace Physara::Asset
     }
 
     /// @brief 以旧快照长度为读取上界, 变长可直接判为 Changed, 其它完整输入用摘要比较.
-    static SourceVerification VerifyFile(const std::filesystem::path &root, const std::filesystem::path &source,
+    static SourceVerification VerifyFile(const Core::ProjectRoot &root, const std::filesystem::path &source,
                                          Core::Sha256Digest fingerprint, std::size_t limit,
                                          std::span<const std::wstring_view> allowed, std::stop_token stop)
     {
@@ -48,7 +48,7 @@ namespace Physara::Asset
         return {SourceMatch::Unchanged, {}};
     }
 
-    SourceVerification VerifySource(const std::filesystem::path &root, const ModelRecord &model, std::stop_token stop)
+    SourceVerification VerifySource(const Core::ProjectRoot &root, const ModelRecord &model, std::stop_token stop)
     {
         if (model.inputFiles.empty())
         {
@@ -66,13 +66,13 @@ namespace Physara::Asset
         return {SourceMatch::Unchanged, {}};
     }
 
-    SourceVerification VerifySource(const std::filesystem::path &root, const ImageRecord &image, std::stop_token stop)
+    SourceVerification VerifySource(const Core::ProjectRoot &root, const ImageRecord &image, std::stop_token stop)
     {
         constexpr std::array<std::wstring_view, 2> Allowed{L"Textures", L"Editor"};
         return VerifyFile(root, image.source, image.sourceFingerprint, image.sourceByteCount, Allowed, stop);
     }
 
-    SourceVerification VerifySource(const std::filesystem::path &root, const EnvironmentRecord &image,
+    SourceVerification VerifySource(const Core::ProjectRoot &root, const EnvironmentRecord &image,
                                     std::stop_token stop)
     {
         constexpr std::array<std::wstring_view, 1> Allowed{L"Environments"};
@@ -80,7 +80,7 @@ namespace Physara::Asset
     }
 
     // 先核对文件引用和现有记录的来源, 再匹配当前或旧 v1 摘要. 调用方独立判断磁盘内容的新旧.
-    bool MatchesModelReference(const std::filesystem::path &root, const ModelRecord &model,
+    bool MatchesModelReference(const Core::ProjectRoot &root, const ModelRecord &model,
         const std::filesystem::path &reference, const Core::Sha256Digest &version, std::stop_token stop)
     {
         if (reference == model.source)

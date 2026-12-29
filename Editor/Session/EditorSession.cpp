@@ -170,6 +170,44 @@ namespace Physara::Editor
             thumbnails.Clear(renderer.get());
         }
 
+        /// @brief 两种入口在同一时刻验证目录和编辑资格. 不使用最近记录授权实际文件访问.
+        void ChooseProject(const std::filesystem::path &path, bool selectionPath, Renderer::View &view)
+        {
+            if (!documents || !platform.Interactive() || workspace.HasFileDialog() ||
+                documents->MainView() != view.Id() || edits->HasGesture() || gizmo.Active() || navigation.Active())
+            {
+                fileError.emplace("Finish the current interaction before switching projects");
+                return;
+            }
+            const auto current = documents->Status(view);
+            if (current.operation || documents->IsStopped())
+            {
+                fileError.emplace("Finish the current file operation before switching projects");
+                return;
+            }
+            auto result = Core::ProjectRoot::Open(path, selectionPath);
+            if (const auto *failure = std::get_if<Core::ResourceFailure>(&result))
+            {
+                fileError = failure->description;
+                const auto bytes = path.generic_u8string();
+                fileError->Append(": ");
+                fileError->Append({reinterpret_cast<const char *>(bytes.data()), bytes.size()});
+                return;
+            }
+            fileError.reset();
+            auto target = std::get<Core::ProjectRoot>(std::move(result));
+            if (target == documents->Root())
+            {
+                return;
+            }
+            if (current.modified)
+            {
+                workspace.ConfirmProject(std::move(target), current.version);
+                return;
+            }
+            fileError = documents->RequestProject(std::move(target), current.version, {}, view, *edits);
+        }
+
         /// @brief 同时核对文档和主 View 身份, 不让上一文档的意图作用于当前 owner.
         [[nodiscard]] bool MatchesDocument(Scene::SceneId id, const Renderer::View &view) const noexcept
         {
@@ -534,17 +572,22 @@ namespace Physara::Editor
     }
 
     std::optional<Core::BoundedText>
-    EditorSession::AttachSceneDocument(std::filesystem::path root, std::unique_ptr<Scene::Scene> scene,
-                                       const Renderer::View &view)
+    EditorSession::AttachSceneDocument(Core::ProjectRoot root, std::unique_ptr<Scene::Scene> scene,
+                                       const Renderer::View &view, bool remember)
     {
         auto &state = *m_State;
-        if (state.documents || !scene || !root.is_absolute() ||
+        if (state.documents || !scene ||
             (state.viewport.Id().IsValid() && state.viewport.Id() != view.Id()))
         {
             return Core::BoundedText("Cannot attach a scene document to this session and main View");
         }
-        state.assetBrowser.SetRoot(root);
         state.documents = std::make_unique<Detail::SceneDocuments>(std::move(root), std::move(scene), view);
+        if (remember && state.platform.Interactive())
+        {
+            // 启动项目已经确定. 用户记录只补充菜单, 即使读取失败也要登记本次进入的项目.
+            state.documents->Recents().Load();
+            state.documents->Recents().Remember(state.documents->Root());
+        }
         if (!state.viewport.Id().IsValid())
         {
             state.viewport = Detail::Viewport(view.Id(), {});
@@ -744,10 +787,37 @@ namespace Physara::Editor
         return true;
     }
 
+    // 原生模态可在两次宿主轮询间收取输入. 即使取消, 下一轮也只重建交互基线, 不重放弹窗操作.
+    void EditorSession::ReceiveProjectChoice(Platform::FolderChoice choice, Renderer::View &view)
+    {
+        auto &state = *m_State;
+        state.inputAvailable = false;
+        state.RetirePickImage();
+        if (const auto *failure = std::get_if<Core::BoundedText>(&choice))
+        {
+            state.fileError = *failure;
+        }
+        if (const auto *path = std::get_if<std::filesystem::path>(&choice))
+        {
+            try
+            {
+                state.ChooseProject(*path, true, view);
+            }
+            catch (const std::exception &error)
+            {
+                state.fileError.emplace(error.what());
+            }
+        }
+    }
+
     // 提示由工作区持有. 用户选择保存后, 文件操作接管等待状态, 两阶段都只消费一次关闭请求.
     bool EditorSession::RequestWindowClose(const Renderer::View &view)
     {
         auto &state = *m_State;
+        if (state.documents)
+        {
+            state.documents->CancelProject();
+        }
         if (state.workspace.HasWindowClose() || (state.documents && state.documents->SavingBeforeWindowClose()))
         {
             return false;
@@ -762,28 +832,44 @@ namespace Physara::Editor
     }
 
     // 文件结果可能替换整个 Scene 或确认退出. 只有继续的轮次才允许实例或物理编辑发布.
-    bool EditorSession::AdvanceSceneDocument(Asset::AssetManager &assets, Renderer::View &view)
+    bool EditorSession::AdvanceSceneDocument(std::unique_ptr<Asset::AssetManager> &assets, Renderer::View &view)
     {
         auto &state = *m_State;
         if (state.documents)
         {
             const auto before = state.documents->Active().Id();
             const auto wasFrozen = state.documents->Frozen();
-            if (state.documents->Advance(assets, view, *state.edits))
+            if (state.documents->Advance(*assets, view, *state.edits))
             {
                 return true;
             }
+            if (auto next = state.documents->CommitProject(view, *state.edits))
+            {
+                // 结束已封存的 UI 借用再撤销旧项目预览. 已发提交的原生引用随原票据退休.
+                if (state.renderer)
+                {
+                    state.renderer->CancelPending();
+                }
+                state.drawData = nullptr;
+                state.thumbnails.Clear(state.renderer.get());
+                // 先撤回旧项目的采用计划并保留释放通知, 再收拢共享作业. 后续推进只借用新服务.
+                state.assetBrowser.ResetProject();
+                assets->Shutdown();
+                assets = std::move(next);
+                state.inputAvailable = false;
+            }
             state.ObserveDocumentReplacement(before, wasFrozen);
+            // 若文档已替换, 此时原实例及属性意图均已撤销. 新服务即使复用请求号也不会接手旧编辑.
             const auto frozen = state.documents->Frozen();
             if (state.documents->MainView() == view.Id())
             {
                 if (!frozen)
                 {
-                    state.modelImport.Advance(assets, state.documents->Active(), view, *state.edits);
-                    state.physicalEdits.Advance(assets, state.documents->Active(), view, *state.edits);
+                    state.modelImport.Advance(*assets, state.documents->Active(), view, *state.edits);
+                    state.physicalEdits.Advance(*assets, state.documents->Active(), view, *state.edits);
                 }
                 // 浏览器在普通实例及物理编辑推进后查看文档终态, 再评估本轮采用资格.
-                state.assetBrowser.Advance(assets, state.documents->Active(), view, *state.edits, frozen);
+                state.assetBrowser.Advance(*assets, state.documents->Active(), view, *state.edits, frozen);
                 state.ObserveSceneEdit(&view);
             }
         }
@@ -1033,7 +1119,8 @@ namespace Physara::Editor
             assets, &state.assetBrowser, &state.thumbnails, state.renderer ? &state.renderer->Icons() : nullptr,
             state.gizmo.settings, wasManipulating, state.overlayReason,
             gizmoCapacity.empty() ? state.gizmoError : std::optional{Core::BoundedText(gizmoCapacity)}, screenshots,
-            state.showOverlays, state.pickError ? state.pickError->View() : std::string_view{}};
+            state.showOverlays, state.documents ? &state.documents->Recents() : nullptr, history.HasGesture(),
+            state.pickError ? state.pickError->View() : std::string_view{}};
         Detail::InputClaims claims{.gizmoActive = wasManipulating, .cursorMode = input.state.cursorMode};
         if (discard && state.platform.Interactive())
         {
@@ -1481,7 +1568,8 @@ namespace Physara::Editor
                 for (std::size_t i = nextInput; i < events.size(); ++i)
                 {
                     // 首个需要模态或延后提交的文件动作占用后续输入, 不再打开另一个确认或相机捕获.
-                    if (workspace.file || workspace.import || state.workspace.HasFileDialog())
+                    if (workspace.file || workspace.import || workspace.pickProject || workspace.recentProject ||
+                        workspace.project || state.workspace.HasFileDialog())
                     {
                         break;
                     }
@@ -1654,6 +1742,30 @@ namespace Physara::Editor
                 {
                     frame.closeWindow = true;
                 }
+            }
+            // 优先消费当前模态的决定. 最近项目复用目录校验, 系统选择器要等本轮呈现目标交还.
+            else if (view && state.documents && !discard && workspace.project)
+            {
+                auto &decision = *workspace.project;
+                std::optional<std::filesystem::path> saveAs;
+                if (decision.savePath)
+                {
+                    saveAs = DraftPath(*decision.savePath);
+                }
+                state.fileError = state.documents->RequestProject(std::move(decision.target), decision.version,
+                                                                 saveAs, *view, history);
+            }
+            else if (view && state.documents && !discard && workspace.recentProject)
+            {
+                state.ChooseProject(*workspace.recentProject, false, *view);
+            }
+            else if (state.documents && !discard && workspace.removeRecent)
+            {
+                state.documents->Recents().Remove(*workspace.removeRecent);
+            }
+            else if (!discard && workspace.pickProject)
+            {
+                frame.pickProject = true;
             }
             // New/Close 可在调用内销毁本帧借用的 Scene. 此处是旧快照的最后使用边界.
             else if (view && (workspace.file || workspace.import || workspace.cancelDocument || workspace.cancelImport))

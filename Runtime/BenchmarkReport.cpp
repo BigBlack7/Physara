@@ -474,6 +474,7 @@ namespace Physara::Runtime
         // 只有收齐样本并结束结算后才有显存快照. 此时可以用最后一行标出测量截止票据.
         const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
+        // 显式请求在宿主创建前就已知, 默认来源要等配置解析. 根与场景分别在各自确认后才有值.
         const Json report = {{"schemaVersion", 1}, {"status", Succeeded() ? "complete" : "failed"},
             {"phase", phaseNames[static_cast<std::size_t>(m_Phase)]}, {"processId", GetCurrentProcessId()},
             {"reportedUnixMs", now}, {"reason", m_Failure ? Json(m_Failure->View()) : Json(nullptr)},
@@ -484,6 +485,10 @@ namespace Physara::Runtime
             {"build", {{"configuration", BuildConfiguration()}, {"projectVersion", ProductVersion()},
                 {"exeSha256", m_ExecutableHash ? Json(Hex(*m_ExecutableHash)) : Json(nullptr)}}},
             {"device", m_Host ? Device(*m_Host) : Json(nullptr)},
+            {"project", {{"requestedPath", m_Options.requestedProject ? Json(*m_Options.requestedProject) : Json(nullptr)},
+                {"resolvedRoot", m_ProjectRoot ? Json(*m_ProjectRoot) : Json(nullptr)},
+                {"source", m_Options.requestedProject ? Json("explicit") :
+                    (m_ProjectSource ? Json(*m_ProjectSource) : Json(nullptr))}}},
             {"scene", {{"requestedPath", m_Options.requestedScene},
                 {"openedPath", m_SceneHash ? Json(m_ScenePath) : Json(nullptr)},
                 {"sha256", m_SceneHash ? Json(Hex(*m_SceneHash)) : Json(nullptr)}, {"assets", std::move(assets)},

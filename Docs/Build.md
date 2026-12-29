@@ -26,12 +26,17 @@ cmake --build build --config Release --target Physara --parallel
 ./build/bin/Debug/Physara.exe --backend=vulkan --hidden --poll-limit=6
 ```
 
-开发版从空场景启动。项目资源根是 **Physara.exe 所在目录**。例如 Release 版的场景在 `build/bin/Release/Assets/Scenes/`。要直接使用参考场景，推荐[安装到独立目录](#runtime-install)。
+两种配置均从空文档启动。**开发构建默认使用本次配置的源码项目**。直接打开 `Assets/Scenes/ForwardReference.scene.json` 即可读取仓库里的场景和依赖。保存也会写入实际项目，示例请另存。安装版仍默认使用随包项目。
+
+从 `File > Open Project...` 选择含 `Assets` 的目录或直接选择 `Assets`。当项目目录本身也叫 `Assets` 时，显式选择 `A/Assets` 指向父项目 `A`，选择 `A/Assets/Assets` 才会进入内层项目 `A/Assets`。要继续使用原先放在开发 exe 旁的项目，可从仓库根执行 `./build/bin/Debug/Physara.exe "--project=$((Resolve-Path ./build/bin/Debug).Path)"`，前提是该目录已有自己的 `Assets`。
+
+`File > Recent Scenes` 只显示能与当前项目和 `Assets` 目录身份对应的场景。替换目录后需重新打开作品。只有路径的旧记录仍可用来选择项目，首次进入时从空场景列表开始。若 File 标题旁出现 `[!] Recent`，悬停可查原因。读取失败期间原文件保留，后续成功操作会重试合并。若在仍无法读取时主动移除快捷记录，本次会话只更新内存中的列表。
 
 | 选项 | 行为 |
 |---|---|
 | `--help` | 语法检查通过后打印用法并退出，不创建窗口 |
 | `--backend=opengl` / `--backend=vulkan` | 默认 OpenGL。显式选择失败会报告原后端的原因 |
+| `--project=<目录>` | 一次指定本机绝对目录，优先于默认项目。可与普通、隐藏或固定采样组合，独立于开发 Shader 源 |
 | `--hidden` | 隐藏真实窗口，仍需图形桌面与呈现能力 |
 | `--width=N`、`--height=N` | 任一项显式指定即按窗口化逻辑尺寸启动。使用有效正整数，省略的宽取 1280、高取 720 |
 | `--poll-limit=N` | 发布 N 次输入轮询后退出，N 为正整数。轮询数与渲染帧数可能不同 |
@@ -89,6 +94,8 @@ git archive --format=zip --prefix=Physara/ -o build/Physara-source.zip HEAD
 <a id="runtime-install"></a>
 ## 生成可搬移运行包
 
+[构建规则](../Runtime/CMakeLists.txt)在每个配置的 exe 旁生成 `Resources/DefaultProject.txt`。开发副本记录本次源码项目，安装时同名文件只含安装标记。搬移完整前缀时保留该文件。默认信息缺失或项目目录失效时，可见交互启动允许重选，隐藏、固定采样及带轮询上限的启动失败退出 1。不会从当前目录寻找替代素材。
+
 构建 `Physara` 同时部署 `bin/<配置>/Resources/Editor/`。安装前先构建对应配置，搬移时保留该目录。按[通知](../Runtime/RuntimeNotices.md)核对每张原图与副本的摘要。更新图标需同步通知，增减角色还需核对导出清单和构建依赖。缺项的目录不可交付。
 
 安装采用单独的静态 MSVC 运行库构建树。PowerShell 单引号保留配置表达式。每个配置选一个新的空前缀。
@@ -135,9 +142,10 @@ foreach ($backend in 'opengl', 'vulkan') {
 }
 ```
 
-`--benchmark-scene` 从 exe 的资源根解析。预热和样本数各取 1 至 10,000。OpenGL 可请求同步 0 或 1，双端对照使用 1 并确认 GL 的实际间隔与 Vulkan 的 FIFO。采样不能与 `--poll-limit`、`--screen-timing` 或 `--shader-source-root` 同用。外部诊断层若也写入标准输出，解析前需区分其消息。
+`--benchmark-scene` 从本次确认的项目根解析。上面的命令在安装版中继续使用随包项目。要重放其他项目，在同一命令中追加 `"--project=D:\My Projects\Studio"`，场景路径仍以 `Assets/Scenes/` 开头。预热和样本数各取 1 至 10,000。OpenGL 可请求同步 0 或 1，双端对照使用 1 并确认 GL 的实际间隔与 Vulkan 的 FIFO。采样不能与 `--poll-limit`、`--screen-timing` 或 `--shader-source-root` 同用。外部诊断层若也写入标准输出，解析前需区分其消息。
 
-- 先看 `device.adapter`、场景和程序身份、窗口像素与 View 有效矩形。逻辑窗口大小不能代替实际渲染规模。
+- 先核对 `project.source`（`explicit`、`development` 或 `installed`）、`requestedPath` 与 `resolvedRoot`。未指定目录时请求值为空，尚未确认的实际根为空。报告含本机路径，分享前请检查。
+- 再看 `device.adapter`、场景和程序身份、窗口像素与 View 有效矩形。逻辑窗口大小不能代替实际渲染规模。
 - 再核对 `samples`、`hostRounds` 和 `summary`。CPU 工作、主机提交、整图 GPU、呈现调用分别统计，时间分布用毫秒。未取得的指标查状态，不能按零参与比较。
 - `adapterMemory` 在有界结算后、关闭前按进程采集。`shutdown` 保留退出情况，`reason` 给出运行首因。字段定义见[报告实现](../Runtime/BenchmarkReport.cpp)。
 
@@ -161,6 +169,6 @@ foreach ($backend in 'opengl', 'vulkan') {
 & ./build/bin/Debug/Physara.exe "--shader-source-root=$((Get-Location).Path)"
 ```
 
-允许在 exe 所在目录写入开发临时文件。保存 `Shaders/` 或 `Engine/Shader/Interface/` 的变更后，从底栏 `Details > Shader` 或 `View > Resources > Shader` 查看首错、复制上下文，核对候选请求、活动代与场景票据。累计准备时间和预算见 Resources 的 `Details`。接口布局改变时重新构建配套的 CPU 消费者。启动缺 EditorUi 时检查基础包，场景角色不可用时恢复同一配置的完整资源。
+开发热重载需要在 exe 所在目录写入临时文件。更换项目不会改写该位置或观察的源码目录。保存 `Shaders/` 或 `Engine/Shader/Interface/` 的变更后，从底栏 `Details > Shader` 或 `View > Resources > Shader` 查看首错、复制上下文，核对候选请求、活动代与场景票据。累计准备时间和预算见 Resources 的 `Details`。接口布局改变时重新构建配套的 CPU 消费者。启动缺 EditorUi 时检查基础包，场景角色不可用时恢复同一配置的完整资源。
 
 [声明与编译驱动](../Engine/Shader/Interface/README.md) · [换代规则](Architecture/Frame.md#plan-readiness) · [RHI 原生入口](../RHI/README.md) · [架构目录](Architecture.md)

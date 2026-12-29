@@ -25,7 +25,13 @@
 
 把整个目录复制到个人可写的位置，保留 `bin`、`Shaders` 和 `Licenses` 的相对位置。用户版请双击 `bin/Release/Physara.exe`。本机开发验证版的入口是 `bin/Debug/Physara.exe`。每份目录只有一种配置。更新时另用新目录，备份自己的文档及其引用资源，按原相对路径迁移。
 
-程序默认打开空场景和停靠式编辑器。从其他工作目录启动时也以 **Physara.exe 所在目录** 为项目根。正常运行无需源码、编译工具或旧 Shader 缓存。
+安装版默认打开空场景并使用 **Physara.exe 所在目录** 的随包项目。搬移时保留 `Resources/DefaultProject.txt` 和 `Resources/Editor/`。从其他工作目录启动也无需源码、编译工具或旧 Shader 缓存。开发构建则默认打开源码项目。
+
+**切换项目**　在 File 菜单查看 `Current project`，用 `Open Project...` 选择项目文件夹或它的 `Assets` 文件夹。文件夹可含空格和中文。也可运行 `.\bin\Release\Physara.exe "--project=D:\My Projects\Studio"`。使用本机盘符的绝对路径。选择器取消、目标无效或重选当前项目时，原文档保留。启动时选定的项目不可用可重选，隐藏、采样或设定轮询上限的运行会报告失败。
+
+有未保存修改时，可保存后继续、放弃或取消。保存仍写入原项目，未命名文档需填写原项目内的场景相对路径。保存期间有新编辑或目标目录失效时留在原项目，查看 Scene status 核对保存和切换的各自结果。只读项目可以打开与编辑，写入失败不会改存别处。
+
+**重新进入**　切换成功后进入空文档。用 `File > Recent Projects` 重开项目，`Recent Scenes` 只列当前项目最近成功打开或保存的场景。`Remove` 只移除快捷记录。最近记录位于 `%LOCALAPPDATA%\Physara\RecentProjects.json`，不会替你选择下次启动的项目。
 
 普通可见窗口每次启动都最大化。用系统标题栏还原、移动或再次最大化。要以窗口方式启动，可指定 `--width=1280` 或 `--height=720`，省略的宽或高分别取 1280、720。隐藏和固定采样均保留窗口化尺寸。
 
@@ -34,6 +40,8 @@
 ```powershell
 .\bin\Release\Physara.exe --hidden --width=656 --height=440 --backend=opengl --benchmark-scene=Assets/Scenes/ForwardReference.scene.json --benchmark-warmup=2 --benchmark-samples=1 --benchmark-vsync=1
 ```
+
+命令可追加 `"--project=D:\My Projects\Studio"`。核对报告的 `project.resolvedRoot`、`scene.openedPath`、场景摘要和程序身份。报告含本机路径，对外分享前请检查。
 
 <a id="example"></a>
 ## 打开参考场景，编辑并另存

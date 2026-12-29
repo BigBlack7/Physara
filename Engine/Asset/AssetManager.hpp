@@ -341,9 +341,13 @@ namespace Physara::Asset
         using Creation = std::variant<std::unique_ptr<AssetManager>, AssetFailure>;
         using Submission = std::variant<AssetRequest, AssetFailure>;
 
-        /// @brief 创建 CPU 资产 owner. root 是绝对的本地盘符目录, 文件系统在实际读取时访问.
+        /// @brief 创建 CPU 资产 owner. root 已通过选择校验, 实际访问还需匹配目录身份.
         /// @return 配置拒绝或内部预留失败时返回 AssetFailure, 成功时尚未启动线程或读取资产.
-        [[nodiscard]] static Creation Create(std::filesystem::path root, ImportLimits limits = {});
+        [[nodiscard]] static Creation Create(Core::ProjectRoot root, ImportLimits limits = {});
+
+        /// @brief 借用本服务绑定的项目, 供文档与刷新使用同一已确认身份.
+        /// @note 服务替换或销毁后引用失效. 交给 worker 时复制整个根, 包括已确认的目录身份.
+        [[nodiscard]] const Core::ProjectRoot &Root() const noexcept;
 
         AssetManager(const AssetManager &) = delete;
         AssetManager &operator=(const AssetManager &) = delete;

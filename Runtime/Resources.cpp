@@ -1,9 +1,11 @@
 #include "Resources.hpp"
 
 /// @file
-/// @brief Windows 主模块路径的冷启动查询, 为 CPU 资产和生成包提供一致的位置基准.
+/// @brief Windows 主模块路径的冷启动查询, 定位程序包和本副本的默认项目配置.
 
 #include <array>
+#include <fstream>
+#include <string>
 #include <string_view>
 
 #define WIN32_LEAN_AND_MEAN
@@ -97,9 +99,57 @@ namespace Physara::Runtime
         result.forward.selectionMask = (directory / StaticSelectionMaskPackageRelative).lexically_normal();
         result.forward.staticViewportPick = (directory / StaticViewportPickPackageRelative).lexically_normal();
         result.forward.pickIcons = (directory / PickIconsPackageRelative).lexically_normal();
-        // 供采样器在启动阶段核对主模块, 与上面的资源根共用同一次 Windows 路径查询.
+        // 供采样器在启动阶段核对主模块, 与程序包共用同一次 Windows 路径查询.
         result.executable = executable;
         return result;
+    }
+
+    std::variant<DefaultProject, Core::BoundedText> ReadDefaultProject(const ResourceLocations &program)
+    {
+        // 安装标记没有路径. 二进制模式下同时接受 LF 和 CRLF, 只认一条完整配置.
+        std::ifstream input(program.directory / "Resources/DefaultProject.txt", std::ios::binary | std::ios::ate);
+        const auto length = static_cast<std::streamoff>(input.tellg());
+        if (length <= 0 || length > 128 * 1024)
+        {
+            return Core::BoundedText("Missing or invalid Resources/DefaultProject.txt");
+        }
+        std::string bytes(static_cast<std::size_t>(length), '\0');
+        if (!input.seekg(0) || !input.read(bytes.data(), length))
+        {
+            return Core::BoundedText("Cannot read Resources/DefaultProject.txt");
+        }
+        std::string_view text(bytes);
+        const auto line = [&text]()
+        {
+            const auto end = text.find('\n');
+            auto result = text.substr(0, end);
+            text = end == text.npos ? std::string_view{} : text.substr(end + 1);
+            if (result.ends_with('\r'))
+            {
+                result.remove_suffix(1);
+            }
+            return result;
+        };
+        // 安装标记后不得附带路径. 开发模式另读一行并严格解码, 最终都交由项目入口检查目录.
+        const auto mode = line();
+        if (mode == "installed" && text.empty())
+        {
+            return DefaultProject{program.directory, "installed"};
+        }
+        const auto path = line();
+        if (mode != "development" || !text.empty() || path.empty() || path.find('\0') != path.npos)
+        {
+            return Core::BoundedText("Invalid project setting in Resources/DefaultProject.txt");
+        }
+        std::wstring wide(path.size(), L'\0');
+        const auto count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(),
+            static_cast<int>(path.size()), wide.data(), static_cast<int>(wide.size()));
+        if (count == 0)
+        {
+            return Core::BoundedText("Invalid UTF-8 in Resources/DefaultProject.txt");
+        }
+        wide.resize(count);
+        return DefaultProject{std::filesystem::path(std::move(wide)), "development"};
     }
 
     std::string_view BuildConfiguration() noexcept { return PHYSARA_BUILD_CONFIG; }

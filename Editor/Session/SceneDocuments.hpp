@@ -5,6 +5,7 @@
 /// 一次只推进一个文件操作. 保存成功后的文档替换或窗口退出也绑定该操作的身份.
 
 #include "SceneDocumentTypes.hpp"
+#include "RecentProjects.hpp"
 
 #include <memory>
 
@@ -20,7 +21,7 @@ namespace Physara::Editor::Detail
     public:
         /// @brief 接管活动 Scene, 绑定主 View 身份并以当前版本建立初始保存基线.
         /// @pre scene 非空, root 为项目资源根; View 仍由组合调用者持有.
-        SceneDocuments(std::filesystem::path root, std::unique_ptr<Scene::Scene> scene, const Renderer::View &view);
+        SceneDocuments(Core::ProjectRoot root, std::unique_ptr<Scene::Scene> scene, const Renderer::View &view);
         ~SceneDocuments();
         SceneDocuments(const SceneDocuments &) = delete;
         SceneDocuments &operator=(const SceneDocuments &) = delete;
@@ -59,6 +60,21 @@ namespace Physara::Editor::Detail
         /// @note 只推进匹配的主 View 和当前操作; 失败记入 Status 并保留原活动文档.
         /// @return 仅在窗口关闭所等待的保存成功且捕获版本仍为当前版本时返回 true.
         [[nodiscard]] bool Advance(Asset::AssetManager &assets, Renderer::View &view, EditHistory &history);
+        /// @brief 绑定所选目录和用户确认的版本. saveAs 有值表示先完成原根的保存.
+        /// @pre 不保存时, 调用方已确认文档干净或用户明确放弃该版本. 选中同一项目无副作用.
+        /// @return 空值表示同根或已受理. 真正替换由 CommitProject 完成, 原项目的保存可单独成功.
+        [[nodiscard]] std::optional<Core::BoundedText> RequestProject(Core::ProjectRoot target,
+            SceneDocumentVersion confirmed, const std::optional<std::filesystem::path> &saveAs,
+            Renderer::View &view, EditHistory &history);
+        /// @brief 在文件推进之后, 旧导入推进之前发布已确认项目. 失败时原服务和文档均有效.
+        /// @return 成功时取得同一新根的资产服务, owner 必须在本次边界结束前替换旧服务.
+        /// @note 没有候选或准备失败时返回空. 失败原因见 Status, 已完成的保存及其路径仍然生效.
+        [[nodiscard]] std::unique_ptr<Asset::AssetManager> CommitProject(Renderer::View &view, EditHistory &history);
+        /// @brief 原生关闭优先, 仅撤销后续切换, 已受理的保存仍按文件提交结果结算.
+        void CancelProject() noexcept;
+        [[nodiscard]] RecentProjects &Recents() noexcept;
+        /// @brief 借用当前文档的项目身份. 成功切换后应重新获取, 不可保留为旧项目的依据.
+        [[nodiscard]] const Core::ProjectRoot &Root() const noexcept;
         /// @brief 停止新操作及发布, 取消尚未取得提交资格的文件工作, 不等待 worker.
         void Stop() noexcept;
         /// @brief 停止并收拢文件工作. 活动 Scene 由会话继续持有至销毁.

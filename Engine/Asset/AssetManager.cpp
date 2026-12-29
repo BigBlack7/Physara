@@ -41,7 +41,7 @@ namespace Physara::Asset
     struct ImportJob
     {
         ImportTicket ticket;
-        std::filesystem::path root;
+        Core::ProjectRoot root;
         Core::ResourcePath source;
         std::optional<Core::Sha256Digest> previousFingerprint;
         std::optional<ModelImportOptions> model;
@@ -84,7 +84,7 @@ namespace Physara::Asset
     struct CatalogJob
     {
         RequestId request;
-        std::filesystem::path root;
+        Core::ProjectRoot root;
     };
 
     /// @brief 拥有目录快照或扫描失败, 由 owner 按请求身份发布.
@@ -160,7 +160,7 @@ namespace Physara::Asset
         return {reason, Core::BoundedText(text)};
     }
 
-    /// @brief 保留 IO 的路径、读入和预算分类. 取消由作业结果单独表达.
+    /// @brief 保留 I/O 的路径, 读入和预算错误分类. 取消由作业结果单独表达.
     static AssetFailure ResourceImportFailure(const Core::ResourceFailure &error) noexcept
     {
         switch (error.reason)
@@ -252,12 +252,12 @@ namespace Physara::Asset
         }
     }
 
-    /// @brief 完成读取、摘要比较和解码. 任何异常都作为拥有型失败值交回.
+    /// @brief 完成读取, 摘要比较和解码. 任何异常都作为拥有型失败值交回.
     static ImportCompletion ImportAsset(const ImportJob &job, std::stop_token stop) noexcept
     {
         try
         {
-            // 路径、文件长度和完整快照由 Core 建立; 取消优先于本次读取产生的诊断.
+            // Core 按作业捕获的根取得完整快照. 取消优先于本次读取产生的诊断.
             const auto limit = job.model ? (std::min)(job.limits.sourceBytes, job.limits.modelInputBytes) :
                                           job.limits.sourceBytes;
             auto input = Core::ReadResourceFile(job.root, job.source, limit, stop, Core::ResourceNameMode::Lookup);
@@ -375,7 +375,8 @@ namespace Physara::Asset
     /// @brief owner 专有状态. 作业队列析构前保留输入需要的 CPU 所有权.
     struct AssetManager::Impl
     {
-        const std::filesystem::path root;
+        // 登记和队列从属于同一项目. 更换服务时允许已发布的只读版本由旧帧继续持有.
+        const Core::ProjectRoot root;
         const ImportLimits limits;
         const std::shared_ptr<PixelBudget> pixels;
         const std::shared_ptr<ByteBudget> geometry;
@@ -384,11 +385,12 @@ namespace Physara::Asset
         std::unique_ptr<CatalogJobs> catalogJobs;
         CatalogJobs::Id catalogJob{};
         CatalogStatus catalog;
+        // 此序号只在本服务内递增. 跨服务区分同槽记录依靠 AssetId 的进程级代号.
         std::uint64_t lastRequest = 0;
         bool stopping = false;
 
         /// @brief 固定服务额度并预留登记表, 使作业准入后的 owner 提交步骤不再分配.
-        Impl(std::filesystem::path resourceRoot, ImportLimits importLimits)
+        Impl(Core::ProjectRoot resourceRoot, ImportLimits importLimits)
             : root(std::move(resourceRoot)), limits(importLimits),
               pixels(std::make_shared<PixelBudget>(limits.retainedPixels)),
               geometry(std::make_shared<ByteBudget>(limits.retainedGeometry)),
@@ -715,9 +717,11 @@ namespace Physara::Asset
         Shutdown();
     }
 
-    AssetManager::Creation AssetManager::Create(std::filesystem::path root, ImportLimits limits)
+    const Core::ProjectRoot &AssetManager::Root() const noexcept { return m_State->root; }
+
+    AssetManager::Creation AssetManager::Create(Core::ProjectRoot root, ImportLimits limits)
     {
-        if (!root.is_absolute() || limits.assetCount == 0 || limits.workerCount == 0 ||
+        if (limits.assetCount == 0 || limits.workerCount == 0 ||
             limits.workerCount > limits.pendingJobs || limits.sourceBytes == 0 ||
             limits.sourceBytes > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
             limits.imageBytes == 0 || limits.retainedPixels == 0 || limits.modelInputBytes == 0 ||

@@ -124,7 +124,7 @@ namespace Physara::Editor::Detail
         return ready;
     }
 
-    std::vector<std::size_t> SceneOpenInputs::Verify(const std::filesystem::path &root, std::stop_token stop)
+    std::vector<std::size_t> SceneOpenInputs::Verify(const Core::ProjectRoot &root, std::stop_token stop)
     {
         std::vector<std::size_t> stale;
         for (std::size_t i = 0; i < m_Dependencies.size(); ++i)

@@ -18,6 +18,8 @@ namespace Physara::Editor::Detail
     // 同一编辑窗口复用固定大小输入草稿. 新操作建立全新的正文和文档身份.
     void DocumentPanel::Open(Scene::SceneId scene, const char *initialPath)
     {
+        m_Project.reset();
+        m_RecentScene.reset();
         m_Scene = scene;
         std::fill(m_Path.begin(), m_Path.end(), '\0');
         std::fill(m_SavePath.begin(), m_SavePath.end(), '\0');
@@ -41,6 +43,27 @@ namespace Physara::Editor::Detail
         m_ConfirmVersion = document.version;
         m_ConfirmVersionChanged = false;
         Open(document.version.scene, "Assets/Scenes/");
+    }
+
+    void DocumentPanel::ConfirmProject(Core::ProjectRoot target, SceneDocumentVersion version)
+    {
+        m_Action = AuxiliaryDialog::Project;
+        m_ConfirmVersion = version;
+        m_ConfirmVersionChanged = false;
+        Open(version.scene, "");
+        m_Project = std::move(target);
+    }
+
+    // 干净文档可直接尝试打开. 否则沿用 Open 的换版保护, 另存草稿与最近场景的目标相互独立.
+    void DocumentPanel::RequestRecent(std::string path, const SceneDocumentStatus &document, WorkspaceFrame &frame)
+    {
+        if (!document.modified)
+        {
+            frame.file = FileIntent{document.version, SceneFileAction::Open, ReplaceDecision::None, std::move(path)};
+            return;
+        }
+        Request(SceneFileAction::Open, document, frame);
+        m_RecentScene = std::move(path);
     }
 
     bool DocumentPanel::HasWindowClose() const noexcept
@@ -72,6 +95,10 @@ namespace Physara::Editor::Detail
     {
         if (const auto *auxiliary = std::get_if<AuxiliaryDialog>(&*m_Action))
         {
+            if (*auxiliary == AuxiliaryDialog::Project)
+            {
+                return "Open Project###SceneFileDialog";
+            }
             return *auxiliary == AuxiliaryDialog::Import ? "Import Model###SceneFileDialog" :
                                                           "Close Window###SceneFileDialog";
         }
@@ -124,8 +151,8 @@ namespace Physara::Editor::Detail
             return;
         }
         const auto *file = std::get_if<SceneFileAction>(&*m_Action);
-        const bool importing = !file && !closing;
-        const bool replacing = closing || (file && ReplacesScene(*file));
+        const bool importing = !file && !closing && !m_Project;
+        const bool replacing = closing || m_Project || (file && ReplacesScene(*file));
         const bool refreshed = replacing && m_ConfirmVersion != document->version;
         if (refreshed)
         {
@@ -134,7 +161,7 @@ namespace Physara::Editor::Detail
             const auto active = ImGui::GetActiveID();
             if (active == ImGui::GetID("Save and Close") || active == ImGui::GetID("Discard") ||
                 active == ImGui::GetID("Close") || active == ImGui::GetID("Save and Continue") ||
-                active == ImGui::GetID("Open"))
+                active == ImGui::GetID("Open") || active == ImGui::GetID("Switch project"))
             {
                 ImGui::ClearActiveID();
             }
@@ -147,7 +174,17 @@ namespace Physara::Editor::Detail
         const bool busy = document->operation != 0 &&
             !(importing && (document->phase == SceneFilePhase::Saving || document->phase == SceneFilePhase::Cancelling));
         ImGui::BeginDisabled(!allowActions || busy);
-        if (importing || (file && (*file == SceneFileAction::Open || *file == SceneFileAction::SaveAs)))
+        if (m_Project || m_RecentScene)
+        {
+            // 最近场景和项目均已选定. 显示完整来源, 不把显示退路写回路径.
+            const auto target = m_Project ? m_Project->Path().generic_u8string() : std::u8string{};
+            const auto path = m_Project ? std::string_view(reinterpret_cast<const char *>(target.data()), target.size())
+                                        : std::string_view(*m_RecentScene);
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + pathWidth);
+            ImGui::TextUnformatted(PanelUi::Display(path).c_str());
+            ImGui::PopTextWrapPos();
+        }
+        else if (importing || (file && (*file == SceneFileAction::Open || *file == SceneFileAction::SaveAs)))
         {
             ImGui::SetNextItemWidth(pathWidth);
             ImGui::InputText("Project-relative path", m_Path.data(), m_Path.size());
@@ -181,15 +218,30 @@ namespace Physara::Editor::Detail
             ImGui::BeginDisabled(refreshed);
             if (ImGui::Button(closing ? "Save and Close" : "Save and Continue"))
             {
-                if (closing)
+                if (m_Project)
+                {
+                    frame.project.emplace(ProjectDecision{*m_Project, m_ConfirmVersion, std::string(m_SavePath.data())});
+                }
+                else if (closing)
                 {
                     frame.windowClose = WindowCloseIntent{m_ConfirmVersion, std::string(m_SavePath.data())};
                 }
                 else
                 {
-                    frame.file = FileIntent{m_ConfirmVersion, *file, ReplaceDecision::Save, m_Path.data(),
+                    frame.file = FileIntent{m_ConfirmVersion, *file, ReplaceDecision::Save,
+                                            m_RecentScene.value_or(m_Path.data()),
                                             m_SavePath.data()};
                 }
+            }
+            ImGui::EndDisabled();
+        }
+        // 等待期间文档可能已变为干净状态. 仍须对眼前版本确认切换, 不再发起保存.
+        else if (m_Project)
+        {
+            ImGui::BeginDisabled(refreshed);
+            if (ImGui::Button("Switch project"))
+            {
+                frame.project.emplace(ProjectDecision{*m_Project, m_ConfirmVersion, std::nullopt});
             }
             ImGui::EndDisabled();
         }
@@ -199,7 +251,8 @@ namespace Physara::Editor::Detail
             if (ImGui::Button(*file == SceneFileAction::SaveAs ? "Save" : *file == SceneFileAction::Open ? "Open" :
                               *file == SceneFileAction::Close ? "Close" : "New"))
             {
-                frame.file = FileIntent{document->version, *file, ReplaceDecision::None, m_Path.data()};
+                frame.file = FileIntent{document->version, *file, ReplaceDecision::None,
+                                        m_RecentScene.value_or(m_Path.data())};
             }
             ImGui::EndDisabled();
         }
@@ -211,19 +264,25 @@ namespace Physara::Editor::Detail
             ImGui::BeginDisabled(!allowActions || (busy && !closing) || refreshed);
             if (ImGui::Button(closing && !dirty ? "Close" : "Discard"))
             {
-                if (closing)
+                if (m_Project)
+                {
+                    frame.project.emplace(ProjectDecision{*m_Project, m_ConfirmVersion, std::nullopt});
+                }
+                else if (closing)
                 {
                     frame.windowClose = WindowCloseIntent{m_ConfirmVersion, std::nullopt};
                 }
                 else
                 {
-                    frame.file = FileIntent{m_ConfirmVersion, *file, ReplaceDecision::Discard, m_Path.data()};
+                    frame.file = FileIntent{m_ConfirmVersion, *file, ReplaceDecision::Discard,
+                                            m_RecentScene.value_or(m_Path.data())};
                 }
             }
             ImGui::EndDisabled();
         }
         ImGui::SameLine();
-        if ((allowActions && ImGui::Button("Cancel")) || frame.file || frame.import || frame.windowClose)
+        if ((allowActions && ImGui::Button("Cancel")) || frame.file || frame.import ||
+            frame.windowClose || frame.project)
         {
             ImGui::CloseCurrentPopup();
             m_Action.reset();

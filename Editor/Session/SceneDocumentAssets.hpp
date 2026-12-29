@@ -34,7 +34,8 @@ namespace Physara::Editor::Detail
         [[nodiscard]] bool Advance(Asset::AssetManager &assets);
         /// @brief worker 核对实际读证据. 返回待重取的依赖索引, 可直接使用的版本保留.
         /// @note 全部需求已取得 CPU 版本后调用. 文档源冲突或不可读时抛出定位到资源的有界错误.
-        [[nodiscard]] std::vector<std::size_t> Verify(const std::filesystem::path &root, std::stop_token stop);
+        /// @param root 发起 Open 时捕获的项目身份. 重新请求时仍由同一项目的资产服务接单.
+        [[nodiscard]] std::vector<std::size_t> Verify(const Core::ProjectRoot &root, std::stop_token stop);
         /// @brief 主线程消费 Verify 的过期索引, 仅失效仍匹配的资产请求, 然后交回 Advance 准入.
         void Refresh(Asset::AssetManager &assets, std::span<const std::size_t> stale);
         /// @brief 所有依赖已完成时, 将固定版本交给 Scene 的类型化候选构建.

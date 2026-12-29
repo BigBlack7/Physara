@@ -39,7 +39,7 @@ namespace Physara::Asset::Gltf
         std::optional<ImageEncoding> encoding;
     };
 
-    /// @brief v1 指纹按主文件摘要、实际 scene 及外部路径排序后的清单编码.
+    /// @brief v1 指纹按主文件摘要, 实际 scene 及外部路径排序后的清单编码.
     /// @pre files 的首项为主文件, 后续项按相对路径严格排序, 路径唯一.
     [[nodiscard]] std::optional<Core::Sha256Digest> FingerprintSource(std::span<const ModelInputFile> files,
         std::uint32_t scene, std::stop_token stop);
@@ -49,10 +49,12 @@ namespace Physara::Asset::Gltf
     class Resources final
     {
     public:
-        Resources(const Document &doc, const std::filesystem::path &root, const std::filesystem::path &source,
+        /// @brief 借用已解析的容器和作业的项目身份, 复制模型父路径作为 URI 基准.
+        /// @param sourceBytes 已计入累计预算的主文件字节数, 已由导入入口核对上限.
+        Resources(const Document &doc, const Core::ProjectRoot &root, const std::filesystem::path &source,
                   const ImportLimits &limits, std::size_t sourceBytes, std::stop_token stop);
 
-        /// @brief 按源 bufferView 下标取得切片, 在读取前核对角色、步长与声明/实际字节范围.
+        /// @brief 按源 bufferView 下标取得切片, 在读取前核对角色, 步长与声明及实际字节范围.
         /// @pre Vertex 须传入源 accessor 下标, 其它角色保持空值; 内部调用者负责该参数与角色一致.
         /// @note 无步长时只允许同一源 accessor 重复引用, 不同 accessor 的共享在 Release 同样拒绝.
         [[nodiscard]] ByteView View(std::uint32_t index, ViewRole role,
@@ -85,7 +87,7 @@ namespace Physara::Asset::Gltf
         [[nodiscard]] std::span<const std::byte> Buffer(std::uint32_t index);
 
         const Document &m_Document;
-        const std::filesystem::path &m_Root;
+        const Core::ProjectRoot &m_Root;
         const std::filesystem::path m_Directory;
         const ImportLimits &m_Limits;
         std::stop_token m_Stop;

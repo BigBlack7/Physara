@@ -1241,6 +1241,10 @@ namespace Physara::Editor::Detail
                 // 文档被替换或选择换代时, 旧控件上的释放不能提交给菜单里的新目标.
                 const auto scene = state.scene ? state.scene->Id() : Scene::SceneId{};
                 PushTarget(scene.index, scene.generation);
+                if (file && state.assets && state.document)
+                {
+                    DrawProjects(state, frame);
+                }
                 for (const auto &item : items)
                 {
                     const auto *reason = DisabledReason(item.action, state);
@@ -1255,6 +1259,11 @@ namespace Physara::Editor::Detail
                         ImGui::MenuItem(item.label, item.shortcut, false, enabled);
                     if (reason)
                     {
+                        if (file)
+                        {
+                            // 按下后可跨行移到项目入口. 同一个 File 菜单内的禁用行都要接住这次按下.
+                            BlockDisabledFilePress();
+                        }
                         PanelUi::Tooltip(reason);
                     }
                     ImGui::PopID();

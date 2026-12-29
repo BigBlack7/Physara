@@ -14,6 +14,7 @@
 
 #include <Core/Error.hpp>
 #include <DeviceHost.hpp>
+#include <FolderPicker.hpp>
 #include <Renderer/Picking.hpp>
 
 #include "UiFrame.hpp"
@@ -32,6 +33,7 @@ namespace Physara::Editor
         std::optional<bool> screenTiming; ///< 统计面板的采集请求, 由宿主在同一轮消费.
         DiagnosticsDemand diagnostics; ///< 本次布局的值请求. 即使未取得帧槽, 也可更新日志等 CPU 展示.
         bool hasDrawData = false; ///< 本轮是否封存了新帧, 暂停期间为 false.
+        bool pickProject{}; ///< 宿主交还本次呈现后, 再打开系统目录选择器.
         bool closeWindow = false; ///< 本轮已确认退出. Runtime 归还尚未录制的呈现取得并停止推进.
         /// @brief 请求相对捕获或归还. 只有归还成功后在等待或轮询前通知会话.
         std::optional<Platform::HostRequest> hostRequest;
@@ -86,11 +88,14 @@ namespace Physara::Editor
         EditorSession &operator=(const EditorSession &) = delete;
 
         /// @brief 在首帧前接入实际项目资源根和活动 Scene. 会话拥有 Scene 并负责其整体替换.
-        /// @note 只能接入一次, View 须与会话主视口一致. root 在实际文件操作时核对物理位置.
+        /// @note 只能接入一次, View 须与会话主视口一致. root 取自 Runtime 当前持有的资产服务.
+        /// @param remember 允许本机最近记录读写. 固定采样即使传 true 也不启用.
         [[nodiscard]] std::optional<Core::BoundedText>
-            AttachSceneDocument(std::filesystem::path root, std::unique_ptr<Scene::Scene> scene,
-                                const Renderer::View &view);
-        /// @brief 返回活动 Scene 的只读借用. New, Open 或 Close Scene 成功及会话销毁后失效, 未接入时为空.
+            AttachSceneDocument(Core::ProjectRoot root, std::unique_ptr<Scene::Scene> scene,
+                                const Renderer::View &view, bool remember = false);
+        /// @brief 在原生选择器返回后, 下次轮询前交付一次选择. 取消及失败也要隔离返回时的输入.
+        void ReceiveProjectChoice(Platform::FolderChoice choice, Renderer::View &view);
+        /// @brief 借用活动 Scene, 未接入时为空. 换文档, 切项目成功或会话销毁后失效.
         [[nodiscard]] const Scene::Scene *ActiveScene() const noexcept;
         /// @brief 结束本次活动文档的变更分发, 后续事务从当前内容代开始累积.
         /// @pre Runtime 已将同一活动 Scene 的变更转给全部槽, 包括尚未取得的槽.
@@ -152,7 +157,8 @@ namespace Physara::Editor
         /// @brief 在资产发布后推进文档, 模型实例和待应用的纹理或环境来源, 窗口暂停时也可调用.
         /// @note 先处理文档替换与冻结, 再将仍属于活动 Scene 的候选交给共享编辑历史. 活动手势期间等待.
         /// @return 仅当窗口等待的保存成功且文档仍为捕获版本时返回 true. Runtime 应在取得帧槽前退出.
-        bool AdvanceSceneDocument(Asset::AssetManager &assets, Renderer::View &view);
+        /// @param assets Runtime 拥有的当前项目服务. 成功切换时一起替换, 调用前借用不得跨越此边界.
+        bool AdvanceSceneDocument(std::unique_ptr<Asset::AssetManager> &assets, Renderer::View &view);
         /// @brief 将模型候选借给持有安全槽的 Runtime. 候选退出后由 TakeReleasedModelAssets 交回原请求.
         [[nodiscard]] std::optional<ModelAssetPreparation> AcquireModelAssets() noexcept;
         /// @brief 发布匹配请求的完整接受或本轮等待/失败原因.
@@ -177,7 +183,7 @@ namespace Physara::Editor
         /// @param statistics 仅在本次布局借用. 宿主轮次, 已接受场景, 异步区间和图明细各有自己的身份.
         /// @param screenshots 借用队列推进前的状态. 返回值只携带新截图来源和指定取消的请求号.
         /// @return 当前 CPU 帧状态, 本轮离屏及独立宿主请求. 暂停时保留待显示的关闭提示, hasDrawData 为 false.
-        /// @note 进入下一次 Advance 即结束前一轮封存数据的借用, 并取消未确认的离屏准备值.
+        /// @note 切项目成功或进入下一次 Advance 均结束前一轮封存数据的借用, 并取消未确认的离屏准备值.
         /// 返回后再按本批更新的选择意图处理读回. 图例消费开合操作, 仍匹配的先前点击可以完成.
         [[nodiscard]] EditorFrame Advance(const Platform::HostFrameInput &input, Renderer::View *view = nullptr,
             const Platform::WindowSettings *window = nullptr, Asset::AssetManager *assets = nullptr,

@@ -26,7 +26,7 @@ namespace Physara::Core
         return {reason, BoundedText(description)};
     }
 
-    /// @brief 排除设备命名空间输入、NTFS 流及会被 Win32 改写结尾的普通组件.
+    /// @brief 排除非法组件字符, NTFS 流及会被 Win32 改写结尾的普通组件.
     static bool IsFileComponent(std::wstring_view component)
     {
         return !component.empty() && component.back() != L'.' && component.back() != L' ' &&
@@ -178,11 +178,11 @@ namespace Physara::Core
     }
 
     /// @brief 取得文件系统解析过的路径, 比较时使用相同卷标识和实际组件拼写.
-    static std::wstring FinalPath(HANDLE file)
+    static std::wstring FinalPath(HANDLE file, DWORD volume = VOLUME_NAME_GUID)
     {
         std::array<wchar_t, 32768> buffer;
         const auto size = GetFinalPathNameByHandleW(file, buffer.data(), static_cast<DWORD>(buffer.size()),
-                                                   FILE_NAME_NORMALIZED | VOLUME_NAME_GUID);
+                                                   FILE_NAME_NORMALIZED | volume);
         if (size == 0 || size >= buffer.size())
         {
             return {};
@@ -191,6 +191,132 @@ namespace Physara::Core
     }
 
     static FileHandle OpenDirectory(const std::wstring &name, bool follow, bool shareWrite) noexcept;
+
+    static bool IsDirectory(HANDLE directory, bool follow) noexcept;
+
+    bool ProjectRoot::ValidPath(const std::filesystem::path &path)
+    {
+        if (path.native().size() >= 32768 || LocalRoot(path).empty())
+        {
+            return false;
+        }
+        // 盘符后的普通组件沿用文件规则. 先剥离长路径前缀, 不将设备或 UNC 解释成本机项目.
+        auto name = path;
+        name.make_preferred();
+        const auto &raw = name.native();
+        const std::size_t offset = raw.starts_with(L"\\\\?\\") ? 4 : 0;
+        if (raw.size() < offset + 3 || raw[offset + 1] != L':' || raw[offset + 2] != L'\\')
+        {
+            return false;
+        }
+        for (const auto &part : std::filesystem::path(raw.substr(offset)).relative_path())
+        {
+            if (!part.empty() && part != L"." && part != L".." && !IsFileComponent(part.native()))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// @brief 一次 I/O 的目录凭据. 打开实际对象后再比较, 持有到文件取得或写目录固定完成.
+    struct ProjectDirectories
+    {
+        FileHandle project;
+        FileHandle assets;
+        ProjectRoot root;
+
+        // 首次选择时记录两级目录身份. 后续访问重新取得这两个句柄, 持有期间比对原快照.
+        // 返回值中的 root 只填充物理位置和身份, 对外显示的盘符路径由 Open 单独取得.
+        static std::variant<ProjectDirectories, ResourceFailure>
+        Acquire(const std::filesystem::path &path, const ProjectRoot *expected = nullptr)
+        {
+            auto project = OpenDirectory(LocalRoot(path), true, true);
+            if (!IsDirectory(project.Get(), true))
+            {
+                return Fail(ResourceError::CannotOpen, "Cannot open the project directory");
+            }
+            ProjectRoot root;
+            root.m_Identity.physical = FinalPath(project.Get());
+            if (root.m_Identity.physical.empty())
+            {
+                return Fail(ResourceError::InvalidPath, "Cannot resolve the project on a local volume");
+            }
+            if (root.m_Identity.physical.back() != L'\\')
+            {
+                root.m_Identity.physical += L'\\';
+            }
+            // 项目入口可经过别名. 直属 Assets 在已解析的卷路径下打开, 检查目录本身并要求可枚举.
+            const auto name = root.m_Identity.physical + L"Assets";
+            FileHandle assets(CreateFileW(name.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | FILE_TRAVERSE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+            if (!IsDirectory(assets.Get(), false) || FinalPath(assets.Get()) != name)
+            {
+                return Fail(ResourceError::InvalidPath, "Expected a readable, non-redirected Assets directory");
+            }
+            // 卷路径相同也可能只换掉了 Assets. 按 ProjectIdentity 的顺序从本次持有的两个句柄取值,
+            // 让目录访问和最近场景归组采用相同的比较条件.
+            std::size_t index = 0;
+            for (HANDLE handle : {project.Get(), assets.Get()})
+            {
+                BY_HANDLE_FILE_INFORMATION info{};
+                if (!GetFileInformationByHandle(handle, &info))
+                {
+                    return Fail(ResourceError::CannotOpen, "Cannot identify the project directories");
+                }
+                root.m_Identity.directories[index++] =
+                    (std::uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
+                root.m_Identity.directories[index++] =
+                    (std::uint64_t(info.ftCreationTime.dwHighDateTime) << 32) | info.ftCreationTime.dwLowDateTime;
+            }
+            if (expected && root != *expected)
+            {
+                return Fail(ResourceError::InvalidPath, "Project directory changed. Open the project again");
+            }
+            return ProjectDirectories{std::move(project), std::move(assets), std::move(root)};
+        }
+
+        [[nodiscard]] const std::wstring &Prefix() const noexcept { return root.m_Identity.physical; }
+    };
+
+    std::variant<ProjectRoot, ResourceFailure> ProjectRoot::Open(const std::filesystem::path &path, bool selection)
+    {
+        if (!ValidPath(path))
+        {
+            return Fail(ResourceError::InvalidPath, "Expected an absolute local project directory");
+        }
+        auto directory = path.lexically_normal().make_preferred();
+        if (!directory.has_filename() && directory.has_relative_path())
+        {
+            directory = directory.parent_path();
+        }
+        const bool direct = selection &&
+            CompareStringOrdinal(directory.filename().c_str(), -1, L"Assets", -1, TRUE) == CSTR_EQUAL;
+        auto result = ProjectDirectories::Acquire(direct ? directory.parent_path() : directory);
+        if (const auto *error = std::get_if<ResourceFailure>(&result))
+        {
+            return *error;
+        }
+        auto &opened = std::get<ProjectDirectories>(result);
+        if (direct)
+        {
+            // 末级名称只用于选择解析分支. 在区分大小写的目录中, 同名变体可能是另一个对象.
+            const auto chosen = OpenDirectory(LocalRoot(directory), false, true);
+            if (!IsDirectory(chosen.Get(), false) || FinalPath(chosen.Get()) != FinalPath(opened.assets.Get()))
+            {
+                return Fail(ResourceError::InvalidPath, "The selected folder does not identify this project's Assets");
+            }
+        }
+        // 用同一个项目句柄取得界面路径, 避免重新经由可能已改变的入口别名查找.
+        auto actual = FinalPath(opened.project.Get(), VOLUME_NAME_DOS);
+        if (!actual.starts_with(L"\\\\?\\") || actual.size() < 7 || actual[5] != L':')
+        {
+            return Fail(ResourceError::InvalidPath, "Cannot resolve the project drive path");
+        }
+        opened.root.m_Path = actual.substr(4);
+        return std::move(opened.root);
+    }
 
     /// @brief 读取目录命名空间的实际大小写规则. 无法证明时保留精确匹配.
     static bool DirectoryIgnoresCase(HANDLE directory) noexcept
@@ -217,7 +343,7 @@ namespace Physara::Core
         return insensitive;
     }
 
-    /// @brief 受控位置、源拼写及长度均来自已打开句柄. 正文读取持有同一句柄.
+    /// @brief 从打开的对象核实位置和长度. 合法的目录内别名仍可保留引用拼写.
     struct OpenedSource
     {
         FileHandle file;
@@ -228,32 +354,14 @@ namespace Physara::Core
 
     /// @brief 核对当前打开对象的类型和允许目录. 读正文时同时取得阻止写入和删除的只读句柄.
     static std::variant<OpenedSource, ResourceFailure>
-    OpenSource(const std::filesystem::path &root, const ResourcePath &source, bool readBytes, ResourceNameMode mode)
+    OpenSource(const ProjectRoot &root, const ResourcePath &source, bool readBytes, ResourceNameMode mode)
     {
-        const auto rootName = LocalRoot(root);
-        if (rootName.empty())
+        auto opened = ProjectDirectories::Acquire(root.Path(), &root);
+        if (const auto *error = std::get_if<ResourceFailure>(&opened))
         {
-            return Fail(ResourceError::InvalidPath, "Asset root must be an absolute local drive directory");
+            return *error;
         }
-        const FileHandle anchor(CreateFileW(rootName.c_str(), FILE_READ_ATTRIBUTES,
-            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
-        BY_HANDLE_FILE_INFORMATION rootInfo{};
-        if (anchor.Get() == INVALID_HANDLE_VALUE ||
-            !GetFileInformationByHandle(anchor.Get(), &rootInfo) ||
-            (rootInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
-        {
-            return Fail(ResourceError::CannotOpen, "Cannot open the project resource directory");
-        }
-        auto openedRoot = FinalPath(anchor.Get());
-        if (openedRoot.empty())
-        {
-            return Fail(ResourceError::InvalidPath, "Cannot resolve the project resource directory");
-        }
-        if (openedRoot.back() != L'\\')
-        {
-            openedRoot += L'\\';
-        }
-
+        const auto &openedRoot = std::get<ProjectDirectories>(opened).Prefix();
         // 使用已解析的根. 源经重解析后仍需位于完整允许目录的组件边界内.
         const auto fileName = openedRoot + source.Relative().native();
         const auto access = readBytes ? GENERIC_READ : FILE_READ_ATTRIBUTES;
@@ -289,7 +397,7 @@ namespace Physara::Core
                                                          std::vector<std::uint8_t>{}};
     }
 
-    std::variant<ResourcePath, ResourceFailure> ResourcePath::ResolveFile(const std::filesystem::path &root) const
+    std::variant<ResourcePath, ResourceFailure> ResourcePath::ResolveFile(const ProjectRoot &root) const
     {
         auto opened = OpenSource(root, *this, false, ResourceNameMode::Lookup);
         if (const auto *error = std::get_if<ResourceFailure>(&opened))
@@ -304,7 +412,7 @@ namespace Physara::Core
 
     /// @brief 同一打开对象供位置校验和完整读取. 文件句柄在摘要计算前归还.
     static std::variant<ResourceBytes, ResourceFailure>
-    ReadBytes(const std::filesystem::path &root, const ResourcePath &source, std::size_t maxBytes,
+    ReadBytes(const ProjectRoot &root, const ResourcePath &source, std::size_t maxBytes,
               std::stop_token stop, ResourceNameMode mode)
     {
         auto opened = OpenSource(root, source, true, mode);
@@ -347,7 +455,7 @@ namespace Physara::Core
     }
 
     std::variant<ResourceBytes, ResourceFailure>
-    ReadResourceFile(const std::filesystem::path &root, const ResourcePath &source, std::size_t maxBytes,
+    ReadResourceFile(const ProjectRoot &root, const ResourcePath &source, std::size_t maxBytes,
                      std::stop_token stop, ResourceNameMode mode)
     {
         if (stop.stop_requested())
@@ -529,22 +637,16 @@ namespace Physara::Core
         }
     };
 
-    ResourceListing ListResourceFiles(const std::filesystem::path &root,
+    ResourceListing ListResourceFiles(const ProjectRoot &root,
         std::span<const std::wstring_view> allowedDirectories, std::stop_token stop)
     {
-        const auto rootName = LocalRoot(root);
-        const auto anchor = OpenDirectory(rootName, true, true);
-        const auto resolved = FinalPath(anchor.Get());
-        if (!IsDirectory(anchor.Get(), true) || resolved.empty())
+        auto opened = ProjectDirectories::Acquire(root.Path(), &root);
+        if (const auto *error = std::get_if<ResourceFailure>(&opened))
         {
-            return {{}, Fail(ResourceError::CannotOpen, "Cannot resolve the project resource directory")};
+            return {{}, *error};
         }
-        const auto assets = resolved + (resolved.back() == L'\\' ? L"Assets" : L"\\Assets");
-        const auto assetsDirectory = OpenDirectory(assets, false, true);
-        if (!IsDirectory(assetsDirectory.Get(), false) || FinalPath(assetsDirectory.Get()) != assets)
-        {
-            return {{}, Fail(ResourceError::CannotOpen, "Cannot enumerate the project Assets directory")};
-        }
+        // 整轮扫描保留项目和 Assets 句柄. 目录快照只记录名称, 以后读正文仍须重新核实根.
+        const auto assets = std::get<ProjectDirectories>(opened).Prefix() + L"Assets";
         ResourceScan scan{stop};
         for (const auto directory : allowedDirectories)
         {
@@ -600,27 +702,14 @@ namespace Physara::Core
 
     /// @brief 确认文档目标位于允许的 Assets 分类下再固定其物理目录.
     static std::variant<WriteDirectory, ResourceFailure>
-    PinWriteDirectory(const std::filesystem::path &root, const ResourcePath &target)
+    PinWriteDirectory(const ProjectRoot &root, const ResourcePath &target)
     {
-        const auto name = LocalRoot(root);
-        if (name.empty())
+        auto opened = ProjectDirectories::Acquire(root.Path(), &root);
+        if (const auto *error = std::get_if<ResourceFailure>(&opened))
         {
-            return Fail(ResourceError::InvalidPath, "Invalid project root for writing");
+            return *error;
         }
-        const auto anchor = OpenDirectory(name, true, true);
-        if (!IsDirectory(anchor.Get(), true))
-        {
-            return Fail(ResourceError::CannotOpen, "Cannot open the project directory for writing");
-        }
-        auto openedRoot = FinalPath(anchor.Get());
-        if (openedRoot.empty())
-        {
-            return Fail(ResourceError::InvalidPath, "Cannot resolve the project directory for writing");
-        }
-        if (openedRoot.back() != L'\\')
-        {
-            openedRoot += L'\\';
-        }
+        const auto &openedRoot = std::get<ProjectDirectories>(opened).Prefix();
         const auto found = OpenDirectory(openedRoot + target.Relative().parent_path().native(), true, true);
         if (!IsDirectory(found.Get(), true))
         {
@@ -633,6 +722,7 @@ namespace Physara::Core
             return Fail(ResourceError::InvalidPath, "Document destination resolves outside its project directory");
         }
 
+        // 在归还项目和 Assets 句柄前完成逐级固定, 将写入期间的保护交给返回的目录对象.
         return PinPhysicalWriteDirectory(found, std::move(actual));
     }
 
@@ -783,7 +873,7 @@ namespace Physara::Core
     }
 
     std::optional<ResourceFailure>
-    WriteResourceFile(const std::filesystem::path &root, const ResourcePath &target, std::span<const std::byte> data,
+    WriteResourceFile(const ProjectRoot &root, const ResourcePath &target, std::span<const std::byte> data,
                       ResourceCommit &commit, std::stop_token stop)
     {
         if (stop.stop_requested() || commit.IsCancelled())

@@ -12,9 +12,6 @@
 #include <string_view>
 #include <utility>
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <Windows.h>
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -23,6 +20,7 @@
 #include <GlfwAccess.hpp>
 #include <Input.hpp>
 
+#include "Session/UserSettings.hpp"
 #include "WorkspaceIni.hpp"
 
 /// @file
@@ -32,25 +30,6 @@
 namespace Physara::Editor::Detail
 {
     static constexpr std::size_t WorkspaceByteLimit = 256 * 1024;
-
-    /// @brief 使用当前用户的绝对本机设置目录. 无可用目录时保留会话内布局.
-    static std::filesystem::path WorkspaceLayoutPath()
-    {
-        const auto capacity = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
-        if (capacity == 0)
-        {
-            return {};
-        }
-        std::wstring directory(capacity, L'\0');
-        const auto length = GetEnvironmentVariableW(L"LOCALAPPDATA", directory.data(), capacity);
-        if (length == 0 || length >= capacity)
-        {
-            return {};
-        }
-        directory.resize(length);
-        std::filesystem::path base(directory);
-        return base.is_absolute() ? base / L"Physara" / L"imgui.ini" : std::filesystem::path{};
-    }
 
     /// @brief 读取 Pos 的两个坐标, 沿用 ImGui 的整数进制语义并检查短整型表示范围.
     static std::optional<ImVec2ih> ReadWindowPosition(const char *text) noexcept
@@ -177,39 +156,6 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 将完整的 ImGui 设置同目录写入后替换. 失败时仅回收本次取得的暂存文件.
-    static bool WriteWorkspaceLayout(const std::filesystem::path &path, std::string_view bytes)
-    {
-        std::error_code error;
-        std::filesystem::create_directories(path.parent_path(), error);
-        if (error)
-        {
-            return false;
-        }
-        auto temporary = path;
-        temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                     std::to_wstring(GetTickCount64()) + L".tmp";
-        const auto file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                                      FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE)
-        {
-            return false;
-        }
-        const auto size = static_cast<DWORD>(bytes.size());
-        // 关闭暂存句柄之后才发布新文件. 在此之前, 原布局仍可被另一个会话读取.
-        DWORD written = 0;
-        const bool complete = WriteFile(file, bytes.data(), size, &written, nullptr) &&
-                              written == size && FlushFileBuffers(file);
-        const bool closed = CloseHandle(file) != FALSE;
-        if (complete && closed &&
-            MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        {
-            return true;
-        }
-        DeleteFileW(temporary.c_str());
-        return false;
-    }
-
     std::optional<Core::BoundedText> GlfwPlatform::SaveWorkspaceLayout() const noexcept
     {
         if (m_WorkspacePath.empty() || ImGui::GetFrameCount() == 0)
@@ -225,7 +171,7 @@ namespace Physara::Editor::Detail
             // 布局版本和 ImGui 记录一起发布. 用户再次主动叠放四页也不会被当成旧缺省.
             constexpr std::string_view marker = "[Physara][Workspace]\nVersion=1\n";
             if (size > 0 && size <= WorkspaceByteLimit - marker.size() &&
-                WriteWorkspaceLayout(m_WorkspacePath, std::string(data, size).append(marker)))
+                WriteUserSettings(m_WorkspacePath, std::string(data, size).append(marker)))
             {
                 return std::nullopt;
             }
@@ -351,7 +297,8 @@ namespace Physara::Editor::Detail
         }
         try
         {
-            m_WorkspacePath = WorkspaceLayoutPath();
+            // 布局只与最近项目共用目录定位和文件替换流程, 各自的读取上限及失败处理相互独立.
+            m_WorkspacePath = UserSettingsPath(L"imgui.ini");
             LoadWorkspaceLayout(m_WorkspacePath);
         }
         catch (const std::exception &)

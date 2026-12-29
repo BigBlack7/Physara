@@ -164,7 +164,7 @@ namespace Physara::Asset::Gltf
     }
 
     /// @brief 按元数据表预留每源对象的载荷槽, 主文件快照字节从一开始计入累计输入.
-    Resources::Resources(const Document &doc, const std::filesystem::path &root, const std::filesystem::path &source,
+    Resources::Resources(const Document &doc, const Core::ProjectRoot &root, const std::filesystem::path &source,
                          const ImportLimits &limits, std::size_t sourceBytes, std::stop_token stop)
         : m_Document(doc), m_Root(root), m_Directory(source.parent_path()), m_Limits(limits), m_Stop(stop),
           m_InputBytes(sourceBytes), m_Buffers(doc.Metadata().buffers_count),
@@ -199,6 +199,7 @@ namespace Physara::Asset::Gltf
             m_References.try_emplace(std::move(relative), found->second.fingerprint);
             return found->second.bytes;
         }
+        // 首次读取外部文件仍要复核项目和分类. 若模型读取后目录已换代, 整个候选失败.
         const auto room = m_Limits.modelInputBytes - m_InputBytes;
         auto read = Core::ReadResourceFile(m_Root, path, std::min(m_Limits.sourceBytes, room), m_Stop);
         CheckStop(m_Stop);
@@ -377,7 +378,7 @@ namespace Physara::Asset::Gltf
     std::optional<Core::Sha256Digest> FingerprintSource(std::span<const ModelInputFile> files, std::uint32_t scene,
                                                       std::stop_token stop)
     {
-        // 固定标签、长度前缀和小端整数使拼接无歧义. map 按规范路径排序, 与依赖发现次序无关.
+        // 固定标签, 长度前缀和小端整数使拼接无歧义. map 按规范路径排序, 与依赖发现次序无关.
         constexpr std::string_view Tag = "Physara/glTF/sourceVersion/1";
         std::vector<std::byte> manifest;
         auto append = [&manifest](std::span<const std::byte> bytes)

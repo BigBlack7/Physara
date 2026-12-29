@@ -65,6 +65,15 @@ namespace Physara::Runtime
         return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
     }
 
+    void Benchmark::IdentifyProject(std::string_view source, const Core::ProjectRoot *project)
+    {
+        m_ProjectSource = source;
+        if (project)
+        {
+            m_ProjectRoot = Utf8Path(project->Path());
+        }
+    }
+
     void Benchmark::ObserveDocument(const Editor::SceneDocumentStatus &document, const Scene::Scene &scene,
                                     const Renderer::View &view, std::string_view uiShader)
     {

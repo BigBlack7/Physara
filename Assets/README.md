@@ -2,7 +2,7 @@
 
 [运行参考场景](../Runtime/Runtime.md#example) · [导入模型](../Runtime/Runtime.md#import) · [资产发布](../Docs/Architecture/Scene.md#asset-types) · [场景持久化](../Docs/Architecture/Scene.md#asset-persistence)
 
-运行时从 exe 所在目录解析下列项目路径。普通编译不复制项目素材，安装版附带[已授权的参考输入](#forward-参考场景)。[工作区图标](#项目图标)由程序单独部署。
+以下路径相对于当前项目根。开发构建默认读取源码项目，安装版默认读取 exe 所在目录的项目。通过 [Open Project 或启动参数](../Docs/Build.md#run-options)可选择另一个项目或直接选中其 `Assets`，所有引用都从同一项目解析。普通编译不复制项目素材，安装版附带[已授权的参考输入](#forward-参考场景)。[工作区图标](#项目图标)由程序单独部署。
 
 | 相对目录 | 内容与边界 |
 |---|---|
@@ -18,6 +18,7 @@
 - **源码归档**　[Git 导出清单](.gitattributes)仅放行参考输入、下列 13 张图标和[静态导入验收](../openspec/changes/archive/2026-11-16-import-static-gltf-models/tasks.md)直接引用的 Camera、Gallinera Table 及其依赖。新增文件默认不导出。[打包方法](../Docs/Build.md#source-archive)
 - **个人场景**　维护者保留自行下载的素材用于个人非商业渲染。原文件能否随项目分发按各自来源核对。上述导出规则不改变本地文件、Git 克隆或既有提交。
 
+<a id="项目图标"></a>
 ### 项目图标
 
 维护者确认有权授权下列 13 张由 ChatGPT 生成的图标，允许随 Physara 及其衍生版本使用、复制、修改和分发。文件位于 `Editor/`，按 `icon_<名称>.png` 命名。
@@ -48,7 +49,7 @@
 <a id="forward-参考场景"></a>
 ## Forward 参考场景与授权
 
-[参考场景规格](../openspec/specs/forward-reference-scene/spec.md)规定了可复测的几何、光照与相机输入。把下表四项按原路径放入实际 exe 同级的资源树。用 `File > Open Scene` 打开 `Assets/Scenes/ForwardReference.scene.json`，在 `View Settings > Preview` 选择 `Physical Lighting`。编辑演示用 `Save Scene As` 保存派生文档。
+[参考场景规格](../openspec/specs/forward-reference-scene/spec.md)规定了可复测的几何、光照与相机输入。开发版可直接使用仓库里的四项输入。安装版默认项目已包含这四项。其他项目请保留下表的相对路径。用 `File > Open Scene` 打开 `Assets/Scenes/ForwardReference.scene.json`。打开成功后自动请求 `Physical Lighting`，等待视口显示本场景的受光结果。需要切换时使用视口下拉框或 [`Render > Path & quality > Preview`](../Runtime/Runtime.md#view)。编辑演示用 `Save Scene As` 保存派生文档。
 
 下表四项为 Physara 第一方原创资产。维护者允许在 Physara 及其衍生版本中使用、复制和修改这四项参考资产，并随项目分发原件及修改件。单独分发或在其他项目中使用须另行取得维护者授权。
 

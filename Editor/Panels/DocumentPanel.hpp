@@ -23,6 +23,14 @@ namespace Physara::Editor::Detail
         Save
     };
 
+    /// @brief 保留弹窗前核实的目标及确认时的文档版本. savePath 有值表示先保存, 空缺表示本次无需保存.
+    struct ProjectDecision
+    {
+        Core::ProjectRoot target;
+        SceneDocumentVersion version;
+        std::optional<std::string> savePath;
+    };
+
     /// @brief 文件确认时看到的文档身份和版本, 文本在应用边界转换为项目相对路径.
     struct FileIntent
     {
@@ -60,6 +68,10 @@ namespace Physara::Editor::Detail
         void Request(SceneFileAction action, const SceneDocumentStatus &document, WorkspaceFrame &frame);
         /// @brief 在下一次可布局时显示指定文档版本的关闭提示. 同一提示已待处理时保留当前输入.
         void RequestWindowClose(SceneDocumentVersion version);
+        /// @brief 仅在需要处理未保存内容时显示, 确认仍绑定原文档版本.
+        void ConfirmProject(Core::ProjectRoot target, SceneDocumentVersion version);
+        /// @brief 接收当前项目的场景相对路径. 有修改时保留完整目标, 确认原文档的处置后再交回意图.
+        void RequestRecent(std::string path, const SceneDocumentStatus &document, WorkspaceFrame &frame);
         /// @brief 为当前文档打开模型路径草稿, 不取消已有共享资产工作.
         void RequestImport(Scene::SceneId scene);
         /// @brief 在正常工作区层级收集当前文档的路径和处置选择, 模态期间屏蔽全局快捷键.
@@ -70,14 +82,17 @@ namespace Physara::Editor::Detail
         [[nodiscard]] bool HasWindowClose() const noexcept;
 
     private:
-        /// @brief 与文件动作共用弹窗的两种操作. WindowClose 不创建新的空 Scene.
-        enum class AuxiliaryDialog : std::uint8_t { Import, WindowClose };
+        /// @brief 与文件动作共用弹窗的辅助操作. WindowClose 不创建新的空 Scene.
+        enum class AuxiliaryDialog : std::uint8_t { Import, WindowClose, Project };
 
         /// @brief 为已选动作重置草稿并登记一次弹窗请求. initialPath 为可放入 m_Path 的目录前缀.
         void Open(Scene::SceneId scene, const char *initialPath);
         /// @brief 有待处理动作时取得显示标题和共用的 ImGui 弹窗标识.
         [[nodiscard]] const char *Title() const noexcept;
 
+        // 两种固定目标都由弹窗持有, 不借用菜单列表. 新请求在 Open 中清除前一次的目标.
+        std::optional<Core::ProjectRoot> m_Project;
+        std::optional<std::string> m_RecentScene;
         Scene::SceneId m_Scene;
         std::optional<std::variant<SceneFileAction, AuxiliaryDialog>> m_Action;
         // 窗口关闭和场景替换共用. 每次换版都要废弃旧交互, 提示文字保留到下一次独立请求.

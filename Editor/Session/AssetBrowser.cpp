@@ -19,7 +19,7 @@ namespace Physara::Editor::Detail
     struct ModelSourceCheck
     {
         std::uint64_t serial;
-        std::filesystem::path root;
+        Core::ProjectRoot root;
         Asset::ModelVersion model;
     };
 
@@ -64,7 +64,6 @@ namespace Physara::Editor::Detail
     /// @brief 一个会话同时只推进一个采用流程. 目录和共享资产请求由 AssetManager 发布.
     struct AssetBrowser::State
     {
-        std::filesystem::path root;
         std::optional<BrowserAsset> selection;
         std::shared_ptr<const Asset::CatalogSnapshot> catalog;
         std::optional<Core::BoundedText> issue;
@@ -172,8 +171,6 @@ namespace Physara::Editor::Detail
     AssetBrowser::AssetBrowser() : m_State(std::make_unique<State>()) {}
     AssetBrowser::~AssetBrowser() = default;
 
-    void AssetBrowser::SetRoot(std::filesystem::path root) { m_State->root = std::move(root); }
-
     void AssetBrowser::ShowCatalog(Asset::AssetManager &assets)
     {
         auto &state = *m_State;
@@ -225,6 +222,18 @@ namespace Physara::Editor::Detail
     {
         Cancel();
         m_State->checks.reset();
+    }
+
+    void AssetBrowser::ResetProject() noexcept
+    {
+        Shutdown();
+        auto &state = *m_State;
+        state.selection.reset();
+        state.catalog.reset();
+        state.catalogStarted = false;
+        state.issue.reset();
+        // 若旧计划已经交给 Renderer, 其释放通知仍待转交. 延续原序号, 避免与新候选混淆.
+        state.status = ModelChangeStatus{.candidate = state.status.candidate};
     }
 
     void AssetBrowser::Handle(Asset::AssetManager &assets, Scene::Scene &scene, const AssetBrowserIntent &intent,
@@ -290,8 +299,9 @@ namespace Physara::Editor::Detail
                 {
                     state.checks = std::make_unique<ModelCheckQueue>(2, 1, CheckModelSource);
                 }
+                // 随固定模型复制当前服务的根. 复查期间只读作业持有的值, 切项目时先撤销这次复查.
                 const auto submitted = state.checks->TrySubmit(std::make_unique<ModelSourceCheck>(
-                    ModelSourceCheck{state.status.candidate, state.root, pending.model}));
+                    ModelSourceCheck{state.status.candidate, assets.Root(), pending.model}));
                 if (const auto *id = std::get_if<ModelCheckQueue::Id>(&submitted))
                 {
                     pending.check = *id;

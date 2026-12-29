@@ -44,7 +44,7 @@ namespace Physara::Editor::Detail
     struct DocumentJob
     {
         std::uint64_t operation;
-        std::filesystem::path root;
+        Core::ProjectRoot root;
         Core::ResourcePath path;
         std::stop_source stop;
         std::shared_ptr<Core::ResourceCommit> commit;
@@ -118,7 +118,7 @@ namespace Physara::Editor::Detail
     }
 
     /// @brief 检查仅按路径保存的引用仍可定位到允许目录内的普通文件.
-    static void VerifyReferencedFile(const std::filesystem::path &root, const std::filesystem::path &path,
+    static void VerifyReferencedFile(const Core::ProjectRoot &root, const std::filesystem::path &path,
                                      std::wstring_view directory, std::stop_token stop)
     {
         if (stop.stop_requested())
@@ -233,6 +233,14 @@ namespace Physara::Editor::Detail
     /// @brief 一次保存成功后请求退出应用. 文档替换则使用自己的文件请求.
     struct CloseWindowAfterSave {};
 
+    /// @brief 只在编辑线程持有的后续动作. 保存失败时随原操作释放, 无独立发布机会.
+    struct ProjectTransfer
+    {
+        Core::ProjectRoot target;
+        SceneDocumentVersion confirmed;
+        bool afterSave;
+    };
+
     /// @brief owner 当前唯一操作的身份和捕获版本. 等资产时拥有 open, 排入 worker 后移交它.
     struct ActiveFileOperation
     {
@@ -244,14 +252,14 @@ namespace Physara::Editor::Detail
         std::stop_source stop;
         std::shared_ptr<Core::ResourceCommit> commit;
         std::shared_ptr<SceneOpenInputs> open;
-        // 普通保存留空. 文档替换携带下一次请求, 窗口退出只需要把决定交回 Runtime.
-        std::variant<std::monostate, SceneFileRequest, CloseWindowAfterSave> afterSave;
+        // 保存后至多跟进一种动作. 替换文档与切项目分别复验, 只有关闭窗口能让 Advance 批准退出.
+        std::variant<std::monostate, SceneFileRequest, CloseWindowAfterSave, ProjectTransfer> afterSave;
     };
 
     /// @brief 活动文档, 保存基线和串行操作的唯一 owner, 与 worker 的结果存储分离.
     struct SceneDocuments::State
     {
-        State(std::filesystem::path projectRoot, std::unique_ptr<Scene::Scene> initial, const Renderer::View &main)
+        State(Core::ProjectRoot projectRoot, std::unique_ptr<Scene::Scene> initial, const Renderer::View &main)
             : root(std::move(projectRoot)), scene(std::move(initial)), view(main.Id())
         {
             saved = Current(main);
@@ -263,7 +271,7 @@ namespace Physara::Editor::Detail
             return {scene->Id(), scene->Versions().document, main.DocumentRevision()};
         }
 
-        std::filesystem::path root;
+        Core::ProjectRoot root;
         std::unique_ptr<Scene::Scene> scene;
         Renderer::ViewId view;
         SceneDocumentVersion saved;
@@ -272,6 +280,9 @@ namespace Physara::Editor::Detail
         std::optional<Core::BoundedText> failure;
         std::optional<ModelSource> modelConflict;
         std::optional<ActiveFileOperation> active;
+        // 不经保存的决定直接放入此槽. 需保存时, 仅匹配的成功回执能把后续动作移到这里.
+        std::optional<ProjectTransfer> project;
+        RecentProjects recents;
         SceneFileActivity activity;
         std::unique_ptr<FileQueue> queue;
         std::uint64_t serial{};
@@ -293,9 +304,9 @@ namespace Physara::Editor::Detail
         }
 
         /// @brief 对已校验的 Scene 候选完成 View 请求及版号预检, 然后一起切换文档和保存基线.
-        /// @note Open 还须成功退出原阴影诊断. 两项检查通过后才发布新文档, 外层会话随后清理旧选择.
+        /// @note 打开场景和更换项目还须成功退出原阴影诊断. 两项检查通过后才发布新文档, 外层会话随后清理旧选择.
         void Install(CandidateDocument candidate, std::optional<std::filesystem::path> next,
-                     Renderer::View &main, EditHistory &history)
+                     Renderer::View &main, EditHistory &history, bool changeProject = false)
         {
             auto result = main.PrepareDocumentUpdate(view, std::move(candidate.view));
             if (const auto *error = std::get_if<Core::BoundedText>(&result))
@@ -304,11 +315,16 @@ namespace Physara::Editor::Detail
             }
             // 只有成功 Open 携带路径. 在文档预检之后切换会话预览, 此后发布步骤均不再失败.
             // New / Close 保留原行为. 固定采样已在发出 Open 前选好同一模式.
-            if (next)
+            if (next || changeProject)
             {
                 if (auto error = main.RequestPhysicalLighting(view))
                 {
                     throw *error;
+                }
+                // 新项目从空场景的启动预览开始, 不继承旧文档的受光模式或阴影诊断.
+                if (changeProject)
+                {
+                    main.RequestPreview(Renderer::PreviewMode::BaseColor);
                 }
             }
             main.PublishDocumentUpdate(std::get<Renderer::ViewDocumentUpdate>(std::move(result)));
@@ -334,7 +350,7 @@ namespace Physara::Editor::Detail
         }
     };
 
-    SceneDocuments::SceneDocuments(std::filesystem::path root, std::unique_ptr<Scene::Scene> scene,
+    SceneDocuments::SceneDocuments(Core::ProjectRoot root, std::unique_ptr<Scene::Scene> scene,
                                    const Renderer::View &view)
         : m_State(std::make_unique<State>(std::move(root), std::move(scene), view))
     {
@@ -380,7 +396,7 @@ namespace Physara::Editor::Detail
         {
             return Core::BoundedText("File operation belongs to an expired document or View");
         }
-        if (state.active)
+        if (state.active || state.project)
         {
             return Core::BoundedText("Another scene file operation is active");
         }
@@ -504,6 +520,120 @@ namespace Physara::Editor::Detail
         return std::nullopt;
     }
 
+    RecentProjects &SceneDocuments::Recents() noexcept { return m_State->recents; }
+    const Core::ProjectRoot &SceneDocuments::Root() const noexcept { return m_State->root; }
+
+    // 目标与确认版本一同进入串行流程. 未命名文档的草稿只供原项目另存, 不交给目标项目.
+    std::optional<Core::BoundedText> SceneDocuments::RequestProject(Core::ProjectRoot target,
+        SceneDocumentVersion confirmed, const std::optional<std::filesystem::path> &saveAs,
+        Renderer::View &view, EditHistory &history)
+    {
+        auto &state = *m_State;
+        if (state.stopped || state.active || state.project || history.HasGesture() ||
+            view.Id() != state.view || confirmed != state.Current(view))
+        {
+            return Core::BoundedText("Project switch is busy or the document changed. Choose the project again.");
+        }
+        if (target == state.root)
+        {
+            return std::nullopt;
+        }
+        ProjectTransfer transfer{std::move(target), confirmed, saveAs.has_value()};
+        if (!saveAs)
+        {
+            state.project.emplace(std::move(transfer));
+            return std::nullopt;
+        }
+        const auto action = state.path ? SceneFileAction::Save : SceneFileAction::SaveAs;
+        if (const auto error = Begin({action, confirmed.scene, *saveAs, {}}, view, history))
+        {
+            return error;
+        }
+        state.active->afterSave = std::move(transfer);
+        return std::nullopt;
+    }
+
+    // 关闭窗口可能早于或晚于保存回执. 清除两处可能持有的切换决定, 保留文件作业的独立裁决.
+    void SceneDocuments::CancelProject() noexcept
+    {
+        m_State->project.reset();
+        auto &active = m_State->active;
+        if (active && std::holds_alternative<ProjectTransfer>(active->afterSave))
+        {
+            active->afterSave = std::monostate{};
+        }
+    }
+
+    std::unique_ptr<Asset::AssetManager> SceneDocuments::CommitProject(Renderer::View &view, EditHistory &history)
+    {
+        auto &state = *m_State;
+        if (!state.project)
+        {
+            return {};
+        }
+        // 先取走唯一决定. 版本变化或准备失败都要求用户重新选择, 后续空闲轮次不会自动重试.
+        auto transfer = std::move(*state.project);
+        state.project.reset();
+        try
+        {
+            if (state.stopped || state.active || view.Id() != state.view || state.Current(view) != transfer.confirmed ||
+                history.HasGesture())
+            {
+                throw Core::BoundedText("Document changed. Confirm the project switch again.");
+            }
+            auto created = Scene::Scene::Create();
+            if (const auto *failure = std::get_if<Core::BoundedText>(&created))
+            {
+                throw *failure;
+            }
+            auto service = Asset::AssetManager::Create(transfer.target);
+            if (const auto *failure = std::get_if<Asset::AssetFailure>(&service))
+            {
+                throw failure->description;
+            }
+            // 弹窗等待或原根保存期间, 目标路径可能已经换成同名目录.
+            auto checked = Core::ProjectRoot::Open(transfer.target.Path(), false);
+            if (const auto *failure = std::get_if<Core::ResourceFailure>(&checked))
+            {
+                throw failure->description;
+            }
+            if (std::get<Core::ProjectRoot>(checked) != transfer.target)
+            {
+                throw Core::BoundedText("The selected project directory changed");
+            }
+            // Install 完成最后一次可失败的主 View 预检. 随后只移动已拥有的状态.
+            state.Install({std::get<std::unique_ptr<Scene::Scene>>(std::move(created)), {}, std::nullopt},
+                          std::nullopt, view, history, true);
+            state.root = std::move(transfer.target);
+            state.activity = {};
+            state.Finish();
+            // 新根和空文档已就绪. 此时只登记项目, 等实际打开或保存后再登记场景.
+            state.recents.Remember(state.root);
+            return std::get<std::unique_ptr<Asset::AssetManager>>(std::move(service));
+        }
+        catch (const Core::BoundedText &failure)
+        {
+            state.failure = PathError(transfer.target.Path(), failure.View());
+        }
+        catch (const std::exception &failure)
+        {
+            state.failure = PathError(transfer.target.Path(), failure.what());
+        }
+        if (transfer.afterSave)
+        {
+            state.activity.continuationDeclined = true;
+        }
+        else
+        {
+            // 本次失败属于项目选择, 不能把上一次成功的打开或保存标成失败.
+            state.activity = {};
+        }
+        Core::BoundedText message("Project switch failed. ");
+        message.Append(state.failure->View());
+        state.failure = message;
+        return {};
+    }
+
     bool SceneDocuments::SavingBeforeWindowClose() const noexcept
     {
         const auto &active = m_State->active;
@@ -604,6 +734,7 @@ namespace Physara::Editor::Detail
                 else if (auto *opened = std::get_if<CandidateDocument>(&result))
                 {
                     state.Install(std::move(*opened), std::move(active.nextPath), view, history);
+                    state.recents.Remember(state.root, state.path);
                     state.Finish();
                     return false;
                 }
@@ -613,6 +744,8 @@ namespace Physara::Editor::Detail
                     // 记录捕获时的两个 revision, 不用届时的新值把保存期间的编辑误标为已保存.
                     state.saved = active.captured;
                     state.path = std::move(active.nextPath);
+                    // 先把成功的保存记到原项目. 后续切换是否获准不影响此次保存的归属.
+                    state.recents.Remember(state.root, state.path);
                     // 保存使用重新编码的快照. 成功替换后, 原 Open 的字节不能再代表新路径上的文件.
                     state.openedSourceHash.reset();
                     // Finish 会销毁 active. 先取走跟进动作, 再释放串行槽供可能的下一次 Begin 使用.
@@ -623,6 +756,12 @@ namespace Physara::Editor::Detail
                         return false;
                     }
                     // 磁盘和另存路径已经生效. 新编辑只使后续替换或退出失效, 仍相对刚保存的版本显示修改.
+                    // 切换还需核对原确认版本和目标目录. 下一步由 CommitProject 处理, 此处不批准退出.
+                    if (auto *project = std::get_if<ProjectTransfer>(&afterSave))
+                    {
+                        state.project.emplace(std::move(*project));
+                        return false;
+                    }
                     const auto *replacement = std::get_if<SceneFileRequest>(&afterSave);
                     if (state.Current(view) != state.saved)
                     {

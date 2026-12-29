@@ -36,6 +36,7 @@ namespace Physara::Runtime
         std::string requestedScene;
         std::uint32_t warmup{}, samples{};
         bool vsync{};
+        std::optional<std::string> requestedProject; ///< 命令行原文, 在宿主创建失败时也可检查.
     };
 
     /// @brief 固定采样核对的窗口条件. 最小化时保留最后可绘制的观测, 恢复后重新比对.
@@ -121,6 +122,9 @@ namespace Physara::Runtime
         void ObserveShutdown(bool stopped, const std::optional<Platform::HostError> &error) noexcept;
         /// @brief 冷启动读取主模块并计算摘要. 无法取得摘要时登记失败, 不进入帧循环.
         void IdentifyBuild(const ResourceLocations &resources);
+        /// @brief 在尝试打开场景前记录已知的项目事实, 未完成目录核对时不伪造实际根.
+        /// @param project 目录未能确认时为空. 成功时在调用内复制实际路径, 不保留项目服务的借用.
+        void IdentifyProject(std::string_view source, const Core::ProjectRoot *project);
 
         /// @brief Open 仍在推进时保持等待. 结束后固定本次 Scene 和请求, 缺少来源或打开失败时保留首因.
         /// @pre 每轮在文档发布后调用, 直到 HasDocument 或 Failure 成立. uiShader 只在调用内借用.
@@ -239,6 +243,8 @@ namespace Physara::Runtime
         std::uint64_t m_ShutdownRetries{};
         std::optional<Core::BoundedText> m_ShutdownError;
         std::optional<Core::Sha256Digest> m_ExecutableHash;
+        std::optional<std::string> m_ProjectSource;
+        std::optional<std::string> m_ProjectRoot;
         std::optional<Editor::SceneDocumentVersion> m_Document;
         std::optional<Core::Sha256Digest> m_SceneHash;
         std::string m_ScenePath;

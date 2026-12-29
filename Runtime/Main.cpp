@@ -31,6 +31,7 @@
 #include <Core/Error.hpp>
 #include <Core/FrameArena.hpp>
 #include <DeviceHost.hpp>
+#include <FolderPicker.hpp>
 #include <Renderer/View.hpp>
 #include <Scene/Scene.hpp>
 #include <Session/EditorSession.hpp>
@@ -46,9 +47,12 @@ namespace Physara::Runtime
     static constexpr std::string_view Usage =
         "Physara - native window and RHI editor runtime\n"
         "Usage: Physara [--help] [--backend=opengl|vulkan] [--hidden] [--width=N] [--height=N] [--poll-limit=N]\n"
-        "               [--shader-source-root=<checkout>] [--screen-timing]\n"
+        "               [--project=<directory>] [--shader-source-root=<checkout>] [--screen-timing]\n"
         "       Physara [--hidden] [--width=N] [--height=N] --benchmark-scene=Assets/Scenes/<name>.scene.json\n"
         "               --benchmark-warmup=N --benchmark-samples=N --benchmark-vsync=0|1\n"
+        "Both modes accept --project=<absolute local project directory or its Assets folder>.\n"
+        "Default: source project for development builds, bundled project for installations.\n"
+        "Project selection is independent of --shader-source-root.\n"
         "Benchmark frame counts are 1..10000. Reports use UTF-8 JSON on stdout.\n"
         "Dimensions are unsigned 32-bit logical units. Poll limit is a positive unsigned 64-bit value.\n"
         "OpenGL is the default. Vulkan requires a compatible device and presentation surface.\n"
@@ -64,6 +68,8 @@ namespace Physara::Runtime
         // 按宿主成功发布的输入批次数计数, 与资产发布数量无关; 空值表示由窗口关闭请求决定退出时机.
         std::optional<std::uint64_t> pollLimit;
         std::wstring_view shaderSourceRoot; ///< 借用 Windows 原生参数, 仅供冷路径装配.
+        // 仅保留语法合法的显式目录. 请求帮助时不解析默认项目或核对实际目录.
+        std::optional<std::filesystem::path> project;
         std::optional<BenchmarkOptions> benchmark;
         bool screenTiming = false; ///< 启用时将分项及整图的带票据记录写入标准输出.
         bool help = false;
@@ -112,6 +118,7 @@ namespace Physara::Runtime
         StartupOptions options;
         std::optional<Editor::SceneDocumentPath> scene;
         std::string requestedScene;
+        std::optional<std::string> requestedProject;
         std::uint32_t warmup = 0, samples = 0;
         bool vsync = false;
         constexpr unsigned sceneOption = 1u << 7, warmupOption = 1u << 8;
@@ -169,6 +176,14 @@ namespace Physara::Runtime
             {
                 bit = 64;
                 options.screenTiming = true;
+            }
+            else if (argument.starts_with("--project="))
+            {
+                bit = 1u << 12;
+                constexpr auto prefix = std::string_view("--project=");
+                options.project.emplace(native.substr(prefix.size()));
+                valid = Core::ProjectRoot::ValidPath(*options.project);
+                requestedProject.emplace(argument.substr(prefix.size()));
             }
             else if (argument.starts_with("--shader-source-root="))
             {
@@ -235,7 +250,7 @@ namespace Physara::Runtime
             }
             options.host.vsync = vsync;
             options.benchmark.emplace(BenchmarkOptions{std::move(*scene), std::move(requestedScene), warmup, samples,
-                                                        vsync});
+                                                        vsync, std::move(requestedProject)});
         }
         // 显式传入缺省宽或高也表示窗口化. 采样有独立的停止条件和固定的尺寸语义.
         options.host.startMaximized = options.host.visible && !options.benchmark &&
@@ -345,7 +360,8 @@ namespace Physara::Runtime
     // 放弃修改由 UI 返回, 此时可能已取得窗口目标. 暂停和槽忙仍推进文件作业及非阻塞回收.
     // 固定采样在文件发布后检查本轮条件, 由主路实际交换推进进度. 关闭请求会中断采样.
     static int RunEditor(Platform::DeviceHost &host, Editor::EditorSession &editor, Renderer::View &view,
-                         Renderer::ForwardRenderer &forward, Asset::AssetManager &assets, Core::Diagnostics &diagnostics,
+                         Renderer::ForwardRenderer &forward, std::unique_ptr<Asset::AssetManager> &assets,
+                         Core::Diagnostics &diagnostics,
                          Renderer::GraphResourcePool &graphPool, std::optional<std::uint64_t> pollLimit,
                          Shader::SourceReload *reload, std::optional<Shader::Failure> startupShaderFailure, bool screenTiming,
                          Benchmark *benchmark)
@@ -370,12 +386,19 @@ namespace Physara::Runtime
         auto &statistics = *statisticsOwner;
         // 守卫最后构造, 先于计时器的末次轮询和截图队列的阻塞析构执行.
         const StopFileWritesOnExit stopFileWrites{editor, screenshots};
+        bool pickProject = false;
         for (;;)
         {
             if (host.HasFatalGraphicsError())
             {
                 return RuntimeFailure(benchmark,
                     host.FirstGraphicsError().value_or(Core::BoundedText("Fatal graphics diagnostic")));
+            }
+            // 菜单只登记意图. 此处上一轮已结束且还没有输入借用或窗口目标.
+            if (std::exchange(pickProject, false))
+            {
+                // 弹窗中收到的回调留给随后一次轮询. 取消和失败同样要让会话丢弃这批交互.
+                editor.ReceiveProjectChoice(Platform::ChooseProjectDirectory(host), view);
             }
             auto polled = host.PollEvents();
             if (const auto *error = std::get_if<Platform::HostError>(&polled))
@@ -419,7 +442,8 @@ namespace Physara::Runtime
                     host.FirstGraphicsError().value_or(Core::BoundedText("Fatal timing query")));
             }
             // 打开文档可能依赖本轮就绪的资产. 文件回执若批准退出, 后面不再取得目标或等待事件.
-            assets.PublishCompleted();
+            // 先结算原服务的完成包. 文档推进可同时换掉 Scene 和资产服务, 后续消费者须重取借用.
+            assets->PublishCompleted();
             if (editor.AdvanceSceneDocument(assets, view))
             {
                 return 0;
@@ -473,13 +497,14 @@ namespace Physara::Runtime
             const auto *windowSettings = host.GetWindowSettings();
             const auto startUi = std::chrono::steady_clock::now();
             static_cast<void>(host.BeginFrameGraphicsDiagnostics());
-            const auto frame = editor.Advance(input, &view, windowSettings, &assets, &statistics.Snapshot(),
+            const auto frame = editor.Advance(input, &view, windowSettings, assets.get(), &statistics.Snapshot(),
                                               &screenshotStatus);
             if (host.HasFatalGraphicsError())
             {
                 return RuntimeFailure(benchmark,
                     host.FirstGraphicsError().value_or(Core::BoundedText("Fatal UI preparation")));
             }
+            pickProject = frame.pickProject;
             if (frame.closeWindow)
             {
                 // 已接受放弃, 先撤销可取消写入. 尚未打开列表, 正常取得可直接归还, 槽忙时没有 token.
@@ -699,13 +724,82 @@ namespace Physara::Runtime
         }
     }
 
+    /// @brief 先解析唯一请求, 无默认项目时仍允许可见用户主动重选. 自动运行不会等待原生对话框.
+    static std::variant<Core::ProjectRoot, Core::BoundedText>
+    OpenStartupProject(Platform::DeviceHost &host, const ResourceLocations &resources,
+                       const StartupOptions &options, Benchmark *benchmark)
+    {
+        // 默认信息只描述项目根. 仅用户显式提供的路径允许按直属 Assets 解释.
+        auto path = options.project;
+        std::string_view source = "explicit";
+        bool selection = path.has_value();
+        Core::BoundedText reason;
+        if (!path)
+        {
+            auto result = ReadDefaultProject(resources);
+            if (auto *config = std::get_if<DefaultProject>(&result))
+            {
+                path = std::move(config->path);
+                source = config->source;
+            }
+            else
+            {
+                reason = std::get<Core::BoundedText>(result);
+            }
+        }
+        for (;;)
+        {
+            if (path)
+            {
+                auto opened = Core::ProjectRoot::Open(*path, selection);
+                auto *root = std::get_if<Core::ProjectRoot>(&opened);
+                if (benchmark)
+                {
+                    // 此时来源已知. 根未通过核对时仍保留请求, 不把它当作本次实际访问的目录.
+                    benchmark->IdentifyProject(source, root);
+                }
+                if (root)
+                {
+                    return std::move(*root);
+                }
+                reason = std::get<Core::ResourceFailure>(opened).description;
+                reason.Append(": ");
+                reason.Append(Utf8Argument(path->native()).value_or("invalid directory"));
+            }
+            if (benchmark || !options.host.visible || options.pollLimit ||
+                !Platform::RetryProjectDirectory(host, reason))
+            {
+                return reason;
+            }
+            auto picked = Platform::ChooseProjectDirectory(host);
+            if (auto *directory = std::get_if<std::filesystem::path>(&picked))
+            {
+                path = std::move(*directory);
+                selection = true;
+            }
+            else
+            {
+                if (const auto *failure = std::get_if<Core::BoundedText>(&picked))
+                {
+                    return *failure;
+                }
+                return reason;
+            }
+        }
+    }
+
     /// @brief 装配场景和会话. 异常退出也先收拢文档 worker, 再释放资产服务和原生宿主.
     static int RunProduct(Platform::DeviceHost &host, const ResourceLocations &resources,
                           Core::Diagnostics &diagnostics, const StartupOptions &options, Benchmark *benchmark)
     {
         // 所有帧槽和两种图候选共享一本设备账. View 和 UI 先析构以归还持有, 池随后在宿主关闭前释放.
         Renderer::GraphResourcePool graphPool(*host.GetDevice());
-        auto assets = Asset::AssetManager::Create(resources.projectRoot);
+        auto project = OpenStartupProject(host, resources, options, benchmark);
+        if (const auto *error = std::get_if<Core::BoundedText>(&project))
+        {
+            return RuntimeFailure(benchmark, *error);
+        }
+        auto assets = Asset::AssetManager::Create(std::get<Core::ProjectRoot>(std::move(project)));
         if (const auto *error = std::get_if<Asset::AssetFailure>(&assets))
         {
             return RuntimeFailure(benchmark, error->description);
@@ -723,7 +817,7 @@ namespace Physara::Runtime
         // 隐藏只改变窗口可见性. 只有固定采样才隔离本机布局和交互输入, 两种模式都走正式合成.
         const auto mode = benchmark ? Editor::WorkspaceMode::Fixed : Editor::WorkspaceMode::Interactive;
         // 图标属于当前程序副本, 其查找独立于可编辑文档的项目根.
-        const Editor::UiIconSource icons{resources.executable.parent_path() / "Resources/Editor", diagnostics};
+        const Editor::UiIconSource icons{resources.directory / "Resources/Editor", diagnostics};
         auto created = Editor::EditorSession::Create(
             host, {*host.GetDevice(), resources.editorUiPackage, view->Id(), &icons}, mode);
         if (const auto *error = std::get_if<Core::BoundedText>(&created))
@@ -731,8 +825,10 @@ namespace Physara::Runtime
             return RuntimeFailure(benchmark, *error);
         }
         auto &editor = *std::get<std::unique_ptr<Editor::EditorSession>>(created);
-        if (auto error = editor.AttachSceneDocument(resources.projectRoot,
-                                                   std::get<std::unique_ptr<Scene::Scene>>(std::move(scene)), *view))
+        auto &manager = std::get<std::unique_ptr<Asset::AssetManager>>(assets);
+        if (auto error = editor.AttachSceneDocument(manager->Root(),
+                                                   std::get<std::unique_ptr<Scene::Scene>>(std::move(scene)), *view,
+                                                   options.host.visible && !benchmark))
         {
             return RuntimeFailure(benchmark, *error);
         }
@@ -747,7 +843,6 @@ namespace Physara::Runtime
                 return RuntimeFailure(benchmark, *error);
             }
         }
-        auto &manager = *std::get<std::unique_ptr<Asset::AssetManager>>(assets);
         const auto info = host.GetInfo();
         // 场景包延迟到首次真实预览才消费. forward 和帧槽在宿主关闭前释放, 已发引用由 RHI 收拢.
         // 设备级 Renderer 保有完整包路径表, 与单帧构图的临时存储各有寿命.
@@ -768,7 +863,7 @@ namespace Physara::Runtime
         if (!options.shaderSourceRoot.empty())
         {
             auto source = Shader::SourceReload::Create(std::filesystem::path(options.shaderSourceRoot),
-                                                        resources.projectRoot);
+                                                        resources.directory);
             if (const auto *failure = std::get_if<Shader::Failure>(&source))
             {
                 startupShaderFailure = *failure;
@@ -792,7 +887,7 @@ namespace Physara::Runtime
                 static_cast<void>(diagnostics.Write(Core::Severity::Warning, failure->View()));
             }
         }
-        manager.Shutdown();
+        manager->Shutdown();
         return result;
     }
 
