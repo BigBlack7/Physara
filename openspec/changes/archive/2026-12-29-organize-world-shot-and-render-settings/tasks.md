@@ -1,6 +1,6 @@
 # Tasks
 
-[I01-D02-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t04) · [试用 12、17](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks) · [提案](proposal.md) · [设计](design.md) · [输入](specs/editor-session-input/spec.md) · [领域](specs/editor-domain-edits/spec.md) · [诊断](specs/editor-diagnostics/spec.md) · [统计](specs/render-frame-statistics/spec.md)
+[I01-D02-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t04) · [试用 12、17](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks) · [提案](proposal.md) · [设计](design.md) · [输入](specs/editor-session-input/spec.md) · [领域](specs/editor-domain-edits/spec.md) · [诊断](specs/editor-diagnostics/spec.md) · [统计](specs/render-frame-statistics/spec.md)
 
 2026-12-29 · **[A2 整改自检](#a2)后，[B2 已双签](#b2)，[A 已完成最终验证](#final-verify)并[同步归档](#archive-result)。** 前置 [I01-D02-T03](../2026-12-29-improve-object-inspector-editing/tasks.md#archive-result) 已归档并提交。提案起点 `v2.0@5eece5eb148637d25fecaa1103a7b14dd22825f1`，工作区原先干净。本 change 独立承接 T04。只由责任会话在得到对应证据后勾选。[A1 结果](#a1)和[候选](review-signed.md#handoff)已登记。[B1 首审](review-signed.md#b1-result)未签收。
 
@@ -60,7 +60,7 @@
 ## 8. A · 最终验证与归档
 
 - [x] 8.1 A 核对最终双签与实际候选。缺签或产品、构建输入变化时保留现场交 B。匹配后保留签收原件与仅重定位链接的阅读副本，执行最终验证与 OpenSpec verify。在此记录实际调度、签收版本、CR 处置、覆盖、证据及限制。
-- [x] 8.2 A 按验证范围同步四份增量，核对原三条要求完整更新、其余保障保留，已同步部分不重复合并。严格校验后按[归档顺序](../../../../Docs/Iteration/Workflow.md#iteration-close)移入归档。移动后检查工件、链接、活动列表和严格校验，补记结果与承接关系，更新迭代入口和 T 状态。全部成功才按模板复位问题单，失败保留现场。[T05](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t05) 另行调度，Git 由维护者提交。
+- [x] 8.2 A 按验证范围同步四份增量，核对原三条要求完整更新、其余保障保留，已同步部分不重复合并。严格校验后按[归档顺序](../../../../Docs/Iteration/Workflow.md#iteration-close)移入归档。移动后检查工件、链接、活动列表和严格校验，补记结果与承接关系，更新迭代入口和 T 状态。全部成功才按模板复位问题单，失败保留现场。[T05](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t05) 另行调度，Git 由维护者提交。
 
 <a id="a1"></a>
 ## A1 · 开发与自检
@@ -146,8 +146,8 @@
 <a id="archive-result"></a>
 ## 归档核对
 
-2026-12-29 · `organize-world-shot-and-render-settings` 按 `spec-driven` 流程归档至 `openspec/changes/archive/2026-12-29-organize-world-shot-and-render-settings/`。本次仅承接 [I01-D02-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t04)。
+2026-12-29 · `organize-world-shot-and-render-settings` 按 `spec-driven` 流程归档至 `openspec/changes/archive/2026-12-29-organize-world-shot-and-render-settings/`。本次仅承接 [I01-D02-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t04)。
 
 - **主规格**　从 CLI 确认的四份增量逐块比对，[同步前](../../../../build/I01-D02-T04/final-verify/specs-preview.log)没有已合入的条目。[会话输入](../../../specs/editor-session-input/spec.md)和[设置诊断](../../../specs/editor-diagnostics/spec.md)各新增两条，[帧统计](../../../specs/render-frame-statistics/spec.md)新增一条，[领域编辑](../../../specs/editor-domain-edits/spec.md)更新相机、环境和高度雾三条。保留原有场景、其它要求及 Purpose。四份合计 87 → 92 条要求，226 → 242 个场景。[合入后](../../../../build/I01-D02-T04/final-verify/sync.log)待同步项为零，[主规格摘要](../../../../build/I01-D02-T04/final-verify/merged.json)在移动后复算一致。
 - **移动**　归档前主规格严格检查 57/57，单项通过，全量 58/58。[归档前跟踪](../../../../build/I01-D02-T04/final-verify/verify-tracking.json)为 24/25，仅 8.2 依赖后续核对。按维护者指定顺序执行 `openspec archive organize-world-shot-and-render-settings --skip-specs --yes --json`，[回执](../../../../build/I01-D02-T04/final-verify/archive.json)确认未重复更新规格。移动前后的 [9 件输入](../../../../build/I01-D02-T04/final-verify/before-move.json)与[输出](../../../../build/I01-D02-T04/final-verify/after-move.json)逐件一致。随后重定位链接，补齐本项结果。[签收阅读副本](review-signed.md#b2-result)按归档位置从原件重算，SHA-256 为 `b6525b508b905c6784614237ccb2f62fa2db6162a6b9a0f3a5ccbbcee1da2ab5`。
-- **验收与承接**　OpenSpec verify 完整性 25/25，正确性 8/8 条要求和 22/22 个场景，设计及代码一致性通过，无未关闭问题。[活动列表](../../../../build/I01-D02-T04/final-verify/list-after-move.json)为空，[归档后全量严格校验](../../../../build/I01-D02-T04/final-verify/strict-moved.json)通过 57/57。[试用 12 与 17](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)中，属性归属、唯一曝光、逐灯解释和随包指南已完成。普通阴影与接触档位跨会话联动仍归 [I02-D02-T04](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t04)。图形化表面、帧耗时和资源依赖归 [I01-D02-T05](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t05)，前置已满足，未自动启动。D02 整体验收及 I01 计划归档尚未到期。
+- **验收与承接**　OpenSpec verify 完整性 25/25，正确性 8/8 条要求和 22/22 个场景，设计及代码一致性通过，无未关闭问题。[活动列表](../../../../build/I01-D02-T04/final-verify/list-after-move.json)为空，[归档后全量严格校验](../../../../build/I01-D02-T04/final-verify/strict-moved.json)通过 57/57。[试用 12 与 17](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)中，属性归属、唯一曝光、逐灯解释和随包指南已完成。普通阴影与接触档位跨会话联动仍归 [I02-D02-T04](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t04)。图形化表面、帧耗时和资源依赖归 [I01-D02-T05](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t05)，前置已满足，未自动启动。D02 整体验收及 I01 计划归档尚未到期。

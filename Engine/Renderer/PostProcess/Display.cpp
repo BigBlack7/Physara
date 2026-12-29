@@ -1,7 +1,7 @@
 #include "Display.hpp"
 
 /// @file
-/// @brief 编排颜色分级、抗锯齿及缩放, 只由本图最终消费者决定其活性.
+/// @brief 编排颜色分级, 抗锯齿及缩放, 只由本图最终消费者决定其活性.
 
 #include <algorithm>
 #include <cassert>
@@ -326,7 +326,7 @@ namespace Physara::Renderer::PostProcess
                 RHI::GraphicsState state;
                 state.SetFramebuffer(framebuffer).SetPipeline(pass.pipeline).AddBindingSet(resources.BindingSet(0));
                 state.viewport.AddViewport(framebuffer->GetFramebufferInfo().GetViewport());
-                commands.SetGraphicsState(state);
+                resources.SetGraphicsState(commands, state);
                 commands.Draw(RHI::DrawArguments().SetVertexCount(3).SetInstanceCount(1));
                 return std::nullopt;
             }, +[](PassPreparation &preparation, const PassData &pass) -> GraphFailure

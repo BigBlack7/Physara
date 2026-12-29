@@ -1,6 +1,6 @@
 # Tasks
 
-[I01-D02-T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t03) · [试用 11](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks) · [提案](proposal.md) · [设计](design.md) · [输入](specs/editor-session-input/spec.md) · [领域](specs/editor-domain-edits/spec.md)
+[I01-D02-T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t03) · [试用 11](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks) · [提案](proposal.md) · [设计](design.md) · [输入](specs/editor-session-input/spec.md) · [领域](specs/editor-domain-edits/spec.md)
 
 2026-12-29 · **[已归档](#archive-result)**。[A4 自检](#a4)和 [B4 双项签收](review-signed.md#b4-result)完成，维护者调度 A 完成[最终验证](#final-verify)。前置 [I01-D02-T02](../2026-12-28-complete-hierarchy-editing-and-transform-shortcuts/tasks.md#archive-result) 已归档。实施、审查、整改复核及收尾由维护者分别调度。各步骤由责任会话取得证据后勾选。
 
@@ -186,7 +186,7 @@
 
 `openspec archive improve-object-inspector-editing --skip-specs --yes --json` 已归档至 `openspec/changes/archive/2026-12-29-improve-object-inspector-editing/`。[归档回执](../../../../build/I01-D02-T03/final-verify/archive.json)确认原目录移出且未重复更新规格。比对[移动前](../../../../build/I01-D02-T03/final-verify/before-move.json)和[移动后](../../../../build/I01-D02-T03/final-verify/after-move.json)清单，元数据、提案、设计、任务、两份增量及签收阅读副本均逐字节一致。随后只重定位相对链接并更新收尾记录。[签收阅读副本](review-signed.md#b4-result)由问题单原件直接重算一致，归档路径下 SHA-256 为 `68ae4e9a03c6e8b89a715f12225929a88da7731f1c3e55eff7892999f7963891`。
 
-**承接关系**　[I01-D02-T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t03) 和试用 11 由本 change 完整承接，无并行或待补 change。前置 T02 已归档，接续项 [I01-D02-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t04) 可由维护者在提交后另行指定，T05 依赖 T04。全局分页、曝光归并与逐灯阴影说明仍属 T04，图形诊断属 T05。D02 未到整体验收，I01 继续保留在活动计划。
+**承接关系**　[I01-D02-T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t03) 和试用 11 由本 change 完整承接，无并行或待补 change。前置 T02 已归档，接续项 [I01-D02-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t04) 可由维护者在提交后另行指定，T05 依赖 T04。全局分页、曝光归并与逐灯阴影说明仍属 T04，图形诊断属 T05。D02 未到整体验收，I01 继续保留在活动计划。
 
 **后续复查**　试用 11 结果供 [I03-D02-T06](../../../../Docs/Iteration/Active/I03-EditorRendering.md#i03-d02-t06) 在届时的最终候选上复查。I02 仍依赖 I01-D02 整体验收。维护者负责 Git 提交，未启动下一项。
 

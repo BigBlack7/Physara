@@ -31,7 +31,7 @@ namespace Physara::Renderer::Detail
     using Shader::ProductShader;
     using PrepareClock = std::chrono::steady_clock;
 
-    /// @brief 一次设备准备工作占一个帧前额度, 成功、拒绝和异常均计入实际耗时.
+    /// @brief 一次设备准备工作占一个帧前额度, 成功, 拒绝和异常均计入实际耗时.
     class NativePreparationStep final
     {
     public:
@@ -578,7 +578,8 @@ namespace Physara::Renderer::Detail
         using Stage = Shader::Stage;
         using Kind = Shader::ResourceKind;
         const bool depth = role == ProductShader::SurfaceDepthPreview;
-        static constexpr std::array<std::string_view, 1> Depth{"previewDepth"};
+        // 深度转换也使用范围常量. 活动集校验可在创建原生程序前拒绝只取 D32 的旧配方.
+        static constexpr std::array<std::string_view, 2> Depth{"previewDepth", "previewControls"};
         static constexpr std::array<std::string_view, 5> GBuffer{
             "previewG0", "previewG1", "previewG2", "previewG3", "previewControls"};
         // 三种类型化程序共用 ABI, 每个片元入口只应激活映射常量和对应槽的一张纹理.
@@ -721,6 +722,10 @@ namespace Physara::Renderer::Detail
         {
             names[size++] = "screenControls";
         }
+        if (inputs.previewControls)
+        {
+            names[size++] = "screenPreview";
+        }
         if (inputs.depth)
         {
             names[size++] = "screenDepth";
@@ -770,7 +775,7 @@ namespace Physara::Renderer::Detail
             {
                 const auto kind = resource.name == "screenFlags" ? Kind::Texture2DUInt :
                     (resource.name == "bloomControls" || resource.name == "screenControls" ||
-                     resource.name == "aoControls" ||
+                     resource.name == "screenPreview" || resource.name == "aoControls" ||
                      resource.name == "contactControls" || resource.name == "reflectionControls") ?
                         Kind::ConstantBuffer : Kind::Texture2D;
                 if (resource.set != 0 || resource.kind != kind)
@@ -837,7 +842,7 @@ namespace Physara::Renderer::Detail
             auto created = Shader::CreateRhiProgram(device, package, abi, expected, fragment, vertex);
             if (const auto *failure = std::get_if<Shader::Failure>(&created))
             {
-                // 阶段、源入口和接口的核对先于原生创建. 设备或资源失败仍交推进边界处理.
+                // 阶段, 源入口和接口的核对先于原生创建. 设备或资源失败仍交推进边界处理.
                 const bool rejectsRole = failure->code == ErrorCode::InterfaceMismatch ||
                                          failure->code == ErrorCode::UnsupportedProfile;
                 return ProductProgramFailure{*failure, rejectsRole};
@@ -851,7 +856,7 @@ namespace Physara::Renderer::Detail
         const auto loaded = Shader::ReadPackage(path, abi);
         if (const auto *failure = std::get_if<Shader::Failure>(&loaded))
         {
-            // 打开、长度和包内容检查针对该角色共用的磁盘输入. 内存不足和系统失败仍结束本次推进.
+            // 打开, 长度和包内容检查针对该角色共用的磁盘输入. 内存不足和系统失败仍结束本次推进.
             const bool rejectsRole = failure->code != ErrorCode::OutOfMemory && failure->code != ErrorCode::SystemFailure;
             return ProductProgramFailure{*failure, rejectsRole, rejectsRole ? path : std::filesystem::path{}};
         }
@@ -1214,7 +1219,7 @@ namespace Physara::Renderer::Detail
                 }
             }
         }
-        // 原生表只可在同一设备及驱动身份接续. 角色对应的包内容、ABI 与固定描述确定表中各槽.
+        // 原生表只可在同一设备及驱动身份接续. 角色对应的包内容, ABI 与固定描述确定表中各槽.
         if (active.device != &device.device || active.driver.View() != device.shaderDevice.View())
         {
             Reject(ViewSettingReason::ScenePipelineUnavailable, "Native Shader table belongs to a different device or driver");
@@ -1330,6 +1335,8 @@ namespace Physara::Renderer::Detail
             if (result->failure)
             {
                 device.sourceFailure = ShaderPreparationFailure{result->failedRole, result->failure->context.description};
+                device.sourceFailure->stage = ShaderFailureStage::Source;
+                device.sourceFailure->report = result->failure->report;
                 device.sourcePending = false;
                 device.candidateInput.reset();
                 device.retryOnReselection = false;
@@ -1367,10 +1374,13 @@ namespace Physara::Renderer::Detail
         }
         const auto *failure = device.sourceFailure ? &*device.sourceFailure :
             device.activeFailures.empty() ? nullptr : &device.activeFailures.back();
+        // 报告与本次选中的失败同源. 原生失败可能只有正文, 不能借用上一个源码请求的编译日志.
+        statistics.report = failure ? failure->report : nullptr;
         if (failure)
         {
             statistics.state = ShaderPreparationState::Failed;
             statistics.role = failure->role;
+            statistics.lastFailure = {failure->role, failure->variant, failure->stage};
             statistics.reason = failure->text;
         }
         else if (device.sourcePending || missing || !statistics.active)
@@ -1412,6 +1422,10 @@ namespace Physara::Renderer::Detail
             statistics.role = ProductShader::Count;
             statistics.reason.reset();
         }
+        // 成功或等待会清空当前错误, 但仍要按上次的失败键判断需求, 避免把切走通道当成修复.
+        const auto &last = statistics.lastFailure;
+        statistics.demanded = last.role != ProductShader::Count && (last.variant ?
+            device.shaderDemand.Contains({last.role, *last.variant}) : device.shaderDemand.ContainsRole(last.role));
     }
 
     void ForwardDevice::AdvanceShaders(std::uint64_t request, std::optional<Shader::ReloadResult> result,
@@ -1473,6 +1487,8 @@ namespace Physara::Renderer::Detail
             ReleaseCandidateTable(*this);
             const auto role = key ? key->role : ProductShader::Count;
             sourceFailure = ShaderPreparationFailure{role, description};
+            sourceFailure->stage = phase == ShaderPreparationPhase::Candidate ?
+                ShaderFailureStage::Candidate : ShaderFailureStage::Admission;
             sourcePending = false;
             if (phase == ShaderPreparationPhase::Candidate)
             {
@@ -1622,5 +1638,37 @@ namespace Physara::Renderer::Detail
             shaderCacheDirty = true;
         }
         UpdateShaderStatus(*this);
+    }
+}
+
+namespace Physara::Renderer
+{
+    // 对照本设备冻结代的实际 Pipeline 对象. 角色名或变体下标相同不足以确认当前命令绑定了它.
+    bool ForwardRenderer::MatchesActiveShader(ShaderFailureKey key, const RHI::GraphicsPipeline *pipeline) const noexcept
+    {
+        if (!m_Resources || !pipeline || key.role == Shader::ProductShader::Count)
+        {
+            return false;
+        }
+        // 只有实际需求表里的键才有合法的角色内索引. 包级失败允许同角色任一在用槽证明包已通过.
+        const auto &device = *m_Resources;
+        const auto matches = [&](std::size_t variant)
+        {
+            const Detail::ShaderPipelineRequest request{key.role, variant};
+            return device.shaderDemand.Contains(request) &&
+                   Detail::FindPipeline(*device.activeShaders, request).Get() == pipeline;
+        };
+        if (key.variant)
+        {
+            return *key.variant < Detail::GeometryPipelineSlots && matches(*key.variant);
+        }
+        for (std::size_t i = 0; i < Detail::GeometryPipelineSlots; ++i)
+        {
+            if (matches(i))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }

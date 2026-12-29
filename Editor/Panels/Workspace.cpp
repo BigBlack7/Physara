@@ -1,6 +1,7 @@
 #include "Workspace.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1317,8 +1318,7 @@ namespace Physara::Editor::Detail
         }
     }
 
-    /// @brief 按通道及子资源展示匹配的历史回执, 为当前预览预留画布.
-    /// 本轮能否采样和如何适配画布由 UI 准备决定. 只有实际接受后才会更新历史回执.
+    /// @brief 左侧保留完整画布, 右侧或图下方按需展示图例. 历史数据从未参与当前图像绑定.
     void Workspace::DrawSurfacePreview(const WorkspaceState &state, WorkspaceFrame &frame)
     {
         if (!m_SurfaceVisible || BottomFolded() || m_Focused || !state.surfacePreviewToken.IsValid())
@@ -1326,97 +1326,227 @@ namespace Physara::Editor::Detail
             return;
         }
         ImGui::SetNextWindowSize({360.f, 320.f}, ImGuiCond_FirstUseEver);
-        if (ImGui::Begin(SurfaceWindow, &m_SurfaceVisible,
-                         ImGuiWindowFlags_NoFocusOnAppearing) && m_SurfaceVisible)
+        if (!ImGui::Begin(SurfaceWindow, &m_SurfaceVisible, ImGuiWindowFlags_NoFocusOnAppearing) || !m_SurfaceVisible)
         {
-            using enum Renderer::SurfacePreviewMode;
-            static constexpr const char *Channels[]{"Reverse-Z depth", "Base color", "Material AO (G0)",
-                "World normal", "Perceptual roughness", "Metallic", "Pre-exposed emission", "Surface route",
-                "Reverse-Z hierarchy", "Screen AO", "TAA Validity", "Environment Face", "Directional Shadow Layer"};
-            ImGui::BeginDisabled(!state.allowActions);
-            Choice("Channel", m_SurfaceChannel, Channels);
-            const auto mode = static_cast<Renderer::SurfacePreviewMode>(m_SurfaceChannel);
-            std::uint32_t subresource = 0;
-            if (mode == DepthHierarchy)
+            ImGui::End();
+            return;
+        }
+
+        using enum Renderer::SurfacePreviewMode;
+        static constexpr const char *Channels[]{"Reverse-Z depth", "Base color", "Material AO (G0)",
+            "World normal", "Perceptual roughness", "Metallic", "Pre-exposed emission", "Surface route",
+            "Reverse-Z hierarchy", "Screen AO", "TAA Validity", "Environment Face", "Directional Shadow Layer"};
+        static constexpr const char *Meanings[]{"Device depth, near = 1", "Linear base color / core surfaces",
+            "Material occlusion, separate from screen AO", "World normal mapped to RGB", "Perceptual roughness",
+            "Core metallic", "Pre-exposed RGB / x / (1 + x)",
+            "Core cyan / Unlit orange / Forward extension violet / Background dark",
+            "Near = 1, empty = gray", "Indirect visibility, 1 = unoccluded",
+            "R8_UINT / R coverage, G reactive, B reliable", "Linear environment cube / mip 0 / x / (1 + x)",
+            "D32 array / device depth, clear and far = 1"};
+        // 切换通道或复位只清理观察参数. 各通道的子资源选择保留, 是否存在由本次生产结果决定.
+        const auto fit = [&]
+        {
+            m_PreviewZoom = 1.f;
+            m_PreviewPan = {0.5f, 0.5f};
+            m_PreviewRange = m_RangeInput = {};
+            m_RangeError.reset();
+        };
+        const auto em = ImGui::GetFontSize();
+        const auto width = ImGui::GetContentRegionAvail().x;
+        ImGui::BeginDisabled(!state.allowActions);
+        // 小浮窗把工具放到下一行, 避免两个 Reverse-Z 通道只剩相同的前缀.
+        const bool inlineTools = width >= 31.f * em;
+        ImGui::SetNextItemWidth(inlineTools ? 16.f * em : -1.f);
+        if (ImGui::Combo("##Channel", &m_SurfaceChannel, Channels, IM_ARRAYSIZE(Channels)))
+        {
+            fit();
+        }
+        const auto mode = static_cast<Renderer::SurfacePreviewMode>(m_SurfaceChannel);
+        const bool scalar = Renderer::ScalarPreview(mode);
+        ImGui::PushID(m_SurfaceChannel);
+        if (inlineTools)
+        {
+            ImGui::SameLine();
+        }
+        if (ImGui::SmallButton("-"))
+        {
+            m_PreviewZoom = std::max(1.f, m_PreviewZoom * 0.5f);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("+"))
+        {
+            m_PreviewZoom = std::min(16.f, m_PreviewZoom * 2.f);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reset"))
+        {
+            fit();
+        }
+        if (width >= 13.f * em)
+        {
+            ImGui::SameLine();
+        }
+        if (ImGui::SmallButton(m_PreviewLegend ? "Less" : "Legend"))
+        {
+            m_PreviewLegend = !m_PreviewLegend;
+        }
+        // Reset 在冻结前生效, 以免缩放与图像在释放帧分离.
+        // 先取本轮请求使用的端点. 下方图例中的数值确认只更新后续布局, 旧票据按本次请求筛选.
+        const auto shownRange = m_PreviewRange;
+        const bool level = mode == DepthHierarchy || mode == DirectionalShadowLayer;
+        if (level || mode == EnvironmentFace)
+        {
+            if (width > 49.f * em)
             {
-                ImGui::InputInt(PanelUi::Field("Mip").c_str(), &m_SurfaceMip);
-                m_SurfaceMip = std::max(0, m_SurfaceMip);
+                ImGui::SameLine();
             }
-            else if (mode == EnvironmentFace)
+            ImGui::SetNextItemWidth(8.f * em);
+            if (level)
+            {
+                int &index = mode == DepthHierarchy ? m_SurfaceMip : m_ShadowCascade;
+                ImGui::InputInt(mode == DepthHierarchy ? "Mip" : "Cascade", &index, 1, 1);
+                index = std::max(0, index);
+            }
+            else
             {
                 constexpr const char *faces[]{"+X", "-X", "+Y", "-Y", "+Z", "-Z"};
-                Choice("Cube face", m_EnvironmentFace, faces);
-                subresource = static_cast<std::uint32_t>(m_EnvironmentFace);
-            }
-            else if (mode == DirectionalShadowLayer)
-            {
-                ImGui::InputInt(PanelUi::Field("Cascade").c_str(), &m_ShadowCascade);
-                m_ShadowCascade = std::max(0, m_ShadowCascade);
-                subresource = static_cast<std::uint32_t>(m_ShadowCascade);
-            }
-            ImGui::EndDisabled();
-            const auto mip = static_cast<std::uint32_t>(m_SurfaceMip);
-            if (mode == Depth)
-            {
-                ImGui::TextUnformatted("Device depth, near = 1");
-            }
-            else if (mode == Route)
-            {
-                ImGui::TextWrapped("Core (cyan)  Unlit (orange)  ForwardExtension (violet)  Background (dark)");
-            }
-            else if (mode == Emission)
-            {
-                ImGui::TextUnformatted("Each channel uses x / (1 + x)");
-            }
-            else if (mode == DepthHierarchy)
-            {
-                ImGui::TextUnformatted("Near = 1, empty = gray");
-            }
-            else if (mode == ScreenAo)
-            {
-                ImGui::TextUnformatted("Indirect visibility, 1 = unoccluded");
-            }
-            else if (mode == TaaValidity)
-            {
-                ImGui::TextUnformatted("R8_UINT / R coverage, G reactive, B reliable");
-            }
-            else if (mode == EnvironmentFace)
-            {
-                ImGui::TextUnformatted("Linear environment cube / mip 0 / x / (1 + x)");
-            }
-            else if (mode == DirectionalShadowLayer)
-            {
-                ImGui::TextUnformatted("D32 array / device depth, clear and far = 1");
-            }
-            // 旧票据只能说明同一选项上次显示了什么. 当前画布直接使用本轮绑定或本轮的占位原因.
-            if (m_SurfaceStatus && m_SurfaceStatus->mode == mode &&
-                (mode != DepthHierarchy || m_SurfaceStatus->mip == mip) &&
-                (!m_SurfaceStatus->typed || m_SurfaceStatus->typed->selection == subresource))
-            {
-                ImGui::TextWrapped("Previous accepted preview: %s / View frame %llu / ticket %llu",
-                    OpaquePathNames[std::size_t(m_SurfaceStatus->path)],
-                    static_cast<unsigned long long>(m_SurfaceStatus->viewGeneration),
-                    static_cast<unsigned long long>(m_SurfaceStatus->submission));
-                if (const auto &typed = m_SurfaceStatus->typed)
-                {
-                    ImGui::TextWrapped("Scene #%llu / View #%llu / mip %u, layer %u / source rev %llu",
-                        m_SurfaceStatus->scene.generation, m_SurfaceStatus->view.generation, typed->range.firstMip,
-                        typed->range.firstLayer, typed->revision);
-                    if (typed->light.generation)
-                    {
-                        ImGui::Text("Light %u:%llu / allocation %llu", typed->light.index, typed->light.generation,
-                                    typed->allocationGeneration);
-                    }
-                }
-            }
-
-            const auto size = ImGui::GetContentRegionAvail();
-            if (size.x > 0.f && size.y > 0.f)
-            {
-                frame.surfacePreviewImage = ViewportImage::Reserve(EncodeUiTexture(state.surfacePreviewToken), size);
-                frame.surfacePreview = Renderer::SurfacePreviewRequest{mode, mip, subresource};
+                ImGui::Combo("Face", &m_EnvironmentFace, faces, IM_ARRAYSIZE(faces));
             }
         }
+        const auto mip = mode == DepthHierarchy ? std::uint32_t(m_SurfaceMip) : 0u;
+        const auto sub = mode == EnvironmentFace ? std::uint32_t(m_EnvironmentFace) :
+                         mode == DirectionalShadowLayer ? std::uint32_t(m_ShadowCascade) : 0u;
+        const bool side = width >= 38.f * em;
+        const auto legendWidth = std::min(26.f * em, 0.43f * width);
+        if (scalar)
+        {
+            // 最短可往返表示能区分相邻的 FP32 值. 窄栏按实际文字宽度另起一行.
+            const auto endpoint = [](float value)
+            {
+                std::array<char, 32> text{};
+                std::to_chars(text.data(), text.data() + text.size() - 1, value);
+                return text;
+            };
+            const auto black = endpoint(shownRange.low);
+            const auto white = endpoint(shownRange.high);
+            const auto numbers = ImGui::CalcTextSize(black.data()).x + ImGui::CalcTextSize(white.data()).x;
+            if (width > (level ? 60.f : 46.f) * em + numbers)
+            {
+                ImGui::SameLine();
+            }
+            ImGui::TextWrapped("%.0fx  Black %s / White %s", m_PreviewZoom, black.data(), white.data());
+        }
+        else
+        {
+            if (width > 45.f * em && mode != EnvironmentFace)
+            {
+                ImGui::SameLine();
+            }
+            ImGui::Text("%.0fx  %s", m_PreviewZoom, Channels[m_SurfaceChannel]);
+        }
+
+        const auto origin = ImGui::GetCursorScreenPos();
+        const auto avail = ImGui::GetContentRegionAvail();
+        const bool caption = Renderer::IsTypedSurfacePreview(mode) || mode == ScreenAo || mode == DepthHierarchy;
+        const auto rows = Renderer::IsTypedSurfacePreview(mode) ? 2.f : 1.f;
+        const auto band = caption ? rows * em + 9.f : 0.f;
+        const float w = side && m_PreviewLegend ? width - legendWidth - ImGui::GetStyle().ItemSpacing.x : width;
+        // 窄栏分出独立可滚动的图例区. 即使再缩小也保留画布和控件的最小操作高度.
+        const bool below = !side && m_PreviewLegend;
+        const auto legendHeight = below ? std::max(5.f * em, (avail.y - band) * 0.5f) : std::max(4.f * em, avail.y);
+        const auto reserved = below ? legendHeight + ImGui::GetStyle().ItemSpacing.y : 0.f;
+        const auto height = std::max(4.f * em, avail.y - band - reserved);
+        if (w > 0.f)
+        {
+            auto &image = frame.surfacePreviewImage;
+            image = ViewportImage::Reserve(EncodeUiTexture(state.surfacePreviewToken), {w, height});
+            if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left) && m_PreviewZoom > 1.f)
+            {
+                const auto delta = ImGui::GetIO().MouseDelta;
+                // 在逻辑画布内按短边归一化拖动量, 具体可裁去的宽高要等合成器取得源尺寸后分别计算.
+                const auto span = std::min(w, height) * (m_PreviewZoom - 1.f);
+                m_PreviewPan.x = std::clamp(m_PreviewPan.x - delta.x / span, 0.f, 1.f);
+                m_PreviewPan.y = std::clamp(m_PreviewPan.y - delta.y / span, 0.f, 1.f);
+            }
+            image.pan = m_PreviewPan;
+            image.magnification = m_PreviewZoom;
+            image.legend = {origin.x, origin.y + height, origin.x + w, origin.y + height + band};
+            if (caption && (!side || !m_PreviewLegend))
+            {
+                ImGui::Dummy({w, std::max(0.f, band - ImGui::GetStyle().ItemSpacing.y)});
+            }
+        }
+        if (m_PreviewLegend)
+        {
+            if (side)
+            {
+                ImGui::SameLine();
+            }
+            if (ImGui::BeginChild("Legend", {side ? legendWidth : width, legendHeight},
+                                  ImGuiChildFlags_Borders))
+            {
+                ImGui::TextWrapped("%s / %s", Channels[m_SurfaceChannel], Meanings[m_SurfaceChannel]);
+                if (scalar)
+                {
+                    // 保留拒绝的可修改草稿, 仅合法组合交给本轮图. 浮点解析须消费整段输入.
+                    PanelUi::LineConfirmation input;
+                    if (const auto black = ConfirmNumber<float>("Black", m_RangeInput.low, input))
+                    {
+                        m_RangeInput.low = *black;
+                    }
+                    if (const auto white = ConfirmNumber<float>("White", m_RangeInput.high, input))
+                    {
+                        m_RangeInput.high = *white;
+                    }
+                    if (input.entered || input.error)
+                    {
+                        m_RangeError = input.error;
+                    }
+                    if (m_RangeError)
+                    {
+                        PanelUi::Issue(m_RangeError->View());
+                    }
+                    if (m_RangeInput.Valid())
+                    {
+                        m_PreviewRange = m_RangeInput;
+                    }
+                    else
+                    {
+                        PanelUi::Issue("Use 0 <= Black < White <= 1. Keeping previous range.");
+                    }
+                }
+                ImGui::TextWrapped("Drag the enlarged image to pan. Reset restores fit and original values.");
+                const auto &s = m_SurfaceStatus;
+                if (s && s->mode == mode && s->mip == mip && s->range == shownRange &&
+                    (!s->typed || s->typed->selection == sub))
+                {
+                    ImGui::TextWrapped("Last accepted T%llu / Scene %llu / View %llu / frame %llu / %s", s->submission,
+                        s->scene.generation, s->view.generation, s->viewGeneration, OpaquePathNames[std::size_t(s->path)]);
+                    if (const auto &typed = s->typed)
+                    {
+                        ImGui::TextWrapped("%u x %u -> %u x %u / source rev %llu / mip %u, layer %u",
+                            typed->source.width, typed->source.height, typed->output.width, typed->output.height,
+                            typed->revision, typed->range.firstMip, typed->range.firstLayer);
+                        if (typed->light.generation)
+                        {
+                            ImGui::TextWrapped("Light %u:%llu / allocation %llu", typed->light.index,
+                                               typed->light.generation, typed->allocationGeneration);
+                        }
+                    }
+                }
+                else
+                {
+                    ImGui::TextDisabled("No matching receipt");
+                }
+            }
+            ImGui::EndChild();
+        }
+        if (w > 0.f)
+        {
+            frame.surfacePreview = Renderer::SurfacePreviewRequest{mode, mip, sub, shownRange};
+        }
+        ImGui::PopID();
+        ImGui::EndDisabled();
         ImGui::End();
     }
 
@@ -2117,6 +2247,7 @@ namespace Physara::Editor::Detail
         bool hierarchyDrawn = false;
         const char *inspectorWindow = nullptr;
         const char *settingsWindow = nullptr;
+        const char *graphWindow = nullptr;
         for (const auto &panel : Panels)
         {
             bool visible = Visible(panel.action, state.edits);
@@ -2154,7 +2285,7 @@ namespace Physara::Editor::Detail
                     m_Diagnostics.Draw(DiagnosticPanel::Log, state, frame);
                     break;
                 case ActionId::ToggleRenderGraph:
-                    m_Diagnostics.Draw(DiagnosticPanel::Graph, state, frame);
+                    graphWindow = panel.window;
                     break;
                 case ActionId::ToggleResources:
                     m_Diagnostics.Draw(DiagnosticPanel::Resources, state, frame);
@@ -2202,6 +2333,15 @@ namespace Physara::Editor::Detail
             m_Object.Cancel();
         }
         draw(settingsWindow, m_Settings);
+        // 诊断选择与对象页使用相同的布局和源槽, 避免先画诊断时误认上轮灯光计划.
+        if (graphWindow)
+        {
+            if (ImGui::Begin(graphWindow))
+            {
+                m_Diagnostics.Draw(DiagnosticPanel::Graph, state, frame, &m_Object, &request);
+            }
+            ImGui::End();
+        }
         DrawSurfacePreview(state, frame);
     }
 

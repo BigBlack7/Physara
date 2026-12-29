@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-29 · [B2 已签收代码正确性和注释可读性](#b2-result)。CR-001 至 CR-007 全部复核通过，待 A 核对签收输入并执行第 8 组 |
-| 完整任务编号、change 与审查边界 | [I01-D02-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t04) · [organize-world-shot-and-render-settings](proposal.md) · [设计及四项合同](design.md) · [7.1 至 7.3](tasks.md)。四页属性编辑、请求与画面、逐灯阴影、随包指南 |
+| 完整任务编号、change 与审查边界 | [I01-D02-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t04) · [organize-world-shot-and-render-settings](proposal.md) · [设计及四项合同](design.md) · [7.1 至 7.3](tasks.md)。四页属性编辑、请求与画面、逐灯阴影、随包指南 |
 | A / B 会话及候选版本 | Agent-A · I01-D02 · [A1 工作树](#a1-inputs)，开发建议 M，实际配置待确认。Agent-B · I01-D02-T04 · [B1 首审输入与注释差异](#b1) → [A2 候选](#a2-inputs) → [B2 最终输入](#b2-inputs) |
 | A 建议的审查档位 | [X · GPT-6.3 Astra · `max`](../../../../Docs/Iteration/AgentModels.md#review-tier)。失焦、换文档及迟到来源会交错。需交叉核对准备、UI 实际采样与普通受光发布，防止把诊断、旧图、逻辑地址误认作新目标的物理查询。A2 建议复核沿用 X，GPT-6.3 Astra，`max`。原文粘贴和交互换代横跨输入、历史和异步应用，设备容量与新旧受光票据还要联合重放 |
 | B 实际审查配置 | B1、B2 · Agent-B，Codex（基于 GPT-6）。维护者已调度复核，实际档位、具体型号和推理级别待确认 |
@@ -21,7 +21,7 @@
 - [输入清单](../../../../build/I01-D02-T04/A1/inputs.json)记下 HEAD、三类路径及 2,039 份产品和构建输入的原始 SHA-256。按 [check.py](../../../../build/I01-D02-T04/A1/check.py) 的路径排序和紧凑 JSON 计算 A1 为 `4c66d6b7779c58e1a3d88f8614c23a0d72d26968315dc64dbf3a1f16dc6b0c14`。包括新增两件、CMake 和随包指南。流程记录独立于产品摘要。已跟踪产品的[未暂存补丁](../../../../build/I01-D02-T04/A1/product.patch)不包含新文件，须与清单中两份未跟踪源码一起查。
 - A1 本机清单 SHA-256 为 `inputs.json` 的 `b95687932e0b9634fddb8a751a8ccf957096857a4f37911fd00bd68a628372df` 和 `receipts.json` 的 `f9d584b4112a85068df11ee28c2bb7fd8e17883006de5c394de9abac3a588241`。
 - **未暂存产品 15 件**　`Editor/CMakeLists.txt`、`Editor/Panels/` 中 `PanelUi`、`PhysicalInspector`、`ScenePanels`、`Workspace` 各自的 `.cpp` 与 `.hpp`，`Editor/Session/Diagnostics.hpp`、`Editor/Session/FrameStatistics.hpp`、`Runtime/Frame.cpp`、`Runtime/FrameStatistics.cpp`、`Runtime/FrameStatistics.hpp`、[Runtime/Runtime.md](../../../../Runtime/Runtime.md#view)。
-- **未暂存文档 6 件**　[Scene](../../../../Docs/Architecture/Scene.md#editor-input)、[Lifetime](../../../../Docs/Architecture/Lifetime.md#diagnostics)、[Build](../../../../Docs/Build.md#scene-files)、[迭代入口](../../../../Docs/Iteration.md#current-stage)、[I01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t04)和本问题单。
+- **未暂存文档 6 件**　[Scene](../../../../Docs/Architecture/Scene.md#editor-input)、[Lifetime](../../../../Docs/Architecture/Lifetime.md#diagnostics)、[Build](../../../../Docs/Build.md#scene-files)、[迭代入口](../../../../Docs/Iteration.md#current-stage)、[I01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t04)和本问题单。
 - **未跟踪 10 件**　[ShadowInspection.cpp](../../../../Editor/Panels/ShadowInspection.cpp)、[ShadowInspection.hpp](../../../../Editor/Panels/ShadowInspection.hpp)，以及 [活动 change](proposal.md) 的 `.openspec.yaml`、proposal、design、tasks 和 `editor-session-input`、`editor-domain-edits`、`editor-diagnostics`、`render-frame-statistics` 四份增量。无主规格修改。所有临时产物在忽略目录 `build/I01-D02-T04/A1/`，正式构建不读取它们。
 
 <a id="a1-checks"></a>
@@ -38,7 +38,7 @@
 <a id="b1"></a>
 ### B1 · 首审范围与版本
 
-- 2026-12-29 · 对照 [I01-D02-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t04)、已归档前置 T03、试用 12 和 17 的本项范围，核对四份增量、原规格、设计及直接消费者。唯一活动 change 与 A1 一致。普通阴影跨会话保存留给 I02-D02-T04。
+- 2026-12-29 · 对照 [I01-D02-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t04)、已归档前置 T03、试用 12 和 17 的本项范围，核对四份增量、原规格、设计及直接消费者。唯一活动 change 与 A1 一致。普通阴影跨会话保存留给 I02-D02-T04。
 - 首审对象为上列 A1。核对分支、HEAD、暂存 0、未暂存 21、未跟踪 10，含两份新源码。补注释前执行 `python -X utf8 -B build/I01-D02-T04/A1/check.py` 通过。两份清单摘要、产品 2,039 件、跟踪补丁、安装 438 件、候选另增 8 份场景、317 件证据相符。[B1 留底](../../../../build/I01-D02-T04/B1/snapshot.py)保留本轮 31 件原文。实跑使用 A1 静态 Release 程序 `c89e64e66f1d4652b6816399262eeff749f3c816bdf808285091dab2d7d7e9e5` 及同次库和统计对象。
 - B1 只补 15 份 C++ 的[注释](../../../../build/I01-D02-T04/B1/annotations.patch)。按 A1 口径，注释后产品摘要为 `109c75d88a535dacfad7547ab703fca3089e85109d0e6c6c675059f32d0403b2`。[逐件差异](../../../../build/I01-D02-T04/B1/input-delta.json)与 A1 清单分存。其余产品和构建输入未变。只对注释差异做 L0，未将 A1 程序当作注释后重编产物。
 
@@ -81,7 +81,7 @@
 <a id="b2-inputs"></a>
 ### B2 · 复核候选与最终输入
 
-- 2026-12-29 · 维护者调度 Agent-B 复核 I01-D02-T04。唯一活动 change 为 `organize-world-shot-and-render-settings`，前置和[本项边界](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t04)未变。沿 [A2 交接](#a2-inputs)核对 `v2.0@5eece5eb148637d25fecaa1103a7b14dd22825f1`。暂存 0、未暂存 28、未跟踪 10，其中 24 份产品或构建输入，含未跟踪的 ShadowInspection 两件。按原始字节[留底](../../../../build/I01-D02-T04/B2/reviewed.json)共 38 件。
+- 2026-12-29 · 维护者调度 Agent-B 复核 I01-D02-T04。唯一活动 change 为 `organize-world-shot-and-render-settings`，前置和[本项边界](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t04)未变。沿 [A2 交接](#a2-inputs)核对 `v2.0@5eece5eb148637d25fecaa1103a7b14dd22825f1`。暂存 0、未暂存 28、未跟踪 10，其中 24 份产品或构建输入，含未跟踪的 ShadowInspection 两件。按原始字节[留底](../../../../build/I01-D02-T04/B2/reviewed.json)共 38 件。
 - 补注前执行 `python -X utf8 -B build/I01-D02-T04/A2/check.py` 通过。另由 [B2 快照](../../../../build/I01-D02-T04/B2/snapshot.py)用 A1 及 B1 注释差异还原前版，核对 A2 相对 B1 的 18 份输入和实际补丁。A2 摘要 `651b403b90697c33cc7fdaa4b2fbf8f5c7d324f6eae98a3c903aa6582bee8d9a`。实窗与设备核对用独立副本，程序 SHA-256 为 `9556285bee607bec0a6e4d390f5bd42d2697ca7d7d4447a0d33cd2889cabe4bb`。安装 438 件、运行副本 445 件和 A2 证据 248 件均与原清单相符。
 - **B2 双签版本**　[最终 2,039 件输入](../../../../build/I01-D02-T04/B2/signed.json)的产品摘要为 `a349b3091ea26e1cb655d71dc75a7b40d2113d578ed115c8a451c1bd5c2f7970`，清单 SHA-256 为 `3b10ea4fb9c484f52aaa3e24e319b4d6117e2f645fc4434c5557ef658c3b89af`。相对 A2 仅有 13 份 C++ [注释补丁](../../../../build/I01-D02-T04/B2/annotations.patch)，见[逐件前后摘要](../../../../build/I01-D02-T04/B2/input-delta.json)。过程文档不计入产品摘要。B2 对说明差异执行 L0，未将 A2 程序标为注释后重编。
 
@@ -217,7 +217,7 @@
 <a id="b2-result"></a>
 ### B2 · 最终双项签收
 
-2026-12-29 · Agent-B 复核 [I01-D02-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t04)。两项均签收[同一版本](#b2-inputs) `a349b3091ea26e1cb655d71dc75a7b40d2113d578ed115c8a451c1bd5c2f7970`。
+2026-12-29 · Agent-B 复核 [I01-D02-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t04)。两项均签收[同一版本](#b2-inputs) `a349b3091ea26e1cb655d71dc75a7b40d2113d578ed115c8a451c1bd5c2f7970`。
 
 - **代码正确性已签收。** CR-001 至 CR-007 全部复核通过，撤回 0，未发现新的正式问题。覆盖四页输入归属、请求与历史、异步来源、逐灯规划与普通受光、画面配置和随包指南。依据 [B2 独立回放和匹配复用](#b2-checks)，限所列配置和范围。无待补证项。
 - **注释可读性已签收。** [本轮覆盖](#b2-coverage)无剩余缺口。[L0](../../../../build/I01-D02-T04/B2/l0.py)确认相对 A2 仅增加 16 行说明并改写 5 行，13 份文件的非注释行逐字节一致，138 条预处理指令一致，无宏续行、行号、跨行注释或原始字符串歧义。B 未改行为、资产或构建输入。

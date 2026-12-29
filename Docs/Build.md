@@ -161,6 +161,6 @@ foreach ($backend in 'opengl', 'vulkan') {
 & ./build/bin/Debug/Physara.exe "--shader-source-root=$((Get-Location).Path)"
 ```
 
-允许在 exe 所在目录写入开发临时文件。保存 `Shaders/` 或 `Engine/Shader/Interface/` 的变更后，在 `View > Resources` 查看活动代、候选、失败位置与预算。接口布局改变时重新构建配套的 CPU 消费者。启动缺 EditorUi 时检查基础包，场景角色不可用时恢复同一配置的完整资源。
+允许在 exe 所在目录写入开发临时文件。保存 `Shaders/` 或 `Engine/Shader/Interface/` 的变更后，从底栏 `Details > Shader` 或 `View > Resources > Shader` 查看首错、复制上下文，核对候选请求、活动代与场景票据。累计准备时间和预算见 Resources 的 `Details`。接口布局改变时重新构建配套的 CPU 消费者。启动缺 EditorUi 时检查基础包，场景角色不可用时恢复同一配置的完整资源。
 
 [声明与编译驱动](../Engine/Shader/Interface/README.md) · [换代规则](Architecture/Frame.md#plan-readiness) · [RHI 原生入口](../RHI/README.md) · [架构目录](Architecture.md)

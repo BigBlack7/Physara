@@ -639,7 +639,7 @@ namespace Physara::Editor::Detail
     }
 
     /// @brief 同时展示已接受的视口输出, 当前 View 的准备状态和选中目标的正常颜色回执.
-    static void DrawMaterialDelivery(const Scene::Scene &scene, const Renderer::View &view,
+    void DrawMaterialDelivery(const Scene::Scene &scene, const Renderer::View &view,
                                      const Renderer::RenderedMaterialTarget &target)
     {
         static constexpr std::array Profiles{"core", "IOR/specular", "clearcoat", "sheen", "sheen + clearcoat",

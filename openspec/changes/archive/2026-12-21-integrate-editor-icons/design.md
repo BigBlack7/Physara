@@ -2,7 +2,7 @@
 
 ## Context
 
-[I01-D01-T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t03) 的基准为 `v2.0@5a9991a939501e0bebdf59e9fb1c7e5c86313d32`。以下为提案时的实际约束。
+[I01-D01-T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t03) 的基准为 `v2.0@5a9991a939501e0bebdf59e9fb1c7e5c86313d32`。以下为提案时的实际约束。
 
 | 生产者和消费者 | 已有行为及影响 |
 |---|---|

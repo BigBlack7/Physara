@@ -110,7 +110,8 @@ namespace Physara::Renderer
         }
     }
 
-    /// @brief 在同一普通 View 已完成选路后, 从实际源确定诊断格式、像素矩形及访问的唯一子资源.
+    /// @brief 在同一普通 View 已完成选路后, 从实际源确定诊断格式, 像素矩形及访问的唯一子资源.
+    /// @return 返回当前源及所选子资源, 输出尺寸由后续设备检查通过后计算. 源缺席时不给旧图资格.
     static std::variant<TypedPreviewInfo, ForwardFailure> ResolveTypedPreview(const Detail::ForwardFrameData &view,
         SurfacePreviewRequest request) noexcept
     {
@@ -171,6 +172,11 @@ namespace Physara::Renderer
         // 选路已结束. 请求尚未切换时, 只有本轮实际准备的主 View 能决定可读的表面.
         const auto &prepared = frame.m_Data->views.front();
         const auto mode = request.mode;
+        if (!request.range.Valid() || (!ScalarPreview(mode) && request.range != PreviewRange{}))
+        {
+            return ForwardFailure{ViewSettingReason::SceneOutputUnavailable,
+                                  Core::BoundedText("Invalid preview range for this channel")};
+        }
         if (mode > SurfacePreviewMode::DirectionalShadowLayer || !IsLitPreview(prepared.source.mode) ||
             prepared.source.directionalCascades != 0 || prepared.source.localShadow)
         {
@@ -384,8 +390,9 @@ namespace Physara::Renderer
         const auto width = std::max(1u, scale(source.x + source.extent.width, info.source.width, info.output.width) - x);
         const auto height = std::max(1u, scale(source.y + source.extent.height, info.source.height, info.output.height) - y);
         m_TypedRect = {x, y, {width, height}};
+        // 保留源和输出的两个原点. 灰阶只在选中阴影时由片元读取, 不参与像素坐标换算.
         const TypedAbi::TypedPreviewMapping mapping{{source.x, source.y, source.extent.width, source.extent.height},
-                                                    {x, y, width, height}};
+            {x, y, width, height}, {request.range.low, request.range.high, 0.f, 0.f}};
         m_TypedControls = std::bit_cast<decltype(m_TypedControls)>(mapping);
     }
 
@@ -395,13 +402,14 @@ namespace Physara::Renderer
     {
         // 路由值来自生产者的 ABI, 避免两个生成接口各自声明相同的位型.
         const PreviewAbi::PreviewControls controls{{std::uint32_t(request.mode), Detail::StaticAbi::CoreDeferredEligible,
-            Detail::StaticAbi::SurfaceUnlit, Detail::StaticAbi::SurfaceForwardExtension}};
+            Detail::StaticAbi::SurfaceUnlit, Detail::StaticAbi::SurfaceForwardExtension},
+            {request.range.low, request.range.high, 0.f, 0.f}};
         m_Controls = std::bit_cast<decltype(m_Controls)>(controls);
     }
 
     std::size_t PreparedSurfacePreview::GraphStorageBytes() const noexcept
     {
-        return m_Request.mode == SurfacePreviewMode::Depth ? 2048 : 2048 + 768;
+        return 2048 + 768;
     }
 
     std::optional<std::uint32_t> PreparedSurfacePreview::HierarchyMip() const noexcept
@@ -491,7 +499,7 @@ namespace Physara::Renderer
             state.SetPipeline(data.pipeline).SetFramebuffer(resources.Framebuffer()).AddBindingSet(resources.BindingSet(0));
             state.viewport.AddViewportAndScissorRect(RHI::Viewport(float(rect.x), float(rect.x + rect.extent.width),
                 float(rect.y), float(rect.y + rect.extent.height), 0.f, 1.f));
-            commands.SetGraphicsState(state);
+            resources.SetGraphicsState(commands, state);
             commands.Draw(RHI::DrawArguments().SetVertexCount(3).SetInstanceCount(1));
             return {};
         }, +[](PassPreparation &prepare, const TypedPreviewRaster &data) -> GraphFailure
@@ -517,17 +525,18 @@ namespace Physara::Renderer
     static GraphFailure BindPreview(PassPreparation &preparation, const PreviewRaster &data)
     {
         auto &layout = *data.pipeline->GetDesc().bindingLayouts.front();
+        // 两个角色都读 b0. 深度的 t0 与 b0 属于不同绑定空间, 不能按数值槽号二选一.
+        const auto params = preparation.ReadBuffer(Detail::PreviewControlsSlot, data.controls, GraphUsage::ConstantBuffer);
+        if (!params)
+        {
+            return {};
+        }
         if (data.depth.IsValid())
         {
             if (const auto depth = preparation.SampledTexture(Detail::PreviewDepthSlot, data.depth, PreviewDepthRange))
             {
-                static_cast<void>(preparation.CreateBindingSet(layout, std::span(&*depth, 1)));
+                static_cast<void>(preparation.CreateBindingSet(layout, std::array{*params, *depth}));
             }
-            return {};
-        }
-        const auto params = preparation.ReadBuffer(Detail::PreviewControlsSlot, data.controls, GraphUsage::ConstantBuffer);
-        if (!params)
-        {
             return {};
         }
         std::array<RHI::BindingSetItem, CoreGBufferOutput::Formats.size() + 1> items;
@@ -567,7 +576,7 @@ namespace Physara::Renderer
             const auto &ao = *source.ambientOcclusion;
             return Detail::AddScreenImagePass(graph, uploads, "Screen AO preview",
                 {.viewport = inputs.rect, .source = ao.sourceRect, .pipeline = m_Pipeline.Get(),
-                 .visibility = ao.visibility}, std::get<TextureId>(target), {}, clear, GraphUploadSource::Other);
+                 .visibility = ao.visibility, .observation = m_Request.range}, std::get<TextureId>(target), {}, clear, GraphUploadSource::Other);
         }
         if (NeedsSurface())
         {
@@ -587,6 +596,7 @@ namespace Physara::Renderer
                 screen.surface = source.surface->normalMaterial;
                 screen.control = m_Request.mode == SurfacePreviewMode::Roughness ? 1u : 0u;
             }
+            screen.observation = m_Request.range;
             return Detail::AddScreenImagePass(graph, uploads, "Screen surface preview", screen,
                                               std::get<TextureId>(target), {}, clear, GraphUploadSource::Other);
         }
@@ -599,19 +609,20 @@ namespace Physara::Renderer
         {
             assert(source.coreGBuffer && source.coreGBuffer->depth == source.opaqueDepth);
             inputs.colors = source.coreGBuffer->colors;
-            const auto buffer = graph.CreateBuffer({.byteSize = m_Controls.size(), .debugName = "Surface preview controls",
-                .isConstantBuffer = true});
-            if (const auto *error = std::get_if<GraphError>(&buffer))
-            {
-                return *error;
-            }
-            const auto written = AddBufferUpload(graph, std::get<BufferId>(buffer), m_Controls, uploads);
-            if (const auto *error = std::get_if<GraphError>(&written))
-            {
-                return *error;
-            }
-            inputs.controls = std::get<BufferId>(written);
         }
+        const auto buffer = graph.CreateBuffer({.byteSize = m_Controls.size(), .debugName = "Surface preview controls",
+            .isConstantBuffer = true});
+        if (const auto *error = std::get_if<GraphError>(&buffer))
+        {
+            return *error;
+        }
+        // 直接上传准备值内的字节. 图回调结束前不能移动准备值, 放弃时随候选丢弃本次账单.
+        const auto written = AddBufferUpload(graph, std::get<BufferId>(buffer), m_Controls, uploads);
+        if (const auto *error = std::get_if<GraphError>(&written))
+        {
+            return *error;
+        }
+        inputs.controls = std::get<BufferId>(written);
 
         // 目标和源共用渲染画布. 整张清背景后只绘制有效矩形, 片元按同一像素坐标取源 texel.
         TextureId result;
@@ -620,7 +631,8 @@ namespace Physara::Renderer
             data = inputs;
             if (data.depth.IsValid())
             {
-                if (!builder.Read(data.depth, GraphUsage::Sampled, PreviewDepthRange))
+                if (!builder.Read(data.controls, GraphUsage::ConstantBuffer) ||
+                    !builder.Read(data.depth, GraphUsage::Sampled, PreviewDepthRange))
                 {
                     return false;
                 }
@@ -639,7 +651,7 @@ namespace Physara::Renderer
             state.SetPipeline(data.pipeline).SetFramebuffer(resources.Framebuffer()).AddBindingSet(resources.BindingSet(0));
             state.viewport.AddViewportAndScissorRect(RHI::Viewport(float(rect.x), float(rect.x + rect.extent.width),
                 float(rect.y), float(rect.y + rect.extent.height), 0.f, 1.f));
-            commands.SetGraphicsState(state);
+            resources.SetGraphicsState(commands, state);
             commands.Draw(RHI::DrawArguments().SetVertexCount(3).SetInstanceCount(1));
             return {};
         }, BindPreview);
@@ -676,7 +688,7 @@ namespace Physara::Renderer::Detail
             {
                 return binding.type == RHI::ResourceType::Texture_SRV && binding.slot != TypedPreviewSlot(key.role);
             }
-            return (binding.type == RHI::ResourceType::Texture_SRV && binding.slot == PreviewDepthSlot) != depthOnly;
+            return binding.type == RHI::ResourceType::Texture_SRV && (binding.slot == PreviewDepthSlot) != depthOnly;
         });
         auto binding = owner.device.CreateBindingLayout(layout);
         if (!binding)

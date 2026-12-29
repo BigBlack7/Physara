@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-21 · [B3 已分别签收代码和注释](#b3-acceptance)，五项 P2 全部关闭。待维护者调度 A 最终验证、同步与归档 |
-| 完整任务编号、change 与审查边界 | [I01-D01-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t02) · [improve-editor-readability-and-dpi](proposal.md) · [输入与布局](specs/editor-session-input/spec.md)及[文字合成](specs/editor-ui-rendering/spec.md) |
+| 完整任务编号、change 与审查边界 | [I01-D01-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t02) · [improve-editor-readability-and-dpi](proposal.md) · [输入与布局](specs/editor-session-input/spec.md)及[文字合成](specs/editor-ui-rendering/spec.md) |
 | A / B 会话及候选版本 | [A1](#a1) → [B1](#b1) → [A2](#a2) → [B2](#b2) → [A3 候选](#a3) → [B3 签收版](#b3) |
 | A 建议的审查档位 | **Y · GPT-6.3 Astra · `xhigh`**。核对跨 DPI 折行后的实际可见区域、过滤结果与 Runtime 限频读取。可用同一查询、原图和逐帧读数分别验证 |
 | B 实际审查配置 | B1、B2、B3 · 同一 Codex 会话（GPT-6 系列），具体模型、档位和推理级别待确认 |

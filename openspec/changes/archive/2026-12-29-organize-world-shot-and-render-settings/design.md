@@ -2,7 +2,7 @@
 
 ## Context
 
-[I01-D02-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t04) 承接 [T03](../2026-12-29-improve-object-inspector-editing/tasks.md#archive-result) 的对象页和对象输入事务。[提案](proposal.md)覆盖的两处问题来自不同环节。
+[I01-D02-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t04) 承接 [T03](../2026-12-29-improve-object-inspector-editing/tasks.md#archive-result) 的对象页和对象输入事务。[提案](proposal.md)覆盖的两处问题来自不同环节。
 
 - [PhysicalInspector](../../../../Editor/Panels/PhysicalInspector.cpp) 在对象输入结束后继续画环境、介质和来源状态。[Workspace](../../../../Editor/Panels/Workspace.cpp) 又追加曝光，同时在 View Settings 串接相机与全部效果。[ScenePanels](../../../../Editor/Panels/ScenePanels.cpp) 的两组曝光控件共读同一 View 请求。需要收拢的是可写入口。
 - [Runtime](../../../../Runtime/FrameStatistics.cpp) 的 `PublishLight` 只响应当前所选灯，`AcceptLight` 用普通受光的查询层确认该灯有无绑定。现有[帧统计页](../../../../Editor/Diagnostics/Panels.cpp)能查预算总数，但总数不能还原每个灯组。具体分配与受光查询在不同阶段产生。

@@ -178,7 +178,8 @@ namespace Physara::Editor::Detail
         if (stats.latestGraph)
         {
             const auto &graph = *stats.latestGraph;
-            rows.Print("Graph %llu (%s) / %s %llu", bytes(graph.generation), graph.safeUi ? "safe UI" : "normal",
+            rows.Print("Graph %llu (%s) / %s %llu", bytes(graph.generation), graph.safeUi ? "safe UI" : graph.main ? "main" : graph.offscreen ? "offscreen" :
+                       graph.accepted ? "UI only" : "plan",
                         graph.accepted ? "accepted ticket" : graph.submission ? "prefix ticket" : "no ticket",
                         bytes(graph.submission));
             rows.Print("Passes declared %zu / live %zu / culled %zu; imports %zu / exports %zu",
@@ -192,15 +193,15 @@ namespace Physara::Editor::Detail
         }
         if (const auto &comparison = stats.previewComparison)
         {
-            FormatGraphRejection(rows, "With typed preview", comparison->withPreview);
+            FormatGraphRejection(rows, "With preview", comparison->withPreview);
             if (comparison->comparisonFailure)
             {
-                FormatGraphRejection(rows, "Without typed preview", *comparison->comparisonFailure);
+                FormatGraphRejection(rows, "Without preview", *comparison->comparisonFailure);
             }
             else
             {
-                FormatGraphAttempt(rows, comparison->admitted ? "Without typed preview: admitted" :
-                                   "Without typed preview: admission incomplete", comparison->withoutPreview);
+                FormatGraphAttempt(rows, comparison->admitted ? "Without preview: admitted" :
+                                   "Without preview: admission incomplete", comparison->withoutPreview);
                 if (comparison->submission)
                 {
                     rows.Print("Comparison submission ticket %llu", Count(comparison->submission));
@@ -350,8 +351,33 @@ namespace Physara::Editor::Detail
             {
                 rows.Print("%s", entry->deliveryFailure->View().data());
             }
-            rows.Print("%u of %u index entries / %u overflow of %u cells",
-                        plan.indexCount, plan.indexBudget, plan.overflowCellCount, plan.cellCount);
+            rows.Print("Round %llu / content %llu / View revision %llu", Count(entry->sequence),
+                       Count(plan.contentRevision), Count(entry->documentRevision));
+            if (plan.visibleLights)
+            {
+                rows.Print("%zu visible lights", *plan.visibleLights);
+            }
+            else
+            {
+                rows.Add("Visible lights: unknown");
+            }
+            if (plan.buildSeconds)
+            {
+                rows.Print("Froxel build %.3f ms (included in View preparation)", *plan.buildSeconds * 1000);
+            }
+            else
+            {
+                rows.Add("No Froxel build attempted");
+            }
+            if (entry->status == Renderer::FroxelStatus::Ready)
+            {
+                rows.Print("%u of %u index entries / %u overflow of %u cells",
+                           plan.indexCount, plan.indexBudget, plan.overflowCellCount, plan.cellCount);
+            }
+            else
+            {
+                rows.Print("Budget %u indices / list and overflow counts unavailable", plan.indexBudget);
+            }
             if (plan.fallbackLocalCount)
             {
                 rows.Print("%zu local light rows per fallback query", *plan.fallbackLocalCount);
@@ -395,6 +421,7 @@ namespace Physara::Editor::Detail
         rows.Print("Render %u x %u / Output %u x %u", source.render.outputExtent.width,
                     source.render.outputExtent.height, source.displayLayout.outputExtent.width,
                     source.displayLayout.outputExtent.height);
+        rows.Print("Submit %.3f ms (outside CPU work)", frame.cpu.submit * 1000);
         rows.Print("CPU (ms) UI %.3f / Scene & View %.3f", frame.cpu.ui * 1000, frame.cpu.scenePreparation * 1000);
         rows.Print("CPU (ms) graph declare %.3f / compile %.3f / execute %.3f", frame.cpu.graphDeclare * 1000,
                     frame.cpu.graphCompile * 1000, frame.cpu.graphExecute * 1000);
@@ -550,7 +577,8 @@ namespace Physara::Editor::Detail
         }
         const auto &details = *stats.graphDetails;
         rows.Print("Detail graph %llu / %s / %s %llu%s", Count(details.generation),
-            details.safeUi ? "safe UI" : "normal",
+            details.safeUi ? "safe UI" : details.main ? "main" : details.offscreen ? "offscreen" :
+            details.accepted ? "UI only" : "plan",
             details.accepted ? "accepted ticket" : details.ticket ? "prefix ticket" : "no ticket",
             Count(details.ticket), details.truncated ? " / truncated" : "");
         rows.Print("%zu pass rows / %zu resource rows / %zu use rows", details.passes.size(),
@@ -605,9 +633,23 @@ namespace Physara::Editor::Detail
     }
 
     /// @brief 从最旧点开始按接受顺序画两条曲线. CPU 和 GPU 共用纵轴, 断点前后不连线.
-    /// @return 曲线区域是否可见. 首次展开即使没有足够的点连线, 也要请求后续样本.
-    static bool DrawHistory(const DiagnosticHistory &history)
+    /// 曲线可见且未暂停时向 frame 登记采样需求, 首次展开尚无样本也可启动.
+    void DiagnosticsPanels::DrawHistory(const DiagnosticHistory &source, WorkspaceFrame &frame)
     {
+        if (ImGui::SmallButton(m_Paused ? "Resume" : "Pause"))
+        {
+            if (m_Paused)
+            {
+                m_Paused.reset();
+            }
+            else
+            {
+                m_Paused = source;
+            }
+            m_Point = 0;
+        }
+        ImGui::SameLine();
+        const auto &history = m_Paused ? *m_Paused : source;
         const auto at = [&](std::size_t i) -> const DiagnosticHistory::Point &
         {
             return history.points[(history.next + history.points.size() - history.size + i) % history.points.size()];
@@ -617,10 +659,22 @@ namespace Physara::Editor::Detail
         const ImVec2 size{std::max(1.f, ImGui::GetContentRegionAvail().x), 76.f};
         const auto origin = ImGui::GetCursorScreenPos();
         const bool visible = ImGui::IsRectVisible(size);
-        ImGui::Dummy(size);
-        if (!visible || history.size < 2)
+        ImGui::InvisibleButton("##History", size);
+        // 点击曲线自动固定这一批, 拖动检查相邻票据. 迟到结果只补入运行期环.
+        if (visible && history.size && ImGui::IsItemActive())
         {
-            return visible;
+            const auto x = std::clamp((ImGui::GetIO().MousePos.x - origin.x) / size.x, 0.f, 1.f);
+            m_Point = at(std::size_t(x * float(history.size - 1) + 0.5f)).ticket;
+            if (!m_Paused)
+            {
+                m_Paused = source;
+            }
+        }
+        // 必须先处理本次按下, 避免在冻结的展示副本以外追加一个样点.
+        frame.diagnostics.statistics |= visible && !m_Paused;
+        if (!visible || history.size == 0)
+        {
+            return;
         }
         double peak = 0.001;
         for (std::size_t i = 0; i < history.size; ++i)
@@ -629,9 +683,10 @@ namespace Physara::Editor::Detail
             peak = std::max({peak, point.cpuSeconds, point.gpuSeconds.value_or(0)});
         }
         auto *draw = ImGui::GetWindowDrawList();
+        draw->AddRectFilled(origin, {origin.x + size.x, origin.y + size.y}, IM_COL32(17, 23, 27, 255));
         const auto plot = [&](std::size_t i, double elapsed)
         {
-            return ImVec2{origin.x + float(i) * size.x / float(history.size - 1),
+            return ImVec2{origin.x + float(i) * size.x / float(std::max(std::size_t{1}, history.size - 1)),
                           origin.y + size.y * (1.f - float(elapsed / peak))};
         };
         for (std::size_t i = 1; i < history.size; ++i)
@@ -647,7 +702,45 @@ namespace Physara::Editor::Detail
                 }
             }
         }
-        return true;
+        for (std::size_t i = 0; i < history.size; ++i)
+        {
+            const auto &point = at(i);
+            draw->AddCircleFilled(plot(i, point.cpuSeconds), 1.4f, IM_COL32(95, 160, 255, 255));
+            if (point.gpuSeconds)
+            {
+                draw->AddCircleFilled(plot(i, *point.gpuSeconds), 1.4f, IM_COL32(105, 210, 100, 255));
+            }
+            if (point.ticket == (m_Point ? m_Point : at(history.size - 1).ticket))
+            {
+                draw->AddLine(plot(i, 0), plot(i, peak), IM_COL32(230, 230, 230, 200));
+                ImGui::Text("T%llu  G%llu  Scene %llu r%llu  View %llu  %s   CPU %.3f ms", point.ticket,
+                            point.graph, point.scene.generation, point.revision, point.view.generation,
+                            OpaquePathNames[std::size_t(point.path)], point.cpuSeconds * 1000);
+                ImGui::SameLine();
+                constexpr const char *states[]{"Unavailable", "Skipped", "Pending", "Ready", "Failed"};
+                if (point.gpuSeconds)
+                {
+                    ImGui::Text("GPU %.3f ms", *point.gpuSeconds * 1000);
+                }
+                else
+                {
+                    ImGui::Text("GPU -- (%s)", states[std::size_t(point.state)]);
+                }
+                ImGui::Text("%s / %s", point.offscreen ? "Offscreen" : "Main", PreviewNames[std::size_t(point.preview)]);
+                if (point.directionalCascades)
+                {
+                    ImGui::SameLine();
+                    ImGui::Text("/ Directional shadow, %u cascades", point.directionalCascades);
+                }
+                if (const auto &local = point.localShadow)
+                {
+                    ImGui::SameLine();
+                    ImGui::Text("/ %s shadow, light %u:%llu",
+                        local->kind == Asset::ModelLightKind::Point ? "Point" : "Spot",
+                        local->light.index, Count(local->light.generation));
+                }
+            }
+        }
     }
 
     /// @brief 保留正文在滚动内容中的范围, 让被全裁剪的面板仍能滚动到已有行或首次刷新位置.
@@ -665,6 +758,7 @@ namespace Physara::Editor::Detail
         constexpr const char *levels[]{"Trace", "Debug", "Info", "Warning", "Error", "Critical"};
         m_LogFilterDirty |= ImGui::Combo(PanelUi::Field("Minimum severity").c_str(), &m_Severity, levels,
                                          IM_ARRAYSIZE(levels));
+        m_LogFilterDirty |= ImGui::Checkbox("Group routine submissions and presents", &m_GroupNormal);
         // 读取失败时 Runtime 保留上批自持记录. 本轮可同时显示失败原因和上批可筛选的正文.
         if (stats.logFailure)
         {
@@ -679,12 +773,18 @@ namespace Physara::Editor::Detail
         // 匹配数决定摘要文字, 摘要高度又决定列表起点. 先判断是否排到可见区域,
         // 即使最后只露出摘要, 也要用当前收到的快照和过滤条件算出匹配数.
         const bool reached = ImGui::GetCursorScreenPos().y < ImGui::GetWindowDrawList()->GetClipRectMax().y;
-        if (reached && (m_LogFilterDirty || m_LastLogRead != stats.diagnostics.logReads))
+        if (!reached)
+        {
+            ImGui::Dummy(DiagnosticBodySize(m_LogSize + 1));
+            return false;
+        }
+        if (m_LogFilterDirty || m_LastLogRead != stats.diagnostics.logReads)
         {
             // 快照被替换后, 相同行号可能已经指向别的记录. 先重建索引再交给裁剪器.
             m_LastLogRead = stats.diagnostics.logReads;
             m_LogFilterDirty = false;
             m_LogSize = 0;
+            m_GroupCounts = {};
             for (std::size_t i = 0; i < log.records.size(); ++i)
             {
                 const auto &record = log.records[i];
@@ -692,6 +792,14 @@ namespace Physara::Editor::Detail
                 if (int(record.severity) >= m_Severity && (!m_Filter[0] ||
                     ImStristr(message.data(), message.data() + message.size(), m_Filter.data(), nullptr)))
                 {
+                    const auto group = std::size_t(record.event);
+                    // 后续成员只累计数量, 首个匹配项保留在原来的时间位置.
+                    if (m_GroupNormal && group && group < m_GroupCounts.size() &&
+                        record.severity == Core::Severity::Info && !record.payload.WasTruncated() &&
+                        ++m_GroupCounts[group] > 1)
+                    {
+                        continue;
+                    }
                     m_LogRows[m_LogSize++] = i;
                 }
             }
@@ -711,6 +819,7 @@ namespace Physara::Editor::Detail
             ImGui::Dummy(list);
             return summaryVisible || listVisible;
         }
+        bool expand = false;
         ImGuiListClipper clipper;
         clipper.Begin(static_cast<int>(m_LogSize), ImGui::GetTextLineHeightWithSpacing());
         while (clipper.Step())
@@ -725,6 +834,19 @@ namespace Physara::Editor::Detail
                 const auto prefix = level >= 4 ? "[x]" : level == 3 ? "[!]" : "-";
                 const auto color = level >= 4 ? ImVec4{1, 0.56f, 0.60f, 1} :
                     level == 3 ? ImVec4{0.97f, 0.86f, 0.46f, 1} : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+                const auto group = std::size_t(record.event);
+                if (m_GroupNormal && group && group < m_GroupCounts.size() && m_GroupCounts[group] > 1 &&
+                    record.severity == Core::Severity::Info && !record.payload.WasTruncated())
+                {
+                    char title[120];
+                    std::snprintf(title, sizeof(title), "+ %zu %s / first T%llu  (show all)###Expand",
+                                  m_GroupCounts[group], group == 1 ? "submissions" : "presents", record.ticket);
+                    // 点击针对事件种类. 正常滚动换批会改变次数和首票据, 不改变展开动作.
+                    ImGui::PushID(static_cast<int>(group));
+                    expand |= ImGui::Selectable(title, false, 0, {0.f, ImGui::GetTextLineHeight()});
+                    ImGui::PopID();
+                    continue;
+                }
                 ImGui::TextColored(color, "%s %s  %s", prefix, levels[level], PanelUi::Display(first).c_str());
                 if (ImGui::IsItemHovered())
                 {
@@ -732,11 +854,17 @@ namespace Physara::Editor::Detail
                 }
             }
         }
+        if (expand)
+        {
+            m_GroupNormal = false;
+            m_LogFilterDirty = true;
+        }
         return true;
     }
 
     // 先核对可见范围, 再收集本轮需求. 历史曲线逐帧取值, 大段文本只在各自的刷新期限到达后重建.
-    void DiagnosticsPanels::Draw(DiagnosticPanel panel, const WorkspaceState &state, WorkspaceFrame &frame)
+    void DiagnosticsPanels::Draw(DiagnosticPanel panel, const WorkspaceState &state, WorkspaceFrame &frame,
+                                 const ObjectFields *fields, const std::optional<Renderer::ViewportRequest> *request)
     {
         const auto *draw = ImGui::GetWindowDrawList();
         const auto first = draw->GetClipRectMin();
@@ -748,6 +876,11 @@ namespace Physara::Editor::Detail
         const auto start = std::chrono::steady_clock::now();
         auto &demand = frame.diagnostics;
         ++demand.panelBuilds;
+        if (panel != DiagnosticPanel::Log && DrawPage(panel, state, frame, fields, request))
+        {
+            demand.seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            return;
+        }
         if (panel == DiagnosticPanel::Log)
         {
             demand.log |= DrawLog(state);
@@ -762,7 +895,6 @@ namespace Physara::Editor::Detail
                 {
                     frame.screenTiming = capture;
                 }
-                demand.statistics |= DrawHistory(state.statistics->history);
             }
             // 曲线和正文各自裁剪. 滚到统计文字时仍可刷新数值, 不为屏幕外的曲线追加采样.
             auto &cache = m_Text[index];

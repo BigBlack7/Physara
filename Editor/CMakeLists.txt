@@ -15,6 +15,7 @@ physara_add_shader_program(EditorUi EditorUi "../Shaders/UI/EditorUi.json" "../S
 # EditorIcons 私用 Asset 内存解码和 ImGui 纹理协议. PNG 部署由持有程序目录的 Runtime 目标负责.
 # 资产面板, 采用会话和缩略图沿同一 Editor 目标编译, ImGui 纹理准备留在私有实现.
 # Diagnostics 通过 Session 值类型读取统计并回传可见需求. 原生查询和图资源的寿命由 Runtime 管理.
+# Overview 分派诊断页, Explorer 读取图采样, Issues 消费问题记录. 三者共用 Panels 的工作区状态.
 # Panels 只收集展示意图, ViewportNavigation 生成相机字段手势; 两者通过 Session/Commands 写领域 owner.
 # 截图菜单与 Runtime 共用 Session 的值类型, 图像编码库由 Runtime 私有链接.
 add_library(PhysaraEditor STATIC
@@ -28,6 +29,7 @@ add_library(PhysaraEditor STATIC
     Session/FrameStatistics.hpp
     Session/Diagnostics.hpp
     Diagnostics/Panels.hpp Diagnostics/Panels.cpp
+    Diagnostics/Explorer.cpp Diagnostics/Overview.cpp Diagnostics/Issues.cpp
     Session/ScreenshotTypes.hpp
     Session/ActionRouter.hpp
     Session/ActionRouter.cpp

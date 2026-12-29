@@ -3,9 +3,10 @@
 #extension GL_EXT_samplerless_texture_functions : require
 
 #include <Interface/Fragment.glsl>
+#include <Source/Passes/SurfacePreview/Gray.glsl>
 #include <Source/Material/OctNormal.glsl>
 
-// 标签来自生产 GBuffer 的 ABI. 辅助覆盖只交付分类、法线和粗糙度, 核心字段必须经过资格判定.
+// 标签来自生产 GBuffer 的 ABI. 辅助覆盖只交付分类, 法线和粗糙度, 核心字段必须经过资格判定.
 void main()
 {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -49,6 +50,10 @@ void main()
         default: discard;
         }
         break;
+    }
+    if (controls.x == PreviewOcclusion || controls.x == PreviewRoughness || controls.x == PreviewMetallic)
+    {
+        color = vec3(PreviewGray(color.r, previewControls.grayRange.xy));
     }
     outColor = vec4(color, 1.0);
 }

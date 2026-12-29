@@ -2,7 +2,7 @@
 
 ## Context
 
-[I01-D01-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t04) 基准 `v2.0@61bdc377a8529d757d87a04c7111606618b6e1c6`。[T03 签收](../2026-12-21-integrate-editor-icons/review-signed.md#b3-acceptance)覆盖图标及命中。[试用 16、19](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)要求消息变化时仍点中原选项，并能分清同步请求和生效值。下表记录提案时的实际路径。
+[I01-D01-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t04) 基准 `v2.0@61bdc377a8529d757d87a04c7111606618b6e1c6`。[T03 签收](../2026-12-21-integrate-editor-icons/review-signed.md#b3-acceptance)覆盖图标及命中。[试用 16、19](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)要求消息变化时仍点中原选项，并能分清同步请求和生效值。下表记录提案时的实际路径。
 
 | 现有来源 | 消费者与缺口 |
 |---|---|
@@ -16,7 +16,7 @@
 
 让[动作与命中](specs/editor-session-input/spec.md)、[状态与窗口设置](specs/editor-diagnostics/spec.md)、[截图反馈](specs/editor-screenshot-capture/spec.md)共享本轮已有事实。保留[会话和编辑边界](../../../../Docs/Architecture/Scene.md#editor-input)、[历史发布](../../../../Docs/Architecture/Lifetime.md#history-commit)与[呈现合同](../../../../Docs/Architecture/Output.md#present)。不创建全局事件总线、持久通知库或第二套文件与渲染状态机。
 
-工具栏指现有 Viewport 工具和底栏。保持菜单、变换方式、快捷键、T03 图文及英文显示。W/E/R、F、新建与改名、属性分页、诊断面板重做留给 [D02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02)。不改变保存草稿、后缀、脏判定、导出菜单入图规则、模型实例化或选中策略。沿用 [I02](../../../../Docs/Iteration.md#i02) 和 [I03](../../../../Docs/Iteration.md#i03) 对这些工作的分工。
+工具栏指现有 Viewport 工具和底栏。保持菜单、变换方式、快捷键、T03 图文及英文显示。W/E/R、F、新建与改名、属性分页、诊断面板重做留给 [D02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02)。不改变保存草稿、后缀、脏判定、导出菜单入图规则、模型实例化或选中策略。沿用 [I02](../../../../Docs/Iteration.md#i02) 和 [I03](../../../../Docs/Iteration.md#i03) 对这些工作的分工。
 
 ## Decisions
 

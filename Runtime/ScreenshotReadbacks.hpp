@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 宿主线程持有截图的准入、图读取、完成观察和 CPU 作业交接.
+/// @brief 宿主线程持有截图的准入, 图读取, 完成观察和 CPU 作业交接.
 
 #include <array>
 #include <optional>
@@ -71,11 +71,13 @@ namespace Physara::Runtime
         void RejectQueued(ScreenshotTarget target, std::string_view reason) noexcept;
 
         /// @brief 追加至多一项图读回, 选择有来源且符合当帧端点及原始像素额度的最早请求.
-        /// 暂忙项保持排队; 返回硬拒绝时 copy.slot 标识受影响的请求.
-        [[nodiscard]] std::optional<Core::BoundedText> Declare(Platform::DeviceHost &host, Renderer::RenderGraph &graph,
+        /// @pre copy 为本次候选新建. 重试保留排队项和可复用端点, 重新选择本图的来源版本.
+        /// @return 暂忙项保持排队. 返回拒绝时 copy.slot 标识受影响的请求.
+        /// 复制 Pass 的图存储拒绝保留原类别, 供调用方在不消费排队请求的前提下复算共享压力.
+        [[nodiscard]] Renderer::GraphFailure Declare(Platform::DeviceHost &host, Renderer::RenderGraph &graph,
             const ScreenshotSources &sources, ScreenshotCopy &copy);
 
-        /// @brief 收束已 Open 的复制, 须在同一提交之后、后继 Graphics 提交之前调用.
+        /// @brief 收束已 Open 的复制, 须在同一提交之后, 后继 Graphics 提交之前调用.
         void Submitted(Platform::DeviceHost &host, const ScreenshotCopy &copy, std::uint64_t ticket) noexcept;
 
         /// @brief 结束本次录制前被拒绝的排队项. 本轮候选间可保留其槽位置, 端点仍可复用.

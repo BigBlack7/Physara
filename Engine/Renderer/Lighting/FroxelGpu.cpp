@@ -85,6 +85,8 @@ namespace Physara::Renderer::Detail
                 write.buffer = AllocateBuffer(device.device, binding.usage, binding.bytes, binding.stride, binding.name);
                 write.source = GraphUploadSource::ForwardView;
                 write.view = device.preparingView;
+                // 在补齐固定容量前记下有效字节. 视图下标来自当前准备上下文, 不由后续上传次序反推.
+                write.froxel = FroxelWrite{device.preparingView, index, sources[index].size()};
                 // 反射范围包括整个固定数组. 零有效行也需要定义绑定块的全部字节.
                 assert(sources[index].size() <= binding.bytes);
                 write.payload.resize(binding.bytes);

@@ -1,6 +1,6 @@
 # Tasks
 
-[I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) · [提案](proposal.md) · [设计](design.md) · [层级增量](specs/editor-domain-edits/spec.md) · [输入增量](specs/editor-session-input/spec.md)
+[I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) · [提案](proposal.md) · [设计](design.md) · [层级增量](specs/editor-domain-edits/spec.md) · [输入增量](specs/editor-session-input/spec.md)
 
 2026-12-26 已授权 A 实施至待 B 首审。后续由维护者分阶段调度，每项由对应会话在取得证据后勾选。[T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#final-verify) 和[手柄既有验收](../2026-12-07-complete-viewport-gizmo-and-editor-overlays/tasks.md#a-final-verify)提供操作路线、夹具和边界参考，未覆盖本次新增入口。按[验证规则](../../../../.agents/skills/physara-verification/SKILL.md)核对版本、配置、程序、资源、设备与回执再复用。临时材料仅放在 `build/I01-D02-T02/`，正式构建不依赖测试。记录本轮实跑、复用、未覆盖及限制，缺少必要证据时保持待验收。
 
@@ -215,7 +215,7 @@
 <a id="final-verify"></a>
 ## A · 最终验证与 OpenSpec verify
 
-**签收与范围**　2026-12-28 · 维护者调度 Agent-A 提案、实施和整改，独立 Agent-B 首审及复核，B12 双签后由 A 收尾。开发建议 M，B1–B11 建议 X，B12 建议 Y。实际档位、模型和推理级别均未确认。前置 [I01-D02-T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已归档。本 change 独立承接 [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 全部范围。
+**签收与范围**　2026-12-28 · 维护者调度 Agent-A 提案、实施和整改，独立 Agent-B 首审及复核，B12 双签后由 A 收尾。开发建议 M，B1–B11 建议 X，B12 建议 Y。实际档位、模型和推理级别均未确认。前置 [I01-D02-T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已归档。本 change 独立承接 [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 全部范围。
 
 [B12 代码正确性与注释可读性签收](review-signed.md#b12-result)对应 `I01-D02-T02-A12` 加[四份 Scene 源码的独立补注](review-signed.md#b12-comments)。[CR-001](review-signed.md#b11-scope) 按维护者调整的常规成功与精度不足安全拒绝标准通过。[CR-002](review-signed.md#cr-002) 旧手柄命中、[CR-003](review-signed.md#cr-003) 暂停后按键占用、[CR-004](review-signed.md#cr-004) 显隐旧释放和 [CR-005](review-signed.md#cr-005) 长 ID 遮挡拒因均关闭，无撤回、无未关闭发现。
 
@@ -268,5 +268,5 @@
 - **移动**　`openspec archive complete-hierarchy-editing-and-transform-shortcuts --skip-specs --yes --json` 已完成。目录为 `openspec/changes/archive/2026-12-28-complete-hierarchy-editing-and-transform-shortcuts/`。[命令回执](../../../../build/I01-D02-T02/final-verify/archive.json)确认未重复更新规格。[移动前清单](../../../../build/I01-D02-T02/final-verify/before-move.json)与[移动后复算](../../../../build/I01-D02-T02/final-verify/after-move.json)同字节。元数据、提案、设计、任务、两份增量及签收阅读副本共 7 份完整。移动后重定位相对链接并在本文件追加收尾结果。[双签副本](review-signed.md#b12-result)由原件重算相符，SHA-256 为 `f17a0d266b3f58437d4cf80705f1cda6abcf950a276efcb8377ad20381710a13`。
 - **复查**　活动 change 为零，主规格与全量严格校验均为 57/57。两份主规格与同步结果同字节，8 条要求及 26 个相关场景核对通过。保留签收现场、验证输出与关联证据，复查时从仓库根运行 `python -X utf8 -B build/I01-D02-T02/final-verify/check.py` 可比对本机留存材料和归档版。
 - **承接**　[前置 T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已完成，另承接 [D01 交给 T02 的层级搜索定位与改名](../2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision)。保留 UTF-8 文件值，未将已取消的中文试用 21 记为通过。T02 仅由本 change 交付。结果供 [I03-D02-T06](../../../../Docs/Iteration/Active/I03-EditorRendering.md#i03-d02-t06) 在最终候选上复查。
-- **下一步**　[I01-D02-T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t03) 已满足前置，待维护者调度，试用 11 和对象页草稿在该项核对。T04、T05 依次承接。D02 整体验收未到，[I01](../../../../Docs/Iteration.md#i01) 仍在活动计划中，[I02](../../../../Docs/Iteration.md#i02) 仍需 I01-D02 整体验收通过。
+- **下一步**　[I01-D02-T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t03) 已满足前置，待维护者调度，试用 11 和对象页草稿在该项核对。T04、T05 依次承接。D02 整体验收未到，[I01](../../../../Docs/Iteration.md#i01) 仍在活动计划中，[I02](../../../../Docs/Iteration.md#i02) 仍需 I01-D02 整体验收通过。
 - **完成**　OpenSpec verify 完整性 24/24，正确性 8/8 条要求、26/26 个场景，设计与实现一致，无遗留发现。按复位后的问题单核对 20 份文档，共 1,237 条本地链接，含 654 处锚点引用和 10 条本机验证材料链接。签收产品与构建输入未变，按模板复位活动问题单。Git 由维护者提交。

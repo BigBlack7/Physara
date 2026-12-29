@@ -58,6 +58,7 @@ namespace Physara::Runtime
         /// @brief 发布已接受场景的值快照. 之前票据的就绪 GPU 区间沿自己的身份保留.
         void Publish(Editor::SceneFrameStatistics frame) noexcept;
         /// @brief 记录本轮取得状态. 所有帧槽均忙时每轮只计一次, 与逐槽尝试次数无关.
+        /// @post 新轮尚未关联 View 或图. 上轮已发布的图仍可供面板和迟到回执读取.
         void BeginIteration(std::uint64_t sequence, Editor::HostWaitKind acquisition) noexcept;
         /// @brief 记录该轮实际完成的事件等待. 已取得槽的轮次也可能因上传暂忙而等待.
         void FinishWait(Editor::HostWaitKind kind, double seconds) noexcept;
@@ -84,10 +85,29 @@ namespace Physara::Runtime
             m_Stats.screenshots = screenshots;
         }
         /// @brief 每次窗口取得重新开始准入记录. 最后编译和采样的图各自保留旧代.
-        void BeginGraphFrame() noexcept;
+        void BeginGraphFrame(Editor::FrameSubject subject = {}) noexcept;
+        /// @brief 主图准备可能在首次构图之前就达到上传上限. 保留拒绝当时的身份和可用预算.
+        /// @param target 默认是构图前的主场景. 图上传拒绝另传本次编译所得的实际出口.
+        void RecordUpload(bool waiting, std::string_view reason,
+                          Editor::UploadTarget target = {Editor::FrameImage::Current}) noexcept;
+        /// @brief 记录本轮已编译候选的实际生产者. 下次重组从空的 UI 目标重新开始.
+        void SetUploadTarget(Editor::UploadTarget target) noexcept { m_UploadTarget = target; }
+        /// @brief 仅本轮已提交并确认执行的主路绘制可以为原失败键提供证据.
+        /// @pre ticket 属于本轮已交换的主场景. 仅在录制期间观察到匹配键的绑定后调用.
+        void RecordShaderUse(std::uint64_t ticket) noexcept { m_ShaderUseTicket = ticket; }
+        /// @brief 只给同一次拒绝附上设备上传池快照和列表分块字节数. 未经过设备准入时没有这份读数.
+        void CaptureUploadBudget(RHI::GraphicsUploadStorage storage, std::uint64_t chunk) noexcept;
+        /// @brief 恢复只在原目标取得所需回执时成立. 无交换, 仅 UI 和离屏更新均不能恢复主图.
+        void FinishDiagnostics(Editor::FrameRecovery recovery, const Editor::FrameDisplay &display,
+                               const std::optional<Core::BoundedText> &primary,
+                               const std::optional<Core::BoundedText> &additional) noexcept;
         /// @brief 同次取得可重建不同候选, 即使在生成图代前失败也有尝试身份.
         void BeginGraphAttempt() noexcept;
-        void SetGraphGeneration(std::uint64_t generation) noexcept { m_GraphAttempt.generation = generation; }
+        void SetGraphGeneration(std::uint64_t generation) noexcept
+        {
+            m_GraphAttempt.generation = generation;
+            m_Stats.latestAttempt = m_GraphAttempt;
+        }
         /// @brief 复制当前候选的阶段和拒因. 后继拒绝可替换此项, 已配对的预览对照持有独立副本.
         void RejectGraph(Editor::GraphAdmissionStage stage, Editor::GraphAdmissionStatus status,
                          std::string_view reason) noexcept;
@@ -98,7 +118,12 @@ namespace Physara::Runtime
         void ComparePreview(const Editor::GraphAdmissionRejection &original,
                             bool admitted, std::uint64_t submission) noexcept;
         /// @brief 编译成功就登记候选. 其后才可为这张图补充原生创建数和宿主回执.
-        void PublishGraph(Editor::GraphFrameSummary graph) noexcept { m_Stats.latestGraph = graph; }
+        void PublishGraph(Editor::GraphFrameSummary graph) noexcept
+        {
+            graph.sequence = m_GraphAttempt.sequence;
+            graph.attempt = m_GraphAttempt.attempt;
+            m_Stats.latestGraph = graph;
+        }
         void PublishPool(Renderer::GraphPoolStatistics pool) noexcept { m_Stats.graphPool = pool; }
         /// @brief 准备结束后即发布驻留账本. 后继安全图不覆盖本轮用量和最近一次驻留拒绝.
         void PublishResidencyBudget(Renderer::ForwardResidencyBudget budget) noexcept
@@ -131,11 +156,7 @@ namespace Physara::Runtime
                 std::optional{Editor::AcceptedViewContactShadows{view.Id(), scene->scene, *contact}} : std::nullopt;
         }
         /// @brief 复制本轮 owner 准备及最近一次 worker 回报. 场景统计另随实际接受的提交发布.
-        void PublishShaders(Renderer::ShaderPreparationStatistics native, Shader::ReloadStatistics cpu) noexcept
-        {
-            m_Stats.shader = native;
-            m_Stats.shaderCpu = cpu;
-        }
+        void PublishShaders(Renderer::ShaderPreparationStatistics native, Shader::ReloadStatistics cpu) noexcept;
         /// @brief 保留本次取得首次上报的压力正文, 避免重建的后继图覆盖原始原因.
         void ReportPoolPressure(const Core::BoundedText &reason) noexcept
         {
@@ -145,11 +166,12 @@ namespace Physara::Runtime
             }
         }
         /// @brief ticket 也可属于失败前缀. accepted 表示本图完整执行且宿主确认了有效颜色.
+        /// @pre 当前候选已经 PublishGraph. 此处只更新提交结果, 各路实际发布及交换在后续分别补齐.
         void GraphReceipt(std::uint64_t ticket, bool accepted) noexcept
         {
             m_Stats.latestGraph->submission = ticket;
             m_Stats.latestGraph->accepted = accepted;
-            if (auto &details = m_Stats.graphDetails; details && details->generation == m_Stats.latestGraph->generation)
+            if (auto &details = m_Capture; details && details->generation == m_Stats.latestGraph->generation)
             {
                 details->ticket = ticket;
                 details->accepted = accepted;
@@ -161,6 +183,7 @@ namespace Physara::Runtime
             m_Stats.latestGraph->nativeTextures = native.textureStorages;
             m_Stats.latestGraph->nativeBuffers = native.bufferStorages;
         }
+        /// @brief 借出宿主线程正在维护的值. 更新前结束本次读取, 跨轮展示须另存快照或持有自持明细.
         [[nodiscard]] const Editor::FrameStatistics &Snapshot() const noexcept { return m_Stats; }
 
     private:
@@ -180,7 +203,13 @@ namespace Physara::Runtime
         std::chrono::steady_clock::time_point m_NextLog{}, m_NextGraph{};
         bool m_HistoryPaused = true;
         bool m_QueryFailed{};
+        Editor::FrameSubject m_Subject;
+        std::uint64_t m_LastIssue{};
+        bool m_UploadRejected{}, m_PreviousUploadRejected{};
+        Editor::UploadTarget m_UploadTarget;
+        std::uint64_t m_ShaderUseTicket{};
         Editor::GraphAttemptIdentity m_GraphAttempt;
+        std::shared_ptr<Editor::GraphDetails> m_Capture; ///< 当前尝试补写回执, 下次尝试前结束写权限.
         Editor::FrameStatistics m_Stats;
     };
 }

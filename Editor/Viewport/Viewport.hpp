@@ -70,7 +70,10 @@ namespace Physara::Editor::Detail
         ImVec4 clip; ///< 布局期裁剪, 供诊断图像拟合使用.
         ImFont *font = nullptr;
         float fontSize = 0;
+        /// 表面预览复用此区域预留图下的来源说明. 长文本换行可上移顶边, 与本轮成功图像一起合成.
         ImVec4 legend{}; ///< 主视口固定两行摘要的逻辑范围. 位于图像画布之外, 不参与命中.
+        float magnification = 1.f; ///< 预览的等比放大倍数. 只改变合成时的几何与裁剪.
+        ImVec2 pan{0.5f, 0.5f}; ///< 裁掉的额外宽高在左上侧所占比例.
         bool pickPending = false; ///< 尚待分帧准备, 提交或查询的当前点击.
         bool pickFailed = false; ///< 拒因由下一轮 Guide 展示.
 

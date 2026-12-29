@@ -65,9 +65,10 @@ namespace Physara::Editor
     struct FrameDisplay
     {
         FrameImage image = FrameImage::Unconfirmed;
-        std::uint64_t ticket{}; ///< 本轮成功交换的窗口票据. 显示旧色时, 原生产票据另从 View 读取.
+        std::uint64_t ticket{}; ///< 本轮成功交换的窗口票据.
         std::optional<Renderer::PreviewCoverage> rejectedCoverage; ///< 只说明这次准备拒绝, 不属于保留图.
         std::optional<Renderer::ShadowPlanReason> shadowFallback; ///< 已显示基础模式, 但请求的阴影组不可用.
+        std::uint64_t retainedScene{}; ///< 交换时实际读到的旧场景票据. 旧测试图不具有场景票据.
     };
 
     /// @brief 普通尝试仍可能带首错. 作为故障记录时, Normal 表示后续已恢复, Failed 表示仍待确认.
@@ -186,6 +187,8 @@ namespace Physara::Editor
         Scene::SceneId scene;
         Renderer::ViewId view;
         std::optional<Renderer::TypedPreviewInfo> typed;
+        /// 原提交使用的线性灰阶端点. 后继控件的草稿不改变这份回执.
+        Renderer::PreviewRange range;
     };
 
     /// @brief 当前槽使用期的解析表. Reset 只可在结束候选图或同槽真实完成后调用.

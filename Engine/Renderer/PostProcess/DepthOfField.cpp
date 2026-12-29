@@ -52,7 +52,7 @@ namespace Physara::Renderer::PostProcess
         const auto high = static_cast<float>(focusRaw);
         const auto residual = offset - (double(high) - anchor);
         const auto low = static_cast<float>(residual);
-        // 留一半 0.05 像素容差给根的准备, 包括投影/根的 FP64 算术、拆分窄化和 FP32 非正规值损失.
+        // 留一半 0.05 像素容差给根的准备, 包括投影和根的 FP64 运算, 拆分窄化和 FP32 非正规值损失.
         constexpr double maxRootErrorPixels = 0.025;
         const auto rawError = 8.0 * std::numeric_limits<double>::epsilon() * std::abs(offset) +
                               std::abs(residual - double(low)) + minFloat;
@@ -168,7 +168,7 @@ namespace Physara::Renderer::PostProcess
             RHI::GraphicsState state;
             state.SetPipeline(pass.pipeline).SetFramebuffer(framebuffer).AddBindingSet(resources.BindingSet(0));
             state.viewport.AddViewportAndScissorRect(framebuffer->GetFramebufferInfo().GetViewport());
-            commands.SetGraphicsState(state);
+            resources.SetGraphicsState(commands, state);
             commands.Draw(RHI::DrawArguments().SetVertexCount(3).SetInstanceCount(1));
             return {};
         }, +[](PassPreparation &preparation, const DepthOfFieldPass &pass) -> GraphFailure

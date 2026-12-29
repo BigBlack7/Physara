@@ -37,6 +37,10 @@ namespace Physara::Shader
         BuildError(ErrorCode code, std::string_view message) noexcept : m_Failure(MakeFailure(code, message))
         {
         }
+        /// @brief 跨构建边界传递已有错误, 同时保留截断标记和可选的编译报告. what() 只提供摘要.
+        explicit BuildError(const Failure &failure) noexcept : m_Failure(failure)
+        {
+        }
         [[nodiscard]] const char *what() const noexcept override
         {
             return m_Failure.context.description.View().data();

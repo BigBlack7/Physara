@@ -476,6 +476,12 @@ namespace Physara::Editor::Detail
         std::array<char, Platform::MaxWindowTitleBytes + 1> m_TitleDraft{};
         bool m_TitleEditing = false;
         bool m_SurfaceVisible = false;
+        float m_PreviewZoom = 1.f;
+        ImVec2 m_PreviewPan{0.5f, 0.5f};
+        bool m_PreviewLegend{};
+        /// 前者为最近合法的组合, 后者允许暂存单端已确认但整组越界的值. 两者都只属于此工作区.
+        Renderer::PreviewRange m_PreviewRange, m_RangeInput;
+        std::optional<Core::BoundedText> m_RangeError;
         int m_SurfaceChannel = 0; ///< ImGui combo 的序号与固定预览通道顺序一致.
         int m_SurfaceMip = 0; ///< 当前用户选择. 由实际渲染矩形校验, 尺寸变化时保留请求.
         int m_EnvironmentFace{}, m_ShadowCascade{};

@@ -142,6 +142,7 @@ namespace Physara::Editor
         return std::move(m_Data->pickIcons);
     }
 
+    /// @brief 一次主视口合成的图内数据. Pipeline 由准备值保活, 各资源版本只在本次声明的图中有效.
     struct OverlayRaster
     {
         RHI::GraphicsPipeline *pipeline;
@@ -185,6 +186,7 @@ namespace Physara::Editor
         }
         // 无选中覆盖时只读一次物理色并复用其纹理槽. 标志位使片元跳过遮罩取样.
         data.controls.canvas[2] = std::uint32_t(source.selectionCoverage.IsValid());
+        // 上传借用本次准备的常量和图标. 撤回候选后可用同一份锚点重新声明, 图内版本随新图取得.
         const std::array<std::span<const std::byte>, 2> writes{
             std::as_bytes(std::span(&data.controls, 1)), std::as_bytes(std::span(data.icons))};
         std::array<BufferId, 2> versions{};
@@ -229,7 +231,8 @@ namespace Physara::Editor
             state.SetPipeline(raster.pipeline).SetFramebuffer(resources.Framebuffer())
                 .AddBindingSet(resources.BindingSet(0)).AddVertexBuffer(RHI::VertexBufferBinding().SetBuffer(icons));
             state.viewport.AddViewportAndScissorRect(RHI::Viewport(float(raster.extent.width), float(raster.extent.height)));
-            commands.SetGraphicsState(state);
+            // 只有存活的叠加 Pass 经过此处. 记录实际绑定的程序, 成功使用仍由主路提交和交换确认.
+            resources.SetGraphicsState(commands, state);
             commands.Draw(RHI::DrawArguments().SetVertexCount(6).SetInstanceCount(raster.count));
             return {};
         }, BindOverlay);

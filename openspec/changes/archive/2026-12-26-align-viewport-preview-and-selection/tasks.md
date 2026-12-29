@@ -1,6 +1,6 @@
 # Tasks
 
-[I01-D02-T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t01) · [提案](proposal.md) · [设计](design.md) · [试用 09、25](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)
+[I01-D02-T01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t01) · [提案](proposal.md) · [设计](design.md) · [试用 09、25](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)
 
 2026-12-26 维护者已授权 A 实施至待 B 首审。各会话只勾选本方已完成且具备证据的项目。优先复用可核验的检查。复用前比对源码、产品、资源、配置、设备与回执，将实跑、复用、未覆盖和不适用分开记录。开发材料限定在 `build/I01-D02-T01/`。原生行为用真实后端与可见画面验证，受控输入注明范围。缺少必要证据时保持待验收。
 
@@ -158,6 +158,6 @@
 ### 归档结果 · 2026-12-26
 
 - **移动**　`openspec archive align-viewport-preview-and-selection --skip-specs --yes --json` 已归档到 `openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/`。主规格在移动前已同步，归档回执确认未重复写入。移动前后[清单](../../../../build/I01-D02-T01/final-verify/before-move.json)与[复算结果](../../../../build/I01-D02-T01/final-verify/after-move.json)相同，元数据、提案、设计、六份增量、任务和签收阅读副本共 11 份均无字节差异。随后只重定位相对链接并在本文件补记收尾。[阅读副本](review-signed.md#b2-signoff)由签收原件直接重算相符，SHA-256 为 `cc705536d72e7b8584dd319924537230dd0a9c4ab64ad2cd63e1b0b737193d6b`。
-- **承接**　前置 [I01-D01 整体验收](../2026-12-22-unify-editor-actions-and-feedback/tasks.md#d01-acceptance)已通过。[I01-D02-T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t01) 仅由本 change 承接，覆盖[试用 09、25](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)。证据供 [I03-D02-T06](../../../../Docs/Iteration/Active/I03-EditorRendering.md#i03-d02-t06) 在最终候选上复查。[I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 已满足前置，待维护者指定。I01-D02 尚余 T02 至 T05 和整体验收，I01 仍在[活动索引](../../../../Docs/Iteration.md#i01)，[I02](../../../../Docs/Iteration.md#i02) 仍需 I01-D02 整体验收通过。
+- **承接**　前置 [I01-D01 整体验收](../2026-12-22-unify-editor-actions-and-feedback/tasks.md#d01-acceptance)已通过。[I01-D02-T01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t01) 仅由本 change 承接，覆盖[试用 09、25](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)。证据供 [I03-D02-T06](../../../../Docs/Iteration/Active/I03-EditorRendering.md#i03-d02-t06) 在最终候选上复查。[I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 已满足前置，待维护者指定。I01-D02 尚余 T02 至 T05 和整体验收，I01 仍在[活动索引](../../../../Docs/Iteration.md#i01)，[I02](../../../../Docs/Iteration.md#i02) 仍需 I01-D02 整体验收通过。
 - **归档后复核**　活动 change 为零，主规格和全量严格校验均为 57/57。逐条复查 13 条要求、52 个场景，六份主规格均与同步结果一致。按复位后的问题单核对本次 24 份文档，705 条本地链接、252 处锚点引用全部可达。其中 174 条指向本机开发材料。重算短采样后的产品、证据与回执清单，签收输入无变化。暂存、未暂存差异与未跟踪输入检查通过。
 - **完成**　8.1、8.2 已依次完成，归档任务 22/22。OpenSpec verify 的完整性、正确性和一致性均通过，无未处理问题。按模板复位活动问题单，Git 交维护者提交。

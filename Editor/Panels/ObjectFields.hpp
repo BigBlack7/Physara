@@ -52,6 +52,13 @@ namespace Physara::Editor::Detail
         void Cancel(bool keepGroups = false) noexcept;
         /// @brief 对当前固定网格的非空有序源槽列表绘制选择器, 返回源槽下标. 切槽时只定位一次.
         std::uint32_t Primitive(const Asset::ModelMesh &mesh);
+
+        /// @brief 诊断只借当前选择对应的源槽. 新对象尚未展开时与对象页一样从首槽开始.
+        /// @note 返回源 Primitive 编号, 与绘制批次内的次序无关. 调用方按当前网格检查范围后再查参绘记录.
+        [[nodiscard]] std::uint32_t SelectedSlot(Scene::EntityHandle entity, const Asset::ModelRecord &model) const
+        {
+            return m_Entity == entity && m_Model == model.asset && m_Revision == model.revision ? m_Primitive : 0;
+        }
         /// @brief 以原始类型的可往返文本开始. 缺少有限值时使用提示, 不凭空构造一个数值.
         /// @param pin 允许显式确认与继承值相同的覆盖. 未改原文直接移焦仍不提交.
         /// @return 返回显示单位的候选. 无操作或解析失败时为空, 确认后在原控件旁显示拒因.

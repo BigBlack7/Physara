@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <memory>
 
 #include <GraphicsStatistics.hpp>
 #include <Presentation.hpp>
@@ -16,12 +17,10 @@
 #include <Renderer/RenderGraph/GraphResourcePool.hpp>
 
 #include "Diagnostics.hpp"
+#include "UiFrame.hpp"
 
 namespace Physara::Editor
 {
-    /// @brief 当前提交的计时状态. Skipped 表示已有查询全在用, Unavailable 表示设备未提供可用查询.
-    enum class GpuIntervalState { Unavailable, Skipped, Pending, Ready, Failed };
-
     /// @brief 本轮有限事件等待的原因. SlotBusy 表示轮询完候选槽仍忙, WindowPending 表示等待取得或重建.
     /// UploadPending 已经取得过槽. 这些等待与本次实际呈现调用的耗时分开统计.
     enum class HostWaitKind : std::size_t { Pacing, SlotBusy, Suspended, UploadPending, WindowPending, Count };
@@ -123,9 +122,15 @@ namespace Physara::Editor
         Renderer::ForwardEncodingCounts encodings;
         std::array<ViewCullingStatistics, Renderer::ForwardViewCount> views;
         /// 三项合计本图所有存活 View 的 Forward 写入. drawUploads 包含实例块和间接参数, 单位为笔和字节.
-        ForwardUploadStatistics staticUploads, viewUploads, drawUploads;
+        ForwardUploadStatistics staticUploads, viewUploads, drawUploads, uiGeometry;
         /// 封存前两路合计的原始需求. 各来源的写入只计最终计划中的存活写 Pass.
         ForwardUploadStatistics uploadDemand;
+        /// @brief 四项均包含在 viewUploads 内. 记录参数, 格头, 有限索引及全局局部灯的原始和完整写入量.
+        struct FroxelBytes
+        {
+            std::size_t useful{}, written{};
+        };
+        std::array<std::array<FroxelBytes, 4>, Renderer::ForwardViewCount> froxelWrites{};
         FrameArenaStatistics payload, graph;
         std::array<Renderer::DrawArrayUsage, Renderer::ForwardViewCount> opaqueDraws;
     };
@@ -148,6 +153,19 @@ namespace Physara::Editor
         [[nodiscard]] std::uint32_t TracePasses() const noexcept { return frame.receipt.work ? 1u : 0u; }
     };
 
+    /// @brief 当前 Froxel 请求的副本. 上传失败时仍保留 CPU 规划和所属输入身份.
+    struct ViewFroxelStatistics
+    {
+        Renderer::ViewId view;
+        /// 三项分别标识布局请求, View 相机和 View 文档代. 场景内容和场景相机代保存在 plan.
+        std::uint64_t layoutRevision{}, cameraRevision{}, documentRevision{};
+        Renderer::ViewSettingReason viewReason;
+        Renderer::FroxelStatus status;
+        Renderer::FroxelPreparationStatistics plan;
+        std::optional<Core::BoundedText> deliveryFailure;
+        std::uint64_t sequence{}; ///< 取得本次准备的宿主轮次, 即使没有构图也可确定.
+    };
+
     /// @brief CPU 区间, 原生计数与存活 Pass 数属于整图. forward 的表面, 灯及两个几何 Pass 的计数属于 source.view.
     /// 两路都接受时选主视口为 source, 仅附加路接受时选该路. 每路裁剪与接受情况在 preparation.views 中.
     /// 提交后未交换仍可有场景快照. 只有尝试交换时才有耗时, 实际成功由 presented 表示.
@@ -164,7 +182,9 @@ namespace Physara::Editor
         std::optional<double> presentWaitSeconds;
         GpuIntervalState gpu;
         ScenePreparationStatistics preparation;
-        Renderer::OpaqueWorkStatistics opaque; ///< 与 source 同一 View 的逻辑附件及材质路由工作量.
+        Renderer::OpaqueWorkStatistics opaque; ///< 所选 View 的存活工作.
+        std::uint64_t graph{}, sequence{}, attempt{};
+        std::optional<ViewFroxelStatistics> froxels; ///< 该 View 的同轮准备, 独立于后继请求.
     };
 
     /// @brief GPU 区间由后续帧观察, 始终附带当时的图身份, 响应延迟不计入区间.
@@ -182,6 +202,8 @@ namespace Physara::Editor
         std::size_t declared{}, live{}, imports{}, exports{}, slots{};
         std::uint64_t nativeTextures{}, nativeBuffers{}; ///< 此图执行区间内实际新建的原生存储数.
         bool safeUi{}, accepted{};
+        std::uint64_t sequence{}, attempt{};
+        bool safeComposition{}, main{}, offscreen{}, swapped{};
     };
 
     /// @brief 记录录制前拒绝的位置和性质. 同轮缩小候选时保留原尝试身份.
@@ -225,18 +247,6 @@ namespace Physara::Editor
         Renderer::ShadowPlanStatistics plan;
     };
 
-    /// @brief 当前 Froxel 请求的副本. 上传失败时仍保留 CPU 规划和所属输入身份.
-    struct ViewFroxelStatistics
-    {
-        Renderer::ViewId view;
-        /// 三项分别标识布局请求, View 相机和 View 文档代. 场景内容和场景相机代保存在 plan.
-        std::uint64_t layoutRevision{}, cameraRevision{}, documentRevision{};
-        Renderer::ViewSettingReason viewReason;
-        Renderer::FroxelStatus status;
-        Renderer::FroxelPreparationStatistics plan;
-        std::optional<Core::BoundedText> deliveryFailure;
-    };
-
     /// @brief 主视图本轮可见行的准备明细. 只复制逻辑区域, 不跨帧持有计划中的投射物和指针.
     struct LightInspection
     {
@@ -271,12 +281,49 @@ namespace Physara::Editor
         std::optional<Renderer::ShadowHistorySampling> sampling;
     };
 
+    /// @brief 拒绝发生时同图要交付的出口. 预览和附加 View 退出时, 普通窗口不能替它们确认恢复.
+    struct UploadTarget
+    {
+        /// image 指主窗口需要的画面. 主视口隐藏时仍可能有同图的离屏生产者.
+        FrameImage image = FrameImage::NoViewport;
+        std::optional<FrameSubject> offscreen;
+        std::optional<Renderer::SurfacePreviewRequest> preview;
+        bool operator==(const UploadTarget &) const = default;
+    };
+
+    /// @brief 独立于日志环的原始请求和恢复证据. 记录号只在当前会话有效.
+    /// origin 属于原操作. ticket 只标记当时已知的提交, recoveredTicket 单独记录后继窗口回执.
+    /// 编译报告按需共享不可变正文, 不保留后台作业或任何设备资源.
+    struct DiagnosticIssue
+    {
+        GraphAttemptIdentity origin;
+        FrameSubject subject;
+        Core::BoundedText reason;
+        std::optional<Core::BoundedText> additional;
+        std::uint64_t id{}, ticket{}, request{}, active{}, resolvedRequest{}, resolvedGeneration{}, recoveredTicket{};
+        Renderer::ShaderFailureKey shaderKey;
+        UploadTarget upload;
+        std::shared_ptr<const Shader::CompilationReport> report;
+        std::optional<RHI::GraphicsUploadStorage> storage;
+        std::optional<std::int32_t> nativeResult;
+        std::uint64_t chunk{};
+        /// waiting 记录原拒绝性质, 恢复后仍可保留. withdrawn 表示键已离开需求, 不证明已修复.
+        bool waiting{}, superseded{}, stopped{}, reduced{}, withdrawn{};
+
+        /// @brief 判断是否仍占用当前问题提示. 退出提示的记录可能只是被替换或已缩减, 恢复票据另查.
+        [[nodiscard]] bool Current() const noexcept
+        {
+            return !superseded && !recoveredTicket && !reduced && !resolvedGeneration && !withdrawn;
+        }
+    };
+
     /// @brief 场景, 计时, 图准入和灯光准备分别发布. 当前准备可先于首次场景提交出现.
     /// 读取 CPU 规划时按各路自身的 Scene 和 View 定位, latestScene 带此前被接受的提交身份.
     struct FrameStatistics
     {
         bool screenTiming{}; ///< 当前是否为屏幕效果新建采样, 已提交的结果可在关闭后到达.
         std::optional<SceneFrameStatistics> latestScene;
+        std::optional<DiagnosticIssue> uploadIssue, presentIssue, shaderIssue;
         std::optional<SceneGpuInterval> latestGpu;
         /// 本轮已就绪的全部整图区间, 与 latestGpu 的最大票据选择独立.
         std::array<std::optional<SceneGpuInterval>, Platform::MaxPresentationSlots> resolvedGpu;
@@ -288,7 +335,10 @@ namespace Physara::Editor
         DiagnosticHistory history;
         std::optional<Core::DiagnosticSnapshot> log;
         std::optional<Core::BoundedText> logFailure;
-        std::optional<GraphDetails> graphDetails;
+        /// 依次为最近成功采样和最近采到的已发布场景. 同图可共用, 任一均可能落后于摘要.
+        std::shared_ptr<const GraphDetails> graphDetails, sampledScene;
+        GraphAttemptIdentity latestAttempt; ///< 即使未编译成功也可区分本轮和最近成功编译.
+        std::optional<GraphFrameSummary> lastWindowGraph; ///< 只随真实交换更新.
         bool graphDetailsUnavailable{};
         // 准备按实际可见需求复制. 受光查询随普通主路颜色发布, 诊断不替换它.
         std::optional<LightInspection> light;

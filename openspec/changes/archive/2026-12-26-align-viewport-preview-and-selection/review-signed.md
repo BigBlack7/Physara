@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-26 · **B2 已签收代码正确性与注释可读性**。[CR-001](#cr-001) 至 [CR-003](#cr-003) 均已复核关闭。下一步由维护者调度 A 按[任务交接](tasks.md#b2)执行 8.1，核对签收输入并最终验证。 |
-| 完整任务编号、change 与审查边界 | [I01-D02-T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t01) · [align-viewport-preview-and-selection](proposal.md) 的六份增量。仅主视口预览、图例、命中与选择、叠加和取景。维护者授权 A 决定[冷加载首击的等待行为](design.md#cold-pick)。 |
+| 完整任务编号、change 与审查边界 | [I01-D02-T01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t01) · [align-viewport-preview-and-selection](proposal.md) 的六份增量。仅主视口预览、图例、命中与选择、叠加和取景。维护者授权 A 决定[冷加载首击的等待行为](design.md#cold-pick)。 |
 | A / B 会话及候选版本 | Agent-B · `I01-D02-T01-B2` 签收 [A2 加 B2 注释](#b2-signoff)。Agent-A 本次交回 **`I01-D02-T01-A2`**。前一轮为 Agent-B · `I01-D02-T01-B1` 首审 `I01-D02-T01-A1`。`v2.0` 基准 `cea36c7b8b8b84c8f5f611a74710af771b96f78a`，与本地 `origin/v2.0` 相差 0 / 0。 |
 | A 建议的审查档位 | 首审与本次复核均建议 **X · GPT-6.3 Astra · `max`**。需联合核对灯组准入与实际深度、窗口呈现与手柄资格，逐事件区分可保留的点击和必须失效的旧映射，并按原复制票据核对退休。判断出错可能让旧手柄改动另一实体，或让过期背景清空新选择。 |
 | B 实际审查配置 | B1 首审与 B2 复核的实际档位、具体模型、推理级别均待确认。上方 X 档为 A 的建议。 |
@@ -87,7 +87,7 @@
 <a id="b1"></a>
 ### B1 · 独立首审
 
-2026-12-26，前置 I01-D01 已整体验收。对照 [I01-D02-T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t01)、[试用 09、25](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)、[设计](design.md)、六项增量及对应已采纳要求。**退回 A 整改**，一项 P1、两项 P2。下文源码行号以补注前的 [A1 原件](../../../../build/I01-D02-T01/B1/before/)为准，函数名可定位补注后的代码。
+2026-12-26，前置 I01-D01 已整体验收。对照 [I01-D02-T01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t01)、[试用 09、25](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)、[设计](design.md)、六项增量及对应已采纳要求。**退回 A 整改**，一项 P1、两项 P2。下文源码行号以补注前的 [A1 原件](../../../../build/I01-D02-T01/B1/before/)为准，函数名可定位补注后的代码。
 
 **输入核对。** [独立核验脚本](../../../../build/I01-D02-T01/B1/audit.py)核对分支基准、暂存及未暂存路径，逐字节比对交接补丁，并复算全部 44 份工作区文件的摘要，含 11 份未跟踪输入。[补注前结果](../../../../build/I01-D02-T01/B1/before.log)与上方 A1 一致，构建前及交接时 27 项输入的摘要同为 `c70c42fd…8825`。按登记清单复算 1,713 项产品、978 项证据、A1dev / A1trace / CPU 各 37 / 37 / 27 项源及链接输入，无差异。未遍历构建树。开发和静态安装版分开判读。
 

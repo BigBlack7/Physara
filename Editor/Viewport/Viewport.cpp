@@ -497,7 +497,8 @@ namespace Physara::Editor::Detail
     ViewportImage ViewportImage::Reserve(ImTextureID token, ImVec2 size)
     {
         auto image = CaptureCanvas(token, size);
-        ImGui::Dummy(size);
+        // 先让本窗口取得控件的命中区域. 即使布局留下了位置, 合成器仍按拟合后的像素裁剪决定是否采样.
+        ImGui::InvisibleButton("##InspectSurface", size);
         return image;
     }
 

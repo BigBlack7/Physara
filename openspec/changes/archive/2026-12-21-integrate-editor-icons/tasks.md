@@ -2,7 +2,7 @@
 
 ## 1. A · 核对范围与程序资源
 
-- [x] 1.1 获实施授权后复核 [I01-D01-T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t03)、T02 归档、实际基准与[图标落点](design.md#icon-map)。对照授权清单逐张记录原图、尺寸和摘要。复用 [T02 路线](../2026-12-21-improve-editor-readability-and-dpi/tasks.md#final-verify)前核对夹具及环境，记录改前窗口、菜单、树与占位，旧图不能证明本次结果。临时输入、脚本和回执只放 `build/I01-D01-T03/`。
+- [x] 1.1 获实施授权后复核 [I01-D01-T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t03)、T02 归档、实际基准与[图标落点](design.md#icon-map)。对照授权清单逐张记录原图、尺寸和摘要。复用 [T02 路线](../2026-12-21-improve-editor-readability-and-dpi/tasks.md#final-verify)前核对夹具及环境，记录改前窗口、菜单、树与占位，旧图不能证明本次结果。临时输入、脚本和回执只放 `build/I01-D01-T03/`。
 - [x] 1.2 按[交付增量](specs/project-baseline/spec.md)逐名维护源码导出与配置专属部署、安装清单。核对开发版两配置的 13 项来源和字节，隔离副本检查单图变更、删除输出再构建、缺原件及无变化构建，确保依赖完整、配置互不补位。同步 [Assets 说明](../../../../Assets/README.md#distribution)、[构建说明](../../../../Docs/Build.md#runtime-install)和[离线通知](../../../../Runtime/RuntimeNotices.md)。
 - [x] 1.3 按[运行增量](specs/runtime-lifecycle/spec.md)从实际程序位置定位图标，复用已有解码能力，逐项校验文件、像素与额度。用隔离的缺图、损坏、超限和同名干扰输入核对诊断、文字退路及其它图标，确认未进入项目资产服务。恢复正常文件重启后可用。更新[运行指南](../../../../Runtime/Runtime.md)。
 
@@ -29,7 +29,7 @@
 <a id="a-checks"></a>
 ### A1 · 2026-12-21 开发与自检
 
-[I01-D01-T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t03) 以 `v2.0@5a9991a` 为基准。见[交审清单和复查说明](review-signed.md#a1)。下列路径相对 `build/I01-D01-T03/`，实跑环境为 Windows x64、VS 2022、RTX 4080 Laptop GPU、96 与 144 DPI。工作目录、场景和 `LOCALAPPDATA` 均隔离。
+[I01-D01-T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t03) 以 `v2.0@5a9991a` 为基准。见[交审清单和复查说明](review-signed.md#a1)。下列路径相对 `build/I01-D01-T03/`，实跑环境为 Windows x64、VS 2022、RTX 4080 Laptop GPU、96 与 144 DPI。工作目录、场景和 `LOCALAPPDATA` 均隔离。
 
 | 工作 | 自检与结果 |
 |---|---|
@@ -113,5 +113,5 @@
 ### 归档结果 · 2026-12-21
 
 - **移动与阅读副本**　移动前单项和全量严格校验通过，全量 58/58。主规格已同步，执行 `openspec archive integrate-editor-icons --skip-specs --yes --json`，归档到 `openspec/changes/archive/2026-12-21-integrate-editor-icons/`。`final-verify/before-move.json` 与 `after-move.json` 对照元数据、提案、设计、五份增量、任务和签收阅读副本，10 份工件移动前后字节一致。随后重定位链接。[阅读副本](review-signed.md#b3-acceptance)按签收原件重算一致，SHA-256 为 `a1aefe9a2cef0817edeab98892bb20bd40e6a8f74ad0bc45392a50f803e5f360`。
-- **承接**　[计划 T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t03) 只对应本 change，T02 已归档。交付已授权的 13 图、运行窗口标志、现有工具与菜单、灯行、资产占位及安装。程序资源与项目内容隔离已用独立副本核对，真实项目切换由 [I02-D01-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01) 联验，目录与场景卡片由 [I02-D01-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t02) 验收。后续预览改造沿用 I02 计划。[I01-D01-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t04) 前置满足，菜单、工具栏和快捷键反馈仍待维护者调度。D01 未到整体验收，I01 保留在活动索引。
+- **承接**　[计划 T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t03) 只对应本 change，T02 已归档。交付已授权的 13 图、运行窗口标志、现有工具与菜单、灯行、资产占位及安装。程序资源与项目内容隔离已用独立副本核对，真实项目切换由 [I02-D01-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01) 联验，目录与场景卡片由 [I02-D01-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t02) 验收。后续预览改造沿用 I02 计划。[I01-D01-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t04) 前置满足，菜单、工具栏和快捷键反馈仍待维护者调度。D01 未到整体验收，I01 保留在活动索引。
 - **移动后复查**　活动 change 为零，严格校验 57/57。五份主规格按签收时原文与增量逐块复算一致，无重复合并。27 份相关文档和模板的 607 个相对引用、328 处锚点引用均可解析。产品和构建输入仍与 B3 相同，暂存、未暂存差异和未跟踪文件行尾检查通过。移动时仅 8.2 待核，完成上述检查后补勾。OpenSpec verify 最终复查 19/19，5 项要求与 12 个场景均有实现与验证依据，未发现影响本次验收的缺口。问题单在检查全部通过后按模板复位。

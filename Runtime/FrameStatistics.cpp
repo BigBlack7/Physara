@@ -10,6 +10,8 @@
 #include <new>
 #include <utility>
 
+#include <Renderer/RenderGraph/GraphInspection.hpp>
+
 namespace Physara::Runtime
 {
     void FrameStatistics::PublishFroxels(std::size_t index, const Renderer::PreparedView *view,
@@ -18,7 +20,7 @@ namespace Physara::Runtime
         auto &entry = m_Stats.froxels[index];
         entry = view && view->froxelStatistics ? std::optional{Editor::ViewFroxelStatistics{
             view->view, view->requestRevision, view->cameraRevision, view->documentRevision,
-            view->reason, view->froxelStatus, *view->froxelStatistics, deliveryFailure}} : std::nullopt;
+            view->reason, view->froxelStatus, *view->froxelStatistics, deliveryFailure, m_Stats.host.sequence}} : std::nullopt;
     }
 
     FrameStatistics::FrameStatistics(Platform::DeviceHost &host, std::FILE *screenOutput) : m_Host(host)
@@ -74,6 +76,10 @@ namespace Physara::Runtime
 
     void FrameStatistics::BeginIteration(std::uint64_t sequence, Editor::HostWaitKind acquisition) noexcept
     {
+        // 无槽轮次仍可能收到编译回执. 清空临时主体, 不改变最近图的公开摘要.
+        m_GraphAttempt = {.sequence = sequence};
+        m_Subject = {};
+        m_ShaderUseTicket = 0;
         auto &host = m_Stats.host;
         host.sequence = sequence;
         host.acquisition = acquisition;
@@ -92,9 +98,31 @@ namespace Physara::Runtime
 
     void FrameStatistics::PublishPresent(Platform::PresentationResult result) noexcept
     {
+        // 提交后未调用交换也可能留下票据. 只有实际调用才更新等待样本, 只有成功交换才替换窗口图.
+        if (!result.swapped && result.ticket)
+        {
+            auto &issue = m_Stats.presentIssue;
+            if (!issue || !issue->Current() || issue->subject != m_Subject)
+            {
+                issue = Editor::DiagnosticIssue{.origin = m_GraphAttempt, .subject = m_Subject,
+                    .reason = Core::BoundedText(result.attempted ? "Window exchange failed" :
+                                                                   "Submitted but exchange skipped"),
+                    .id = ++m_LastIssue, .ticket = result.ticket, .nativeResult = result.nativeResult};
+            }
+        }
         if (result.attempted)
         {
             m_Stats.latestPresent = result;
+        }
+        if (result.swapped && result.ticket && m_Stats.latestGraph &&
+            m_Stats.latestGraph->submission == result.ticket)
+        {
+            m_Stats.latestGraph->swapped = true;
+            m_Stats.lastWindowGraph = m_Stats.latestGraph;
+            if (m_Capture && m_Capture->ticket == result.ticket)
+            {
+                m_Capture->swapped = true;
+            }
         }
     }
 
@@ -181,10 +209,21 @@ namespace Physara::Runtime
         m_Stats.acceptedLight = Editor::AcceptedLightInspection{source, history.sampling};
     }
 
-    void FrameStatistics::BeginGraphFrame() noexcept
+    void FrameStatistics::BeginGraphFrame(Editor::FrameSubject subject) noexcept
     {
+        m_Subject = subject;
+        m_PreviousUploadRejected = std::exchange(m_UploadRejected, false);
+        for (auto *issue : {&m_Stats.uploadIssue, &m_Stats.presentIssue})
+        {
+            if (*issue && (*issue)->Current() && (*issue)->subject != subject)
+            {
+                (*issue)->superseded = true;
+            }
+        }
         // 新取得结束上一组候选的归因. 已编译摘要和按需复制的明细仍可分别等待下一次替换.
+        m_Capture.reset();
         m_GraphAttempt = {.sequence = m_Stats.host.sequence};
+        m_Stats.latestAttempt = m_GraphAttempt;
         m_Stats.graphRejection.reset();
         m_Stats.previewComparison.reset();
         m_Stats.graphPressure.reset();
@@ -192,13 +231,19 @@ namespace Physara::Runtime
 
     void FrameStatistics::BeginGraphAttempt() noexcept
     {
+        m_UploadTarget = {};
         ++m_GraphAttempt.attempt;
-        m_GraphAttempt.generation = 0;
+        m_Capture.reset();
+        SetGraphGeneration(0);
     }
 
     void FrameStatistics::RejectGraph(Editor::GraphAdmissionStage stage, Editor::GraphAdmissionStatus status,
                                      std::string_view reason) noexcept
     {
+        if (stage == Editor::GraphAdmissionStage::Upload)
+        {
+            RecordUpload(status == Editor::GraphAdmissionStatus::Waiting, reason, m_UploadTarget);
+        }
         m_Stats.graphRejection = Editor::GraphAdmissionRejection{m_GraphAttempt, stage, status, Core::BoundedText(reason)};
     }
 
@@ -206,6 +251,131 @@ namespace Physara::Runtime
     {
         const auto &rejection = m_Stats.graphRejection;
         return rejection && rejection->source == m_GraphAttempt ? &*rejection : nullptr;
+    }
+
+    void FrameStatistics::RecordUpload(bool waiting, std::string_view reason, Editor::UploadTarget target) noexcept
+    {
+        auto &issue = m_Stats.uploadIssue;
+        // 同一压力可能连续多轮只交付缩减图. 保持首因和定位按钮的身份, 本轮结果仍由 FinishDiagnostics 判定.
+        if (!m_UploadRejected && m_PreviousUploadRejected && issue && issue->reduced &&
+            issue->subject == m_Subject && issue->upload == target && issue->waiting == waiting &&
+            issue->reason.View() == reason)
+        {
+            issue->reduced = false;
+        }
+        if (!m_UploadRejected && (!issue || !issue->Current() || issue->waiting != waiting || issue->upload != target))
+        {
+            issue = Editor::DiagnosticIssue{.origin = m_GraphAttempt, .subject = m_Subject,
+                .reason = Core::BoundedText(reason), .id = ++m_LastIssue, .upload = target, .waiting = waiting};
+        }
+        else if (issue && !issue->additional && issue->reason.View() != reason)
+        {
+            issue->additional.emplace(reason);
+        }
+        m_UploadRejected = true;
+    }
+
+    void FrameStatistics::CaptureUploadBudget(RHI::GraphicsUploadStorage storage, std::uint64_t chunk) noexcept
+    {
+        if (auto &issue = m_Stats.uploadIssue; issue && issue->origin == m_GraphAttempt)
+        {
+            issue->storage = storage;
+            issue->chunk = chunk;
+        }
+    }
+
+    void FrameStatistics::PublishShaders(Renderer::ShaderPreparationStatistics native,
+                                         Shader::ReloadStatistics cpu) noexcept
+    {
+        using enum Renderer::ShaderPreparationState;
+        auto &issue = m_Stats.shaderIssue;
+        if (native.state == Failed && native.reason)
+        {
+            // 同请求同键重复失败时保留首次来源. 角色相同的不同变体或准备阶段各自起一条记录.
+            auto key = native.lastFailure;
+            key.role = native.role;
+            if (!issue || issue->resolvedGeneration || issue->request != native.request || issue->shaderKey != key)
+            {
+                issue = Editor::DiagnosticIssue{.origin = m_GraphAttempt, .subject = m_Subject,
+                    .reason = *native.reason, .id = ++m_LastIssue, .request = native.request, .active = native.active,
+                    .shaderKey = key, .report = native.report};
+            }
+            issue->withdrawn = false;
+        }
+        else if (issue && !issue->recoveredTicket && native.request >= issue->request)
+        {
+            using Stage = Renderer::ShaderFailureStage;
+            const auto &key = issue->shaderKey;
+            const bool sameKey = native.lastFailure == key;
+            const bool needsKey = key.stage == Stage::Active || key.stage == Stage::Candidate;
+            // 键退出本轮计划时只撤下活动提示. 同内容源码可以复用有效代, 但仍须等实际绘制.
+            issue->withdrawn = needsKey && !(sameKey && native.demanded);
+            if (native.state == Renderer::ShaderPreparationState::Active && native.active && !issue->withdrawn &&
+                (key.stage != Stage::Source || native.request > issue->request))
+            {
+                issue->resolvedRequest = native.request;
+                issue->resolvedGeneration = native.active;
+            }
+        }
+        m_Stats.shader = std::move(native);
+        m_Stats.shaderCpu = cpu;
+    }
+
+    void FrameStatistics::FinishDiagnostics(Editor::FrameRecovery recovery, const Editor::FrameDisplay &display,
+        const std::optional<Core::BoundedText> &primary, const std::optional<Core::BoundedText> &additional) noexcept
+    {
+        // display 在窗口交接后才有票据. 同轮撤减后仍能出图时, 将处置与原上传拒绝分别保留.
+        const bool current = display.ticket && display.image == Editor::FrameImage::Current &&
+                             recovery == Editor::FrameRecovery::Normal;
+        for (auto *entry : {&m_Stats.uploadIssue, &m_Stats.presentIssue})
+        {
+            if (!*entry || !(*entry)->Current())
+            {
+                continue;
+            }
+            auto &issue = **entry;
+            const bool upload = entry == &m_Stats.uploadIssue;
+            if (issue.origin.sequence == m_GraphAttempt.sequence)
+            {
+                if (!issue.additional)
+                {
+                    issue.additional = primary && primary->View() != issue.reason.View() ? primary : additional;
+                }
+                issue.stopped = recovery == Editor::FrameRecovery::Stopped;
+            }
+            if (upload && m_UploadRejected)
+            {
+                issue.reduced = current && issue.origin.generation != m_GraphAttempt.generation;
+            }
+            else if (display.ticket && recovery == Editor::FrameRecovery::Normal)
+            {
+                // 纯 UI 也有上传. 核对原出口和同次交换, 不能以旧色或其它 View 的提交代替.
+                const auto &target = issue.upload;
+                const auto &window = m_Stats.lastWindowGraph;
+                if (!upload || (window && window->accepted && window->submission == display.ticket &&
+                    display.image == target.image && !window->safeComposition && !window->safeUi &&
+                    (target.image != Editor::FrameImage::NoViewport || target.offscreen || !window->offscreen) &&
+                    (target.image != Editor::FrameImage::Current || window->main) &&
+                    (!target.offscreen || (window->offscreen && target.offscreen == m_UploadTarget.offscreen)) &&
+                    (!target.preview || target.preview == m_UploadTarget.preview)))
+                {
+                    issue.recoveredTicket = display.ticket;
+                }
+            }
+        }
+        // 准备就绪只确定请求及有效代. 交换票据还要与实际用键及原场景配对, 无目标记录不能事后补挂.
+        auto &shader = m_Stats.shaderIssue;
+        if (current && shader && shader->resolvedGeneration && !shader->recoveredTicket && m_Stats.latestScene &&
+            m_ShaderUseTicket == display.ticket && shader->resolvedRequest == m_Stats.shader.request &&
+            m_Stats.shader.state == Renderer::ShaderPreparationState::Active)
+        {
+            const auto &source = m_Stats.latestScene->source;
+            if (source.submission == display.ticket && source.scene == shader->subject.scene &&
+                source.view == shader->subject.view && source.shaderGeneration == shader->resolvedGeneration)
+            {
+                shader->recoveredTicket = display.ticket;
+            }
+        }
     }
 
     void FrameStatistics::ComparePreview(const Editor::GraphAdmissionRejection &original,
@@ -220,6 +390,37 @@ namespace Physara::Runtime
 
     void FrameStatistics::Publish(Editor::SceneFrameStatistics frame) noexcept
     {
+        // 只按实际发布的出口分辨仅 UI 和场景. 离屏接受与窗口交换独立.
+        const auto &views = frame.preparation.views;
+        if (auto &graph = m_Stats.latestGraph; graph && graph->accepted && graph->submission == frame.source.submission)
+        {
+            frame.graph = graph->generation;
+            frame.sequence = graph->sequence;
+            frame.attempt = graph->attempt;
+            graph->main = views[0].accepted;
+            graph->offscreen = views[1].accepted;
+            if (graph->swapped)
+            {
+                m_Stats.lastWindowGraph = graph;
+            }
+            if (m_Capture && m_Capture->generation == graph->generation)
+            {
+                m_Capture->scene = frame.source.scene;
+                m_Capture->view = frame.source.view;
+                m_Capture->main = graph->main;
+                m_Capture->offscreen = graph->offscreen;
+                m_Stats.sampledScene = m_Capture;
+            }
+        }
+        // 准备值按工作集位置发布. 在下一轮准备覆盖它之前, 只把选定出口的这批值复制进场景样本.
+        const auto &grid = m_Stats.froxels[views[0].accepted ? 0 : 1];
+        // 同一 View 可在后续轮次重新准备相同内容. 轮次与文档代不匹配时保留缺项, 不借最近的灯表.
+        if (grid && grid->sequence == frame.sequence && grid->view == frame.source.view &&
+            grid->plan.scene == frame.source.scene && grid->plan.contentRevision == frame.source.contentRevision &&
+            grid->documentRevision == frame.source.viewRevision)
+        {
+            frame.froxels = grid;
+        }
         const auto &previous = m_Stats.latestScene;
         if (m_Stats.diagnostics.demand.statistics)
         {
@@ -228,10 +429,18 @@ namespace Physara::Runtime
             const auto &source = frame.source;
             // 先用接受票据占一个位置. GPU 值由 Poll 独立补入, 跳采和失败都保留空值.
             auto &point = history.points[history.next];
-            point = {.ticket = source.submission,
+            point = {.ticket = source.submission, .scene = source.scene, .view = source.view,
+                .revision = source.contentRevision, .graph = frame.graph, .path = source.opaquePath, .preview = source.preview,
+                .directionalCascades = source.directionalCascades, .localShadow = source.localShadow,
+                .offscreen = !views[0].accepted, .state = frame.gpu,
                 .cpuSeconds = cpu.ui + cpu.scenePreparation + cpu.graphDeclare + cpu.graphCompile + cpu.graphExecute,
                 .resumes = m_HistoryPaused || !previous || previous->source.scene != source.scene ||
-                           previous->source.view != source.view};
+                           previous->source.view != source.view || previous->source.opaquePath != source.opaquePath ||
+                           previous->source.contentRevision != source.contentRevision ||
+                           previous->source.preview != source.preview ||
+                           previous->source.directionalCascades != source.directionalCascades ||
+                           previous->source.localShadow != source.localShadow ||
+                           previous->preparation.views[0].accepted != views[0].accepted};
             history.next = (history.next + 1) % history.points.size();
             if (history.size == history.points.size())
             {
@@ -291,7 +500,14 @@ namespace Physara::Runtime
         try
         {
             using Editor::GraphDetails;
-            GraphDetails details{.generation = plan.graphGeneration, .safeUi = m_Stats.latestGraph->safeUi};
+            auto capture = std::make_shared<GraphDetails>();
+            auto &details = *capture;
+            details.liveCount = plan.passes.size();
+            details.generation = plan.graphGeneration;
+            details.sequence = m_GraphAttempt.sequence;
+            details.attempt = m_GraphAttempt.attempt;
+            details.safeUi = m_Stats.latestGraph->safeUi;
+            details.safeComposition = m_Stats.latestGraph->safeComposition;
             const auto label = [](std::string_view source, auto &destination)
             {
                 std::copy_n(source.begin(), std::min(source.size(), destination.size() - 1), destination.begin());
@@ -340,8 +556,37 @@ namespace Physara::Runtime
             copyResources(plan.textures, graph.Textures(), true);
             copyResources(plan.buffers, graph.Buffers(), false);
             details.truncated |= details.passes.size() != graph.Passes().size();
-            // 各表都复制成功后才替换旧图. 失败时原明细仍由自己的图代接收回执.
-            m_Stats.graphDetails = std::move(details);
+            // 读取和导出共用追溯额度. 达到上限可发布标有缺口的批次, 分配失败则保留上批和原票据.
+            std::size_t steps = GraphDetails::StepLimit;
+            const auto append = [&](auto from, auto to, auto write, auto read, const auto &range)
+            {
+                if (details.contributions.size() == GraphDetails::SegmentLimit)
+                {
+                    return false;
+                }
+                details.contributions.push_back({from, to, std::is_same_v<decltype(read), Renderer::TextureId>,
+                    read.Identity().index, write.version, read.version, range});
+                return true;
+            };
+            for (const auto &use : details.uses)
+            {
+                if (!Renderer::InspectGraphRead(graph, use.pass, use.declaration, steps, append))
+                {
+                    details.truncated = true;
+                    break;
+                }
+            }
+            for (const auto &output : plan.exports)
+            {
+                if (!Renderer::InspectGraphExport(graph, output, steps, append))
+                {
+                    details.truncated = true;
+                    break;
+                }
+            }
+            // 本尝试仍可补写回执. 工作区在下轮布局才读取新快照, 不会看到构造中的表.
+            m_Capture = std::move(capture);
+            m_Stats.graphDetails = m_Capture;
             m_Stats.graphDetailsUnavailable = false;
         }
         catch (const std::bad_alloc &)
@@ -444,25 +689,29 @@ namespace Physara::Runtime
                 {
                     m_Stats.latestScene->gpu = valid ? State::Ready : State::Failed;
                 }
+                // 查询池最多轮转三项. 面板关闭期间也可结算已保留的点, 只在接受可见提交时追加.
+                auto &history = m_Stats.history;
+                for (std::size_t n = 0; n < history.size; ++n)
+                {
+                    auto &point = history.points[(history.next + history.points.size() - 1 - n) % history.points.size()];
+                    if (point.ticket <= source.submission)
+                    {
+                        if (point.ticket == source.submission)
+                        {
+                            point.state = valid ? State::Ready : State::Failed;
+                            if (valid)
+                            {
+                                point.gpuSeconds = seconds;
+                            }
+                        }
+                        break;
+                    }
+                }
                 if (valid)
                 {
                     const Editor::SceneGpuInterval reading{source, seconds};
                     // 数组按查询槽遍历顺序交付, 不保证票据递增. 最新单值在下方另取最大有效票据.
                     m_Stats.resolvedGpu[resolved++] = reading;
-                    // 查询池最多轮转三项. 面板关闭期间也可结算已保留的点, 只在接受可见提交时追加.
-                    auto &history = m_Stats.history;
-                    for (std::size_t n = 0; n < history.size; ++n)
-                    {
-                        auto &point = history.points[(history.next + history.points.size() - 1 - n) % history.points.size()];
-                        if (point.ticket <= source.submission)
-                        {
-                            if (point.ticket == source.submission)
-                            {
-                                point.gpuSeconds = seconds;
-                            }
-                            break;
-                        }
-                    }
                     if (!m_Stats.latestGpu || m_Stats.latestGpu->source.submission < source.submission)
                     {
                         m_Stats.latestGpu = reading;

@@ -2,7 +2,7 @@
 
 ## 1. A · 基准与输入范围
 
-- [x] 1.1 实施获授权后，核对 [I01-D01-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t02)、[英文验收范围](design.md#scope-decision)、计划衔接与候选基准。沿用 [T01 操作路线](../2026-12-21-establish-default-editor-workspace/tasks.md#a-checks)，核对程序及已有字体来源。使用隔离的 `LOCALAPPDATA` 和可写 [ForwardReference](../../../../Assets/Scenes/ForwardReference.scene.json) 副本，夹具、探针和回执只放 `build/I01-D01-T02/`。
+- [x] 1.1 实施获授权后，核对 [I01-D01-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t02)、[英文验收范围](design.md#scope-decision)、计划衔接与候选基准。沿用 [T01 操作路线](../2026-12-21-establish-default-editor-workspace/tasks.md#a-checks)，核对程序及已有字体来源。使用隔离的 `LOCALAPPDATA` 和可写 [ForwardReference](../../../../Assets/Scenes/ForwardReference.scene.json) 副本，夹具、探针和回执只放 `build/I01-D01-T02/`。
 - [x] 1.2 留存改前原生菜单、相近英文名称、窄栏、多轴字段、路径及跨屏表现。记录版本、客户区、帧缓冲与实际缩放，旧截图只供选点参考。在可写副本准备名称仅后缀不同的灯和受支持模型路径，不改参考原件。
 
 ## 2. A · 英文文字与现有输入控件
@@ -87,7 +87,7 @@
 <a id="final-verify"></a>
 ### A · 最终验证与 OpenSpec verify · 2026-12-21
 
-**签收与调度**　[I01-D01-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t02) 唯一前置 T01 已归档。本项由 `improve-editor-readability-and-dpi` 单独承接。维护者按 A1 → B1 → A2 → B2 → A3 → B3 → A 收尾串行调度。A 建议 B 采用 Y，GPT-6.3 Astra，`xhigh`。B 登记为同一 Codex 会话（GPT-6 系列），具体档位、模型及推理级别未确认。[B3 最终签收](review-signed.md#b3-acceptance)分别确认正确性和 15 份产品文件的注释可读性。五项 P2 均已关闭，无撤回。
+**签收与调度**　[I01-D01-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t02) 唯一前置 T01 已归档。本项由 `improve-editor-readability-and-dpi` 单独承接。维护者按 A1 → B1 → A2 → B2 → A3 → B3 → A 收尾串行调度。A 建议 B 采用 Y，GPT-6.3 Astra，`xhigh`。B 登记为同一 Codex 会话（GPT-6 系列），具体档位、模型及推理级别未确认。[B3 最终签收](review-signed.md#b3-acceptance)分别确认正确性和 15 份产品文件的注释可读性。五项 P2 均已关闭，无撤回。
 
 **版本与原件**　`v2.0@541bdd9c6362412e2d9eb850df33903d7db0472b` 加 [B3 工作区](review-signed.md#b3)。签收时暂存为空，21 份未暂存、8 份未跟踪。`build/I01-D01-T02/B3/products.json` 的 SHA-256 为 `8c5d395529d82620397f28935b94bc385d63980ec83fb460be3a2f8f2d53f154`。B3 相对 A3 仅替换 `Editor/Diagnostics/Panels.cpp:660` 和 `Panels.hpp:37` 两行独立产品注释，未改可执行语义、宏或行号。保留 A3 正式程序，未重建。
 
@@ -118,5 +118,5 @@
 ### 归档结果 · 2026-12-21
 
 - **移动与留存**　归档前 change 单项和全量严格校验通过（58/58）。主规格已经同步，执行 `openspec archive improve-editor-readability-and-dpi --skip-specs --yes --json`，归档为 `openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/`。`final-verify/before-move.json` 与 `after-move.json` 核对元数据、提案、设计、两份增量、任务与签收副本共 7 份工件，移动前后字节一致。随后重定位本地链接并补记收尾。归档内[签收阅读副本](review-signed.md#b3-acceptance)按原件重算一致，SHA-256 为 `4cb1739c413b8b0e8d5977eb3360e100e7907f75788acc27c4f2981688de724b`。
-- **承接关系**　[计划 T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t02) 仅此一项 change，试用 10 与 T01 合验，取消的中文专项由 C 同步计划。[T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t03) 图标接入前置满足，待维护者指定。T04 仍依赖 T03。D01 尚未到整体验收，D02 未启动，I01 留在活动索引。
+- **承接关系**　[计划 T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t02) 仅此一项 change，试用 10 与 T01 合验，取消的中文专项由 C 同步计划。[T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t03) 图标接入前置满足，待维护者指定。T04 仍依赖 T03。D01 尚未到整体验收，D02 未启动，I01 留在活动索引。
 - **归档后核对**　活动 change 为 0，主规格逐块复算一致，全量严格校验 57/57。相关文档、主规格、归档工件及复位模板共 18 份，506 个本地引用含 277 个锚点，均可解析。Git 暂存和未暂存差异检查、未跟踪文件行尾与输入清单检查通过。8.2 归档时保留未勾，完成上述核对后补勾。OpenSpec verify 最终复查 18/18，5 项要求及 11 个场景均有实现与验证依据，无未解决的阻塞项、警告或建议。完成复核后按模板复位实时问题单，签收记录以上述副本为准。

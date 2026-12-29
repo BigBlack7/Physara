@@ -2,7 +2,7 @@
 
 ## Why
 
-首次使用时，Hierarchy、Inspector、View Settings 与 Viewport 叠在同一停靠组，切页调灯会让主视口失去可绘制区域。[I01-D01-T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t01) 无前置，先让用户打开已有场景就能同时选灯、改照度和观察受光面，为后续视觉调整提供稳定布局。
+首次使用时，Hierarchy、Inspector、View Settings 与 Viewport 叠在同一停靠组，切页调灯会让主视口失去可绘制区域。[I01-D01-T01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t01) 无前置，先让用户打开已有场景就能同时选灯、改照度和观察受光面，为后续视觉调整提供稳定布局。
 
 ## What Changes
 

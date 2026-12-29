@@ -8,11 +8,11 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | [B5 已分别签收代码正确性和注释可读性](#b5-acceptance)。CR-001 至 014 全部通过，交 A 核对签收输入并完成 8.1、8.2。D01 待收尾。 |
-| 完整任务编号、change 与审查边界 | [I01-D01-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t04) · [unify-editor-actions-and-feedback](proposal.md) · [设计](design.md)及三份增量。核对动作资格、异步反馈、帧归属、截图、Window 和 D01 联验。保留英文决议及原键位，不含 D02 功能、平台策略或场景格式变化。 |
+| 完整任务编号、change 与审查边界 | [I01-D01-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t04) · [unify-editor-actions-and-feedback](proposal.md) · [设计](design.md)及三份增量。核对动作资格、异步反馈、帧归属、截图、Window 和 D01 联验。保留英文决议及原键位，不含 D02 功能、平台策略或场景格式变化。 |
 | A / B 会话及候选版本 | Agent-A 开发会话，Agent-B 独立审查会话。`v2.0@61bdc377a8529d757d87a04c7111606618b6e1c6` 加下列工作区，A1 产品清单 `products.json` 的 SHA-256 为 `9f184554e3904ed58ee3a54e9853924d67d0cce079910273152eb70ed52d6ed8`。前轮受审 [A2](#a2) 产品摘要前缀 `6b590bc325e7`，[B2](#b2) 补注释后为 `5e88870b56fa`。[A3](#a3) 交审产品摘要前缀 `13a801edd997`，[B3](#b3) 补注释后为 `d1a0f857ddbd`。[A4](#a4) 交审产品摘要前缀 `636e4e3294c9`，[B4](#b4) 补注释后为 `2de70b7ff457`。[A5](#a5) 交审产品摘要前缀 `0b678722028d`。[B5](#b5) 签收产品摘要前缀 `0a103ad993dd`。 |
 | A 建议的审查档位 | **Y · GPT-6.3 Astra · xhigh**。本轮只有一项 P2，场景和帧共用定位代码。建议分别反查文件失败与成功换代、同文替换、主动滚动和两路帧恢复，确认只对仍有效的目标保留命中，复核相关注释。 |
 | B 实际审查配置 | B1 至 B5 为同一独立 Codex 会话。实际调度档位、具体模型及推理级别待确认。B4 实跑 Release 双后端，Debug 复用 A4 对应候选证据。B5 实跑 Release 双后端，Debug 复用 A5 对应候选证据。 |
-| 检查入口、覆盖与限制 | [B5 签收输入及限制](#b5) · [A5 候选与复核入口](#a5) · [B4 复核与限制](#b4) · [A4 候选与自检](#a4) · [B3 复核与限制](#b3) · [A3 候选及复核入口](#a3) · [B2 实测与限制](#b2) · [A2 复核入口](#a2) · [A1 自检及分项结果](tasks.md#a1-checks) · [B1 证据与边界](#b1) · [D01 整体验收](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01) · [档位](../../../../Docs/Iteration/AgentModels.md#review-tier)。只核对本节登记的 build 输入。 |
+| 检查入口、覆盖与限制 | [B5 签收输入及限制](#b5) · [A5 候选与复核入口](#a5) · [B4 复核与限制](#b4) · [A4 候选与自检](#a4) · [B3 复核与限制](#b3) · [A3 候选及复核入口](#a3) · [B2 实测与限制](#b2) · [A2 复核入口](#a2) · [A1 自检及分项结果](tasks.md#a1-checks) · [B1 证据与边界](#b1) · [D01 整体验收](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01) · [档位](../../../../Docs/Iteration/AgentModels.md#review-tier)。只核对本节登记的 build 输入。 |
 
 <a id="a1"></a>
 ### A1 · 2026-12-22 待审输入

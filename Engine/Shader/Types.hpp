@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,11 +31,23 @@ namespace Physara::Shader
         OutOfMemory
     };
 
+    /// @brief 编译器报告以原文供复制, 首错单独保留, 不依赖日志环或源图寿命.
+    /// text 按 UTF-8 字节计入标题, 编译器输出和展开的 include. truncated 也涵盖为首错让出的前缀.
+    /// firstError 有独立的显示长度限制, 复制时读取 text.
+    struct CompilationReport
+    {
+        static constexpr std::size_t ByteLimit = 64 * 1024;
+        std::string text;
+        Core::BoundedText firstError;
+        bool truncated{};
+    };
+
     /// @brief Shader 公共边界的自持失败值, code 分类, context 保留有界诊断.
     struct Failure
     {
         ErrorCode code = ErrorCode::InvalidInput;
         Core::ErrorContext context;
+        std::shared_ptr<const CompilationReport> report;
     };
 
     /// @brief 成功值与失败互斥, Failure 自持有界文本, 报告 OOM 无需再次分配正文.

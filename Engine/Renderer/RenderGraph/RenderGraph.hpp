@@ -50,6 +50,11 @@ namespace Physara::Renderer
         /// 无查询且设备诊断干净时继续执行. 非空查询已经开始, 由 Record 结束, 提交后由查询所有者解析.
         RHI::TimerQuery *(*beginPassTimer)(void *, PassId, RHI::GraphRecording &) = nullptr;
 
+        /// @brief 可选的同步观察入口. 仅显式经过 PassResources::SetGraphicsState 的命令会通知观察者.
+        /// @note owner 借用至录制返回, Pipeline 仅在本次回调内借用. 收到通知不能证明命令已成功提交.
+        void *pipelineOwner = nullptr;
+        void (*observePipeline)(void *, PassId, const RHI::GraphicsPipeline *) noexcept = nullptr;
+
         [[nodiscard]] bool IsClear() const noexcept { return !isClear || isClear(scope); }
     };
 
@@ -69,6 +74,17 @@ namespace Physara::Renderer
     class PassResources final
     {
     public:
+        /// @brief 透传一次图形状态设置. 可选观察只登记该 Pass 的使用, 提交成功另由出口回执确认.
+        /// @pre commands 是本次执行回调借用的列表. 原生错误仍由执行器在录制边界检查.
+        void SetGraphicsState(RHI::CommandList &commands, const RHI::GraphicsState &state) const
+        {
+            commands.SetGraphicsState(state);
+            if (m_Diagnostics.observePipeline)
+            {
+                m_Diagnostics.observePipeline(m_Diagnostics.pipelineOwner, m_Pass.id, state.pipeline);
+            }
+        }
+
         PassResources(const PassResources &) = delete;
         PassResources &operator=(const PassResources &) = delete;
 

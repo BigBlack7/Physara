@@ -55,6 +55,7 @@ namespace Physara::Renderer::Detail
     inline constexpr std::uint32_t ScreenAoControlSlot = 1;
     inline constexpr std::uint32_t ScreenContactControlSlot = 2;
     inline constexpr std::uint32_t ScreenReflectionControlSlot = 3;
+    inline constexpr std::uint32_t ScreenPreviewControlSlot = 4;
     inline constexpr std::size_t ScreenColorPipelineBase = ScreenImagePipelineBase + ScreenImageRoleCount;
     // 选中遮罩与拾取各占一组 Combined 光栅变体. 编辑合成和图标深度仲裁各用一个固定槽.
     inline constexpr std::size_t SelectionPipelineBase =
@@ -187,6 +188,7 @@ namespace Physara::Renderer::Detail
     struct ScreenImageBindings
     {
         bool controls{};
+        bool previewControls{}; ///< 诊断独占 b4. 旧程序的 b0 只表示普通屏幕尺寸.
         bool depth{};
         bool surface{}; ///< 纹理槽 1. 表面角色绑定法线等表面数据, 高度雾在此绑定透明后 HDR.
         bool flags{};
@@ -205,12 +207,12 @@ namespace Physara::Renderer::Detail
         case ProductShader::ScreenDepthBase: return {.controls = true, .depth = true, .surface = true};
         case ProductShader::ScreenDepthBaseGBuffer: return {.controls = true, .depth = true, .flags = true};
         case ProductShader::ScreenDepthReduce: return {.controls = true, .depth = true};
-        case ProductShader::ScreenDepthMipPreview: return {.controls = true, .depth = true};
-        case ProductShader::ScreenSurfacePreview: return {.controls = true, .surface = true};
+        case ProductShader::ScreenDepthMipPreview: return {.previewControls = true, .depth = true};
+        case ProductShader::ScreenSurfacePreview: return {.previewControls = true, .surface = true};
         case ProductShader::ScreenAmbientOcclusion: return {.depth = true, .surface = true, .aoControls = true};
         case ProductShader::ScreenAmbientOcclusionFilter:
             return {.depth = true, .surface = true, .aoControls = true, .visibility = true};
-        case ProductShader::ScreenAmbientOcclusionPreview: return {.controls = true, .visibility = true};
+        case ProductShader::ScreenAmbientOcclusionPreview: return {.previewControls = true, .visibility = true};
         case ProductShader::ScreenContactShadow: return {.depth = true, .contactControls = true};
         case ProductShader::ScreenReflectionTrace: return {.depth = true, .surface = true, .reflectionHistory = true};
         case ProductShader::ScreenReflectionTraceGBuffer:

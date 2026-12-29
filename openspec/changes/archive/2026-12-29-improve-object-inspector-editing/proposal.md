@@ -2,7 +2,7 @@
 
 ## Why
 
-[I01-D02-T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t03) 的前置 [I01-D02-T02](../2026-12-28-complete-hierarchy-editing-and-transform-shortcuts/tasks.md#archive-result) 已归档。作者已能选中并聚焦球体，但在 Inspector 输入粗糙度后直接点金属度，现有控件可能丢掉未按 Enter 的值，过长的小数和跨对象沿用的滚动位置也让人难以核对实际改了什么。
+[I01-D02-T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t03) 的前置 [I01-D02-T02](../2026-12-28-complete-hierarchy-editing-and-transform-shortcuts/tasks.md#archive-result) 已归档。作者已能选中并聚焦球体，但在 Inspector 输入粗糙度后直接点金属度，现有控件可能丢掉未按 Enter 的值，过长的小数和跨对象沿用的滚动位置也让人难以核对实际改了什么。
 
 ## What Changes
 

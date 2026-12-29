@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-28 · **[B12 已签收代码正确性与注释可读性](#b12-result)**。CR-001 至 CR-005 均复核通过。交 A 核对签收输入并做最终验证，8.1、8.2 保留待办。 |
-| 完整任务编号、change 与审查边界 | [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) · [complete-hierarchy-editing-and-transform-shortcuts](proposal.md) · [设计](design.md) · [层级增量](specs/editor-domain-edits/spec.md) · [输入增量](specs/editor-session-input/spec.md)。仅此 T 的层级操作、显隐与命中寿命、变换及聚焦快捷键。 |
+| 完整任务编号、change 与审查边界 | [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) · [complete-hierarchy-editing-and-transform-shortcuts](proposal.md) · [设计](design.md) · [层级增量](specs/editor-domain-edits/spec.md) · [输入增量](specs/editor-session-input/spec.md)。仅此 T 的层级操作、显隐与命中寿命、变换及聚焦快捷键。 |
 | A / B 会话及候选版本 | Agent-A · **`I01-D02-T02-A12`**。分支 `v2.0`，基准 `05e892e5b61bdf8fa5003ce87f1bac513517d292`，与本地 `origin/v2.0` 相差 0 / 0。产品输入 ID `a2012912fb7b0b1b5136c2ce0ee196fdf3cc833728291ca990d46814df94a324`。接手时 35 份输入与 [B11 验收调整后的清单](#b11-result)一致。B12 签收输入见[补注记录](#b12-comments)。 |
 | A 建议的审查档位 | **本次 Y · GPT-6.3 Astra · `xhigh`**。B11 及以前的 X 建议留在下行。当前剩余 P2 可分项验证，重点复核两侧父链的量级检查、常规镜像和非均匀缩放、三轴往返、失败后版本与重做，以及求解器删减后的注释。 |
 | B 实际审查配置 | B1 首审、B2 至 B12 复核 · Agent-B 独立于 A。实际档位、具体模型和推理级别待确认。A 本次建议 Y，此前建议 X。 |
@@ -17,7 +17,7 @@
 <a id="b12"></a>
 ### B12 · 最终复验与限制
 
-2026-12-28 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) · [complete-hierarchy-editing-and-transform-shortcuts](tasks.md#b12)。编辑前运行 [A12 只读核对](#a12)，分支、基准、0 份暂存、26 份未暂存和 9 份未跟踪输入均匹配。对照 B11 调整后的清单，24 份产品与构建输入中仅下述[四份 Scene 文件](#b12-comments)变化。复核架构、迭代入口、计划、tasks 与本单的实际差异。沿用原 CR 证据，按[当前标准](#b11-scope)和[重挂规格](specs/editor-domain-edits/spec.md)判定。
+2026-12-28 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) · [complete-hierarchy-editing-and-transform-shortcuts](tasks.md#b12)。编辑前运行 [A12 只读核对](#a12)，分支、基准、0 份暂存、26 份未暂存和 9 份未跟踪输入均匹配。对照 B11 调整后的清单，24 份产品与构建输入中仅下述[四份 Scene 文件](#b12-comments)变化。复核架构、迭代入口、计划、tasks 与本单的实际差异。沿用原 CR 证据，按[当前标准](#b11-scope)和[重挂规格](specs/editor-domain-edits/spec.md)判定。
 
 **CR-001**　独立复跑 A12 的四个 Release 程序。主检查、常规场景、身份与历史分别通过 1,153、555、48 次断言。相机专项 2 次通过、6 次按预期拒绝，输出和文件与交接相同。覆盖首审相机偏移、后代放大、成环、零轴、剪切、刚体方向冲突、过期文档和句柄。另用同组 26 份库编译 `branch.cpp`，只让一侧祖先先加再减 3×10⁷ m。两侧父级世界值相同，旧侧或新侧有风险时直接应用和计划提交均明确拒绝。改动祖先后撤销、重做也拒绝，记录、相机、版本和待发渲染变更不动。恢复祖先后可重放。同父、KeepLocal 和无朝向约束的旋转镜像组对照通过。
 
@@ -44,7 +44,7 @@
 <a id="a12"></a>
 ### A12 · CR-001 简化整改与复查入口
 
-2026-12-28 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已归档。唯一活动 change 为 [complete-hierarchy-editing-and-transform-shortcuts](tasks.md#a12)。依据[维护者调整的验收表](#b11-scope)、[原设计](design.md#parent)、[重挂增量](specs/editor-domain-edits/spec.md)和[静态场景](../../../specs/static-scene/spec.md)复查。保留原编号、提交和拒绝语义，未改变文档读入范围、v1 格式或其它大世界能力。
+2026-12-28 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已归档。唯一活动 change 为 [complete-hierarchy-editing-and-transform-shortcuts](tasks.md#a12)。依据[维护者调整的验收表](#b11-scope)、[原设计](design.md#parent)、[重挂增量](specs/editor-domain-edits/spec.md)和[静态场景](../../../specs/static-scene/spec.md)复查。保留原编号、提交和拒绝语义，未改变文档读入范围、v1 格式或其它大世界能力。
 
 **只读复查**　在首次编辑前从仓库根运行 `python -X utf8 -B build/I01-D02-T02/A12/final/verify.py`。加 `--receipts` 可在后续编辑后核对留存版，现场差异另查。下文路径相对 `build/I01-D02-T02/A12/`。复跑请另用独立目录与新保存名。
 
@@ -104,7 +104,7 @@
 <a id="a11"></a>
 ### A11 · CR-001 整改候选与复查入口
 
-2026-12-28 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02)，[T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。核对[任务 3.1、3.2 和自检](tasks.md#a11)、[重挂设计](design.md#parent)、[层级增量](specs/editor-domain-edits/spec.md)、[静态场景](../../../specs/static-scene/spec.md)与直接消费者。确认 [B10 两项发现](#b10-result)均成立。保留 CR-001 编号、现有验收范围、v1 文件格式及失败行为。
+2026-12-28 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02)，[T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。核对[任务 3.1、3.2 和自检](tasks.md#a11)、[重挂设计](design.md#parent)、[层级增量](specs/editor-domain-edits/spec.md)、[静态场景](../../../specs/static-scene/spec.md)与直接消费者。确认 [B10 两项发现](#b10-result)均成立。保留 CR-001 编号、现有验收范围、v1 文件格式及失败行为。
 
 **复查入口**　在仓库根首次编辑前运行 `python -X utf8 -B build/I01-D02-T02/A11/final/verify.py`，核对现场和留存输入、实际链接和安装、测试、画面、另存文件及历史。编辑后加 `--receipts` 可核验留存版本，现场差异另查。下文路径相对 `build/I01-D02-T02/A11/`。复跑请使用独立目录和新保存名。
 
@@ -174,7 +174,7 @@
 <a id="a10"></a>
 ### A10-R2 · CR-001 整改候选与复查入口
 
-2026-12-28 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[层级增量](specs/editor-domain-edits/spec.md)、[重挂设计](design.md#parent)、[静态场景](../../../specs/static-scene/spec.md)和[任务 3.1、3.2](tasks.md#a10)复查。确认 [B9 两项反馈](#b9-result)均成立，沿用 CR-001。已确认的规格、交互、v1 格式与验收范围不变。
+2026-12-28 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[层级增量](specs/editor-domain-edits/spec.md)、[重挂设计](design.md#parent)、[静态场景](../../../specs/static-scene/spec.md)和[任务 3.1、3.2](tasks.md#a10)复查。确认 [B9 两项反馈](#b9-result)均成立，沿用 CR-001。已确认的规格、交互、v1 格式与验收范围不变。
 
 **只读复查**　在仓库根首次编辑前运行 `python -X utf8 -B build/I01-D02-T02/A10-R2/final/verify.py`，核对现场、候选、原始回执、程序、日志、图像、场景和 B9 历史。编辑后加 `--receipts` 可核对保留的候选，现场差异另查。下文未标前缀的路径相对 `build/I01-D02-T02/A10-R2/`。复跑请另用目录与保存名。
 
@@ -258,7 +258,7 @@
 <a id="a9"></a>
 ### A9-R2 · CR-001 整改候选与复查入口
 
-2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[换父增量](specs/editor-domain-edits/spec.md)、[设计](design.md#parent)、[静态场景](../../../specs/static-scene/spec.md)和任务 3.1、3.2 复查 [B8 反例](#b8-origin)。确认 CR-001 剩余 P2 成立。保持现有规格、文件格式、交互语义和验收范围。
+2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[换父增量](specs/editor-domain-edits/spec.md)、[设计](design.md#parent)、[静态场景](../../../specs/static-scene/spec.md)和任务 3.1、3.2 复查 [B8 反例](#b8-origin)。确认 CR-001 剩余 P2 成立。保持现有规格、文件格式、交互语义和验收范围。
 
 **复查入口**　在仓库根首次编辑前运行 `python -X utf8 -B build/I01-D02-T02/A9-R2/final/verify.py`，只读核对现场、产品、原件、日志、画面和场景。补注后可加 `--receipts` 复查修订版原件，再独立比对新增差异。下文未标前缀的路径相对 `build/I01-D02-T02/A9-R2/`，实际复跑请另用目录与保存名。
 
@@ -337,7 +337,7 @@
 <a id="a8"></a>
 ### A8 · CR-001 整改候选与复查入口
 
-2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[换父要求](specs/editor-domain-edits/spec.md)、[设计](design.md#parent)、[静态场景](../../../specs/static-scene/spec.md)和任务 3.1、3.2 核实 [B7 反例](#b7-depth)。剩余 P2 成立。未变更规格、编辑行为约定或验收范围。
+2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[换父要求](specs/editor-domain-edits/spec.md)、[设计](design.md#parent)、[静态场景](../../../specs/static-scene/spec.md)和任务 3.1、3.2 核实 [B7 反例](#b7-depth)。剩余 P2 成立。未变更规格、编辑行为约定或验收范围。
 
 **复查入口**　在仓库根首次编辑前运行 `python -X utf8 -B build/I01-D02-T02/A8/final/verify.py`。默认只读，核对现场、构建输入、结果、保存文件、画面及回执，不启动窗口。补注后可加 `--receipts` 核对原件，另比对新增差异。以下路径相对 `build/I01-D02-T02/A8/`。若另行复跑，请另用目录与保存名。
 
@@ -404,7 +404,7 @@
 <a id="a7"></a>
 ### A7 · CR-001 整改候选与复查入口
 
-2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[层级增量](specs/editor-domain-edits/spec.md) 85–97、[设计](design.md#parent)、[静态场景](../../../specs/static-scene/spec.md)及任务 3.1、3.2 复查 [B6 反例](#b6-turn)。确认剩余 P2 误拒成立。未修改主规格、文件格式、交互语义或验收范围。
+2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[层级增量](specs/editor-domain-edits/spec.md) 85–97、[设计](design.md#parent)、[静态场景](../../../specs/static-scene/spec.md)及任务 3.1、3.2 复查 [B6 反例](#b6-turn)。确认剩余 P2 误拒成立。未修改主规格、文件格式、交互语义或验收范围。
 
 **复查入口**　在仓库根首次编辑前运行 `python -X utf8 -B build/I01-D02-T02/A7/final/verify.py`，默认只读核对现场和回执，不启动窗口。补注后可加 `--receipts` 复查原件，再独立比对新差异。下文路径相对 `build/I01-D02-T02/A7/`。另行复跑请使用独立目录和保存名。
 
@@ -478,7 +478,7 @@
 <a id="a6"></a>
 ### A6 · CR-001 整改候选与复查入口
 
-2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[重挂增量](specs/editor-domain-edits/spec.md) 85–97、[静态场景](../../../specs/static-scene/spec.md)及任务 3.1、3.2 复验 [B5 退回](#b5-result)。在 A5 上复现了 [CR-001](#cr-001) 的误拒，CR-002 至 CR-005 的实现和相关输入路径未变。未变更主规格、格式、操作语义或验收范围。
+2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[重挂增量](specs/editor-domain-edits/spec.md) 85–97、[静态场景](../../../specs/static-scene/spec.md)及任务 3.1、3.2 复验 [B5 退回](#b5-result)。在 A5 上复现了 [CR-001](#cr-001) 的误拒，CR-002 至 CR-005 的实现和相关输入路径未变。未变更主规格、格式、操作语义或验收范围。
 
 **复查入口**　在仓库根首次编辑前运行 `python -X utf8 -B build/I01-D02-T02/A6/final/verify.py`，默认只读核对当前现场、原件及结果，不启动窗口。B 补注后可加 `--receipts` 核对原件，再独立比较新差异。下文相对 `build/I01-D02-T02/A6/`。复跑请另用工作目录和另存名。
 
@@ -533,7 +533,7 @@
 <a id="a5"></a>
 ### A5 · CR-001 整改候选与复查入口
 
-2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[重挂增量](specs/editor-domain-edits/spec.md) 85–97、[静态场景](../../../specs/static-scene/spec.md)及任务 3.1、3.2 复验 [B4 退回](#b4-result)。会移动场景的重挂应拒绝，能精确保留世界结果的重挂应提交。未改主规格、提案、文件格式或验收范围。
+2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[重挂增量](specs/editor-domain-edits/spec.md) 85–97、[静态场景](../../../specs/static-scene/spec.md)及任务 3.1、3.2 复验 [B4 退回](#b4-result)。会移动场景的重挂应拒绝，能精确保留世界结果的重挂应提交。未改主规格、提案、文件格式或验收范围。
 
 **首次编辑前**从仓库根运行 `python -X utf8 -B build/I01-D02-T02/A5/check/verify.py`。默认只读核对现场和证据，不启动窗口。补注后可加 `--receipts` 复查原件，再比对实际新差异。以下路径以 `build/I01-D02-T02/A5/` 为根。B 复跑请用独立目录和保存名。OpenSpec 严格校验、活动 change、任务计数、链接及差异检查见 `validation.json`。
 
@@ -590,7 +590,7 @@
 <a id="a4"></a>
 ### A4 · CR-001 整改候选与复查入口
 
-2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[重挂要求](specs/editor-domain-edits/spec.md)和[静态场景](../../../specs/static-scene/spec.md)复验 [B3 退回项](#cr-001)。只收紧 `KeepWorld` 的提交前检查。未改 `KeepLocal`、历史格式、主规格、提案或验收范围。
+2026-12-27 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 的前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 已在基准内。按[重挂要求](specs/editor-domain-edits/spec.md)和[静态场景](../../../specs/static-scene/spec.md)复验 [B3 退回项](#cr-001)。只收紧 `KeepWorld` 的提交前检查。未改 `KeepLocal`、历史格式、主规格、提案或验收范围。
 
 **首次编辑前**在仓库根运行 `python -X utf8 -B build/I01-D02-T02/A4/recheck/verify.py`。默认只读核对现场、程序和证据，不启动窗口。补注后可加 `--receipts` 复查原件，再单独比对新差异。以下路径以 `build/I01-D02-T02/A4/` 为根。复跑请另用副本、目录和保存名。
 
@@ -645,7 +645,7 @@
 <a id="a3"></a>
 ### A3 · 整改候选与复查入口
 
-2026-12-26 · [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02)，前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 在基准内。复验 B2 所列三项，保留原编号、证据和结论。已确认范围、主规格、提案、增量和文件格式均未改变。
+2026-12-26 · [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02)，前置 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#archive-result) 在基准内。复验 B2 所列三项，保留原编号、证据和结论。已确认范围、主规格、提案、增量和文件格式均未改变。
 
 **首次编辑前**从仓库根运行 `python -X utf8 -B build/I01-D02-T02/A3/recheck/verify.py`。默认只读，不启动窗口。补注后可加 `--receipts` 单独核验存档回执，另行比对实际差异。复走用新的可写副本、目录和保存名。以下相对路径以 `build/I01-D02-T02/A3/` 为根。
 
@@ -750,7 +750,7 @@
 
 - **起点**　`initial/git.txt`、`initial/tracked.diff` 和 `initial/` 中的八个文件是接手时的提案现场。已存在两份未暂存迭代记录和六个未跟踪 change 文件。无暂存改动。问题单当时与模板逐字节一致。
 - **交审现场**　`handoff-status.txt`、`handoff.diff`、`handoff.json` 和 `handoff/` 分别保留 Git 状态、相对 HEAD 的已跟踪差异、文件清单与逐文件 SHA-256、工作树原文副本。暂存 0，未暂存 19，未跟踪 9。后两类均纳入核对。清单入口为 `index.json`。
-- **未暂存产品与说明**　`Editor/CMakeLists.txt`，`Editor/Commands/EditHistory.{hpp,cpp}`，`Editor/Panels/` 下的 `ScenePanels.{hpp,cpp}`、`Workspace.{hpp,cpp}`、`WorkspaceLayout.cpp`、`ViewportGuide.cpp`，`Editor/Session/` 下的 `ActionRouter.{hpp,cpp}`、`EditorSession.{hpp,cpp}`，以及 [Runtime.md](../../../../Runtime/Runtime.md#edit)。另有 [Scene 架构](../../../../Docs/Architecture/Scene.md#edits)、[构建说明](../../../../Docs/Build.md#runtime-install)、[迭代入口](../../../../Docs/Iteration.md#current-stage)、[I01 计划](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02)和本问题单。
+- **未暂存产品与说明**　`Editor/CMakeLists.txt`，`Editor/Commands/EditHistory.{hpp,cpp}`，`Editor/Panels/` 下的 `ScenePanels.{hpp,cpp}`、`Workspace.{hpp,cpp}`、`WorkspaceLayout.cpp`、`ViewportGuide.cpp`，`Editor/Session/` 下的 `ActionRouter.{hpp,cpp}`、`EditorSession.{hpp,cpp}`，以及 [Runtime.md](../../../../Runtime/Runtime.md#edit)。另有 [Scene 架构](../../../../Docs/Architecture/Scene.md#edits)、[构建说明](../../../../Docs/Build.md#runtime-install)、[迭代入口](../../../../Docs/Iteration.md#current-stage)、[I01 计划](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02)和本问题单。
 - **未跟踪输入**　[HierarchyEdit.hpp](../../../../Editor/Commands/HierarchyEdit.hpp)、[HierarchyEdit.cpp](../../../../Editor/Commands/HierarchyEdit.cpp)、[Hierarchy.cpp](../../../../Editor/Panels/Hierarchy.cpp)，以及本 change 的 `.openspec.yaml`、`proposal.md`、`design.md`、`tasks.md`、`specs/editor-domain-edits/spec.md`、`specs/editor-session-input/spec.md`。普通 git diff 看不到这九项。
 - **构建身份**　`product.json` 与 `product/` 固定构建前版本。ID 对基准、分支及 17 项产品和构建输入的路径与实际字节摘要计算，包含随包 Readme 的源文件。算法见 `stage.py`。完整现场另外覆盖 Docs 和 OpenSpec。产品清单 `products.json` 的 SHA-256 为 `74cad1f93ab95fae683bca7f81425cd779d24e898f241393a1d39b1a78b77f7d`。回执索引 `evidence.json` 的 SHA-256 为 `64a9dc4c85d4b5e7723b2f89b7b67e35e61d875f6483c5dedc05346c067708ca`。
 

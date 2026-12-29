@@ -127,10 +127,26 @@ namespace Physara::Renderer::Detail
         GraphUploadSource uploadSource)
     {
         assert(inputs.pipeline);
-        const ScreenAbi::ScreenControls value{{inputs.source.x, inputs.source.y, inputs.control, 0},
-            {inputs.source.extent.width, inputs.source.extent.height, inputs.viewport.extent.width, inputs.viewport.extent.height}};
-        const auto controls = inputs.uploadedControls.IsValid() ? GraphResult<BufferId>{inputs.uploadedControls} :
-            AddScreenControls(graph, value, uploads, uploadSource);
+        // 用独立的活动绑定证明片元程序理解观察端点. 普通路径仍上传两组尺寸.
+        const auto controls = [&]() -> GraphResult<BufferId>
+        {
+            if (inputs.uploadedControls.IsValid())
+            {
+                assert(!inputs.observation);
+                return inputs.uploadedControls;
+            }
+            if (const auto &range = inputs.observation)
+            {
+                inputs.controlSlot = ScreenPreviewControlSlot;
+                const ScreenAbi::ScreenPreviewControls value{{inputs.source.x, inputs.source.y, inputs.control, 0},
+                    {inputs.source.extent.width, inputs.source.extent.height}, {range->low, range->high}};
+                return AddScreenControls(graph, value, uploads, uploadSource);
+            }
+            const ScreenAbi::ScreenControls value{{inputs.source.x, inputs.source.y, inputs.control, 0},
+                {inputs.source.extent.width, inputs.source.extent.height, inputs.viewport.extent.width,
+                 inputs.viewport.extent.height}};
+            return AddScreenControls(graph, value, uploads, uploadSource);
+        }();
         if (const auto *error = std::get_if<GraphError>(&controls))
         {
             return *error;
@@ -160,7 +176,7 @@ namespace Physara::Renderer::Detail
                 .AddBindingSet(resources.BindingSet(0));
             state.viewport.AddViewportAndScissorRect(RHI::Viewport(float(rect.x), float(rect.x + rect.extent.width),
                 float(rect.y), float(rect.y + rect.extent.height), 0.f, 1.f));
-            commands.SetGraphicsState(state);
+            resources.SetGraphicsState(commands, state);
             commands.Draw(RHI::DrawArguments().SetVertexCount(3).SetInstanceCount(1));
             return {};
         }, BindScreenImage);

@@ -15,7 +15,8 @@
       "name": "PreviewControls",
       "layout": "std140",
       "fields": [
-        { "name": "channelAndRoutes", "type": "uint4" }
+        { "name": "channelAndRoutes", "type": "uint4" },
+        { "name": "grayRange", "type": "float4" }
       ]
     }
   ],

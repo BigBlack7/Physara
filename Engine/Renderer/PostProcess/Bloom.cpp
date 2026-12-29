@@ -84,7 +84,7 @@ namespace Physara::Renderer::PostProcess
             RHI::GraphicsState state;
             state.SetPipeline(data.pipeline).SetFramebuffer(framebuffer).AddBindingSet(resources.BindingSet(0));
             state.viewport.AddViewportAndScissorRect(framebuffer->GetFramebufferInfo().GetViewport());
-            commands.SetGraphicsState(state);
+            resources.SetGraphicsState(commands, state);
             commands.Draw(RHI::DrawArguments().SetVertexCount(3).SetInstanceCount(1));
             return {};
         }, +[](PassPreparation &preparation, const BloomPass &data) -> GraphFailure

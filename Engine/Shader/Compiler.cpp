@@ -8,6 +8,7 @@
 #include <cassert>
 #include <chrono>
 #include <map>
+#include <memory>
 #include <set>
 #include <sstream>
 
@@ -199,23 +200,77 @@ namespace Physara::Shader
     }
 
     // 优先保留程序/阶段与编译器原因, 再按预算补充实际展开的 include 来源.
-    static std::string CompileDiagnostic(std::string_view program, std::string_view stage, const char *log,
-                                         const SourceGraph &graph)
+    // 在原日志里直接找首错. 前导警告过长时, 保留首错和位置并明确全文已经截断.
+    static BuildError CompileDiagnostic(std::string_view program, std::string_view stage, const char *log,
+                                        const SourceGraph &graph)
     {
-        std::string diagnostic = std::string(program) + " / " + std::string(stage) + ":\n";
-        if (log)
+        const std::string_view raw = log ? std::string_view(log) : std::string_view{};
+        auto first = raw.find("ERROR:");
+        if (first == std::string_view::npos)
         {
-            diagnostic.append(std::string_view(log).substr(0, Core::MaxTextBytes / 2));
+            first = raw.find_first_not_of(" \t\n\r");
         }
-        for (const auto &edge : graph.GetEdges())
+        const auto headline = first == std::string_view::npos ? std::string_view("No compiler message") :
+            raw.substr(first, raw.find_first_of("\r\n", first) - first);
+        Core::BoundedText title(program);
+        title.Append(" / ");
+        title.Append(stage);
+        title.Append(":\n");
+        auto failure = MakeFailure(ErrorCode::CompilationFailed, title.View());
+        failure.context.description.Append(headline);
+        try
         {
-            if (edge.expanded && diagnostic.size() < Core::MaxTextBytes)
+            // 短摘要已写入 Failure. 详情分配失败仍能传回程序, 阶段和已保留的首行.
+            auto report = std::make_shared<CompilationReport>();
+            report->firstError.Assign(headline);
+            const auto append = [&](std::string_view part)
             {
-                diagnostic += "\nIncluded from " + edge.includingPath + ":" + std::to_string(edge.line) + " -> " +
-                              edge.includedPath;
+                if (report->truncated)
+                {
+                    return;
+                }
+                auto count = std::min(part.size(), CompilationReport::ByteLimit - report->text.size());
+                if (count < part.size())
+                {
+                    report->truncated = true;
+                    // 预算落在 UTF-8 续字节时退到该码点之前, 不把破碎的尾字节交给剪贴板.
+                    while (count && (static_cast<unsigned char>(part[count]) & 0xc0u) == 0x80u)
+                    {
+                        --count;
+                    }
+                }
+                report->text.append(part.substr(0, count));
+            };
+            append(title.View());
+            // 超长前导警告不能把真实错误挤出可复制文本. 从首错继续保留连续原文, 同时报告丢失的前缀.
+            const auto available = CompilationReport::ByteLimit - report->text.size();
+            const bool omitPrefix = first != std::string_view::npos && first > 0 &&
+                                    (first >= available || headline.size() > available - first);
+            append(omitPrefix ? raw.substr(first) : raw);
+            report->truncated |= omitPrefix;
+            for (const auto &edge : graph.GetEdges())
+            {
+                if (report->truncated)
+                {
+                    break;
+                }
+                if (edge.expanded)
+                {
+                    append("\nIncluded from ");
+                    append(edge.includingPath);
+                    append(":");
+                    append(std::to_string(edge.line));
+                    append(" -> ");
+                    append(edge.includedPath);
+                }
             }
+            failure.report = std::move(report);
         }
-        return diagnostic;
+        catch (const std::bad_alloc &)
+        {
+            failure.context.description.Append("\nFull diagnostic unavailable (allocation failed)");
+        }
+        return BuildError(failure);
     }
 
     // 只在真正进入 glslang 时计时, 编译失败的调用也累计实际耗时.
@@ -430,9 +485,8 @@ namespace Physara::Shader
                     }
                     if (!parsed)
                     {
-                        throw BuildError(ErrorCode::CompilationFailed,
-                                         CompileDiagnostic(program.name, StageName(program.stages[index].stage),
-                                                           shader->getInfoLog(), graph));
+                        throw CompileDiagnostic(program.name, StageName(program.stages[index].stage),
+                                                shader->getInfoLog(), graph);
                     }
                 }
                 // 各阶段先进入同一程序链接. 从链接后的中间表示生成最终字节码, 供反射及包发布共用.
@@ -448,8 +502,7 @@ namespace Physara::Shader
                 }
                 if (!compiled)
                 {
-                    throw BuildError(ErrorCode::CompilationFailed,
-                                     CompileDiagnostic(program.name, "link", linked.getInfoLog(), graph));
+                    throw CompileDiagnostic(program.name, "link", linked.getInfoLog(), graph);
                 }
                 // 链接后的 IR 是反射与包载荷的共同来源, 不对另一次重编译的结果做旁路核对.
                 BuildOutput output;
@@ -527,7 +580,7 @@ namespace Physara::Shader
                                       return std::tie(left.includingPath, left.line, left.includedPath) <
                                              std::tie(right.includingPath, right.line, right.includedPath);
                                   });
-                // 原清单与派生后的规范角色、宏都参与身份. 同一清单可形成多个实际编译配方.
+                // 原清单, 派生后的规范角色和宏都参与身份. 同一清单可形成多个实际编译配方.
                 package.contentHash = HashText(Json{
                     {"version", 2},
                     {"request", requestHash},

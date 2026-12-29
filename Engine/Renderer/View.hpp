@@ -445,12 +445,35 @@ namespace Physara::Renderer
         return mode >= SurfacePreviewMode::TaaValidity && mode <= SurfacePreviewMode::DirectionalShadowLayer;
     }
 
+    /// @brief 线性灰阶两端的原始数值. 端点由观察者提供, 不属于创作设置.
+    struct PreviewRange
+    {
+        float low{}, high = 1.f;
+        bool operator==(const PreviewRange &) const = default;
+
+        [[nodiscard]] bool Valid() const noexcept
+        {
+            // 按上传时的 FP32 数值比较. 拒绝非有限端点及小于最小正规数的跨度, 防止片元除数被冲零.
+            return low >= 0.f && high <= 1.f && high - low >= std::numeric_limits<float>::min();
+        }
+    };
+
+    /// @brief 仅这些通道允许改变归一化标量的观察范围. 背景和多分量编码沿用各自的解释.
+    [[nodiscard]] constexpr bool ScalarPreview(SurfacePreviewMode mode) noexcept
+    {
+        using enum SurfacePreviewMode;
+        return mode == Depth || mode == DepthHierarchy || mode == Roughness || mode == Occlusion ||
+               mode == Metallic || mode == ScreenAo || mode == DirectionalShadowLayer;
+    }
+
     /// @brief mip 只用于层级深度. subresource 为环境面或方向灯级联的选择.
     struct SurfacePreviewRequest
     {
         SurfacePreviewMode mode{};
         std::uint32_t mip{};
         std::uint32_t subresource{};
+        PreviewRange range;
+        bool operator==(const SurfacePreviewRequest &) const = default;
     };
 
     /// @brief 记录一种类型化预览的源画布, 采样范围和缩放后的输出画布. 尺寸均以像素计.

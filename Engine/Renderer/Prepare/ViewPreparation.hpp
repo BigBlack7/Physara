@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 在图声明前从冻结场景交付相机、主可见集、阴影计划及按需的 Froxel 工作集.
+/// @brief 在图声明前从冻结场景交付相机, 主可见集, 阴影计划及按需的 Froxel 工作集.
 /// 矩阵按值交付, 安全帧槽保活静态记录, 可见索引和本轮借用的计划.
 
 #include <array>
@@ -22,7 +22,7 @@ namespace Physara::Renderer
     [[nodiscard]] std::optional<ViewLayouts> ResolveViewLayouts(const Scene::Camera &projection,
                                                                const ViewportRequest &request) noexcept;
 
-    /// @brief 渲染像素中的采样位移及 profile 上界. 正方向为右、下.
+    /// @brief 渲染像素中的采样位移及 profile 上界. 正方向为右, 下.
     /// 各分量须有限, 上界和滤波半径非负, 实际位移的绝对值不得超过上界.
     /// 裁剪只使用上界与滤波半径, 不随实际 jitter 改变.
     struct CameraSampling
@@ -56,6 +56,7 @@ namespace Physara::Renderer
     [[nodiscard]] const char *FroxelStatusName(FroxelStatus status) noexcept;
 
     /// @brief 本次 Froxel 请求的 CPU 准备事实. 自动和显式请求共用此记录, 布局拒绝时仍保有身份和额度.
+    /// 分箱返回后才有 buildSeconds, 包括失败调用. 只有 Ready 才有可用于分析占用的列表和格数.
     struct FroxelPreparationStatistics
     {
         Scene::SceneId scene;
@@ -63,6 +64,8 @@ namespace Physara::Renderer
         /// indexBudget 是有限灯索引额度, indexCount 是已交付的条目数. GPU 写入字节由图另计.
         /// cellCount 和 overflowCellCount 按格计数, 实际走退路的受光像素数取决于片元覆盖和着色时的选格.
         std::uint32_t indexBudget{}, cellCount{}, overflowCellCount{}, indexCount{};
+        std::optional<double> buildSeconds; ///< 仅分箱调用, 已包含在 View 准备中. 未执行留空.
+        std::optional<std::size_t> visibleLights; ///< 灯裁剪完成后才有值, 包含方向灯.
         std::optional<std::size_t> fallbackLocalCount; ///< 一次完整列表退路遍历的局部灯行数. 可见集合就绪后才有值.
     };
 
@@ -177,7 +180,7 @@ namespace Physara::Renderer
         /// @pre 全部请求准备完毕前保持 Scene 和本槽的提取数组稳定.
         /// 显式离屏的两种像素范围都通过上限检查后, 才会请求共享提取.
         /// @param requireShadowPreview 普通显示附件超出预算时, 只有可消费的阴影诊断能使布局通过审核.
-        /// @param froxelRequest 只在本次调用期间借用. 为空时, Forward+ 的普通受光预览使用默认网格.
+        /// @param froxelRequest 仅在调用期间借用. 为空时, 请求或有效策略为 Forward+ 或 Deferred 的受光预览使用默认网格.
         /// 有效阴影诊断或无可见几何时跳过自动分箱. 实际材质是否消费该表由后续绘制规划决定.
         [[nodiscard]] PreparedView Prepare(SceneFramePreparation &scene, const View &view,
                                            const std::optional<ViewportRequest> &request,

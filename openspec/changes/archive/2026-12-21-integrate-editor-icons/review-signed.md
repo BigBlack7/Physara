@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-21 · [B3 已签收](#b3-acceptance)，CR-001 至 CR-005 均通过。交 A 最终验证、同步与归档 |
-| 完整任务编号、change 与审查边界 | [I01-D01-T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t03) · [integrate-editor-icons](proposal.md) · [13 项用途与边界](design.md#icon-map) |
+| 完整任务编号、change 与审查边界 | [I01-D01-T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t03) · [integrate-editor-icons](proposal.md) · [13 项用途与边界](design.md#icon-map) |
 | A / B 会话及候选版本 | A1 → 独立 B1 → A2 → B2 → A3 → B3 · `v2.0@5a9991a939501e0bebdf59e9fb1c7e5c86313d32` 加 [A3 工作区输入](#a3)与 [B3 注释及签收清单](#b3) |
 | A 建议的审查档位 | **Y · GPT-6.3 Astra · `xhigh`**。P1 涉及初始化、ImGui 借用和托管身份解除。需分别核对原分配反例、首传撤回、后续缩略图和退出，已有探针和真实画面可分项复查 |
 | B 实际审查配置 | B1、B2、B3 · Codex 独立会话，GPT-6 系列。具体模型、档位与推理级别待确认 |

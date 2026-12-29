@@ -101,7 +101,7 @@ namespace Physara::Shader
         return value && *value;
     }
 
-    // 缓存只在 worker 使用. 同一编译环境固定工具身份, 命中前核对实际请求、schema 及整个源闭包.
+    // 缓存只在 worker 使用. 同一编译环境固定工具身份, 命中前核对实际请求, schema 及整个源闭包.
     class ReloadCompiler final
     {
         struct CachedPackage
@@ -132,7 +132,7 @@ namespace Physara::Shader
             m_Cache.reserve(limits.entries);
         }
 
-        // 单个作业依目录顺序组装一套包. 失败回执仅携带首错和角色, 已缓存的合格包可供后续作业复用.
+        // 作业按目录顺序组装整套包. 失败撤销本次交付, 首错和角色随结果返回, 可选报告独立于缓存存活.
         [[nodiscard]] static Output Run(const Input &input, std::stop_token stop) noexcept
         {
             auto &self = input.compiler;
@@ -143,7 +143,7 @@ namespace Physara::Shader
                     auto compiler = Compiler::Create();
                     if (const auto *failure = std::get_if<Failure>(&compiler))
                     {
-                        throw BuildError(failure->code, failure->context.description.View());
+                        throw BuildError(*failure);
                     }
                     self.m_Compiler = std::get<std::unique_ptr<Compiler>>(std::move(compiler));
                 }
@@ -229,13 +229,13 @@ namespace Physara::Shader
             m_Statistics.buildSeconds += std::chrono::duration<double>(ReloadClock::now() - start).count();
             if (const auto *failure = std::get_if<Failure>(&build))
             {
-                throw BuildError(failure->code, failure->context.description.View());
+                throw BuildError(*failure);
             }
             auto &compiled = std::get<BuildOutput>(build);
             const auto measured = MeasurePackage(compiled.package);
             if (const auto *failure = std::get_if<Failure>(&measured))
             {
-                throw BuildError(failure->code, failure->context.description.View());
+                throw BuildError(*failure);
             }
             const auto bytes = std::get<std::size_t>(measured);
             if (bytes > m_Statistics.limit.bytes)
@@ -348,6 +348,7 @@ namespace Physara::Shader
         if (auto completed = state.queue.TakeCompleted())
         {
             // 缓存计数记录 worker 实际做过的工作. 完成包能否交给 Renderer 另按当前请求号判断.
+            // 迟到作业只贡献实际成本和丢弃次数. 其错误正文及报告随结果释放, 不替换新请求.
             completed->statistics.discarded = state.statistics.discarded;
             state.statistics = completed->statistics;
             if (completed->result.request == state.requested)

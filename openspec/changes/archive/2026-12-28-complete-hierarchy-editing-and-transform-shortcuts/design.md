@@ -2,7 +2,7 @@
 
 ## Context
 
-[I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 只改[层级操作](specs/editor-domain-edits/spec.md)和[输入归属](specs/editor-session-input/spec.md)。基准 `v2.0@05e892e` 已含 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#final-verify)。目前分界如下。
+[I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 只改[层级操作](specs/editor-domain-edits/spec.md)和[输入归属](specs/editor-session-input/spec.md)。基准 `v2.0@05e892e` 已含 [T01](../2026-12-26-align-viewport-preview-and-selection/tasks.md#final-verify)。目前分界如下。
 
 | 位置 | 已有行为与缺口 |
 |---|---|

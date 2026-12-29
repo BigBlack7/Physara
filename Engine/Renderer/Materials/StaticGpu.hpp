@@ -347,6 +347,8 @@ namespace Physara::Renderer::Detail
         std::uint64_t offset = 0;
         BufferPage *page = nullptr; ///< 非空时由 revision 的区间强引用保活.
         std::optional<std::size_t> view; ///< 仅 View 独占的目标登记所属工作集位置. 共享存储留空.
+        /// 只标记分箱的四类私有写入. 此时仍是候选, 编译后按实际存活的上传 Pass 计费.
+        std::optional<FroxelWrite> froxel;
     };
 
     /// @brief levels 按 mip 0 起的完整紧密 RGBA8 层级排列, 同一次接受确认整条链.
@@ -932,6 +934,9 @@ namespace Physara::Renderer::Detail
         Core::BoundedText text;
         std::optional<std::size_t> variant; ///< 原生失败的固定状态槽. 包级拒绝覆盖角色, 源诊断可不涉及槽.
         std::unique_ptr<RejectedShaderFile> file; ///< 仅活动代从磁盘读取失败的包持有路径与重试时机.
+        ShaderFailureStage stage = ShaderFailureStage::Active;
+        /// 编译报告可以由诊断继续共享. 设备准备失败时可为空, 不影响失败键的重试条件.
+        std::shared_ptr<const Shader::CompilationReport> report;
     };
 
     /// @brief 设备线程维护静态驻留目录, 程序代和容量账本. stamp 只区分准备轮次与消费者.

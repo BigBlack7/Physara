@@ -49,11 +49,16 @@ namespace Physara::Core
         std::uint64_t writeFailed = 0; ///< 可在锁内统计的失败次数, 不含互斥量本身失败.
     };
 
+    /// @brief 仅由明确的常规提交和呈现调用标记. 不从文本或级别猜测是否可合并.
+    enum class DiagnosticEvent : std::uint8_t { Message, Submitted, Presented };
+
     /// @brief 一条自持诊断, payload 已包含相对时间, 文件名和行号.
     struct DiagnosticRecord
     {
         Severity severity;
         BoundedText payload;
+        DiagnosticEvent event{};
+        std::uint64_t ticket{};
     };
 
     /// @brief 同一次加锁取得的计数与最近记录, 返回后不依赖 Diagnostics 的寿命.
@@ -83,8 +88,10 @@ namespace Physara::Core
 
         /// @brief 同步拷贝消息入环, payload 总计最多 2048 字节, 含单调秒时间戳和源位置.
         /// @return 入环成功为 true; 非法级别或写入/加锁失败为 false, 不替代调用方的领域错误.
+        /// @param event 由实际操作指定, 常规事件的 ticket 随正文一起入环. 普通消息可省略两者.
         [[nodiscard]] bool Write(Severity severity, std::string_view message,
-                                 std::source_location source = std::source_location::current()) noexcept;
+                                 std::source_location source = std::source_location::current(),
+                                 DiagnosticEvent event = {}, std::uint64_t ticket = 0) noexcept;
         /// @brief 同步复制计数, 不拷贝正文; 互斥量自身的标准库异常可传播.
         [[nodiscard]] DiagnosticStats GetStats() const;
         /// @brief 从旧到新拷贝最近 min(limit, retained) 条记录, 最多 1024 条.

@@ -84,7 +84,7 @@ namespace Physara::Runtime
 
     // 票据只关联已接受工作, 与后续交换及实际完成独立. 事件名称固定, 可截断的原因放在票据之后.
     static void ReportTicket(Core::Diagnostics &diagnostics, std::string_view event, std::uint64_t ticket,
-                             std::string_view reason = {}) noexcept
+                             std::string_view reason = {}, Core::DiagnosticEvent kind = {}) noexcept
     {
         std::array<char, 24> number{};
         const auto converted = std::to_chars(number.data(), number.data() + number.size(), ticket);
@@ -96,7 +96,8 @@ namespace Physara::Runtime
             message.Append(", reason=");
             message.Append(reason);
         }
-        static_cast<void>(diagnostics.Write(Core::Severity::Info, message.View()));
+        static_cast<void>(diagnostics.Write(Core::Severity::Info, message.View(), std::source_location::current(),
+                                            kind, ticket));
     }
 
     /// @brief 准备和图编译共用设备缓冲区范围. 整个 UBO 的容量独立于子区间的偏移对齐.
@@ -273,7 +274,7 @@ namespace Physara::Runtime
         Succeeded,
         RebuildWithoutModelAssets,
         RebuildWithoutSurfacePreview,
-        CompareWithoutTypedPreview, ///< 共享容量拒绝, 仅在同组对照成功后给预览归因.
+        CompareWithoutPreview, ///< 共享容量拒绝, 仅在同组对照成功后给预览归因.
         RebuildWithoutEditorWork,
         RebuildWithoutPick,
         RebuildWithoutScreenshot, ///< 端点或复制声明本身已被拒绝, 结束该请求后重建.
@@ -367,7 +368,7 @@ namespace Physara::Runtime
     static AttemptResult RebuildWithoutPreview(Platform::DeviceHost &host, AttemptMessages &messages,
         Editor::SurfacePreviewIssue issue, std::string_view reason, bool compare = false) noexcept
     {
-        const auto next = compare ? AttemptStatus::CompareWithoutTypedPreview : AttemptStatus::RebuildWithoutSurfacePreview;
+        const auto next = compare ? AttemptStatus::CompareWithoutPreview : AttemptStatus::RebuildWithoutSurfacePreview;
         auto result = Failed(host, messages, next, "Frame.SurfacePreview", reason);
         result.previewFallback = issue;
         return result;
@@ -415,12 +416,11 @@ namespace Physara::Runtime
         TextureId viewport;
         // viewport 保留同图物理版本供成功回执发布. editorOverlay 有效时仅替代 UI 的采样源.
         TextureId editorOverlay;
-        std::optional<Core::BoundedText> overlayReason;
+        GraphFailure overlayFailure; ///< 来自选择覆盖或最终合成声明. 仅本次尝试使用, 重组后重新判断.
         TextureId surfacePreview;
         Editor::SurfacePreviewIssue surfacePreviewIssue = Editor::SurfacePreviewIssue::Unavailable;
         /// 有正文的候选要么因预览声明失败重建, 要么省去占位并将这份原因写入提交票据.
         std::optional<Core::BoundedText> previewReason;
-        bool previewCompare{}; ///< 该预览声明遇到共享图存储不足.
         std::optional<ForwardGraph> scene;
         PassId diagnosticUpload;
         std::vector<GraphUpload> uploads = std::vector<GraphUpload>(0);
@@ -541,7 +541,8 @@ namespace Physara::Runtime
                                                 main ? pick : nullptr);
             if (const auto *error = std::get_if<GraphError>(&forward))
             {
-                if (!includeModel && preview && preview->NeedsSurface() && !host.HasFatalGraphicsError())
+                if (error->code != GraphErrorCode::OutOfStorage && !includeModel && preview &&
+                    preview->NeedsSurface() && !host.HasFatalGraphicsError())
                 {
                     declared.surfacePreviewIssue = Editor::SurfacePreviewIssue::Unavailable;
                     declared.previewReason = error->description;
@@ -550,7 +551,8 @@ namespace Physara::Runtime
                 return *error;
             }
             declared.scene = std::get<ForwardGraph>(std::move(forward));
-            if (declared.scene->previewAttachmentFailure)
+            // 附件拒绝可能只产生部分出口. 拾取失败也可能使图不可继续声明, 此时只能交回拒因.
+            if (declared.scene->previewAttachmentFailure || declared.scene->pickFailure)
             {
                 return declared;
             }
@@ -562,13 +564,13 @@ namespace Physara::Runtime
                 {
                     if (source.editorOverlayFailure)
                     {
-                        declared.overlayReason = source.editorOverlayFailure;
+                        declared.overlayFailure = source.editorOverlayFailure;
                         return declared;
                     }
                     const auto result = overlay->Declare(graph, source, declared.uploads);
                     if (const auto *error = std::get_if<GraphError>(&result))
                     {
-                        declared.overlayReason = error->description;
+                        declared.overlayFailure = *error;
                         return declared;
                     }
                     declared.editorOverlay = std::get<TextureId>(result);
@@ -584,9 +586,12 @@ namespace Physara::Runtime
                     const auto produced = preview->Declare(graph, source, declared.uploads);
                     if (const auto *error = std::get_if<GraphError>(&produced))
                     {
+                        if (error->code == GraphErrorCode::OutOfStorage)
+                        {
+                            return *error;
+                        }
                         declared.surfacePreviewIssue = Editor::SurfacePreviewIssue::Unavailable;
                         declared.previewReason = error->description;
-                        declared.previewCompare = preview->Typed() && error->code == GraphErrorCode::OutOfStorage;
                         return declared;
                     }
                     declared.surfacePreview = std::get<TextureId>(produced);
@@ -721,11 +726,22 @@ namespace Physara::Runtime
         return true;
     }
 
-    /// @brief 继承本轮 CPU 准备事实, 图候选只补充自己实际执行的阶段.
-    /// 每次 TryFrame 按值接收准备结果, 重建不会累加先前候选的耗时. 只有统计发布目标由各次尝试共用.
+    /// @brief 逐路复制准备时可证明的版本. 无文档时保留 View 身份, 场景身份与内容代留空.
+    static Editor::FrameSubject SubjectOf(const Scene::Scene *document, const View &view) noexcept
+    {
+        const auto settings = view.Settings();
+        return {document ? document->Id() : Scene::SceneId{}, view.Id(), document ? document->Versions().renderContent : 0,
+                settings.requestRevision, view.CameraRevision(), view.DocumentRevision(), view.ShadowRequestRevision(),
+                settings.preview};
+    }
+
+    /// @brief 继承本轮 CPU 准备事实. TryFrame 按值接收各段读数, 重组时不累加前次尝试的耗时.
+    /// 统计服务和程序表只在本轮借用. viewportRequested 区分没有视口与请求了视口却只能合成占位.
     struct FrameMeasurements
     {
         FrameStatistics &statistics;
+        const ForwardRenderer &forward;
+        bool viewportRequested{};
         Editor::FrameCpuSeconds cpu;
         ForwardResidencyCounts residency;
         Editor::ScenePreparationStatistics preparation;
@@ -750,6 +766,12 @@ namespace Physara::Runtime
         statistics.views[OffscreenViewIndex].accepted = offscreen;
         for (const auto &upload : declared.uploads)
         {
+            // UI 几何仍按 Other 参与准入. 单列已存活的投影, 顶点和索引, 不把纹理写入算成几何.
+            if (upload.uiGeometry && IsLivePass(plan, upload.pass))
+            {
+                ++statistics.uiGeometry.writes;
+                statistics.uiGeometry.bytes += upload.bytes;
+            }
             if (upload.source == GraphUploadSource::Other || upload.source == GraphUploadSource::EditorOverlay ||
                 upload.source == GraphUploadSource::ViewportPick ||
                 !IsLivePass(plan, upload.pass))
@@ -764,6 +786,13 @@ namespace Physara::Runtime
             else if (upload.source == GraphUploadSource::ForwardDraw)
             {
                 counts = &statistics.drawUploads;
+            }
+            // 分箱是 View 写入的子集. 按准备时的路和块记下源字节与实写字节, 下方总量只累计一次.
+            if (const auto &tag = upload.froxel)
+            {
+                auto &bytes = statistics.froxelWrites[tag->view][tag->block];
+                bytes.useful += tag->usefulBytes;
+                bytes.written += upload.bytes;
             }
             ++counts->writes;
             counts->bytes += upload.bytes;
@@ -916,6 +945,32 @@ namespace Physara::Runtime
                 return static_cast<ScreenTiming *>(owner)->Begin(pass, recording);
             };
         }
+        // 只在等待恢复凭据时观察存活绘制的实际键. 共享准备表中的键也可能只被离屏 View 使用.
+        struct ShaderUse
+        {
+            const ForwardRenderer &forward;
+            const ForwardGraph *scene;
+            ShaderFailureKey key;
+            bool bound{};
+        } use{measurements.forward, declared.scene ? &*declared.scene : nullptr};
+        const auto &issue = measurements.statistics.Snapshot().shaderIssue;
+        if (use.scene && use.scene->views[MainViewIndex] && issue && !issue->recoveredTicket &&
+            !issue->withdrawn && issue->resolvedGeneration && issue->resolvedGeneration == slot.forward.ShaderGeneration() &&
+            issue->subject.view == view.Id() && issue->shaderKey.role != Shader::ProductShader::Count)
+        {
+            use.key = issue->shaderKey;
+            // use 只活到本次同步执行结束. 观察回调只记绑定命中, 未接受的前缀不产生恢复凭据.
+            graphErrors.pipelineOwner = &use;
+            graphErrors.observePipeline = +[](void *owner, PassId pass, const RHI::GraphicsPipeline *pipeline) noexcept
+            {
+                auto &sample = *static_cast<ShaderUse *>(owner);
+                const auto &peer = sample.scene->views[OffscreenViewIndex];
+                if (!sample.bound && (!peer || !peer->OwnsPass(pass)))
+                {
+                    sample.bound = sample.forward.MatchesActiveShader(sample.key, pipeline);
+                }
+            };
+        }
         const auto graphStorageBefore = host.ReadGraphicsCounts();
         const auto graphStart = CpuClock::now();
         auto executed = ExecuteRenderGraph(graph, plan, *host.GetDevice(), commands, graphErrors, &reservation);
@@ -1043,7 +1098,8 @@ namespace Physara::Runtime
         slot.lastSubmission = receipt.ticket;
         const bool accepted = recorded && receipt.colorValid;
         measurements.statistics.GraphReceipt(receipt.ticket, accepted);
-        ReportTicket(diagnostics, "Window Graphics submission accepted", receipt.ticket);
+        ReportTicket(diagnostics, "Window Graphics submission accepted", receipt.ticket, {},
+                     accepted ? Core::DiagnosticEvent::Submitted : Core::DiagnosticEvent::Message);
         // Finish 会消费 UI 准备值. 先取裁剪后实际读取的角色, 安全图对旧色的读取也计在内.
         const bool usedViewport = prepared && prepared->UsesViewOutput();
         const auto gizmo = prepared ? prepared->Gizmo() : Editor::GizmoPresentation::Absent;
@@ -1222,6 +1278,11 @@ namespace Physara::Runtime
         if (measuredSource)
         {
             // 实际接受的场景图才有这份提交耗时. 固定输入采样还要核对同票据的成功交换.
+            // 录制命中, 主路接受和交换属于同一票据时才登记. 是否匹配原失败由统计服务在窗口交接后判断.
+            if (measuredMain && result.swapped && use.bound)
+            {
+                measurements.statistics.RecordShaderUse(receipt.ticket);
+            }
             const auto index = measuredMain ? MainViewIndex : OffscreenViewIndex;
             // 上传账单汇总整张正常图. 几何工作量只取所选出口, 用其深度和颜色 Pass 的存活性分别计数.
             CompletePreparationStatistics(measurements.preparation, slot, declared, plan, measuredMain,
@@ -1255,7 +1316,7 @@ namespace Physara::Runtime
         }
         if (result.swapped)
         {
-            ReportTicket(diagnostics, "Editor window presented", result.ticket);
+            ReportTicket(diagnostics, "Editor window presented", result.ticket, {}, Core::DiagnosticEvent::Presented);
         }
         if (declared.surfacePreviewIssue == Editor::SurfacePreviewIssue::Omitted && declared.previewReason)
         {
@@ -1494,7 +1555,7 @@ namespace Physara::Runtime
         AttemptMessages &messages)
     {
         bool opened = false;
-        bool typedPreview = false;
+        bool hasPreview = false;
         auto &statistics = measurements.statistics;
         statistics.BeginGraphAttempt();
         auto admissionStage = GraphAdmissionStage::Reserve;
@@ -1584,7 +1645,7 @@ namespace Physara::Runtime
                 slot.forward.PreparedContactShadows(single).work.has_value();
             const auto *selectedPreview = surface.issue == Editor::SurfacePreviewIssue::None &&
                 selected[MainViewIndex] && prepared->UsesSurfacePreview() ? preview : nullptr;
-            typedPreview = selectedPreview && selectedPreview->Typed();
+            hasPreview = selectedPreview != nullptr;
             const auto rejectStorage = [&](AttemptStatus status, std::string_view stage, std::string_view reason)
             {
                 if (includeModel && !host.HasFatalGraphicsError())
@@ -1630,7 +1691,7 @@ namespace Physara::Runtime
                 sceneBytes + overlayBytes + pickBytes))
             {
                 statistics.RejectGraph(admissionStage, GraphAdmissionStatus::Capacity, "Cannot reserve graph storage");
-                if (typedPreview)
+                if (hasPreview)
                 {
                     return RebuildWithoutPreview(host, messages, Editor::SurfacePreviewIssue::Unavailable,
                                                  "Cannot reserve graph storage", true);
@@ -1656,7 +1717,7 @@ namespace Physara::Runtime
             if (const auto *error = std::get_if<GraphError>(&declaration))
             {
                 statistics.RejectGraph(admissionStage, AdmissionStatus(error->code), error->description.View());
-                if (typedPreview && error->code == GraphErrorCode::OutOfStorage)
+                if (hasPreview && error->code == GraphErrorCode::OutOfStorage)
                 {
                     return RebuildWithoutPreview(host, messages, Editor::SurfacePreviewIssue::Unavailable,
                                                  error->description.View(), true);
@@ -1682,22 +1743,32 @@ namespace Physara::Runtime
                 statistics.RejectGraph(GraphAdmissionStage::Attachments, GraphAdmissionStatus::Capacity, reason);
                 return RebuildWithoutPreview(host, messages, Editor::SurfacePreviewIssue::Unavailable, reason, true);
             }
-            if (declared.overlayReason)
+            // 预览补画可能已占用共享图存储. 先只撤预览作同组对照, 对照也失败才按原消费者处置.
+            // 拾取资格, 截图格式和端点申请等独立拒绝不在此重试, 仍由各自的请求入口结算.
+            const auto rejectConsumer = [&](const GraphError &error, const auto &drop)
             {
-                statistics.RejectGraph(admissionStage, GraphAdmissionStatus::Rejected, declared.overlayReason->View());
-                return dropOverlay(declared.overlayReason->View());
+                const auto reason = error.description.View();
+                statistics.RejectGraph(admissionStage, AdmissionStatus(error.code), reason);
+                if (hasPreview && error.code == GraphErrorCode::OutOfStorage)
+                {
+                    return RebuildWithoutPreview(host, messages, Editor::SurfacePreviewIssue::Unavailable,
+                                                 reason, true);
+                }
+                return drop(reason);
+            };
+            if (declared.overlayFailure)
+            {
+                return rejectConsumer(*declared.overlayFailure, dropOverlay);
             }
             if (activePick && declared.scene && declared.scene->pickFailure)
             {
-                statistics.RejectGraph(admissionStage, GraphAdmissionStatus::Rejected, declared.scene->pickFailure->View());
-                return dropPick(declared.scene->pickFailure->View());
+                return rejectConsumer(*declared.scene->pickFailure, dropPick);
             }
             if (declared.previewReason && declared.surfacePreviewIssue != Editor::SurfacePreviewIssue::Omitted)
             {
-                statistics.RejectGraph(admissionStage, declared.previewCompare ? GraphAdmissionStatus::Capacity :
-                    GraphAdmissionStatus::Rejected, declared.previewReason->View());
-                return RebuildWithoutPreview(host, messages, declared.surfacePreviewIssue, declared.previewReason->View(),
-                                             declared.previewCompare);
+                statistics.RejectGraph(admissionStage, GraphAdmissionStatus::Rejected, declared.previewReason->View());
+                return RebuildWithoutPreview(host, messages, declared.surfacePreviewIssue,
+                                             declared.previewReason->View());
             }
             if (!errors.IsClear())
             {
@@ -1713,8 +1784,7 @@ namespace Physara::Runtime
                 if (const auto error = screenshots->Declare(host, graph, {main, output ? output->generation : 0,
                         declared.windowUiComposed ? declared.color : TextureId{}, presentation}, screenshot))
                 {
-                    statistics.RejectGraph(admissionStage, GraphAdmissionStatus::Rejected, error->View());
-                    return dropScreenshot(error->View());
+                    return rejectConsumer(*error, dropScreenshot);
                 }
             }
             admissionStage = GraphAdmissionStage::Seal;
@@ -1770,7 +1840,7 @@ namespace Physara::Runtime
                 BloomFallbacks fallback{};
                 bool checkPreview{}, previewRejected{};
             } attachments{.scene = declared.scene ? &*declared.scene : nullptr,
-                          .checkPreview = typedPreview && declared.surfacePreview.IsValid()};
+                          .checkPreview = hasPreview && declared.surfacePreview.IsValid()};
             GraphLivePassCheck livePassCheck;
             if (declared.scene)
             {
@@ -1816,7 +1886,7 @@ namespace Physara::Runtime
                     AdmissionStatus(error->code), liveAttachments ?
                         "Live Bloom and refraction background exceed the view attachment byte budget" :
                         error->description.View());
-                if (typedPreview && declared.surfacePreview.IsValid() && error->code != GraphErrorCode::LivePassesRejected)
+                if (hasPreview && declared.surfacePreview.IsValid() && error->code != GraphErrorCode::LivePassesRejected)
                 {
                     return RebuildWithoutPreview(host, messages, Editor::SurfacePreviewIssue::PoolCapacity,
                                                  error->description.View(), true);
@@ -1855,7 +1925,28 @@ namespace Physara::Runtime
                 .declared = graph.Passes().size(), .live = plan.passes.size(),
                 .imports = imports(plan.textures) + imports(plan.buffers), .exports = plan.exports.size(),
                 // 主路使用旧色时, 显式离屏出口仍可保住场景生产者. 只有纯 UI 图标为安全图.
-                .slots = plan.transientSlots.size(), .safeUi = mode == Editor::UiFrameMode::SafeUi && !declared.scene});
+                .slots = plan.transientSlots.size(), .safeUi = mode == Editor::UiFrameMode::SafeUi && !declared.scene,
+                .safeComposition = mode == Editor::UiFrameMode::SafeUi});
+            // 显式记录拒绝发生前的生产者. 失败前缀, 安全重组或不同的预览不能确认原图.
+            Editor::UploadTarget target;
+            if (prepared && prepared->UsesViewOutput())
+            {
+                target.image = outputs.IsRetained() ? Editor::FrameImage::Retained :
+                    selected[MainViewIndex] ? Editor::FrameImage::Current : Editor::FrameImage::TestPattern;
+            }
+            else if (measurements.viewportRequested)
+            {
+                target.image = Editor::FrameImage::Placeholder;
+            }
+            if (selected[OffscreenViewIndex])
+            {
+                target.offscreen = SubjectOf(editor.ActiveScene(), offscreen->request->view);
+            }
+            if (declared.surfacePreview.IsValid())
+            {
+                target.preview = selectedPreview->Request();
+            }
+            statistics.SetUploadTarget(target);
             admissionStage = GraphAdmissionStage::Upload;
             auto measured = CollectGraphUploads(plan, declared.uploads);
             if (const auto *error = std::get_if<GraphError>(&measured))
@@ -1889,7 +1980,12 @@ namespace Physara::Runtime
             }
             const bool canReduceUploads = admission == Platform::UploadAdmission::Pending ||
                 admission == Platform::UploadAdmission::ExceedsLimit;
-            if (typedPreview && declared.surfacePreview.IsValid() && canReduceUploads)
+            if (canReduceUploads)
+            {
+                // 保存本次拒绝时的池状态. 后续候选的图规模或成功票据都不能说明此前的容量.
+                statistics.CaptureUploadBudget(host.ReadUploadStorage(), chunkSize);
+            }
+            if (hasPreview && declared.surfacePreview.IsValid() && canReduceUploads)
             {
                 constexpr auto issue = Editor::SurfacePreviewIssue::UploadCapacity;
                 return RebuildWithoutPreview(host, messages, issue, Editor::SurfacePreviewCapacityMessage(issue), true);
@@ -1945,13 +2041,8 @@ namespace Physara::Runtime
             }
             if (liveEditorWork.Any())
             {
-                // 让出剩余的编辑成本, 再由无编辑工作的新图判定预览及两路场景可以保留的组合.
+                // 预览对照仍未通过时, 再按原顺序让出剩余编辑成本, 检查两路场景可以保留的组合.
                 return dropEditorUploads(liveEditorWork);
-            }
-            if (admission != Platform::UploadAdmission::Ready && declared.surfacePreview.IsValid())
-            {
-                constexpr auto issue = Editor::SurfacePreviewIssue::UploadCapacity;
-                return RebuildWithoutPreview(host, messages, issue, Editor::SurfacePreviewCapacityMessage(issue));
             }
             const bool liveSceneUpload = declared.scene && std::ranges::any_of(declared.uploads,
                 [&](const auto &upload)
@@ -2003,7 +2094,7 @@ namespace Physara::Runtime
             if (const auto *error = std::get_if<GraphError>(&reservation))
             {
                 statistics.RejectGraph(admissionStage, AdmissionStatus(error->code), error->description.View());
-                if (typedPreview && declared.surfacePreview.IsValid())
+                if (hasPreview && declared.surfacePreview.IsValid())
                 {
                     return RebuildWithoutPreview(host, messages, Editor::SurfacePreviewIssue::PoolCapacity,
                                                  error->description.View(), true);
@@ -2076,7 +2167,7 @@ namespace Physara::Runtime
             if (!opened)
             {
                 statistics.RejectGraph(admissionStage, GraphAdmissionStatus::Capacity, "Candidate graph allocation failed");
-                if (typedPreview)
+                if (hasPreview)
                 {
                     return RebuildWithoutPreview(host, messages, Editor::SurfacePreviewIssue::Unavailable,
                                                  "Candidate graph allocation failed", true);
@@ -2100,6 +2191,11 @@ namespace Physara::Runtime
             {
                 statistics.RejectGraph(admissionStage, GraphAdmissionStatus::Capacity,
                                        "Candidate graph storage size is not representable");
+                if (hasPreview)
+                {
+                    return RebuildWithoutPreview(host, messages, Editor::SurfacePreviewIssue::Unavailable,
+                                                 "Candidate graph storage size is not representable", true);
+                }
             }
             if (screenshot.slot && !opened)
             {
@@ -2395,7 +2491,7 @@ namespace Physara::Runtime
         request.reason = ViewSettingReason::SubmissionPending;
     }
 
-    // 类型化预览遇到共享容量拒绝时, 每个组合先用相同的两路输入及其他消费者做一次无预览对照.
+    // 预览遇到共享容量拒绝时, 每个组合先用相同的两路输入及其他消费者做一次无预览对照.
     // 容量拒绝可改用单路场景图. 主路无新颜色时用占位或在 SafeUi 合成旧色, 按存活的场景出口上传.
     // 可恢复分支在此消费取得或沿已提交前缀返回; Stopped 将尚未收拢的 owner 留给主循环退出.
     std::variant<FrameStatus, Core::BoundedText> RenderFrame(
@@ -2407,7 +2503,8 @@ namespace Physara::Runtime
         std::optional<Shader::Failure> startupShaderFailure, PickReadbacks *picks, ScreenshotReadbacks *screenshots,
         Benchmark *benchmark)
     {
-        statistics.BeginGraphFrame();
+        const auto *document = editor.ActiveScene();
+        statistics.BeginGraphFrame(SubjectOf(document, view));
         // 即使候选在准备前终止, 复用的请求也不能带回上一帧的接受票据.
         for (auto &request : offscreenRequests)
         {
@@ -2459,6 +2556,7 @@ namespace Physara::Runtime
         {
             editor.ReportOffscreenOutcome(view, peer && peer->layout ? &*peer->layout : nullptr,
                 peer ? peer->submission : 0, peerFailure);
+            statistics.FinishDiagnostics(recovery, display, primary, additional);
             editor.ReportFrameOutcome(view, recovery, display, primary, additional, recoverySource);
         };
         // 有些准备阶段只通过宿主回调报告错误. 没有已保存的主因时, 在关闭重开捕获前取走当前正文.
@@ -2731,8 +2829,15 @@ namespace Physara::Runtime
         auto outputs = std::move(std::get<PreparedViewOutput>(candidate));
         std::optional<PreparedSurfacePreview> surfacePreview;
         std::optional<Core::BoundedText> previewUnavailable;
-        const bool typedPreviewVisible = previewVisible && IsTypedSurfacePreview(previewMode->mode);
-        if (typedPreviewVisible)
+        const auto preparationReason = mainFailure ? mainFailure->reason : prepared.reason;
+        if (preparationReason == ViewSettingReason::UploadPending ||
+            preparationReason == ViewSettingReason::SceneUploadLimit)
+        {
+            const auto *detail = mainFailure ? &mainFailure->description : prepared.failure ? &*prepared.failure : nullptr;
+            statistics.RecordUpload(preparationReason == ViewSettingReason::UploadPending,
+                                    detail ? detail->View() : "Scene upload unavailable");
+        }
+        if (previewVisible)
         {
             // 主路准备失败会跳过预览准备器. 此处只复制已有的错误正文, 图准入阶段的拒绝在放弃主路时另取.
             const auto *failure = mainFailure ? &mainFailure->description : prepared.failure ? &*prepared.failure : nullptr;
@@ -2749,7 +2854,7 @@ namespace Physara::Runtime
         {
             // 只在本次放弃普通主路时替换占位. 安全 UI 和独立离屏的后继失败保留主路首因.
             const auto *color = outputs.Color();
-            if (!typedPreviewVisible || mode != Editor::UiFrameMode::Normal || !color || !color->scene)
+            if (!previewVisible || mode != Editor::UiFrameMode::Normal || !color || !color->scene)
             {
                 return;
             }
@@ -2955,7 +3060,7 @@ namespace Physara::Runtime
         std::array culling{MeasureCulling(prepared), MeasureCulling(offscreen.prepared)};
         culling[MainViewIndex].prepareSeconds = mainPrepareSeconds;
         culling[OffscreenViewIndex].prepareSeconds = offscreen.prepareSeconds;
-        const FrameMeasurements measurements{statistics,
+        const FrameMeasurements measurements{statistics, forward, editorFrame.viewport.has_value(),
             {.ui = editorSeconds, .scenePreparation = SecondsSince(sceneStart), .uiAdvance = editorSeconds},
             forward.ResidencyCounts(),
             {.slot = presentation.token.slotIndex, .structureRevision = extracted ? extracted->structureRevision : 0,
@@ -2975,7 +3080,7 @@ namespace Physara::Runtime
         bool omitGizmo = false;
         bool omitScreenshot = false;
         // 这里只保存一次对照所需的原始拒因. 对照期间不传预览准备值, 后续候选再按自己的组合决定.
-        std::optional<Editor::GraphAdmissionRejection> typedPreviewComparison;
+        std::optional<Editor::GraphAdmissionRejection> previewComparison;
         // 图及其诊断借用在尝试结束时销毁. 同次取得内没有新输入轮, 槽索引仍指向原排队项.
         struct ScreenshotComparison
         {
@@ -3016,9 +3121,9 @@ namespace Physara::Runtime
             // 对照的原始拒因只供正在尝试的普通主路使用. 切到旧颜色后, 占位应沿用放弃主路时保存的原因.
             if (mode == Editor::UiFrameMode::Normal && outputs.Color() && outputs.Color()->scene)
             {
-                if (typedPreviewComparison)
+                if (previewComparison)
                 {
-                    previewReason = typedPreviewComparison->reason.View();
+                    previewReason = previewComparison->reason.View();
                 }
                 else if (previewFallback == Editor::SurfacePreviewIssue::Unavailable && previewAdmissionError)
                 {
@@ -3027,7 +3132,7 @@ namespace Physara::Runtime
             }
             ScreenshotCopy screenshot;
             const auto attempt = TryFrame(host, editor, view, presentation, slot, commands, diagnostics, outputs, mode,
-                measurements, selectedOffscreen, graphPool, surfacePreview && !typedPreviewComparison ? &*surfacePreview : nullptr,
+                measurements, selectedOffscreen, graphPool, surfacePreview && !previewComparison ? &*surfacePreview : nullptr,
                 previewReason, previewFallback, aoFallback, contactFallback, reflectionFallback, bloomFallback,
                 includeModel, overlay ? &*overlay : nullptr, omitGizmo, pickWork ? &*pickWork : nullptr,
                 omitScreenshot ? nullptr : screenshots, screenshot, messages);
@@ -3035,23 +3140,23 @@ namespace Physara::Runtime
             assert(!attempt.hardRejection || messages.error);
             const auto *hardFailure = attempt.hardRejection && mode == Editor::UiFrameMode::Normal ?
                 &*messages.error : nullptr;
-            if (typedPreviewComparison)
+            if (previewComparison)
             {
                 // 对照失败时照常处理本次必需图首因. 只有完整准入才把共享压力归到预览.
-                statistics.ComparePreview(*typedPreviewComparison, attempt.graphAdmitted, slot.lastSubmission);
+                statistics.ComparePreview(*previewComparison, attempt.graphAdmitted, slot.lastSubmission);
                 if (attempt.graphAdmitted)
                 {
-                    ReportTicket(diagnostics, "Typed preview omitted after admission comparison", slot.lastSubmission,
-                                 typedPreviewComparison->reason.View());
+                    ReportTicket(diagnostics, "Preview omitted after admission comparison", slot.lastSubmission,
+                                 previewComparison->reason.View());
                 }
-                typedPreviewComparison.reset();
+                previewComparison.reset();
             }
             // 截图对照也可能触发预览对照. 先完成内层比较, 避免用尚未准入的中间图结算截图请求.
-            if (attempt.status == AttemptStatus::CompareWithoutTypedPreview)
+            if (attempt.status == AttemptStatus::CompareWithoutPreview)
             {
                 const auto *rejection = statistics.CurrentGraphRejection();
                 assert(!slot.lastSubmission && messages.error && rejection);
-                typedPreviewComparison = *rejection;
+                previewComparison = *rejection;
                 slot.forward.AbandonGraphDeclaration();
                 continue;
             }
@@ -3243,7 +3348,7 @@ namespace Physara::Runtime
                 const auto &sceneOutput = *view.LastRenderedScene();
                 editor.ReportSurfacePreview({previewMode->mode, sceneOutput.opaquePath, sceneOutput.submission,
                     previewMode->mip, surfacePreview->MipExtent(), previewGeneration, sceneOutput.scene, view.Id(),
-                    surfacePreview->Typed()});
+                    surfacePreview->Typed(), previewMode->range});
             }
             statistics.PublishPool(graphPool.Statistics());
             const bool attemptedOffscreen = selectedOffscreen != nullptr;
@@ -3363,7 +3468,15 @@ namespace Physara::Runtime
                     display.ticket = slot.lastSubmission;
                     display.image = attempt.viewportPublished ? (view.HasAcceptedTestPattern() ? TestPattern : Current) :
                         attempt.usedViewport ? Retained : editorFrame.viewport ? Placeholder : NoViewport;
-                    // 已完成的拒绝统计只描述本轮主图请求. 若窗口改用旧色, 旧色的生产票据和数量仍从 View 取.
+                    // 连同交换事实冻结旧色来源. 后续布局时 View 可能已经切换文档或失去这份输出.
+                    if (display.image == Retained)
+                    {
+                        if (const auto *source = view.AcceptedScenePreview())
+                        {
+                            display.retainedScene = source->submission;
+                        }
+                    }
+                    // 已完成的拒绝统计只描述本轮主图请求.
                     if (mainFailure)
                     {
                         display.rejectedCoverage = mainFailure->rejectedCoverage;

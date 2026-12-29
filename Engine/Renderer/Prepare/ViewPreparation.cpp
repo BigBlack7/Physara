@@ -670,6 +670,7 @@ namespace Physara::Renderer
         {
             // 灯裁剪已完成, 单次全灯退路的规模可确定. 后续附件拒绝仍使用这份诊断值.
             directionalCount = Detail::CountDirectionalLights(frame.lights, result.lights);
+            result.froxelStatistics->visibleLights = result.lights.size();
             result.froxelStatistics->fallbackLocalCount = result.lights.size() - directionalCount;
         }
         const bool hasVisibleGeometry = !m_Primitives.empty();
@@ -719,7 +720,7 @@ namespace Physara::Renderer
             // 规划器已在旧计划上完成释放. 保留该次摘要和实际执行的裁剪记录.
             result.reason = ViewSettingReason::SceneAttachmentLimit;
         }
-        // 候选仍有消费时借用本 View 的旧数组. Forward 按实际绘制组、内容和程序匹配它.
+        // 候选仍有消费时借用本 View 的旧数组. Forward 按实际绘制组, 内容和程序匹配它.
         if (view.m_ShadowDepth)
         {
             const bool lighting = hasVisibleGeometry && IsLitPreview(result.preview);
@@ -736,8 +737,11 @@ namespace Physara::Renderer
         {
             // 只发布完整的本轮工作集. 失败保留相机与完整灯集合供其它消费者使用.
             auto &stats = *result.froxelStatistics;
+            const auto start = std::chrono::steady_clock::now();
+            // 只量本次列表构造, 不含先前的灯裁剪和后续整块上传. 拒绝时也保留这段耗时.
             auto froxels = Detail::BuildFroxelLightLists(result, *listsRequest,
                 {offsets->sideLimit.x, offsets->sideLimit.y}, directionalCount);
+            stats.buildSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             if (auto *lists = std::get_if<std::unique_ptr<FroxelLightLists>>(&froxels))
             {
                 m_Froxels = std::move(*lists);

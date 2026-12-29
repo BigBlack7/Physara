@@ -776,6 +776,23 @@ namespace Physara::Editor::Detail
         {
             offer(Page::Scene, "Edit issue", 3);
         }
+        if (const auto *stats = state.statistics)
+        {
+            if (stats->shaderIssue && stats->shaderIssue->Current())
+            {
+                const bool pending = stats->shader.state == Renderer::ShaderPreparationState::Pending;
+                offer(Page::Frame, pending ? "Shader pending" : "Shader failed", pending ? 2 : 3);
+            }
+            if (stats->uploadIssue && stats->uploadIssue->Current())
+            {
+                offer(Page::Frame, stats->uploadIssue->waiting ? "Upload pending" : "Upload failed",
+                      stats->uploadIssue->waiting ? 2 : 3);
+            }
+            if (stats->presentIssue && stats->presentIssue->Current())
+            {
+                offer(Page::Frame, "Not presented", 3);
+            }
+        }
         if (state.frameDiagnostic && !state.frameDiagnostic->Historical())
         {
             offer(Page::Frame, "Frame issue", 3);
@@ -947,6 +964,33 @@ namespace Physara::Editor::Detail
                     m_CopyResult = nullptr;
                 }
                 ImGui::PopStyleColor();
+            }
+            // 固定入口不随成功或失败移动. 记录换代后按下的旧按钮不能定位新问题.
+            if (const auto *stats = state.statistics)
+            {
+                // 用本轮看到的记录号绑定按下和释放. 打开目标页后再次比对, 定位本身不重试业务操作.
+                const auto locate = [&](const char *label, int target, const auto &record)
+                {
+                    const auto id = record ? record->id : 0;
+                    PushOperation(id);
+                    ImGui::BeginDisabled(!state.allowActions);
+                    if (ImGui::SmallButton(label))
+                    {
+                        m_Diagnostics.Locate(target, id);
+                        SetVisible(ActionId::ToggleResources, true, frame);
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::PopID();
+                };
+                locate("Shader", 2, stats->shaderIssue);
+                ImGui::SameLine();
+                locate("Uploads", 1, stats->uploadIssue);
+                if (!twoRows)
+                {
+                    ImGui::SameLine();
+                }
+                locate("Present", 3, stats->presentIssue);
             }
             const auto *hint = twoRows ? "Esc to close" : "Details  /  Esc to close";
             ImGui::TextDisabled("%s", m_CopyResult ? m_CopyResult : hint);

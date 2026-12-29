@@ -379,7 +379,8 @@ namespace Physara::Runtime
     }
 
     /// @brief 给已准入端点追加明确的实际源版本和读回根. 录制时才取得图内纹理对象.
-    static std::optional<Core::BoundedText> DeclareCopy(Renderer::RenderGraph &graph, Renderer::TextureId source,
+    /// @note copy 和 staging 借用至本图执行或撤回. 声明失败保留图错误, 不消费排队项或签发票据.
+    static Renderer::GraphFailure DeclareCopy(Renderer::RenderGraph &graph, Renderer::TextureId source,
         RHI::StagingTexture &staging, ScreenshotCopy &copy)
     {
         const auto &rect = copy.image.sourceRect;
@@ -410,13 +411,13 @@ namespace Physara::Runtime
         });
         if (const auto *failure = std::get_if<Renderer::GraphError>(&pass))
         {
-            return failure->description;
+            return *failure;
         }
         return {};
     }
 
     // 按请求顺序寻找本图能交付的一项. 选定的 slot 也用于回交准入错误, 尚未执行复制时不消费票据.
-    std::optional<Core::BoundedText> ScreenshotReadbacks::Declare(Platform::DeviceHost &host,
+    Renderer::GraphFailure ScreenshotReadbacks::Declare(Platform::DeviceHost &host,
         Renderer::RenderGraph &graph, const ScreenshotSources &sources, ScreenshotCopy &copy)
     {
         if (sources.main && (!Renderer::IsLitPreview(sources.main->source.mode) ||
@@ -477,13 +478,15 @@ namespace Physara::Runtime
                 desc.sampleCount != 1 || rect.x > desc.width || rect.y > desc.height ||
                 rect.extent.width > desc.width - rect.x || rect.extent.height > desc.height - rect.y)
             {
-                return Core::BoundedText("Screenshot source does not match its capture format or pixel range");
+                return Renderer::GraphError{Renderer::GraphErrorCode::InvalidResource,
+                    Core::BoundedText("Screenshot source does not match its capture format or pixel range")};
             }
             image.format = desc.format;
             const auto bpp = PixelBytes(desc.format);
             if (!rect.extent.width || !rect.extent.height || rect.extent.width > ImageLimit / bpp / rect.extent.height)
             {
-                return Core::BoundedText("Screenshot exceeds the per-image pixel budget");
+                return Renderer::GraphError{Renderer::GraphErrorCode::InvalidRange,
+                    Core::BoundedText("Screenshot exceeds the per-image pixel budget")};
             }
             const auto bytes = std::size_t(rect.extent.width) * rect.extent.height * bpp;
             std::optional<Core::BoundedText> error;
@@ -493,9 +496,10 @@ namespace Physara::Runtime
                 copy.bytes = bytes;
                 return DeclareCopy(graph, source, *slot->endpoint.staging, copy);
             }
+            // 端点由截图队列按独立预算申请. 申请被拒时即使图尚有余量, 这笔复制也不能进入录制.
             if (error)
             {
-                return error;
+                return Renderer::GraphError{Renderer::GraphErrorCode::SetupFailed, *error};
             }
             // 暂忙只跳过这笔. 保留身份和端点寿命, 继续核对后面的合格请求.
             // 按实际遇到额度不足的尝试计数. 同一请求在重建候选时仍可能再次等待.

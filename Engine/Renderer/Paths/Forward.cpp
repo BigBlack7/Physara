@@ -788,8 +788,7 @@ namespace Physara::Renderer
             {
                 bytes += 3 * 1024; // HDR/标记出口, 解析常量及配对资源导入.
             }
-            const auto lens = LensEffectsForGraph(view, useAo, useContact, reflection, trace,
-                                                   index == 0 ? preview : nullptr, bloomFallback[index]);
+            const auto lens = LensEffectsForGraph(view, useAo, useContact, reflection, trace, bloomFallback[index]);
             if (lens.depthOfField == DepthOfFieldState::Physical)
             {
                 bytes += PostProcess::DepthOfFieldPhases.size() * 2048 + 1024; // 有界多附件 Pass 和一次常量上传.
@@ -966,6 +965,7 @@ namespace Physara::Renderer
         {
             statistics.state = ShaderPreparationState::Failed;
             statistics.reason = failure->description;
+            statistics.lastFailure.stage = ShaderFailureStage::Startup;
         }
         return statistics;
     }
@@ -1460,7 +1460,7 @@ namespace Physara::Renderer
     }
 
     ForwardFrame::LensEffects ForwardFrame::LensEffectsForGraph(const Detail::ForwardFrameData &view,
-        bool ao, bool contact, bool reflectionCapture, bool reflectionTrace, const PreparedSurfacePreview *preview,
+        bool ao, bool contact, bool reflectionCapture, bool reflectionTrace,
         std::optional<BloomState> bloomFallback) noexcept
     {
         const auto depthOfField = DepthOfFieldForGraph(view, ao, contact, reflectionCapture, reflectionTrace);
@@ -1472,17 +1472,13 @@ namespace Physara::Renderer
         {
             return {depthOfField, {*bloomFallback}};
         }
-        // 类型化预览晚于普通镜头效果准入. 若组合超限, Runtime 先尝试撤去预览, 保留普通镜头组合.
-        if (preview && preview->Typed())
-        {
-            preview = nullptr;
-        }
+        // 所有预览都晚于普通镜头效果准入. 组合超限时由 Runtime 撤去预览复查相同的普通候选.
         ForwardRenderer::AttachmentEffects effects{.heightFog = view.heightFogControls.has_value(),
             .ambientOcclusion = ao, .contactShadows = contact,
             .reflectionCapture = reflectionCapture, .reflectionTrace = reflectionTrace,
             .depthOfField = depthOfField == DepthOfFieldState::Physical, .bloom = true};
         if (ForwardRenderer::CheckPreparedAttachmentBytes(view, view.display.Layouts(), view.needs,
-                                                          view.displaySettings, effects, preview))
+                                                          view.displaySettings, effects))
         {
             return {depthOfField, {BloomState::AttachmentCapacity}};
         }
@@ -1491,7 +1487,7 @@ namespace Physara::Renderer
             // 独立背景可以在编译时裁掉. 只记录有存活读者时是否必须让出 Bloom, 保留本路原 D32.
             effects.explicitRefractionBackground = true;
             const auto issue = ForwardRenderer::CheckPreparedAttachmentBytes(
-                view, view.display.Layouts(), view.needs, view.displaySettings, effects, preview);
+                view, view.display.Layouts(), view.needs, view.displaySettings, effects);
             return {depthOfField, view.bloom, issue.has_value()};
         }
         return {depthOfField, view.bloom};
@@ -2485,6 +2481,8 @@ namespace Physara::Renderer
                 }
             }
             version = TakeGraph(AddBufferUpload(graph, version, upload.payload, uploads, upload.offset, recorded));
+            // 每个私有块在本图只追加一笔缓冲写入. 重组时沿新 Pass 传递原标签, 统计再按存活性筛选.
+            uploads[first].froxel = upload.froxel;
             record(upload.revision.get(), first, upload.source, upload.view);
         }
         DeclarePageUploads(graph, resources, frame, selected, model, uploads, storageWrites, tableWrites);
@@ -2959,7 +2957,7 @@ namespace Physara::Renderer
             {
                 state.AddBindingSet(passBindings);
             }
-            commands.SetGraphicsState(state);
+            resources.SetGraphicsState(commands, state);
             commands.DrawIndexedIndirect(static_cast<std::uint32_t>(batch.arguments.range.byteOffset),
                                           batch.commandCount);
         }
@@ -3424,7 +3422,7 @@ namespace Physara::Renderer
                         .AddBindingSet(draw.view).AddBindingSet(draw.renderables).AddBindingSet(draw.material)
                         .AddVertexBuffer(RHI::VertexBufferBinding().SetBuffer(vertices))
                         .SetIndexBuffer(RHI::IndexBufferBinding().SetBuffer(indices).SetFormat(RHI::Format::R32_UINT));
-                    commands.SetGraphicsState(state);
+                    resources.SetGraphicsState(commands, state);
                     commands.DrawIndexed(draw.arguments);
                 }
                 return {};
@@ -3573,7 +3571,7 @@ namespace Physara::Renderer
                         .AddVertexBuffer(RHI::VertexBufferBinding().SetBuffer(vertices))
                         .AddVertexBuffer(RHI::VertexBufferBinding().SetBuffer(ids).SetSlot(1).SetOffset(entry.indexOffset))
                         .SetIndexBuffer(RHI::IndexBufferBinding().SetBuffer(indices).SetFormat(RHI::Format::R32_UINT));
-                    commands.SetGraphicsState(state);
+                    resources.SetGraphicsState(commands, state);
                     commands.DrawIndexed(draw.arguments);
                 }
                 return {};
@@ -3637,6 +3635,7 @@ namespace Physara::Renderer
         const auto x = static_cast<int>(pixel[0]);
         const auto y = static_cast<int>(pixel[1]);
         viewport.scissorRects.front() = RHI::Rect(x, x + 1, y, y + 1);
+        // 上一候选可能填过身份表但没有进入录制. 索引从本次光栅的绘制顺序重新生成.
         pick.lookup.clear();
         pick.copyRecorded = false;
         PickTable table(pick.lookup);
@@ -3717,7 +3716,7 @@ namespace Physara::Renderer
                     state.SetFramebuffer(resources.Framebuffer()).SetPipeline(data.pipeline).SetViewport(data.viewport)
                         .AddBindingSet(resources.BindingSet(0))
                         .AddVertexBuffer(RHI::VertexBufferBinding().SetBuffer(iconsBuffer));
-                    commands.SetGraphicsState(state);
+                    resources.SetGraphicsState(commands, state);
                     commands.Draw(RHI::DrawArguments().SetVertexCount(3).SetInstanceCount(data.count));
                 }
                 return {};
@@ -3810,7 +3809,7 @@ namespace Physara::Renderer
                 RHI::GraphicsState state;
                 state.SetPipeline(data.pipeline).SetFramebuffer(resources.Framebuffer())
                     .SetViewport(data.viewport).AddBindingSet(resources.BindingSet(0));
-                commands.SetGraphicsState(state);
+                resources.SetGraphicsState(commands, state);
                 commands.Draw(RHI::DrawArguments().SetVertexCount(3).SetInstanceCount(1));
                 return std::nullopt;
             }, +[](PassPreparation &preparation, const SkyPass &data) -> GraphFailure
@@ -4098,7 +4097,7 @@ namespace Physara::Renderer
                         state.SetPipeline(data.pipeline).SetFramebuffer(resources.Framebuffer())
                             .SetViewport(RasterViewport(data.surface.rect))
                             .AddBindingSet(view).AddBindingSet(surfaceBindings).AddBindingSet(lighting);
-                        commands.SetGraphicsState(state);
+                        resources.SetGraphicsState(commands, state);
                         commands.Draw(RHI::DrawArguments().SetVertexCount(3).SetInstanceCount(1));
                     }
                 }
@@ -4726,8 +4725,7 @@ namespace Physara::Renderer
                 const bool contact = view.contactPlan && !skipContact[index];
                 const bool capture = !skipReflection[index] && RequestsReflectionCapture(index);
                 const bool trace = capture && TracesReflections(index, ao, contact);
-                const auto lens = LensEffectsForGraph(view, ao, contact, capture, trace,
-                                                       index == 0 ? preview : nullptr, bloomFallback[index]);
+                const auto lens = LensEffectsForGraph(view, ao, contact, capture, trace, bloomFallback[index]);
                 output.views[index] = DeclareView(graph, versions, uploads, view, luts[index], froxels ? &*froxels : nullptr,
                     *m_Data->shaders, index == 0 ? preview : nullptr, ao, contact, skipReflection[index], trace,
                     lens.depthOfField, lens.bloom);
@@ -4738,7 +4736,6 @@ namespace Physara::Renderer
                     continue;
                 }
                 // 只为主路叠加编辑与拾取成本. 每次检查都沿用已声明的普通效果, 便于单独比较预览开销.
-                const bool typed = preview && preview->Typed();
                 ForwardRenderer::AttachmentEffects effects{
                     .heightFog = produced.heightFogPass.IsValid(), .ambientOcclusion = ao,
                     .contactShadows = contact, .reflectionCapture = capture, .reflectionTrace = trace,
@@ -4751,6 +4748,7 @@ namespace Physara::Renderer
                 if (includeEditorOverlay && produced.composite)
                 {
                     const auto &programs = m_Data->shaders->programs;
+                    // 覆盖校验先于轮廓 Pass 声明. 校验不通过只省去轮廓, 其余叠加和离屏路仍可继续声明.
                     if (!view.selectionDraws.empty())
                     {
                         produced.selectionCoverageFailure = SelectionCoverageFailure(view, programs, ao, contact, trace);
@@ -4759,12 +4757,13 @@ namespace Physara::Renderer
                     effects.selectionCoverage = !view.selectionDraws.empty() && !produced.selectionCoverageFailure;
                     if (const auto failure = checkAttachments())
                     {
-                        if (typed)
+                        if (preview)
                         {
                             output.previewAttachmentFailure = failure->description;
                             return output;
                         }
-                        produced.editorOverlayFailure = failure->description;
+                        produced.editorOverlayFailure = GraphError{GraphErrorCode::TransientBudgetExceeded,
+                                                                  failure->description};
                     }
                     else if (effects.selectionCoverage)
                     {
@@ -4775,10 +4774,11 @@ namespace Physara::Renderer
                         }
                         catch (const GraphError &failure)
                         {
-                            produced.editorOverlayFailure = failure.description;
+                            produced.editorOverlayFailure = failure;
                         }
                     }
                 }
+                // 叠加覆盖声明失败后, 本次主路不再追加拾取. 两者的错误均需保留类别供录制前准入判断.
                 if (pick && !produced.editorOverlayFailure)
                 {
                     effects.editorOverlay = includeEditorOverlay;
@@ -4786,12 +4786,12 @@ namespace Physara::Renderer
                     effects.viewportPick = true;
                     if (const auto failure = checkAttachments())
                     {
-                        if (typed)
+                        if (preview)
                         {
                             output.previewAttachmentFailure = failure->description;
                             return output;
                         }
-                        output.pickFailure = failure->description;
+                        output.pickFailure = GraphError{GraphErrorCode::TransientBudgetExceeded, failure->description};
                     }
                     else
                     {
@@ -4802,15 +4802,22 @@ namespace Physara::Renderer
                         }
                         catch (const GraphError &failure)
                         {
-                            output.pickFailure = failure.description;
+                            output.pickFailure = failure;
                         }
                         catch (const std::bad_alloc &)
                         {
-                            output.pickFailure = Core::BoundedText("Viewport pick preparation exceeded CPU storage");
+                            output.pickFailure = GraphError{GraphErrorCode::OutOfStorage,
+                                Core::BoundedText("Viewport pick preparation exceeded CPU storage")};
                         }
                     }
                 }
-                if (typed && !produced.editorOverlayFailure && !output.pickFailure)
+                // 主路声明失败后图可能已禁止追加 Pass. 交回原消费者的首错, 离屏路随重建的候选重新声明.
+                if (produced.editorOverlayFailure || output.pickFailure)
+                {
+                    // 此时的离屏出口尚未填充. 调用方须先处理主路拒因, 不能据空出口判定离屏路被拒.
+                    return output;
+                }
+                if (preview)
                 {
                     if (!effects.editorOverlay && !effects.viewportPick)
                     {

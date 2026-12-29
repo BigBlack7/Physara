@@ -126,6 +126,17 @@ namespace Physara::Renderer
 
     enum class ShaderPreparationState : std::uint8_t { Active, Pending, Failed };
 
+    /// @brief 失败的实际作用域. 活动包级错误适用于该角色的全部变体, 原生单键错误只适用于原槽.
+    enum class ShaderFailureStage : std::uint8_t { Source, Admission, Candidate, Active, Startup };
+    /// @brief 诊断保留的程序身份. variant 为空时未定位到单个固定状态槽, 槽零本身有效.
+    struct ShaderFailureKey
+    {
+        Shader::ProductShader role = Shader::ProductShader::Count;
+        std::optional<std::size_t> variant;
+        ShaderFailureStage stage{};
+        bool operator==(const ShaderFailureKey &) const = default;
+    };
+
     /// @brief 有界源码请求和帧前原生准备统计. active 记录准备器选中的代, 已接受的 View 另有提交票据.
     /// @note demand 按最近登记的不同键计数, started 和 budget 是本轮准备量, nativeSeconds 是累计秒数.
     /// 设备绑定预检与 Pipeline 创建共用准备量及耗时, nativeCreated 只累计成功创建的 Pipeline.
@@ -137,6 +148,11 @@ namespace Physara::Renderer
         ShaderPreparationState state = ShaderPreparationState::Pending;
         Shader::ProductShader role = Shader::ProductShader::Count;
         std::optional<Core::BoundedText> reason;
+        /// 源码编译或链接失败时可保留原报告. 未生成报告的失败仍应读取 reason.
+        std::shared_ptr<const Shader::CompilationReport> report;
+        ShaderFailureKey lastFailure; ///< 失败退出准备表后仍可按原键区分撤回需求和重新就绪.
+        /// 仅表示 lastFailure 对应的角色或键仍在本轮需求中. 是否真正绑定要等存活 Pass 录制.
+        bool demanded{};
     };
 
     /// @brief 实际在途槽为退役代提供可计数的持有. entryLimit 为零时按有限键和帧槽数导出.
@@ -238,7 +254,8 @@ namespace Physara::Renderer
         TextureId skySource; ///< 普通天空实际使用的线性环境 cube 版本, 沿同一个图导入及上传.
         TextureId selectionCoverage; ///< 当前主视口编辑读者专用, 与同图配对 D32 共栅格.
         std::optional<Core::BoundedText> selectionCoverageFailure; ///< 无法证明重画覆盖时仅省去轮廓.
-        std::optional<Core::BoundedText> editorOverlayFailure; ///< 录制前独立撤去叠加并保留物理计划的原因.
+        /// 本次叠加未能完成声明. 保留错误类别, 由调用方区分共享图存储不足与叠加自身的拒绝.
+        GraphFailure editorOverlayFailure;
         std::optional<SurfaceOutput> surface;
         std::optional<DepthHierarchyOutput> depthHierarchy;
         std::optional<AmbientOcclusionOutput> ambientOcclusion;
@@ -324,8 +341,9 @@ namespace Physara::Renderer
         }
         /// @brief 层级通道读取的最高级, 包含基础级 0. 其它通道返回空值.
         [[nodiscard]] std::optional<std::uint32_t> HierarchyMip() const noexcept;
-        /// @brief 层级通道接受的实际 mip 尺寸, 其它通道为空尺寸.
+        /// @brief 层级通道返回所选 mip 的尺寸, Screen AO 返回过滤后有效矩形的尺寸, 其它通道为空.
         [[nodiscard]] ViewExtent MipExtent() const noexcept { return m_MipExtent; }
+        [[nodiscard]] SurfacePreviewRequest Request() const noexcept { return m_Request; }
         /// @brief 借用当前通道的源范围和输出尺寸. 普通表面, 层级深度和 AO 不使用此映射.
         [[nodiscard]] const std::optional<TypedPreviewInfo> &Typed() const noexcept { return m_Typed; }
 
@@ -341,12 +359,14 @@ namespace Physara::Renderer
 
         SurfacePreviewRequest m_Request;
         RHI::GraphicsPipelineHandle m_Pipeline;
-        std::array<std::byte, 16> m_Controls{};
+        // 深度和 GBuffer 用 32 字节常量, 类型化映射使用下方的 48 字节常量.
+        // 层级深度, 共同表面及 Screen AO 则由 AddScreenImagePass 另建 b4 的 ScreenPreviewControls.
+        std::array<std::byte, 32> m_Controls{};
         bool m_Compact;
         ViewExtent m_MipExtent;
         std::optional<TypedPreviewInfo> m_Typed;
         ViewImageRect m_TypedRect;
-        std::array<std::byte, 32> m_TypedControls{};
+        std::array<std::byte, 48> m_TypedControls{};
     };
 
     namespace Detail
@@ -377,8 +397,9 @@ namespace Physara::Renderer
     {
         std::array<std::optional<ForwardOutput>, ForwardViewCount> views;
         std::uint64_t modelRequest{}; ///< 本图交付的模型驻留请求, 零表示未声明.
-        std::optional<Core::BoundedText> pickFailure; ///< 只拒绝当前拾取, 调用方在 Open 前重组.
-        /// 同一次图尝试内的附件拒绝. Runtime 保留消费者, 撤去类型化预览后再做准入对照.
+        /// 拾取声明失败时保留原拒因. 尚未发出复制, 允许在同一次取得内重试原请求.
+        GraphFailure pickFailure;
+        /// 同一次图尝试内的附件拒绝. Runtime 保留消费者, 撤去预览后再做准入对照.
         std::optional<Core::BoundedText> previewAttachmentFailure;
         std::optional<Core::BoundedText> previewBackgroundFailure; ///< 仅当独立背景的基础 Pass 存活时生效.
 
@@ -554,7 +575,8 @@ namespace Physara::Renderer
         /// @param skipContact 同一尝试中撤去选定 View 的接触追踪与消费.
         /// @param skipReflection 本次重组按路撤去透明前配对出口及其追踪, 其它读者仍按各自需求声明.
         /// @param bloomFallback 本次重组对指定 View 旁路 Bloom, 显示直接读取该路的前序 HDR.
-        /// @param pick 当前主 View 的可选单像素复制. 返回 pickFailure 时须丢弃本次图后再声明普通候选.
+        /// @param pick 当前主 View 的可选单像素复制. 重建候选时沿用原请求和端点, 按新图重建索引表.
+        /// @note 返回的图若带叠加或拾取声明错误, 只可读取拒因. 重试前先销毁旧图并调用 AbandonGraphDeclaration.
         /// @note 同图显式读者完成声明后, 调用方在图活性分析完成且规划物理存储之前结算 Bloom 附件余量.
         [[nodiscard]] GraphResult<ForwardGraph> Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
             const std::array<bool, ForwardViewCount> &selected = {true, false},
@@ -622,10 +644,10 @@ namespace Physara::Renderer
             BloomReceipt bloom;
             bool bloomExceedsBudgetWithBackground = false;
         };
-        /// @brief 先确定景深, 再以当前计划包括预览的剩余附件容量准入 Bloom.
+        /// @brief 先按普通生产确定景深和 Bloom. 可选预览只使用剩余额度.
         [[nodiscard]] static LensEffects LensEffectsForGraph(
             const Detail::ForwardFrameData &view, bool ao, bool contact, bool reflectionCapture, bool reflectionTrace,
-            const PreparedSurfacePreview *preview, std::optional<BloomState> bloomFallback) noexcept;
+            std::optional<BloomState> bloomFallback) noexcept;
         std::unique_ptr<Detail::ForwardFrameStorage> m_Data;
     };
 
@@ -687,6 +709,7 @@ namespace Physara::Renderer
         [[nodiscard]] std::optional<ForwardFailure> CheckViewportPick(const ForwardFrame &frame) const noexcept;
         /// @brief 按本次尝试保留的普通表面和屏幕效果检查主 View 预览. 失败原因交给预览占位.
         /// 需要补画时可使用本帧剩余的活动代原生准备额度. 不切换 Shader 代.
+        /// @note 仅标量通道可用非默认灰阶. 端点随本次准备值传入转换 Pass, 不写回 View.
         /// @pre 传入本轮已收尾的主 View 和登记时的 request. aoFallback 为此次尝试撤去 AO 的原因.
         /// @param skipContact 接触已在本次取得中退回中性时传 true, 预览须重新核算表面来源和附件额度.
         [[nodiscard]] std::variant<PreparedSurfacePreview, ForwardFailure> PrepareSurfacePreview(
@@ -752,6 +775,8 @@ namespace Physara::Renderer
         void PublishShaderPreparation(std::uint64_t request = 0,
             std::optional<Shader::ReloadResult> result = {}) noexcept;
         [[nodiscard]] ShaderPreparationStatistics ShaderStatistics() const noexcept;
+        /// @brief 仅供本轮图录制时核对原失败角色和固定槽. 只读已冻结表和需求, 不发起补备.
+        [[nodiscard]] bool MatchesActiveShader(ShaderFailureKey key, const RHI::GraphicsPipeline *pipeline) const noexcept;
         /// @brief 将本次原生边界的首错附加到候选, 错误持有随候选身份保留.
         void RecordShaderDiagnostic(const Core::BoundedText &reason) noexcept;
 

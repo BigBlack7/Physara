@@ -684,7 +684,7 @@ namespace Physara::Renderer::Detail
         }
     }
 
-    /// @brief 按实际 PerPass 灯、环境与阴影组合取得同设备可共享的布局.
+    /// @brief 按实际 PerPass 灯, 环境与阴影组合取得同设备可共享的布局.
     static RHI::BindingLayout *PrepareLightLayout(ForwardDevice &owner, LightingProgram kind, bool sheen = false,
                                                   bool refraction = false, bool volume = false, bool ao = false,
                                                   bool contact = false, bool reflection = false)
@@ -725,7 +725,7 @@ namespace Physara::Renderer::Detail
         return layout.Get();
     }
 
-    /// @brief 几何和屏幕光照使用相同的 PerView 灯数、曝光和四块网格数据.
+    /// @brief 几何和屏幕光照使用相同的 PerView 灯数, 曝光和四块网格数据.
     static RHI::BindingLayout *PrepareFroxelViewLayout(ForwardDevice &owner)
     {
         if (!owner.froxelViewLayout)
@@ -1147,7 +1147,10 @@ namespace Physara::Renderer::Detail
                 case 0: return !inputs.controls;
                 case ScreenAoControlSlot: return !inputs.aoControls;
                 case ScreenContactControlSlot: return !inputs.contactControls;
-                default: return !inputs.reflectionHistory;
+                case ScreenReflectionControlSlot: return !inputs.reflectionHistory;
+                // 常量 b4 与反射历史 t4 属于不同资源类型. 这里只为三个预览角色保留 b4.
+                case ScreenPreviewControlSlot: return !inputs.previewControls;
+                default: return true;
                 }
             }
             switch (item.slot)

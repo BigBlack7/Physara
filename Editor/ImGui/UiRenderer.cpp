@@ -248,7 +248,7 @@ namespace Physara::Editor::Detail
     /// @brief 当前栅格拟合后的逻辑边界及可见裁剪, 两者共用同一次像素判断.
     struct FittedSurfacePreview
     {
-        ImVec2 end;
+        ImVec2 start, end;
         ImVec4 clip;
     };
 
@@ -264,17 +264,61 @@ namespace Physara::Editor::Detail
         if (raster.width != 0 && raster.height != 0)
         {
             const auto scale = data.FramebufferScale;
+            // 像素宽高比换回逻辑坐标后再适配. 两轴比例可能不同, 放大不改变生产栅格.
             const float aspect = float(raster.width) / float(raster.height) * scale.y / scale.x;
             size.x = std::min(size.x, size.y * aspect);
             size.y = size.x / aspect;
         }
+        // 保留完整 UV, 在封存画布内平移放大的图元. 留边只作居中, 避免拖出空白.
+        const auto offset = [](float available, float image, float pan)
+        {
+            return (available - image) * (available > image ? 0.5f : pan);
+        };
+        size.x *= layout.magnification;
+        size.y *= layout.magnification;
         const auto &origin = layout.origin;
-        const ImVec2 end{origin.x + size.x, origin.y + size.y};
-        const ImVec4 clip{std::max(origin.x, layout.clip.x), std::max(origin.y, layout.clip.y),
-                          std::min(end.x, layout.clip.z), std::min(end.y, layout.clip.w)};
+        const ImVec2 start{origin.x + offset(layout.size.x, size.x, layout.pan.x),
+                           origin.y + offset(layout.size.y, size.y, layout.pan.y)};
+        const ImVec2 end{start.x + size.x, start.y + size.y};
+        const ImVec4 clip{std::max({origin.x, layout.clip.x, start.x}), std::max({origin.y, layout.clip.y, start.y}),
+                          std::min({end.x, layout.clip.z, origin.x + layout.size.x}),
+                          std::min({end.y, layout.clip.w, origin.y + layout.size.y})};
         const auto pixels = ClipRect(clip, data, extent);
         return pixels && pixels->Width() > 0 && pixels->Height() > 0 ?
-            std::optional(FittedSurfacePreview{end, clip}) : std::nullopt;
+            std::optional(FittedSurfacePreview{start, end, clip}) : std::nullopt;
+    }
+
+    // 按本次候选的转换尺寸和 View 颜色代生成图外说明. 历史提交号只由工作区显示.
+    static void PreviewCaption(char (&text)[320], const SurfacePreviewInput &surface, std::uint64_t frame) noexcept
+    {
+        if (const auto &t = surface.typed)
+        {
+            char resource[128]{};
+            if (t->light.generation)
+            {
+                std::snprintf(resource, sizeof(resource), " C%u L%u Light %u:%llu",
+                              t->selection, t->range.firstLayer, t->light.index, t->light.generation);
+            }
+            else if (t->format != RHI::Format::R8_UINT)
+            {
+                std::snprintf(resource, sizeof(resource), " Face %u Layer %u", t->selection, t->range.firstLayer);
+            }
+            std::snprintf(text, sizeof(text), "%ux%u -> %ux%u Rev %llu\nView %llu%s",
+                          t->source.width, t->source.height, t->output.width, t->output.height,
+                          t->revision, frame, resource);
+        }
+        else if (const auto &level = surface.level)
+        {
+            if (level->ambientOcclusion)
+            {
+                std::snprintf(text, sizeof(text), "AO %ux%u View %llu", level->extent.width, level->extent.height, frame);
+            }
+            else
+            {
+                std::snprintf(text, sizeof(text), "Mip %u %ux%u View %llu", level->mip,
+                              level->extent.width, level->extent.height, frame);
+            }
+        }
     }
 
     bool UiRenderer::HasSurfacePreviewSample(const ImDrawData &data, Platform::WindowExtent extent,
@@ -817,13 +861,29 @@ namespace Physara::Editor::Detail
                     return Core::BoundedText("Editor UI geometry budget exceeded with the display status");
                 }
             }
-            if (const auto fitted = FitSurfacePreview(surfaceImage, drawData, extent, surface.raster))
+            // 只缩小本次图像候选的副本. 拒绝标签仍可用原画布, 不把新尺寸写回已封存的控件.
+            auto canvas = surfaceImage;
+            char sourceLabel[320]{};
+            if (canvas.list && surface.issue == SurfacePreviewIssue::None && (surface.typed || surface.level))
+            {
+                assert(bindings.output && !outputs.IsRetained());
+                PreviewCaption(sourceLabel, surface, bindings.output->generation);
+                // 长代号需要更多行时从预览画布让出高度, 重新等比适配. 保持文字底边与图例布局不动.
+                const auto wrap = std::max(canvas.fontSize, canvas.size.x - 8.f);
+                const auto height = canvas.font->CalcTextSizeA(canvas.fontSize, (std::numeric_limits<float>::max)(),
+                                                               wrap, sourceLabel).y + 9.f;
+                const auto extra = std::max(0.f, height - (canvas.legend.w - canvas.legend.y));
+                const auto shrink = std::min(extra, std::max(0.f, canvas.size.y - canvas.fontSize));
+                canvas.size.y -= shrink;
+                canvas.legend.y -= shrink;
+            }
+            if (const auto fitted = FitSurfacePreview(canvas, drawData, extent, surface.raster))
             {
                 const auto label = [&](SurfacePreviewIssue issue, std::string_view text)
                 {
                     auto &list = previews[std::size_t(issue)].emplace(ImGui::GetDrawListSharedData());
                     list._ResetForNewFrame();
-                    surfaceImage.DrawLabel(list, fitted->clip, text);
+                    surfaceImage.DrawLabel(list, surfaceImage.clip, text);
                 };
                 if (surface.issue == SurfacePreviewIssue::None)
                 {
@@ -831,36 +891,16 @@ namespace Physara::Editor::Detail
                     image._ResetForNewFrame();
                     const auto clip = fitted->clip;
                     image.PushClipRect({clip.x, clip.y}, {clip.z, clip.w});
-                    image.AddImage(ImTextureRef(surfaceImage.token), surfaceImage.origin, fitted->end);
+                    image.AddImage(ImTextureRef(surfaceImage.token), fitted->start, fitted->end);
                     image.PopClipRect();
-                    if (surface.typed)
+                    // 成功回执写在图外专用行. 失败标签才使用空画布.
+                    // 标签和图像放在同一候选列表, 共同参与几何准入. 改写副本的文字范围, 保留原窗口的裁剪.
+                    if (sourceLabel[0])
                     {
-                        // 使用本候选的转换尺寸和 View 颜色代. 此时尚无提交票据, 历史票据由工作区另行展示.
-                        const auto &typed = *surface.typed;
-                        char text[128];
-                        std::snprintf(text, sizeof(text), "%u x %u -> %u x %u / source rev %llu / View frame %llu",
-                            typed.source.width, typed.source.height, typed.output.width, typed.output.height,
-                            typed.revision, static_cast<unsigned long long>(bindings.output->generation));
-                        surfaceImage.DrawLabel(image, clip, text, true);
-                    }
-                    else if (surface.level)
-                    {
-                        // 预览的尺寸与 View 帧号随图像进入同一 UI 候选. 未交付图像时不绘制此标签.
-                        const auto &level = *surface.level;
-                        char text[64];
-                        if (level.ambientOcclusion)
-                        {
-                            assert(bindings.output && !outputs.IsRetained());
-                            std::snprintf(text, sizeof(text), "Screen AO (%u x %u) / View frame %llu",
-                                level.extent.width, level.extent.height,
-                                static_cast<unsigned long long>(bindings.output->generation));
-                        }
-                        else
-                        {
-                            std::snprintf(text, sizeof(text), "Mip %u (%u x %u)",
-                                          level.mip, level.extent.width, level.extent.height);
-                        }
-                        surfaceImage.DrawLabel(image, clip, text, level.ambientOcclusion);
+                        auto caption = canvas;
+                        caption.origin = {canvas.legend.x, canvas.legend.y};
+                        caption.size = {canvas.legend.z - caption.origin.x, canvas.legend.w - caption.origin.y};
+                        caption.DrawLabel(image, canvas.clip, sourceLabel);
                     }
                 }
                 if (surface.issue == SurfacePreviewIssue::None || surface.issue == SurfacePreviewIssue::Unavailable)
@@ -1182,6 +1222,7 @@ namespace Physara::Editor::Detail
                 return *error;
             }
             uploads.back().gizmoBytes = batch.gizmoUploadBytes[index];
+            uploads.back().uiGeometry = true;
             *ids[index] = std::get<BufferId>(written);
         }
         TextureId composed;

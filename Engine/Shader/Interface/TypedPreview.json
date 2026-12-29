@@ -13,6 +13,10 @@
         {
           "name": "outputRect",
           "type": "uint4"
+        },
+        {
+          "name": "grayRange",
+          "type": "float4"
         }
       ]
     }

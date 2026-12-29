@@ -31,12 +31,15 @@ namespace Physara::Renderer::Detail
         std::uint32_t control{}; ///< 预览模式或实际 mip.
         RHI::GraphicsPipeline *pipeline{}; ///< 借用本帧冻结的配方, 覆盖声明和录制阶段.
         TextureId visibility; ///< 过滤或预览实际读取的可见性图版本.
-        BufferId uploadedControls; ///< 为空时创建普通屏幕常量, 否则读取已声明版本.
+        /// 已上传的常量与 observation 互斥. 二者均为空时按普通角色的源和目标尺寸生成 b0.
+        BufferId uploadedControls; ///< 指定时直接复用该图内缓冲版本.
         std::uint32_t controlSlot{};
         TextureId historyColor, historyDepth; ///< 同一接受票据的透明前颜色与深度.
+        std::optional<PreviewRange> observation; ///< 有值时通过独立的预览常量传递灰阶端点.
     };
 
     /// @brief 声明全屏读取及拥有其常量的图上传. 所有输入与 Pipeline 在本次图存活期内有效.
+    /// @pre observation 只供预览角色, 使用本次生成的常量. 传入 uploadedControls 会直接绑定现有版本.
     [[nodiscard]] GraphResult<TextureId> AddScreenImagePass(RenderGraph &graph, std::vector<GraphUpload> &uploads,
         const char *name, ScreenImagePass inputs, TextureId target, TextureRange range, TextureWriteOps ops,
         GraphUploadSource uploadSource);

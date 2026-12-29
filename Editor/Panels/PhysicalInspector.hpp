@@ -37,6 +37,12 @@ namespace Physara::Editor::Detail
     void DrawWorld(const Scene::Scene &scene, const PhysicalResourceStatus &resource,
                    const WorldInput &input, bool medium, bool allowEdits, WorkspaceFrame &frame);
 
+    /// @brief 对象页和诊断的选择页共享同一份按源槽核对的参绘结果.
+    /// @pre target 由同一场景的实体句柄, 固定模型版本和源 Primitive 编号组成. 只在绘制期间借用.
+    /// @note 诊断颜色可能已替换视口. 上次普通受光的参绘结果只描述它自己的提交.
+    void DrawMaterialDelivery(const Scene::Scene &scene, const Renderer::View &view,
+                              const Renderer::RenderedMaterialTarget &target);
+
     /// @brief 对象页按选择编辑局部属性. 材质槽只在当前实体的源网格上展开.
     /// view 可为空. 提供时按实例, 固定模型版本和 Primitive 核对实际参绘角色及跳过原因.
     /// 同时提供 statistics 时, 可见的灯检查区登记所选实体, 用当轮 viewport 核对准备并保留历史票据.

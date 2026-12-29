@@ -15,6 +15,14 @@ namespace Physara::Renderer
         Other, ForwardStatic, ForwardView, ForwardDraw, ForwardBloom, EditorOverlay, ViewportPick
     };
 
+    /// @brief 分箱写入的来源标签. 不持有载荷, 不参与上传准入和批次划分.
+    /// view 是本次工作集下标, block 按参数, 格头, 有限索引, 全局行号排序.
+    /// usefulBytes 只计源数据, 完整绑定的写入量取自同一条 GraphUpload 的 bytes.
+    struct FroxelWrite
+    {
+        std::size_t view{}, block{}, usefulBytes{};
+    };
+
     /// @brief 一次实际 Write 的大小和所属 Pass, 用于按编译顺序核算共享上传池.
     struct GraphUpload
     {
@@ -25,6 +33,8 @@ namespace Physara::Renderer
         std::size_t gizmoBytes = 0; ///< UI 顶点或索引写入中由视口手柄占用的字节, 包含在 bytes 内.
         std::uint8_t texelBytes = 1; ///< 格式块字节数. 单纹素格式用于上传块内的起点对齐.
         bool wordAligned = true; ///< 源地址与目标字节偏移均为四字节对齐.
+        std::optional<FroxelWrite> froxel;
+        bool uiGeometry{}; ///< UI 投影, 顶点和索引. 保持 Other 上传分类和实际准入.
     };
 
     /// @brief 一次纹理写的版本和终结 Pass. 局部更新的终结 Pass 可以是后续复制.

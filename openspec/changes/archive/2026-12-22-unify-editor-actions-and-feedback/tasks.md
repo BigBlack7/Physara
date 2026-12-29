@@ -2,7 +2,7 @@
 
 ## 1. A · 核准候选与现有动作
 
-- [x] 1.1 获实施授权后核对 [I01-D01-T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t04)、[T03 签收](../2026-12-21-integrate-editor-icons/tasks.md#archive-result)、分支和实际输入。在 `build/I01-D01-T04/` 隔离设置、可写场景、脚本和回执。按[试用 16、19](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)记录改前窗口、消息序列、选项位置和两端 Window 行为，未复现项注明条件。旧图只作定位参考。
+- [x] 1.1 获实施授权后核对 [I01-D01-T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t04)、[T03 签收](../2026-12-21-integrate-editor-icons/tasks.md#archive-result)、分支和实际输入。在 `build/I01-D01-T04/` 隔离设置、可写场景、脚本和回执。按[试用 16、19](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)记录改前窗口、消息序列、选项位置和两端 Window 行为，未复现项注明条件。旧图只作定位参考。
 - [x] 1.2 按[动作设计](design.md#action-routing)核对 File、Edit、View、底栏和变换工具的入口、键位、目标和禁用原因。共用同一动作的资格与执行入口，实点对照 F11、Ctrl+Shift+I、删除、Undo/Redo、打开与保存，记录每次激活的结果及历史变化。另查切页与折叠、重置与视口显隐的差异。同步[运行指南](../../../../Runtime/Runtime.md)。
 - [x] 1.3 按[输入场景](specs/editor-session-input/spec.md)验证文本和组合输入、模态、手柄、导航、Repeat、失焦与暂停同批恢复。核对首次按键、焦点与最终目标，确认没有重复执行或穿透拾取。对照打开时冻结、保存中继续编辑以及选中对象失效，检查合法动作未被整批误禁。必要时补[输入归属说明](../../../../Docs/Architecture/Scene.md#editor-input)。
 
@@ -22,7 +22,7 @@
 ## 4. A · D01 联验与交审
 
 - [x] 4.1 按[构建与启动说明](../../../../Docs/Build.md#developer-build)构建 Debug / Release，在 OpenGL、Vulkan 上记录程序、包、资源、设置及设备身份。Debug 双端启动，Release 实际窗口覆盖上述跨模块流程。分别登记真实操作、受控故障、可复用的前序回执与缺口，不能以脚本退出码代替可见结果。
-- [x] 4.2 对照 [D01 整体验收](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01)，从新配置最大化打开[参考场景](../../../../Assets/Scenes/ForwardReference.scene.json)，不挪面板选灯、改照度、看画面、开资产和诊断。检查还原、缩放、手动停靠、小窗退出后重启最大化及恢复自定义布局。覆盖 1280×720、最大化、小窗和 100% ↔ 150%，实看菜单遮挡、图标、焦点、命中、小窗打开和视口恢复。沿用 [T02 英文决议](../2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision)，取消的中文专项不计通过。逐项登记 T01–T04 与试用 16、19 的结果。
+- [x] 4.2 对照 [D01 整体验收](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01)，从新配置最大化打开[参考场景](../../../../Assets/Scenes/ForwardReference.scene.json)，不挪面板选灯、改照度、看画面、开资产和诊断。检查还原、缩放、手动停靠、小窗退出后重启最大化及恢复自定义布局。覆盖 1280×720、最大化、小窗和 100% ↔ 150%，实看菜单遮挡、图标、焦点、命中、小窗打开和视口恢复。沿用 [T02 英文决议](../2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision)，取消的中文专项不计通过。逐项登记 T01–T04 与试用 16、19 的结果。
 - [x] 4.3 复查显式尺寸、隐藏和[固定输入](../../../../Docs/Build.md#runtime-benchmark)。沿用 [T03 配方](../2026-12-21-integrate-editor-icons/tasks.md#final-verify)前核对输入和版本。双端用同一参考场景、画质与叠加短跑，记录实际客户区、display/render、有效矩形、工作量、交换条件及布局隔离。条件变化时更新[复测说明](../../../../Docs/Performance/OpenGLQualityCostBaseline.md#replay)，不作性能结论。
 - [x] 4.4 核对工作区、未跟踪输入、链接及 change 与全量严格校验。在[问题单](review-signed.md#handoff)登记基准、候选、差异、消费者、入口、证据和限制，按[调度表](../../../../Docs/Iteration/AgentModels.md#review-tier)说明 B 档位建议与风险。更新迭代入口和任务状态，交维护者调度首审。
 
@@ -71,7 +71,7 @@
 ## 8. A · 最终验证、同步与归档
 
 - [x] 8.1 A 核实双项签收与实物，产品或构建输入变化交 B 复核。保留签收原件和可追溯的阅读副本，完成最终验证与 OpenSpec verify。在本文件记录实际调度、候选、CR 结论、注释覆盖、各场景、D01 联验依据与验证限制。
-- [x] 8.2 A 按验证范围同步三份增量并复算原要求及场景，已同步内容不重复合并。按[归档顺序](../../../../Docs/Iteration/Workflow.md#iteration-close)移动后检查工件、链接、活动列表和严格校验，追加结果。核对 T04 全部承接，D01 全部通过才登记整体验收并给出 [I01-D02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02) 开发档位与理由。I01 保留活动计划，全部成功后按模板复位问题单，交维护者。
+- [x] 8.2 A 按验证范围同步三份增量并复算原要求及场景，已同步内容不重复合并。按[归档顺序](../../../../Docs/Iteration/Workflow.md#iteration-close)移动后检查工件、链接、活动列表和严格校验，追加结果。核对 T04 全部承接，D01 全部通过才登记整体验收并给出 [I01-D02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02) 开发档位与理由。I01 保留活动计划，全部成功后按模板复位问题单，交维护者。
 
 <a id="final-verify"></a>
 ### A · 最终验证与 OpenSpec verify · 2026-12-22
@@ -128,5 +128,5 @@
 ### 归档结果 · 2026-12-22
 
 - **移动**　`openspec archive unify-editor-actions-and-feedback --skip-specs --yes --json` 已移至 `openspec/changes/archive/2026-12-22-unify-editor-actions-and-feedback/`。移动前后将元数据、提案、设计、三份增量、任务和签收阅读副本逐一比对。`final-verify/before-move.json` 与 `after-move.json` 一致，8 份原件均无字节差异。移动后仅重定位工件的相对链接并补记收尾结果。[签收阅读副本](review-signed.md#b5-acceptance)按签收原件重算一致，SHA-256 为 `ab7e38ab938ccab298aa82351efe5bf1047f542b2d7a2947ce057b734a918ef5`。
-- **承接**　[计划 T04](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t04) 仅对应本 change，T03 已归档。[D01 联验](#d01-acceptance)通过，试用 16 和 19 的证据供 [I03-D02-T06](../../../../Docs/Iteration/Active/I03-EditorRendering.md#i03-d02-t06) 最终复查。未纳入的项目切换、目录与场景卡片仍按 I02 计划执行。下一可调度项 [I01-D02-T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t01) 等待维护者指定。[D02 建议 M 档](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02)，I01 继续在活动索引中，I02 的前置仍是 D02 整体验收。
+- **承接**　[计划 T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t04) 仅对应本 change，T03 已归档。[D01 联验](#d01-acceptance)通过，试用 16 和 19 的证据供 [I03-D02-T06](../../../../Docs/Iteration/Active/I03-EditorRendering.md#i03-d02-t06) 最终复查。未纳入的项目切换、目录与场景卡片仍按 I02 计划执行。下一可调度项 [I01-D02-T01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t01) 等待维护者指定。[D02 建议 M 档](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02)，I01 继续在活动索引中，I02 的前置仍是 D02 整体验收。
 - **复核结果**　归档后活动列表为空，三份增量各出现一次，原要求及场景全部保留。主规格和全量严格校验均为 57/57。核对 17 份文档中的 522 条本地链接和 264 个锚点引用，无断链。归档 tasks 共 19/19 完成，原 8.1、8.2 两项待办已按顺序关闭。OpenSpec verify 的完整性、正确性和一致性检查无遗留问题。完成上述核对后按模板复位活动问题单，Git 由维护者提交。

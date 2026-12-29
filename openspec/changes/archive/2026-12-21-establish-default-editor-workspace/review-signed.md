@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-21 · **[B3 已签收](#b3)**。CR-001 至 CR-005 全部关闭，无撤回。下一步由维护者调度 A 核对签收输入并最终验证 |
-| 完整任务编号、change 与审查边界 | [I01-D01-T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t01) · [establish-default-editor-workspace](proposal.md) · 首显、默认分区、布局恢复与实际视口和采样消费。无前置，不含 T02 或 D 整体验收 |
+| 完整任务编号、change 与审查边界 | [I01-D01-T01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t01) · [establish-default-editor-workspace](proposal.md) · 首显、默认分区、布局恢复与实际视口和采样消费。无前置，不含 T02 或 D 整体验收 |
 | A / B 会话及候选版本 | Agent-A 本轮实施，实际档位待确认。候选 A1 为 `v2.0` 的 `ec31303320fa0cccb3944f91324a488806af16f1` 加下列工作区输入。Agent-B 独立会话 B1 在此输入上首审并补注释。Agent-A 原会话在 B1 上整改，[A2](#a2) 经 [B2](#b2) 退回。A 原会话继续整改，当前候选为 [A3](#a3) |
 | A 建议的审查档位 | A3 复核沿用 **Y · GPT-6.3 Astra · xhigh**。普通光标重入、宿主按钮坐标、ImGui 消费顺序与相对捕获互相影响，须分别核对同批与分批、后续移动及失焦取消。未修改 GPU 同步或资源寿命 |
 | B 实际审查配置 | B1 首审、B2 与 B3 复核均为 Agent-B 同一独立 Codex 会话。实际档位、具体模型及推理级别待确认 |
@@ -97,7 +97,7 @@
 <a id="问题与整改"></a>
 ## 审查发现与整改
 
-**B1 首审未通过。** 以下位置按补注释后的工作区标注。依据为 [T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t01)、[工作区增量](specs/editor-session-input/spec.md)和[设计](design.md)。B1 证据均相对 `build/I01-D01-T01/B1/`。复验请复制输入到新目录，保持 A1 和 B1 原件。
+**B1 首审未通过。** 以下位置按补注释后的工作区标注。依据为 [T01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t01)、[工作区增量](specs/editor-session-input/spec.md)和[设计](design.md)。B1 证据均相对 `build/I01-D01-T01/B1/`。复验请复制输入到新目录，保持 A1 和 B1 原件。
 
 ### CR-001 [P1] 从最大化还原后，打开底区会挤掉主视口
 

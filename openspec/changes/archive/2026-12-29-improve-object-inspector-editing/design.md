@@ -2,7 +2,7 @@
 
 ## Context
 
-[I01-D02-T03](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t03) · [动机与范围](proposal.md) · [对象页输入](specs/editor-session-input/spec.md) · [领域编辑](specs/editor-domain-edits/spec.md)
+[I01-D02-T03](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t03) · [动机与范围](proposal.md) · [对象页输入](specs/editor-session-input/spec.md) · [领域编辑](specs/editor-domain-edits/spec.md)
 
 提案基线为 `v2.0` 的 `113e57a`。以下是源码核对结果，实际窗口对照留给实施自检。
 

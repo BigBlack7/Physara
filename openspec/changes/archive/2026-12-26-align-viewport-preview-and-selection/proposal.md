@@ -2,7 +2,7 @@
 
 ## Why
 
-[I01-D02-T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t01) 的前置 [I01-D01 整体验收](../2026-12-22-unify-editor-actions-and-feedback/tasks.md#d01-acceptance) 已通过。普通打开场景仍可能显示 Base Color，作者看得见球却选不中，透射物体还会缺席，而先前选中灯的手柄可能仍可操作。
+[I01-D02-T01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t01) 的前置 [I01-D01 整体验收](../2026-12-22-unify-editor-actions-and-feedback/tasks.md#d01-acceptance) 已通过。普通打开场景仍可能显示 Base Color，作者看得见球却选不中，透射物体还会缺席，而先前选中灯的手柄可能仍可操作。
 
 ## What Changes
 

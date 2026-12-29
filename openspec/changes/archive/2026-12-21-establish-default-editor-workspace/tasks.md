@@ -94,7 +94,7 @@ Debug 和 Release 构建通过。原快速操作在正式程序及观测副本�
 <a id="final-verify"></a>
 ### 签收输入与最终验证 · 2026-12-21
 
-**签收与调度**　[本任务](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t01) 无前置，仅由本 change 承接。维护者调度 A 原会话和独立 B 会话，依次经过 A1、B1、A2、B2、A3、[B3 最终签收](review-signed.md#b3)。A 建议开发 M、B 审查与复核 Y，实际档位、模型和推理级别未获确认。B 已分别签收代码正确性和注释可读性。13 份第一方源码与构建文件已核对，另查 GLFW 本地适配及通知，未留注释缺口。
+**签收与调度**　[本任务](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t01) 无前置，仅由本 change 承接。维护者调度 A 原会话和独立 B 会话，依次经过 A1、B1、A2、B2、A3、[B3 最终签收](review-signed.md#b3)。A 建议开发 M、B 审查与复核 Y，实际档位、模型和推理级别未获确认。B 已分别签收代码正确性和注释可读性。13 份第一方源码与构建文件已核对，另查 GLFW 本地适配及通知，未留注释缺口。
 
 - **依据**　`v2.0@ec31303320fa0cccb3944f91324a488806af16f1` 加 A3 与 B3 一行注释。接手时暂存为空，20 份未暂存、3 份未跟踪的原始字节均匹配。签收输入清单 `build/I01-D01-T01/B3/signed.json` 的 SHA-256 为 `74a36af41dfc1705650a3cb8412660f5f6b35fabd1e8093895b772f5572ed096`。核对 A3 的 178 项证据和 B3 的 194 项证据。B3 仅改 `Editor/Session/EditorSession.cpp:1178` 独立注释，代码、行号、预处理和续行不变。按 L0 复用已核身份的 A3 程序。
 - **留存**　`build/I01-D01-T01/final-verify/` 下保留 `CodeReview.signed.md` 逐字节原件，SHA-256 为 `776dd9ea5be67154068daaad1d8027841d467ba37185077945f6e724833ee8b7`。另存签收时的 tasks、计划、迭代入口和清单。仓库内的[签收阅读副本](review-signed.md)由原件仅重定位本地链接得到，正文、轮次和各自勾选保持不变。
@@ -128,5 +128,5 @@ Debug 和 Release 构建通过。原快速操作在正式程序及观测副本�
 
 - **工件**　`spec-driven` 的提案、规格、设计和任务均完成。最终 verify 复查 18/18，无阻塞项或警告，保留上文 1 项建议。移动前严格校验 58/58。以 `openspec archive establish-default-editor-workspace --skip-specs --yes --json` 移入 `openspec/changes/archive/2026-12-21-establish-default-editor-workspace/`。主规格在移动前已同步，移动后逐块复查一致。
 - **留存与链接**　对照 `final-verify/before-move.json` 与 `after-move.json`，元数据、提案、设计、三份增量、任务、签收阅读副本共 8 份文件，移动前后逐字节一致。之后仅重定位本地链接并在本节追加结果。[签收副本](review-signed.md#b3) 的 SHA-256 为 `5cb51896b7e4b4f81a39e3987c2dcce49156aea6cdf080a0b288408c1afd49d4`。由签收原件按归档位置重算链接，字节一致。历史候选的路径文本保留原值。
-- **承接**　[计划 T01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t01) 已完成唯一承接 change，已回链至此。[T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t02) 前置满足，待维护者指定。T02–T04 未启动，D01 保持未整体验收，I01 留在活动计划。未启动下一项。
+- **承接**　[计划 T01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t01) 已完成唯一承接 change，已回链至此。[T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t02) 前置满足，待维护者指定。T02–T04 未启动，D01 保持未整体验收，I01 留在活动计划。未启动下一项。
 - **归档后核对**　活动 change 为 0，全量严格校验 57/57 通过。按归档、三份主规格、相关文档与复位模板核对 18 份文件，339 个本地引用中含 169 个锚点，全部有效。Git 暂存与未暂存差异检查通过，新增源码和归档另查格式。签收输入、阅读副本及主规格再次核对一致。详细回执位于 `build/I01-D01-T01/final-verify/` 的 `after-*` 和 `final-*` 文件。实时问题单在以上检查通过后按模板复位，签收结论以本归档留存为准。

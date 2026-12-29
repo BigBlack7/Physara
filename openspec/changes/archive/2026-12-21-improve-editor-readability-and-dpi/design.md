@@ -2,7 +2,7 @@
 
 ## Context
 
-本设计只承接 [I01-D01-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01-t02)。现状以 `541bdd9` 为准。[前置实测](../2026-12-21-establish-default-editor-workspace/tasks.md#a-checks)可复用操作路线。其截图、命中坐标和采样尺寸仅描述上一版。
+本设计只承接 [I01-D01-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t02)。现状以 `541bdd9` 为准。[前置实测](../2026-12-21-establish-default-editor-workspace/tasks.md#a-checks)可复用操作路线。其截图、命中坐标和采样尺寸仅描述上一版。
 
 | 入口 | 已有行为与约束 |
 |---|---|
@@ -25,9 +25,9 @@
 2026-12-21，维护者明确个人使用英文界面，场景、模型等也用英文命名，层级检索交 A 判断。由此调整初稿的两处建议。
 
 - **英语界面和输入。** 使用英文名称、数字、单位、空格及符号检查输入、显示、过滤、截图和另存重开。取消 T02 中文字形覆盖、中文输入法候选与中文检索专项。不随包引入补充字体，不增加对本机字体的依赖。这样能沿用已验证的启动和安装方式。仍遵守[文档持久化](../../../specs/scene-document-persistence/spec.md)及[窗口输入](../../../specs/window-input/spec.md)的 UTF-8 和已提交字符合同。英文是验收样本的选择，程序不会拒绝原本合法的非英文路径。
-- **复用已有过滤入口。** Assets 的路径和 Log 的消息已经能检验文本输入、过滤、清空与焦点。Hierarchy 本次核对看清、选对和查看详情。另加临时过滤框需要提前决定折叠祖先、清空和选择定位的关系，这些交互随 [I01-D02-T02](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d02-t02) 的搜索定位及改名一起设计。保留当前树投影、展开状态和稳定实体句柄。
+- **复用已有过滤入口。** Assets 的路径和 Log 的消息已经能检验文本输入、过滤、清空与焦点。Hierarchy 本次核对看清、选对和查看详情。另加临时过滤框需要提前决定折叠祖先、清空和选择定位的关系，这些交互随 [I01-D02-T02](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t02) 的搜索定位及改名一起设计。保留当前树投影、展开状态和稳定实体句柄。
 
-**计划衔接**　依[职责分工](../../../../Docs/Iteration/Workflow.md#change-scope)，C 同步 [I01-D01](../../../../Docs/Iteration/Active/I01-EditorWorkspace.md#i01-d01) 的 T02 行、视觉细节及整体验收，并记录[试用 21](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)中文专项取消的原因。保留试用 10。英文用例不能据此标成原中文验收通过。其他任务中的路径兼容性要求不随本项撤销。
+**计划衔接**　依[职责分工](../../../../Docs/Iteration/Workflow.md#change-scope)，C 同步 [I01-D01](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01) 的 T02 行、视觉细节及整体验收，并记录[试用 21](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)中文专项取消的原因。保留试用 10。英文用例不能据此标成原中文验收通过。其他任务中的路径兼容性要求不随本项撤销。
 
 ### 2. 从同一份尺度生成布局与命中
 

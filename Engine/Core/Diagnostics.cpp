@@ -91,7 +91,8 @@ namespace Physara::Core
         }
     }
 
-    bool Diagnostics::Write(Severity severity, std::string_view message, std::source_location source) noexcept
+    bool Diagnostics::Write(Severity severity, std::string_view message, std::source_location source,
+                            DiagnosticEvent event, std::uint64_t ticket) noexcept
     {
         try
         {
@@ -103,7 +104,7 @@ namespace Physara::Core
             {
                 if (!writeFailed)
                 {
-                    m_Impl->records.push_back({severity, payload});
+                    m_Impl->records.push_back({severity, payload, event, ticket});
                 }
             }
             catch (...)
