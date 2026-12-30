@@ -10,12 +10,24 @@
 #include <string>
 #include <vector>
 
+#include "ImGui/AssetThumbnails.hpp"
 #include "Session/AssetBrowser.hpp"
 
 namespace Physara::Editor::Detail
 {
     struct WorkspaceState;
     struct WorkspaceFrame;
+
+    /// @brief 仅在本轮布局内保存命中的一行. 在所有预览需求收集后和纹理交接前显示.
+    struct DirectoryHint
+    {
+        std::string path;
+        PreviewDisplay preview;
+
+        /// @brief 用命中行的显示路径和同一布局的最终需求生成提示. 空路径表示本轮没有命中.
+        /// @note 路径由提示持有, 复制 preview 不延长其中状态文本的借用期.
+        void Show(const WorkspaceFrame &frame) const;
+    };
 
     /// @brief 打开路径只来自当前结果. 文件夹改变导航, 普通资产按原有意图交给会话.
     class DirectoryView final
@@ -34,8 +46,9 @@ namespace Physara::Editor::Detail
         /// @pre 在 ImGui 帧内调用, state 提供同一项目的场景, 资产服务和浏览器.
         /// @param height 可用逻辑高度. 非正时仍更新结果供详情核对, 不绘制条目或申请预览.
         /// @param canOpen 打开资格, 与能否在目录中选择文件分开判断.
+        /// @param deferred 如后续还有大图需求, 由调用方在完成收集后显示提示. 缺省在目录绘制结束时显示.
         [[nodiscard]] std::optional<std::string> Draw(const WorkspaceState &state, WorkspaceFrame &frame,
-                                                      float height, bool canOpen);
+            float height, bool canOpen, DirectoryHint *deferred = nullptr);
         /// @brief 仅在当前结果中查询场景选择或指定资产. 滚动裁剪不改变结果成员.
         /// @note 返回指针借用当前索引, 换代或重置后失效. 过滤或导航后须重新查询资格.
         [[nodiscard]] const BrowserEntry *SelectedScene() const;
@@ -52,9 +65,9 @@ namespace Physara::Editor::Detail
         void Toolbar(const WorkspaceState &state, WorkspaceFrame &frame);
         void Tree(const WorkspaceState &state);
         void Breadcrumbs(float width);
-        void Entries(const WorkspaceState &state, WorkspaceFrame &frame, bool canOpen);
+        void Entries(const WorkspaceState &state, WorkspaceFrame &frame, bool canOpen, DirectoryHint &hint);
         void Item(const WorkspaceState &state, WorkspaceFrame &frame, const BrowserEntry &entry,
-                  float width, float height, bool canOpen);
+                  float width, float height, bool canOpen, DirectoryHint &hint);
 
         std::filesystem::path m_Directory;
         bool m_Chooser{};

@@ -489,9 +489,20 @@ namespace Physara::Editor::Detail
         FormatReadbackCapacity(rows, stats);
         if (state.thumbnails)
         {
+            // 读本轮布局前的缓存统计. UI 驻留只计已确认的逻辑纹理, 不与下方场景驻留或图池在途量相加.
             const auto budget = state.thumbnails->Statistics();
             rows.Print("Thumbnails: %zu of %zu entries / %zu of %zu jobs / max %d px",
                        budget.entries, budget.entryLimit, budget.pending, budget.jobLimit, budget.maxEdge);
+            rows.Print("Preview peaks: %zu entries / %zu jobs, UI resident %zu B", budget.entriesPeak,
+                       budget.jobsPeak, budget.resident);
+            rows.Print("Preview cache: %zu of %zu B, peak %zu B", budget.pixels, budget.pixelLimit, budget.pixelPeak);
+            rows.Print("Preview results reserved: %zu of %zu B, peak %zu B", budget.reserved, budget.resultLimit,
+                       budget.reservedPeak);
+            rows.Print("Deferred preview uploads: %zu", budget.deferred);
+            if (!budget.pressure.empty())
+            {
+                rows.Print("Preview pressure: %.*s", int(budget.pressure.size()), budget.pressure.data());
+            }
         }
         const auto &budget = stats.residencyBudget;
         if (budget.limit.entries)

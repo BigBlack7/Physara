@@ -293,10 +293,19 @@ namespace Physara::Editor::Detail::PanelUi
         return display;
     }
 
-    // 弹层有独立的内容区. 按主窗口限制行宽, 避免从被裁剪的窄栏继承可用宽度.
     void Tooltip(std::string_view display)
     {
-        if (!display.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::BeginTooltip())
+        // 禁用项也能解释不可用的原因. 延后显示的调用方需在原控件处自行选择悬停条件.
+        if (!display.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        {
+            ShowTooltip(display);
+        }
+    }
+
+    // 弹层有独立的内容区. 按主窗口限制行宽, 避免从被裁剪的窄栏继承可用宽度.
+    void ShowTooltip(std::string_view display)
+    {
+        if (!display.empty() && ImGui::BeginTooltip())
         {
             const float limit = std::min(36.f * ImGui::GetFontSize(), ImGui::GetMainViewport()->WorkSize.x * 0.8f);
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + limit);

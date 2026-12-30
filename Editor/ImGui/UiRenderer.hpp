@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -74,6 +75,10 @@ namespace Physara::Editor::Detail
 
         /// @brief 在推进或销毁 context 前结束纹理请求的借用, 并使外部准备值失效.
         void CancelPending() noexcept;
+        /// @brief 在布局末尾借用当前预览列表. 同一封存帧改走安全 UI 时仍须按这份列表识别可选请求.
+        /// @pre 列表及图像由预览缓存保活. 会话结束本帧准备后, 缓存在下一布局或退出前传空列表解除借用.
+        void SetAssetPreviews(std::span<UiPreviewTexture *const> previews) noexcept { m_Previews = previews; }
+
         /// @brief 解除独立图像的 UI 纹理代. 调用前已结束所有未录制协议借用.
         /// @note 封存或已提交的原生访问仍由对应帧与 RHI 保活.
         void ReleaseManagedTexture(ImTextureData &source) noexcept { m_Textures.Destroy(source); }
@@ -108,6 +113,7 @@ namespace Physara::Editor::Detail
         RHI::Device &m_Device; ///< 借用宿主的就绪 Device, 销毁 renderer 后才关闭宿主.
         Platform::DeviceHost &m_Host; ///< 只用于准备期的 Fatal 门控, 与 Device 共享同一 owner 寿命.
         UiTextures m_Textures;
+        std::span<UiPreviewTexture *const> m_Previews;
         EditorIcons m_Icons;
         RHI::GraphicsPipelineHandle m_Pipeline;
         std::string m_ProgramContent;

@@ -71,6 +71,9 @@ namespace Physara::Editor::Detail::PanelUi
 
     /// @brief 紧跟目标项调用. 悬停时按当前工作区宽度折行展示传入的预览, 禁用项也可查看.
     void Tooltip(std::string_view display);
+    /// @brief 调用方已在目标项确认悬停时使用. 可在本帧稍后取得完整正文, 不再查询当前控件.
+    /// @param display 已处理的显示文本, 可含调用方添加的换行. 空文本不创建提示窗.
+    void ShowTooltip(std::string_view display);
 
     /// @brief 在调用者的稳定 ID 作用域内绘制等高选择行. 文本可含字面双井号.
     /// @param height 行内容的逻辑高度, 不含行间距. 默认值和不足一行的值均按一行文字高处理.

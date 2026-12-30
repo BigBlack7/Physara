@@ -1,7 +1,7 @@
 #include "AssetPanel.hpp"
 
 /// @file
-/// @brief 绘制有界目录和固定源状态, 将加载, 确认与卸载动作返回给工作区.
+/// @brief 绘制目录, 固定源状态与只读大图. 加载, 确认与卸载动作另交工作区核对.
 
 #include <algorithm>
 #include <string>
@@ -121,7 +121,8 @@ namespace Physara::Editor::Detail
         const auto id = state.scene->Id();
         const bool content = ImGui::BeginChild("##browse", {width, height});
         // 窄布局可把整个上半区滚出视口. 详情仍需核对本轮发布的目录, 但不产生预览需求.
-        opened = m_View.Draw(state, frame, content ? height : 0.f, !openReason);
+        DirectoryHint hint;
+        opened = m_View.Draw(state, frame, content ? height : 0.f, !openReason, &hint);
         ImGui::EndChild();
         if (wide)
         {
@@ -130,6 +131,7 @@ namespace Physara::Editor::Detail
         if (m_Document != id)
         {
             m_Document = id;
+            m_Preview.reset();
             ImGui::SetNextWindowScroll({0.f, 0.f});
         }
         if (ImGui::BeginChild("##assetDetails", {0.f, height}, ImGuiChildFlags_Borders))
@@ -167,7 +169,127 @@ namespace Physara::Editor::Detail
             ImGui::PopID();
         }
         ImGui::EndChild();
+        DrawPreview(state, frame);
+        // 大图也使用本轮名额. 在 Use 接管借用前, 按最后的需求集合解释悬停行.
+        hint.Show(frame);
         return opened;
+    }
+
+    // 弹层使用固定窗口, 不将路径, 版本或曝光写入窗口名. 交互换代后旧释放不能落到另一张图.
+    void AssetPanel::DrawPreview(const WorkspaceState &state, WorkspaceFrame &frame)
+    {
+        // 详情里的按钮在动态 ID 栈内. 离开子窗口后再成对打开和提交弹层, 避免身份随选择增长.
+        constexpr auto popup = "Asset preview";
+        if (m_OpenPreview)
+        {
+            ImGui::OpenPopup(popup);
+            m_OpenPreview = false;
+        }
+        if (!ImGui::IsPopupOpen(popup))
+        {
+            m_Preview.reset();
+            return;
+        }
+        const auto *viewport = ImGui::GetMainViewport();
+        const ImVec2 size{std::min(1080.f, viewport->Size.x * .88f), std::min(900.f, viewport->Size.y * .88f)};
+        ImGui::SetNextWindowSize(size);
+        ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, {.5f, .5f});
+        if (!ImGui::BeginPopup(popup, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoSavedSettings))
+        {
+            return;
+        }
+        // 选择在封存后更新. 本帧已有资产意图时, 不把旧选择继续用作大图的操作目标.
+        const auto &selection = state.assetBrowser->Selection();
+        const auto *row = selection ? m_View.Visible(*selection) : nullptr;
+        if (!m_Preview || !state.allowActions || !row || row->path != m_Preview->path ||
+            m_View.SelectedScene() || frame.asset || m_Epoch != m_View.Epoch() ||
+            !state.thumbnails || ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::Button("Close"))
+        {
+            m_Preview.reset();
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            return;
+        }
+        ImGui::SameLine();
+        const bool hdr = m_Preview->kind == Asset::CatalogKind::Environment;
+        ImGui::TextUnformatted(hdr ? "EXR (Linear HDR)" : "Texture preview");
+        const auto path = PanelUi::Display(DisplayPath(m_Preview->path));
+        const auto em = ImGui::GetFontSize();
+        if (ImGui::BeginChild("##path", {0.f, em * 2.f}))
+        {
+            ImGui::TextWrapped("%s", path.c_str());
+        }
+        ImGui::EndChild();
+        PreviewStyle style;
+        if (hdr)
+        {
+            // 传给滤波和缓存的是半档整数. 预览不写入主视图的曝光请求.
+            ImGui::SetNextItemWidth(std::max(5.f * em, std::min(18.f * em, ImGui::GetContentRegionAvail().x * .48f)));
+            // 关闭内置的整数文案, 保留滑块矩形. 复位按钮可能在同一帧改值, 最后再在原位置绘制 EV.
+            ImGui::SliderInt("##ev", &m_HalfStops, -24, 24, "",
+                             ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
+            const auto minimum = ImGui::GetItemRectMin();
+            const auto maximum = ImGui::GetItemRectMax();
+            ContinueRow("Reset EV");
+            if (ImGui::Button("Reset EV"))
+            {
+                m_HalfStops = 0;
+            }
+            // 拖动和复位当帧都从生效的档位生成读数, 保持与本轮需求键一致.
+            style.halfStops = m_HalfStops;
+            char label[32];
+            ImFormatString(label, sizeof(label), "Preview %.1f EV", style.halfStops * .5);
+            ImGui::RenderTextClipped(minimum, maximum, label, nullptr, nullptr, {.5f, .5f});
+        }
+        else
+        {
+            ImGui::RadioButton("Color (sRGB)", &m_Data, 0);
+            ContinueRow("Data (Linear RGB)");
+            ImGui::RadioButton("Data (Linear RGB)", &m_Data, 1);
+            style.use = m_Data ? PreviewUse::Data : PreviewUse::Color;
+        }
+        // 先预留状态行, 等待, 失败和细化都使用同一块画布. 完全裁剪时无大图请求.
+        const auto pos = ImGui::GetCursorScreenPos();
+        const auto available = ImGui::GetContentRegionAvail();
+        const ImVec2 area{std::max(1.f, available.x), std::max(4.f * em, available.y - 4.f * em)};
+        PreviewDisplay display;
+        if (ImGui::IsRectVisible(area))
+        {
+            const auto scale = ImGui::GetIO().DisplayFramebufferScale;
+            // 按帧缓冲像素选滤波档位. 绘制仍在逻辑画布中按源尺寸居中, 保留完整 UV.
+            const float edge = std::max(area.x * scale.x, area.y * scale.y);
+            display = state.thumbnails->RequestVisible(*state.assets, *state.assetBrowser,
+                {*m_Preview, style, true, true}, edge, frame.thumbnailDemand);
+            if (auto *image = display.image)
+            {
+                const float fit = std::min(area.x / display.width, area.y / display.height);
+                const ImVec2 extent{std::max(1.f, display.width * fit), std::max(1.f, display.height * fit)};
+                const ImVec2 start{pos.x + (area.x - extent.x) * .5f, pos.y + (area.y - extent.y) * .5f};
+                ImGui::GetWindowDrawList()->AddImage(image->GetTexRef(), start,
+                    {start.x + extent.x, start.y + extent.y});
+            }
+        }
+        ImGui::Dummy(area);
+        if (display.image)
+        {
+            ImGui::Text("%u x %u", display.width, display.height);
+            if (hdr)
+            {
+                ImGui::SameLine();
+                if (display.whiteLuminance)
+                {
+                    ImGui::Text("White %.6g cd/m^2", *display.whiteLuminance);
+                }
+                else
+                {
+                    ImGui::TextUnformatted("Relative radiance");
+                }
+            }
+        }
+        // 大图自身是优先项, 准入后不会再让出名额, 可直接显示请求返回的状态.
+        ImGui::TextWrapped("%s", PanelUi::Display(display.status).c_str());
+        ImGui::EndPopup();
     }
 
     // 目录决定可定位的文件, 登记提供 CPU 状态, 当前场景的固定版本须从实例取得.
@@ -285,6 +407,23 @@ namespace Physara::Editor::Detail
                 }
                 case Asset::CatalogKind::Image: showState(assets.Status(id)); break;
                 case Asset::CatalogKind::Environment: showState(assets.StatusEnvironment(id)); break;
+                }
+            }
+            if (target.kind != Asset::CatalogKind::Model && state.thumbnails)
+            {
+                const auto *blocked = browser.PreviewBlock(target, id);
+                ImGui::BeginDisabled(blocked || !allowEdits);
+                if (ImGui::Button("Preview"))
+                {
+                    m_Preview = target;
+                    m_OpenPreview = true;
+                    m_Epoch = m_View.Epoch();
+                    m_Data = m_HalfStops = 0;
+                }
+                ImGui::EndDisabled();
+                if (blocked)
+                {
+                    ImGui::TextWrapped("%s", blocked);
                 }
             }
             ImGui::BeginDisabled(!allowEdits);

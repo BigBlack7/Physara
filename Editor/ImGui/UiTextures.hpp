@@ -16,11 +16,20 @@ namespace Physara::Editor::Detail
     /// @brief 按固定 ImGui 的 64 位 ImTextureID 协议编码槽位和代, 不编码 RHI 指针.
     [[nodiscard]] ImTextureID EncodeUiTexture(UiTextureId id) noexcept;
 
+    /// @brief 资产预览独占的托管图像. 顺延原因由本轮规划写入, 留到下次布局显示.
+    /// @note 图像地址同时标识 ImGui 命令和可选请求. 从交付到解除托管关联期间不能搬移图像.
+    struct UiPreviewTexture
+    {
+        ImTextureData image;
+        const char *deferred{};
+    };
+
     /// @brief 请求元数据借用到确认, 紧密 RGBA8 像素借用当前帧槽, 终结 Pass 用于逐项确认.
     struct UiTextureUpload
     {
         ImTextureData *request = nullptr;
         UiTextureId created;
+        bool preview{};
         RHI::TextureHandle target; ///< 独立执行路径更新的原对象.
         Renderer::GraphRetainedResource retainedTarget; ///< 池路径更新的原代, 用于向本图登记可写导入.
         RHI::TextureSlice region;
@@ -36,6 +45,7 @@ namespace Physara::Editor::Detail
         std::vector<UiTextureUpload> items = std::vector<UiTextureUpload>(0);
         std::size_t bytes = 0;
         const ImTextureData *deferredIcons = nullptr; ///< 额度不足时本批仅略过该装饰图集的命令.
+        std::vector<const ImTextureData *> deferredPreviews; ///< 未准入的预览图像命令, 不含原文字和命中区.
         bool usesPlaceholder = false;
         bool reportedPlaceholder = false; ///< 本批首个纹理解析失败是否已触发告警. 有效预览沿独立的状态标签路径处理.
         Renderer::GraphTextureWrite placeholder;
@@ -100,9 +110,12 @@ namespace Physara::Editor::Detail
         /// @pre 使用当前上下文封存的绘制数据. 非空 icons 独立传入, 不得同时出现在 drawData.Textures 中.
         /// @param icons 当前 renderer 的不可变装饰图集, 仅在有实际消费且其它请求已准入后规划.
         /// @param usesIcons 首次创建时是否有非空像素裁剪的图标命令. 复用已接受的图集时无需置位.
-        /// @note 推迟时只在本批借用图集地址, 请求与原像素留给后续帧.
+        /// @param previews 由资产面板按优先级交付的本帧可见纹理, 借用到准备结束.
+        /// @note 推迟只记录本批要跳过的图像地址, 不安装临时身份. 请求与原像素仍由缓存持有.
+        /// 已处理的逻辑销毁不会随后续准备失败回滚, 仍持有像素的预览可以申请新代.
         [[nodiscard]] std::optional<Core::BoundedText> PlanUploads(const ImDrawData &drawData,
-            UiTextureUploads &uploads, ImTextureData *icons, bool usesIcons);
+            UiTextureUploads &uploads, ImTextureData *icons, bool usesIcons,
+            std::span<UiPreviewTexture *const> previews = {});
         /// @brief 只复制像素并安装临时逻辑身份, 原生纹理留到图执行时创建.
         [[nodiscard]] std::optional<Core::BoundedText> PrepareUploads(UiTextureUploads &uploads,
                                                                      Core::FrameArena &arena);
@@ -143,6 +156,7 @@ namespace Physara::Editor::Detail
             UiTextureImport imported;
             ImTextureData *managed = nullptr;
             std::size_t managedBytes = 0;
+            bool preview{};
             Renderer::ViewId view;
             Renderer::ViewOutputRole role = Renderer::ViewOutputRole::DisplayColor;
             Renderer::GraphRetainedResource retained;
@@ -164,9 +178,18 @@ namespace Physara::Editor::Detail
         [[nodiscard]] UiTextureResult Register(Entry entry);
         /// @brief 仅解除 CPU 注册和预算. 已封存或已发引用继续由各自 owner 持有.
         void Erase(Entry &entry) noexcept;
-        /// @brief 校验并记录一次完整创建或局部更新, 从本批剩余预算扣减, 不复制像素.
+        /// @brief 尝试为当前创建腾出额度, 返回实际释放的逻辑槽数. 未满足全部缺口时保持原登记.
+        /// @param previews 本帧借用的完整集合, 包括已被后续需求替换但仍有绘制命令的图像.
+        /// @param missingSlots 计入已规划的创建后仍缺的槽数. 可以仅缺字节而不缺槽.
+        /// @param bytes 此次创建所需的总字节数, 含义与槽数缺口不同.
+        /// @param remainingResident 试算成功时增加实际回收的字节, 由调用方另扣本次创建的用量.
+        [[nodiscard]] std::size_t ReclaimIdlePreviews(std::span<UiPreviewTexture *const> previews,
+            std::size_t missingSlots, std::size_t bytes, std::size_t &remainingResident) noexcept;
+        /// @brief 校验一次完整创建或局部更新. 准入时记录并扣减相应额度, 暂不复制像素.
+        /// @return 非空错误拒绝本批. 可选项顺延时只登记到 deferredPreviews, 同样返回空错误.
         [[nodiscard]] std::optional<Core::BoundedText> PlanUpload(ImTextureData &source, UiTextureUploads &uploads,
-                                                                 std::size_t &remainingResident);
+            std::size_t &remainingResident, UiPreviewTexture *preview = nullptr,
+            std::span<UiPreviewTexture *const> previews = {});
 
         RHI::Device &m_Device;
         RHI::BindingLayoutHandle m_Layout;

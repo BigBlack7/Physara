@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 编辑会话的资产选择, 模型采用意图及后台源复查. 面板只读取状态并返回动作.
+/// @brief 编辑会话的资产选择, 主动卸载记录, 模型采用意图及后台源复查. 面板只读取状态并返回动作.
 
 #include <filesystem>
 #include <map>
@@ -99,6 +99,9 @@ namespace Physara::Editor::Detail
         /// @brief 切换项目后丢弃旧目录及选择, 保留候选序号和待交给 Runtime 的释放通知.
         /// @note 在主线程收拢源复查. 共享导入由旧资产服务停止, 已发设备工作按原提交退休.
         void ResetProject() noexcept;
+        /// @brief 自动预览是否因主动卸载或历史容量被阻止. 返回静态原因, 空指针表示仍须核对加载状态.
+        /// @pre target 是当前目录中的纹理或环境, id 是按该来源查询的本轮登记, 未登记时传无效身份.
+        [[nodiscard]] const char *PreviewBlock(const BrowserAsset &target, Asset::AssetId id) const noexcept;
         /// @brief 首次可见时启动目录枚举, 后续刷新由明确的面板动作触发.
         void ShowCatalog(Asset::AssetManager &assets);
         /// @brief 应用 UI 已封存的意图. 加载走共享服务, 冻结时仅处理允许的浏览动作.
@@ -132,6 +135,7 @@ namespace Physara::Editor::Detail
 
         /// @brief 从模型记录的实际文件拼写定位导入配置. 源版本的处置随后由显式动作发起.
         void Focus(const ModelSource &source);
+        /// @brief 只查询共享服务的现有登记. 模型还区分默认与显式源 scene, 命中不保证本次加载就绪.
         [[nodiscard]] static Asset::AssetId Registered(const Asset::AssetManager &assets,
                                                        const BrowserAsset &target) noexcept;
 

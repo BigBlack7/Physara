@@ -409,9 +409,12 @@ namespace Physara::Editor::Detail
             {
                 return Core::BoundedText("Editor UI prepare rejected an out-of-range indexed draw");
             }
-            // 装饰使用独立的纹理命令. 省去该命令时仍原样复制列表, 保留后续文字的索引基址.
-            // 此批没有为图集安装临时身份, 不能让它进入普通的失效占位路径.
-            if (batch.uploads.deferredIcons && draw.TexRef._TexData == batch.uploads.deferredIcons)
+            // 可选预览和图集有独立的纹理命令. 顺延时没有临时身份, 不进入普通的失效占位路径.
+            // 列表仍按原样复制, 保留后续文字的索引基址.
+            if ((batch.uploads.deferredIcons && draw.TexRef._TexData == batch.uploads.deferredIcons) ||
+                (draw.TexRef._TexData &&
+                 std::ranges::find(batch.uploads.deferredPreviews, draw.TexRef._TexData) !=
+                    batch.uploads.deferredPreviews.end()))
             {
                 continue;
             }
@@ -965,7 +968,8 @@ namespace Physara::Editor::Detail
             auto *icons = m_Icons.Texture();
             const bool usesIcons = icons && icons->Status == ImTextureStatus_WantCreate &&
                 HasTextureSample(drawData, extent, ImTextureID_Invalid, icons);
-            if (auto error = m_Textures.PlanUploads(drawData, batch.uploads, icons, usesIcons))
+            // 每次准备独立规划顺延集合. 取消后重建同一封存帧时, 不沿用上次的临时身份或上传结论.
+            if (auto error = m_Textures.PlanUploads(drawData, batch.uploads, icons, usesIcons, m_Previews))
             {
                 return TexturePreparationError(*error, m_BaseFontReady);
             }

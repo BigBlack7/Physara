@@ -108,6 +108,7 @@ namespace Physara::Editor::Detail
     };
 
     /// @brief 一个会话同时只推进一个采用流程. 目录和共享资产请求由 AssetManager 发布.
+    /// 主动卸载的来源随项目保留, 不依附于某一份文档, 当前选择或可淘汰的缩略图.
     struct AssetBrowser::State
     {
         std::optional<BrowserAsset> selection;
@@ -119,6 +120,89 @@ namespace Physara::Editor::Detail
         std::optional<ReleasedModelPreparation> released;
         std::unique_ptr<ModelCheckQueue> checks;
         bool catalogStarted{};
+        std::vector<Asset::CatalogEntry> unloaded;
+        std::size_t unloadedUnits{};
+        bool limitReached{};
+        // 每个正式槽最多保留一个经浏览器明确受理的完整身份. 卸载或别名合并后复用槽号不会继承许可.
+        std::vector<Asset::AssetId> explicitLoads;
+
+        // 卸载后登记已不存在. 保存当时的真实拼写和查找规则, 不按界面过滤结果或缓存寿命清理.
+        [[nodiscard]] bool SameSource(const Asset::CatalogEntry &item, const BrowserAsset &target) const noexcept
+        {
+            if (item.kind != target.kind)
+            {
+                return false;
+            }
+            if (const auto *current = catalog ? catalog->FindExact(target.path) : nullptr)
+            {
+                // 拼写不同须由两次目录观察共同确认, 避免把大小写敏感目录中的邻项计入同一来源.
+                return item.Name().Matches(current->Name());
+            }
+            return item.Name().Matches(target.path);
+        }
+
+        // 只在正式登记已经撤销后记录. 条数和 UTF-16 路径单元分别限量, 达限后保留已有记录.
+        void RememberUnload(const BrowserAsset &target) noexcept
+        try
+        {
+            if (target.kind == Asset::CatalogKind::Model || limitReached ||
+                std::ranges::any_of(unloaded, [&](const auto &item) { return SameSource(item, target); }))
+            {
+                return;
+            }
+            const auto *observed = catalog ? catalog->FindExact(target.path) : nullptr;
+            const auto units = target.path.native().size();
+            if (unloaded.size() >= 4096 || units > 1024 * 1024 - unloadedUnits)
+            {
+                limitReached = true;
+                return;
+            }
+            unloaded.push_back(observed ? *observed : Asset::CatalogEntry{target.path, target.kind, {}});
+            unloadedUnits += units;
+        }
+        catch (const std::exception &)
+        {
+            // 正式卸载已成功. 无法可靠保留意图时停止未登记来源的自动读取, 仍允许明确加载.
+            // 其它消费者随后取得的登记也不能替代用户操作.
+            limitReached = true;
+        }
+
+        // 仅解除这次明确加载所匹配的记录. 归还路径空间不能补回超限期间缺失的历史.
+        void ResumePreview(const BrowserAsset &target, Asset::AssetId id) noexcept
+        {
+            if (target.kind == Asset::CatalogKind::Model)
+            {
+                return;
+            }
+            // 只使用服务实际返回的槽号, 存量受正式登记表上限约束. 满额前的明确请求也能继续显示.
+            try
+            {
+                if (explicitLoads.size() <= id.index)
+                {
+                    explicitLoads.resize(std::size_t(id.index) + 1);
+                }
+                explicitLoads[id.index] = id;
+            }
+            catch (const std::exception &)
+            {
+                // 历史完整时仍可按名称解除卸载记录. 历史已有缺口时必须保存登记身份, 失败只影响预览.
+                if (limitReached)
+                {
+                    issue.emplace("Load accepted. Not enough memory to resume preview. Retry loading.");
+                    return;
+                }
+            }
+            std::erase_if(unloaded, [&](const auto &item)
+            {
+                if (!SameSource(item, target))
+                {
+                    return false;
+                }
+                unloadedUnits -= item.source.native().size();
+                return true;
+            });
+        }
+
 
         /// @brief 终止本计划的磁盘复查, 暂存需要交给 Runtime 的驻留退出回执.
         void RetirePlan(bool adopted = false) noexcept
@@ -278,6 +362,25 @@ namespace Physara::Editor::Detail
         m_State->checks.reset();
     }
 
+    const char *AssetBrowser::PreviewBlock(const BrowserAsset &target, Asset::AssetId id) const noexcept
+    {
+        const auto &state = *m_State;
+        // 历史截断后, 查不到卸载记录不能证明用户从未卸载. 先核对本项目明确加载的槽和代.
+        if (state.limitReached && (!id.IsValid() || id.index >= state.explicitLoads.size() ||
+                                   state.explicitLoads[id.index] != id))
+        {
+            return "Preview history full. Use Load.";
+        }
+        for (const auto &item : state.unloaded)
+        {
+            if (state.SameSource(item, target))
+            {
+                return "Unloaded. Use Load to resume preview.";
+            }
+        }
+        return nullptr;
+    }
+
     void AssetBrowser::ResetProject() noexcept
     {
         Shutdown();
@@ -286,6 +389,10 @@ namespace Physara::Editor::Detail
         state.catalog.reset();
         state.index.reset();
         state.catalogStarted = false;
+        state.unloaded.clear();
+        state.unloadedUnits = 0;
+        state.limitReached = false;
+        state.explicitLoads.clear();
         state.issue.reset();
         // 若旧计划已经交给 Renderer, 其释放通知仍待转交. 延续原序号, 避免与新候选混淆.
         state.status = ModelChangeStatus{.candidate = state.status.candidate};
@@ -386,6 +493,7 @@ namespace Physara::Editor::Detail
                 state.issue = error->description;
                 return;
             }
+            state.RememberUnload(target);
             if (state.pending && state.pending->load.asset == id)
             {
                 this->Cancel();
@@ -450,6 +558,8 @@ namespace Physara::Editor::Detail
             state.issue = error->description;
             return;
         }
+        // 只在用户的加载请求真正被受理后解除. 目录刷新和其它消费者的加载不替用户决定.
+        state.ResumePreview(target, std::get<Asset::AssetRequest>(submitted).asset);
         if (intent.action == Refresh && target.kind == Asset::CatalogKind::Model)
         {
             this->Cancel();

@@ -1,12 +1,13 @@
 #include "AssetThumbnails.hpp"
 
 /// @file
-/// @brief 把可见项的固定 CPU 像素缩成显示图像, 绘制与上传沿正常 ImGui 帧推进.
+/// @brief 合并可见需求. UI 线程选择不可变来源并裁决发布, 单个 worker 读取和过滤图像.
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <new>
 #include <variant>
 
 #include <imgui.h>
@@ -19,40 +20,45 @@
 
 namespace Physara::Editor::Detail
 {
-    static constexpr int ThumbnailEdge = 64;
     static constexpr std::size_t ThumbnailEntries = 32;
+    static constexpr std::string_view VisibleLimit = "Visible preview limit. Select a file for priority.";
     static constexpr std::size_t ThumbnailJobs = 4;
+    static constexpr std::size_t PixelLimit = 12 * 1024 * 1024;
+    static constexpr std::size_t ResultLimit = 5 * 1024 * 1024;
 
-    /// @brief kind 区分 sRGB 图片, 模型基色和线性环境的 SDR 展示用途.
+    // 项目切换整体清空. 未登记来源还受当前已发布目录约束, 相同目录内用实际读取指纹淘汰旧变体.
     struct ThumbnailKey
     {
+        BrowserAsset asset;
         Asset::AssetId id;
         Asset::ContentRevision revision;
-        Asset::CatalogKind kind;
-        int edge = ThumbnailEdge;
+        PreviewStyle style;
+        bool enlarged{};
         bool operator==(const ThumbnailKey &) const = default;
     };
 
     using ThumbnailSource = std::variant<Asset::ImageVersion, Asset::ModelVersion, Asset::EnvironmentVersion>;
 
-    /// @brief 后台输入持有不可变 CPU 资产, 不借用浏览器选择或目录.
+    // 作业持有固定版本或独立读取器和目录项. 两条路径都不回访 UI 线程的资产服务.
     struct ThumbnailInput
     {
-        ThumbnailKey key;
-        ThumbnailSource source;
+        std::shared_ptr<const ThumbnailKey> key;
         std::uint64_t request{};
+        ThumbnailSource source;
+        std::optional<Asset::PreviewReader> reader;
+        Asset::CatalogEntry file;
     };
 
-    /// @brief RGBA8 显示像素和原请求身份, 空像素留在占位路径.
-    struct ThumbnailPixels
+    struct ThumbnailResult
     {
-        ThumbnailKey key;
+        std::shared_ptr<const ThumbnailKey> key;
         std::uint64_t request;
-        int width{}, height{};
-        std::vector<unsigned char> rgba;
+        PreviewPixels pixels;
+        std::optional<Core::Sha256Digest> fingerprint;
+        Core::BoundedText reason;
     };
 
-    using ThumbnailQueue = Core::JobQueue<ThumbnailInput, ThumbnailPixels>;
+    using ThumbnailQueue = Core::JobQueue<ThumbnailInput, ThumbnailResult>;
 
     /// @brief 请求必须仍在当前登记内且已就绪, 刷新期间此前的发布代不再产生预览需求.
     [[nodiscard]] static ThumbnailSource CurrentSource(const Asset::AssetManager &assets, Asset::AssetId id,
@@ -71,19 +77,11 @@ namespace Physara::Editor::Detail
         return ready(assets.Status(id));
     }
 
-    /// @brief 从三类固定版本提取同一缓存键字段. 尚无可用版本时返回零代, 本轮不派发作业.
+    /// @brief 从正式版本提取显示代号. 未登记的图片和环境另走只读快照.
     [[nodiscard]] static Asset::ContentRevision Revision(const ThumbnailSource &source) noexcept
     {
         return std::visit([](const auto &record) { return record ? record->revision : Asset::ContentRevision{}; },
                           source);
-    }
-
-    /// @brief 环境预览使用单调 SDR 压缩, 然后转 sRGB, 不借用 View 曝光和环境烘焙.
-    [[nodiscard]] static unsigned char RadianceByte(float value) noexcept
-    {
-        const float linear = value / (1.f + value);
-        const float srgb = linear <= 0.0031308f ? 12.92f * linear : 1.055f * std::pow(linear, 1.f / 2.4f) - 0.055f;
-        return static_cast<unsigned char>(std::clamp(std::lround(srgb * 255.f), 0L, 255L));
     }
 
     /// @brief 从场景实际引用的材质中选首张基色图, 缺少图像的模型保留类型占位.
@@ -111,92 +109,149 @@ namespace Physara::Editor::Detail
         return nullptr;
     }
 
-    /// @brief 按源比例落入预览尺寸, 在每行检查取消, 像素按最近的源采样点读取.
-    static ThumbnailPixels MakeThumbnail(const ThumbnailInput &input, std::stop_token stop) noexcept
+    // worker 只交付缩放后的像素或有界原因. 未登记来源的整图随读取结果释放, 取消资格由 UI 线程裁决.
+    static ThumbnailResult MakeThumbnail(const ThumbnailInput &input, std::stop_token stop) noexcept
     {
-        ThumbnailPixels result{input.key, input.request};
+        ThumbnailResult result{input.key, input.request};
+        const auto style = input.key->style;
         try
         {
-            const Asset::Rgba8Image *image = nullptr;
-            const Asset::EnvironmentImage *environment = nullptr;
-            if (const auto *source = std::get_if<Asset::ImageVersion>(&input.source))
+            if (input.reader)
             {
-                image = &(*source)->image;
+                auto read = input.reader->Read(input.file, stop);
+                if (const auto *failure = std::get_if<Asset::AssetFailure>(&read))
+                {
+                    result.reason = failure->description;
+                }
+                else if (const auto *image = std::get_if<Asset::PreviewImage>(&read))
+                {
+                    result.fingerprint = image->fingerprint;
+                    result.pixels = std::visit([&](const auto &source) { return FilterPreview(source, style, stop); },
+                                               image->pixels);
+                }
+            }
+            else if (const auto *image = std::get_if<Asset::ImageVersion>(&input.source))
+            {
+                result.pixels = FilterPreview((*image)->image, style, stop);
             }
             else if (const auto *model = std::get_if<Asset::ModelVersion>(&input.source))
             {
-                image = ModelBaseColor(**model, stop);
+                if (const auto *base = ModelBaseColor(**model, stop))
+                {
+                    result.pixels = FilterPreview(*base, style, stop);
+                }
+                else
+                {
+                    result.reason.Assign("No base color texture");
+                }
             }
             else
             {
-                environment = &std::get<Asset::EnvironmentVersion>(input.source)->image;
-            }
-            if (!image && !environment)
-            {
-                return result;
-            }
-            const auto width = image ? image->width : environment->width;
-            const auto height = image ? image->height : environment->height;
-            const auto longest = std::max(width, height);
-            result.width = std::max(1, int(std::uint64_t(width) * input.key.edge / longest));
-            result.height = std::max(1, int(std::uint64_t(height) * input.key.edge / longest));
-            result.rgba.resize(std::size_t(result.width) * result.height * 4);
-            for (int y = 0; y < result.height; ++y)
-            {
-                if (stop.stop_requested())
-                {
-                    result.rgba.clear();
-                    break;
-                }
-                for (int x = 0; x < result.width; ++x)
-                {
-                    const auto sx = std::uint64_t(2 * x + 1) * width / (2 * result.width);
-                    const auto sy = std::uint64_t(2 * y + 1) * height / (2 * result.height);
-                    const auto index = sy * width + sx;
-                    auto *target = result.rgba.data() + (std::size_t(y) * result.width + x) * 4;
-                    if (image)
-                    {
-                        std::memcpy(target, image->Pixels().data() + index * 4, 4);
-                    }
-                    else
-                    {
-                        const auto *rgb = environment->Pixels().data() + index * 3;
-                        target[0] = RadianceByte(rgb[0]);
-                        target[1] = RadianceByte(rgb[1]);
-                        target[2] = RadianceByte(rgb[2]);
-                        target[3] = 255;
-                    }
-                }
+                result.pixels = FilterPreview(std::get<Asset::EnvironmentVersion>(input.source)->image, style, stop);
             }
         }
         catch (const std::bad_alloc &)
         {
-            result.rgba.clear();
+            result.reason.Assign("Not enough memory for preview");
         }
         return result;
     }
 
-    /// @brief 在 UI 线程管理像素缓存与待办表, worker 仅通过有界结果交回像素.
+    // 有登记但尚未就绪时保留 id 和零版本. 这与可用只读入口的未登记来源有不同的准入条件.
+    static ThumbnailKey ResolveThumbnail(const Asset::AssetManager &assets, const PreviewDemand &demand)
+    {
+        const auto id = AssetBrowser::Registered(assets, demand.asset);
+        return {demand.asset, id, id.IsValid() ? Revision(CurrentSource(assets, id, demand.asset.kind)) :
+            Asset::ContentRevision{}, demand.style, demand.enlarged};
+    }
+
+    // 固定 ImGui 的 Create 在返回前就会清零分配结果. 先取得完整存储, 再交给初构图像配对释放.
+    // FilterPreview 已按受限的尺寸生成紧密 RGBA8, 首传覆盖全图, 不登记局部更新.
+    // 任一分配返回空指针时都不交付图像. 作业像素仍归完成包, 发布方可仅缓存失败原因.
+    [[nodiscard]] static std::unique_ptr<UiPreviewTexture> MakeDisplayCopy(const PreviewPixels &pixels)
+    {
+        std::unique_ptr<UiPreviewTexture> texture(new (std::nothrow) UiPreviewTexture{});
+        if (!texture)
+        {
+            return {};
+        }
+        auto *data = static_cast<unsigned char *>(ImGui::MemAlloc(pixels.rgba.size()));
+        if (!data)
+        {
+            return {};
+        }
+        std::memcpy(data, pixels.rgba.data(), pixels.rgba.size());
+        auto &image = texture->image;
+        image.Format = ImTextureFormat_RGBA32;
+        image.Width = pixels.width;
+        image.Height = pixels.height;
+        image.BytesPerPixel = 4;
+        image.Pixels = data;
+        image.UpdateRect = {0xffff, 0xffff, 0, 0};
+        image.SetStatus(ImTextureStatus_WantCreate);
+        return texture;
+    }
+
     struct AssetThumbnails::State
     {
+        // 缓存项会随容器整理而移动. 纹理单独分配, 保持绘制命令和托管表借用的地址稳定.
         struct Cached
         {
             ThumbnailKey key;
-            std::unique_ptr<ImTextureData> image;
-            bool registered = false; ///< 仅在本帧实际用于 UI 时登记到 ImGui.
+            std::optional<Core::Sha256Digest> fingerprint;
+            Core::BoundedText reason;
+            std::uint32_t width{}, height{};
+            std::optional<float> white;
+            std::unique_ptr<UiPreviewTexture> texture;
+            bool held{};       ///< 本轮需求命中或已借出绘制指针, 普通淘汰不能复用该项.
+            bool registered{}; ///< 已加入本帧 ImGui 用户纹理列表, 与设备是否接受上传无关.
+            bool stale{};      ///< 不再交给下一轮布局. 若本轮仍在用, 保留到绘制借用结束.
+            unsigned retryFrames{}; ///< 显示副本分配失败后的剩余 BeginFrame 次数, 零表示没有定时重试.
+
+            [[nodiscard]] std::size_t Bytes() const noexcept
+            {
+                return texture ? std::size_t(texture->image.GetSizeInBytes()) : 0;
+            }
+
+            // 脱离 ImGui 的逐帧用户列表后仍能命中缓存, 已接受的逻辑身份也可复用.
+            void Detach() noexcept
+            {
+                if (registered)
+                {
+                    ImGui::UnregisterUserTexture(&texture->image);
+                    registered = false;
+                }
+            }
+
+            // 永久移除前再解除托管表关联. 已提交的图和设备包继续保有各自的原生资源.
+            void Release(UiRenderer *renderer) noexcept
+            {
+                Detach();
+                if (texture && renderer)
+                {
+                    renderer->ReleaseManagedTexture(texture->image);
+                }
+            }
         };
 
+        // 排队取消立即销毁输入. 运行取消仍有输入或完成包, 弱引用消失后才可退还预留量.
         struct Pending
         {
-            ThumbnailKey key;
+            std::weak_ptr<const ThumbnailKey> key;
             std::uint64_t request;
             ThumbnailQueue::Id id;
+            bool cancelled{};
         };
 
         std::vector<Cached> cache;
         std::vector<Pending> pending;
         std::unique_ptr<ThumbnailQueue> queue;
+        std::shared_ptr<const Asset::CatalogSnapshot> catalog;
+        std::array<UiPreviewTexture *, ThumbnailEntries> borrowed{};
         std::uint64_t serial{};
+        std::string_view visiblePressure;
+        Budget budget{.entryLimit = ThumbnailEntries, .jobLimit = ThumbnailJobs, .maxEdge = 1024,
+                      .pixelLimit = PixelLimit, .resultLimit = ResultLimit};
 
         State()
         {
@@ -204,24 +259,83 @@ namespace Physara::Editor::Detail
             pending.reserve(ThumbnailJobs);
         }
 
-        /// @brief 撤下本轮 ImGui 注册, 保留可在下次可见时复用的像素和托管代.
-        static void Detach(Cached &entry) noexcept
+        // 在途作业按档位的正方形上界预留. 缓存只计实际行数, 失败项仍占条目但没有显示字节.
+        void Measure() noexcept
         {
-            if (entry.registered)
+            budget.entries = cache.size();
+            budget.pending = pending.size();
+            budget.pixels = budget.reserved = budget.resident = budget.deferred = 0;
+            for (const auto &entry : cache)
             {
-                ImGui::UnregisterUserTexture(entry.image.get());
-                entry.registered = false;
+                budget.pixels += entry.Bytes();
+                if (entry.texture && entry.texture->image.Status == ImTextureStatus_OK)
+                {
+                    budget.resident += entry.Bytes();
+                }
+                if (entry.texture && entry.texture->deferred)
+                {
+                    ++budget.deferred;
+                }
             }
+            for (const auto &job : pending)
+            {
+                if (const auto key = job.key.lock())
+                {
+                    budget.reserved += std::size_t(key->style.edge) * key->style.edge * 4;
+                }
+            }
+            budget.pixelPeak = std::max(budget.pixelPeak, budget.pixels);
+            budget.reservedPeak = std::max(budget.reservedPeak, budget.reserved);
+            budget.entriesPeak = std::max(budget.entriesPeak, budget.entries);
+            budget.jobsPeak = std::max(budget.jobsPeak, budget.pending);
         }
 
-        /// @brief 先结束 CPU 注册, 再把托管纹理交给既有 UI/RHI 退休路径.
-        static void Release(UiRenderer *renderer, Cached &entry) noexcept
+        // 同一来源只允许一份未取消的读取. 新指纹到达时旧图可能已进入本批, 在下一次布局前撤销.
+        void Publish(ThumbnailResult &result, UiRenderer &renderer)
         {
-            Detach(entry);
-            if (entry.image && renderer)
+            const auto &key = *result.key;
+            for (auto &entry : cache)
             {
-                renderer->ReleaseManagedTexture(*entry.image);
+                if ((key.enlarged && entry.key.enlarged) ||
+                    (entry.key.asset == key.asset && entry.fingerprint != result.fingerprint))
+                {
+                    entry.stale = true;
+                }
             }
+            std::erase_if(cache, [&](Cached &entry)
+            {
+                if (entry.stale && !entry.registered)
+                {
+                    entry.Release(&renderer);
+                    return true;
+                }
+                return false;
+            });
+            if (cache.size() == ThumbnailEntries)
+            {
+                const auto old = std::ranges::find(cache, false, &Cached::held);
+                if (old == cache.end())
+                {
+                    budget.pressure = "All preview slots visible";
+                    return;
+                }
+                old->Release(&renderer);
+                cache.erase(old);
+            }
+            const auto &pixels = result.pixels;
+            Cached item{key, result.fingerprint, result.reason, pixels.sourceWidth, pixels.sourceHeight,
+                        pixels.whiteLuminance};
+            if (!pixels.rgba.empty())
+            {
+                item.texture = MakeDisplayCopy(pixels);
+                if (!item.texture)
+                {
+                    // 只缓存原因, 不扣留作业像素. 延迟过后仍可见的需求才会重新取样.
+                    item.reason.Assign("Preview allocation failed. Retrying...");
+                    item.retryFrames = 30;
+                }
+            }
+            cache.push_back(std::move(item));
         }
     };
 
@@ -230,125 +344,280 @@ namespace Physara::Editor::Detail
 
     AssetThumbnails::Budget AssetThumbnails::Statistics() const noexcept
     {
-        return {m_State->cache.size(), ThumbnailEntries, m_State->pending.size(), ThumbnailJobs, ThumbnailEdge};
+        return m_State->budget;
     }
 
     void AssetThumbnails::BeginFrame(UiRenderer *renderer, const Asset::AssetManager *assets) noexcept
     {
-        std::erase_if(m_State->cache, [&](auto &entry)
+        auto &state = *m_State;
+        if (renderer)
         {
-            if (assets && Revision(CurrentSource(*assets, entry.key.id, entry.key.kind)) == entry.key.revision)
+            renderer->SetAssetPreviews({});
+        }
+        state.visiblePressure = {};
+        const auto catalog = assets ? assets->Catalog().published : nullptr;
+        // 扫描开始, 取消或失败时仍可能借读上一快照. 只有发布新快照才让未登记项重新取证.
+        const bool refresh = catalog != state.catalog;
+        state.catalog = catalog;
+        const auto current = [&](const ThumbnailKey &key)
+        {
+            if (!assets || !catalog || !catalog->FindExact(key.asset.path))
             {
-                State::Detach(entry);
                 return false;
             }
-            State::Release(renderer, entry);
-            return true;
+            const auto id = AssetBrowser::Registered(*assets, key.asset);
+            return key.id == id && (id.IsValid() ?
+                Revision(CurrentSource(*assets, id, key.asset.kind)) == key.revision : !refresh);
+        };
+        for (auto &job : state.pending)
+        {
+            if (const auto key = job.key.lock(); key && !job.cancelled && !current(*key))
+            {
+                job.cancelled = true;
+                state.queue->Cancel(job.id);
+            }
+        }
+        std::erase_if(state.cache, [&](State::Cached &entry)
+        {
+            // 隐藏期间也推进倒计时. 到期只撤掉失败项, 是否重读由 Use 收到的实际需求决定.
+            if (entry.stale || !current(entry.key) || (entry.retryFrames && --entry.retryFrames == 0))
+            {
+                entry.Release(renderer);
+                return true;
+            }
+            entry.Detach();
+            entry.held = false;
+            return false;
         });
+        state.Measure();
     }
 
-    ImTextureData *AssetThumbnails::RequestVisible(const Asset::AssetManager &assets, BrowserAsset source,
-                                                   std::vector<BrowserAsset> &visible) const
+    std::string_view PreviewDisplay::FinalStatus(std::span<const PreviewDemand> visible) const noexcept
     {
+        // 收集只会追加需求或将普通项原位替换为优先项, 不对数组排序. 没有暂定位置的拒绝保留原原因.
+        if (ordinarySlot && (*ordinarySlot >= visible.size() || visible[*ordinarySlot].selected ||
+                             visible[*ordinarySlot].enlarged))
+        {
+            return VisibleLimit;
+        }
+        return status;
+    }
+
+    PreviewDisplay AssetThumbnails::RequestVisible(const Asset::AssetManager &assets, const AssetBrowser &browser,
+        PreviewDemand demand, float size, std::vector<PreviewDemand> &visible) const
+    {
+        auto &state = *m_State;
+        auto &style = demand.style;
+        if (demand.asset.kind == Asset::CatalogKind::Model)
+        {
+            style = {PreviewUse::Material};
+        }
+        else
+        {
+            if (demand.asset.kind == Asset::CatalogKind::Environment)
+            {
+                style.use = PreviewUse::Panorama;
+            }
+            style.edge = demand.enlarged ? (size <= 512.f ? 512 : 1024) :
+                         (size <= 64.f ? 64 : size <= 128.f ? 128 : 256);
+        }
+        const auto key = ResolveThumbnail(assets, demand);
+        if (key.asset.kind != Asset::CatalogKind::Model)
+        {
+            if (const auto *reason = browser.PreviewBlock(demand.asset, key.id))
+            {
+                return {nullptr, reason};
+            }
+        }
+        if (!key.revision.value && (key.id.IsValid() || key.asset.kind == Asset::CatalogKind::Model))
+        {
+            return {nullptr, "See registered load status"};
+        }
+        PreviewDisplay display;
+        // 选择可能在最后一行. 已借给本帧的纹理不允许因较晚出现的高优先级需求被换出.
         if (visible.size() >= ThumbnailEntries)
         {
-            return nullptr;
+            state.visiblePressure = VisibleLimit;
+            const auto lower = std::find_if(visible.rbegin(), visible.rend(), [](const PreviewDemand &other)
+            {
+                return !other.selected && !other.enlarged;
+            });
+            if ((!demand.selected && !demand.enlarged) || lower == visible.rend())
+            {
+                return {nullptr, state.visiblePressure};
+            }
+            // 这里只替换待调度的值. 前面卡片已取得的绘制指针仍由 held 保护到本轮结束.
+            *lower = std::move(demand);
         }
-        const auto id = AssetBrowser::Registered(assets, source);
-        const ThumbnailKey key{id, Revision(CurrentSource(assets, id, source.kind)), source.kind};
-        if (!key.revision.value)
+        else
         {
-            return nullptr;
+            if (!demand.selected && !demand.enlarged)
+            {
+                display.ordinarySlot = visible.size();
+            }
+            visible.push_back(std::move(demand));
         }
-        // 只有已发布且当前就绪的版本占用需求名额. 缓存命中也要保留需求, 供 Use 登记并避免淘汰.
-        visible.push_back(std::move(source));
-        const auto found = std::ranges::find(m_State->cache, key, &State::Cached::key);
-        return found == m_State->cache.end() ? nullptr : found->image.get();
+        const auto item = std::ranges::find(state.cache, key, &State::Cached::key);
+        if (item == state.cache.end())
+        {
+            display.status = "Preparing preview";
+            return display;
+        }
+        if (!item->texture)
+        {
+            // 失败正文借自缓存项. Use 发布完成包时可移动或移除该项, 延后显示也须在此之前读完.
+            display.status = item->reason.View();
+            return display;
+        }
+        item->held = true;
+        const auto &texture = *item->texture;
+        display.status = texture.deferred ? texture.deferred :
+            texture.image.Status != ImTextureStatus_OK ? "Uploading preview" :
+            key.id.IsValid() ? "Loaded version" : "Preview only / Unloaded";
+        display.image = &item->texture->image;
+        display.width = item->width;
+        display.height = item->height;
+        display.whiteLuminance = item->white;
+        return display;
     }
 
     void AssetThumbnails::Use(UiRenderer *renderer, const Asset::AssetManager *assets,
-                              std::span<const BrowserAsset> visible)
+                              std::span<const PreviewDemand> visible)
     {
         auto &state = *m_State;
-        std::vector<ThumbnailInput> demands;
-        if (renderer && assets)
+        state.budget.pressure = state.visiblePressure;
+        std::vector<ThumbnailKey> demands;
+        if (renderer && assets && !visible.empty())
         {
-            demands.reserve(std::min(visible.size(), ThumbnailEntries));
-            for (const auto &entry : visible.first(std::min(visible.size(), ThumbnailEntries)))
+            demands.reserve(visible.size());
+            // 先大图, 再选中卡片, 其它沿可见顺序. 卡片可与大图使用同一来源的不同显示解释.
+            for (const int priority : {2, 1, 0})
             {
-                const auto id = AssetBrowser::Registered(*assets, entry);
-                auto source = CurrentSource(*assets, id, entry.kind);
-                const ThumbnailKey key{id, Revision(source), entry.kind};
-                if (key.revision.value && std::ranges::find(demands, key, &ThumbnailInput::key) == demands.end())
+                for (const auto &item : visible)
                 {
-                    demands.push_back({key, std::move(source)});
+                    if ((item.enlarged ? 2 : item.selected ? 1 : 0) == priority)
+                    {
+                        auto key = ResolveThumbnail(*assets, item);
+                        if (std::ranges::find(demands, key) == demands.end())
+                        {
+                            demands.push_back(std::move(key));
+                        }
+                    }
                 }
             }
         }
         const auto wanted = [&](const ThumbnailKey &key)
         {
-            return std::ranges::find(demands, key, &ThumbnailInput::key) != demands.end();
+            return std::ranges::find(demands, key) != demands.end();
         };
-        // 只登记布局时已有的图像. 下方收取的新像素要等后续布局实际引用才进入绘制列表.
-        for (auto &entry : state.cache)
+        // 先保护布局已引用的图像, 再发布刚完成的结果. 新图最早由下一轮布局借用.
+        std::size_t count = 0;
+        // 两轮登记的对象都来自同一个有界缓存. 第二轮跳过已登记项, 每张图最多占一个借用位置.
+        const auto borrow = [&](State::Cached &entry)
         {
-            if (entry.image && wanted(entry.key))
+            ImGui::RegisterUserTexture(&entry.texture->image);
+            entry.registered = true;
+            state.borrowed[count++] = entry.texture.get();
+        };
+        for (const auto &key : demands)
+        {
+            const auto item = std::ranges::find(state.cache, key, &State::Cached::key);
+            if (item != state.cache.end())
             {
-                ImGui::RegisterUserTexture(entry.image.get());
-                entry.registered = true;
+                item->held = true;
+                if (item->texture)
+                {
+                    borrow(*item);
+                }
             }
         }
-        // 先按本次可见集合取消旧请求. 完成时再核对序号与版本, 防止复用槽接收迟到像素.
+        for (auto &entry : state.cache)
+        {
+            // 被后到的选中项或大图替换的需求可能已有绘制指针. 登记到本帧结束, 下次布局前再让出槽位.
+            if (entry.held && !entry.registered && entry.texture && !demands.empty())
+            {
+                borrow(entry);
+                entry.stale = true;
+            }
+            else if (!entry.held && entry.texture)
+            {
+                entry.texture->deferred = nullptr;
+            }
+        }
+        if (renderer)
+        {
+            renderer->SetAssetPreviews({state.borrowed.data(), count});
+        }
         if (state.queue)
         {
-            std::erase_if(state.pending, [&](const auto &job)
+            for (auto &job : state.pending)
             {
-                if (!wanted(job.key))
+                if (const auto key = job.key.lock(); key && !job.cancelled && !wanted(*key))
                 {
+                    job.cancelled = true;
                     state.queue->Cancel(job.id);
-                    return true;
                 }
-                return false;
-            });
-            while (auto pixels = state.queue->TakeCompleted())
+            }
+            // Cancel 不会移除已经完成的包. 请求号与键对象都须匹配, 同一路径重新滚入也不能接手旧包.
+            while (auto result = state.queue->TakeCompleted())
             {
-                const auto job = std::ranges::find(state.pending, pixels->request, &State::Pending::request);
-                if (job == state.pending.end() || job->key != pixels->key)
+                const auto job = std::ranges::find(state.pending, result->request, &State::Pending::request);
+                if (job != state.pending.end() && !job->cancelled && job->key.lock() == result->key &&
+                    renderer && wanted(*result->key))
+                {
+                    state.Publish(*result, *renderer);
+                }
+            }
+            std::erase_if(state.pending, [](const auto &job) { return job.key.expired(); });
+        }
+        state.Measure();
+        if (!renderer || !assets)
+        {
+            return;
+        }
+        for (const auto &key : demands)
+        {
+            if (std::ranges::find(state.cache, key, &State::Cached::key) != state.cache.end())
+            {
+                continue;
+            }
+            if (state.pending.size() == ThumbnailJobs)
+            {
+                state.budget.pressure = "Preview queue full";
+                break;
+            }
+            // 同源的不同尺寸串行取样, 大图全局只留一个在制结果. 被取消的旧作业也要等到真正退出.
+            if (std::ranges::any_of(state.pending, [&](const auto &job)
+                {
+                    const auto active = job.key.lock();
+                    return active && ((active->enlarged && key.enlarged) || active->asset == key.asset);
+                }))
+            {
+                continue;
+            }
+            if (std::size_t(key.style.edge) * key.style.edge * 4 > ResultLimit - state.budget.reserved)
+            {
+                state.budget.pressure = "Preview result limit";
+                continue;
+            }
+            auto input = std::make_unique<ThumbnailInput>();
+            if (key.id.IsValid())
+            {
+                input->source = CurrentSource(*assets, key.id, key.asset.kind);
+                if (!key.revision.value || Revision(input->source) != key.revision)
                 {
                     continue;
                 }
-                state.pending.erase(job);
-                if (state.cache.size() == ThumbnailEntries)
-                {
-                    const auto old = std::ranges::find_if(state.cache, [&](const auto &entry) { return !wanted(entry.key); });
-                    if (old == state.cache.end())
-                    {
-                        continue;
-                    }
-                    State::Release(renderer, *old);
-                    state.cache.erase(old);
-                }
-                std::unique_ptr<ImTextureData> image;
-                if (!pixels->rgba.empty())
-                {
-                    image = std::make_unique<ImTextureData>();
-                    image->Create(ImTextureFormat_RGBA32, pixels->width, pixels->height);
-                    std::memcpy(image->GetPixels(), pixels->rgba.data(), pixels->rgba.size());
-                }
-                state.cache.push_back({pixels->key, std::move(image)});
             }
-        }
-        // 有像素或类型占位的缓存都可终止同代重复解码, 尚在途的需求只占一个作业槽.
-        for (auto &demand : demands)
-        {
-            if (state.pending.size() == ThumbnailJobs)
+            else
             {
-                break;
-            }
-            if (std::ranges::find(state.cache, demand.key, &State::Cached::key) != state.cache.end() ||
-                std::ranges::find(state.pending, demand.key, &State::Pending::key) != state.pending.end())
-            {
-                continue;
+                const auto *file = state.catalog ? state.catalog->FindExact(key.asset.path) : nullptr;
+                if (!file || file->kind != key.asset.kind || file->kind == Asset::CatalogKind::Model)
+                {
+                    continue;
+                }
+                input->reader = assets->PreviewSource();
+                input->file = *file;
             }
             if (!state.queue)
             {
@@ -356,17 +625,21 @@ namespace Physara::Editor::Detail
             }
             if (!Core::AdvanceGeneration(state.serial))
             {
+                state.budget.pressure = "Preview request identity exhausted";
                 break;
             }
-            demand.request = state.serial;
-            const auto key = demand.key;
-            const auto submitted = state.queue->TrySubmit(std::make_unique<ThumbnailInput>(std::move(demand)));
+            input->request = state.serial;
+            const auto identity = std::make_shared<const ThumbnailKey>(key);
+            input->key = identity;
+            const auto submitted = state.queue->TrySubmit(std::move(input));
             if (const auto *id = std::get_if<ThumbnailQueue::Id>(&submitted))
             {
-                state.pending.push_back({key, state.serial, *id});
+                state.pending.push_back({identity, state.serial, *id});
+                state.Measure();
             }
             else
             {
+                state.budget.pressure = "Preview queue unavailable";
                 break;
             }
         }
@@ -374,13 +647,20 @@ namespace Physara::Editor::Detail
 
     void AssetThumbnails::Clear(UiRenderer *renderer) noexcept
     {
-        auto &state = *m_State;
-        state.queue.reset();
-        state.pending.clear();
-        for (auto &entry : state.cache)
+        if (renderer)
         {
-            State::Release(renderer, entry);
+            renderer->SetAssetPreviews({});
         }
-        state.cache.clear();
+        // 队列析构会取消并等待 worker. 先收拢独立读取和固定版本, 再清除记录和当前项目的 UI 引用.
+        m_State->queue.reset();
+        m_State->pending.clear();
+        m_State->catalog.reset();
+        for (auto &entry : m_State->cache)
+        {
+            entry.Release(renderer);
+        }
+        m_State->cache.clear();
+        m_State->budget.pressure = {};
+        m_State->Measure();
     }
 }

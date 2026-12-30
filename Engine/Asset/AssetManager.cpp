@@ -1,7 +1,8 @@
 #include "AssetManager.hpp"
 
 /// @file
-/// @brief 调度普通图像, HDR 环境和模型导入. worker 交回源快照的候选, owner 核对票据后发布.
+/// @brief 调度普通图像, HDR 环境和模型导入. worker 交回候选, owner 核对票据后发布.
+/// 只读预览复用分类, 受控读取和解码, 直接把结果交还调用者.
 
 #include <algorithm>
 #include <array>
@@ -203,6 +204,90 @@ namespace Physara::Asset
         });
     }
 
+    /// @brief 枚举和只读预览使用同一组目录和扩展名. 调用前已证明存在分类组件.
+    static std::optional<CatalogKind> CatalogType(const std::filesystem::path &source)
+    {
+        auto extension = source.extension().native();
+        std::ranges::transform(extension, extension.begin(),
+            [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+        const auto directory = *std::next(source.begin());
+        if (directory == L"Models" && (extension == L".gltf" || extension == L".glb"))
+        {
+            return CatalogKind::Model;
+        }
+        if (directory == L"Textures" && (extension == L".png" || extension == L".jpg" || extension == L".jpeg"))
+        {
+            return CatalogKind::Image;
+        }
+        if (directory == L"Environments" && extension == L".exr")
+        {
+            return CatalogKind::Environment;
+        }
+        return std::nullopt;
+    }
+
+    // 先按项目目录的白名单核对类型, 再用实际打开的文件复核枚举时的查找规则.
+    // 正式图像请求还允许程序图片, 不能据此扩大项目浏览范围.
+    std::variant<std::monostate, PreviewImage, AssetFailure>
+        PreviewReader::Read(const CatalogEntry &entry, std::stop_token stop) const noexcept
+    try
+    {
+        if (stop.stop_requested())
+        {
+            return std::monostate{};
+        }
+        constexpr std::array<std::wstring_view, 2> directories{L"Textures", L"Environments"};
+        auto path = Core::ResourcePath::Parse(entry.source, directories);
+        if (const auto *error = std::get_if<Core::ResourceFailure>(&path))
+        {
+            return ResourceImportFailure(*error);
+        }
+        const auto &resource = std::get<Core::ResourcePath>(path);
+        if (resource.Relative() != entry.source || CatalogType(resource.Relative()) != entry.kind)
+        {
+            return Fail(AssetError::InvalidPath, "Preview requires a project texture or environment");
+        }
+        auto input = Core::ReadResourceFile(m_Root, resource, m_SourceBytes, stop, Core::ResourceNameMode::Lookup);
+        if (stop.stop_requested())
+        {
+            return std::monostate{};
+        }
+        if (const auto *error = std::get_if<Core::ResourceFailure>(&input))
+        {
+            return ResourceImportFailure(*error);
+        }
+        const auto &snapshot = std::get<Core::ResourceBytes>(input);
+        if (snapshot.Name() != entry.Name())
+        {
+            return Fail(AssetError::CannotOpen, "Preview source changed. Refresh the directory.");
+        }
+        // 单次解码只持有一个完整源. 共享项目解码器, 不向正式发布池申请额外像素.
+        const auto budget = std::make_shared<PixelBudget>(m_ImageBytes);
+        // 库内解码不能中途撤销. 返回后优先处理取消, 让局部结果随本次调用释放.
+        const auto finish = [&](auto result) -> std::variant<std::monostate, PreviewImage, AssetFailure>
+        {
+            if (stop.stop_requested())
+            {
+                return std::monostate{};
+            }
+            if (const auto *failure = std::get_if<AssetFailure>(&result))
+            {
+                return *failure;
+            }
+            return PreviewImage{snapshot.fingerprint, std::get<0>(std::move(result))};
+        };
+        return entry.kind == CatalogKind::Image ? finish(DecodeImage(snapshot.bytes, m_ImageBytes, budget)) :
+                                                 finish(DecodeEnvironment(snapshot.bytes, m_ImageBytes, budget));
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Fail(AssetError::OutOfMemory, "Not enough memory to read the preview");
+    }
+    catch (...)
+    {
+        return Fail(AssetError::UnexpectedFailure, "Preview read failed");
+    }
+
     // 原三类按扩展名筛选并保持文件顺序. Scenes 保留普通文件名, 场景后缀由文档层解释.
     static CatalogCompletion ScanCatalog(const CatalogJob &job, std::stop_token stop) noexcept
     {
@@ -224,22 +309,9 @@ namespace Physara::Asset
                 {
                     break;
                 }
-                auto extension = source.extension().native();
-                std::ranges::transform(extension, extension.begin(),
-                    [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
-                const auto directory = *std::next(source.begin());
-                if (directory == L"Models" && (extension == L".gltf" || extension == L".glb"))
+                if (const auto kind = CatalogType(source))
                 {
-                    snapshot->entries.push_back({std::move(source), CatalogKind::Model, std::move(insensitive)});
-                }
-                else if (directory == L"Textures" && (extension == L".png" || extension == L".jpg" ||
-                    extension == L".jpeg"))
-                {
-                    snapshot->entries.push_back({std::move(source), CatalogKind::Image, std::move(insensitive)});
-                }
-                else if (directory == L"Environments" && extension == L".exr")
-                {
-                    snapshot->entries.push_back({std::move(source), CatalogKind::Environment, std::move(insensitive)});
+                    snapshot->entries.push_back({std::move(source), *kind, std::move(insensitive)});
                 }
             }
             // 同一服务和请求号, 各自核对根和 Assets 身份. 场景数量不会挤占模型等资产的枚举额度.
@@ -727,6 +799,11 @@ namespace Physara::Asset
     }
 
     const Core::ProjectRoot &AssetManager::Root() const noexcept { return m_State->root; }
+
+    PreviewReader AssetManager::PreviewSource() const
+    {
+        return PreviewReader(m_State->root, m_State->limits);
+    }
 
     AssetManager::Creation AssetManager::Create(Core::ProjectRoot root, ImportLimits limits)
     {

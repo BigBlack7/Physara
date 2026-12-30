@@ -167,9 +167,16 @@ namespace Physara::Editor::Detail
         source.SetStatus(ImTextureStatus_Destroyed);
     }
 
-    // 先消费逻辑删除, 再按驻留和上传两种预算规划 create/update; 尚不分配原生纹理.
+    // 回收时也须避开已借给本帧的旧图. 布局持有稳定的元数据地址, 首次上传前还没有可比较的 token.
+    static bool VisiblePreview(std::span<UiPreviewTexture *const> previews, const ImTextureData *source) noexcept
+    {
+        return std::ranges::any_of(previews, [&](const auto *item) { return &item->image == source; });
+    }
+
+    // 先消费逻辑删除, 再按驻留字节, 上传字节及身份余量规划创建和更新. 尚不分配原生纹理.
     std::optional<Core::BoundedText> UiTextures::PlanUploads(const ImDrawData &drawData,
-        UiTextureUploads &uploads, ImTextureData *icons, bool usesIcons)
+        UiTextureUploads &uploads, ImTextureData *icons, bool usesIcons,
+        std::span<UiPreviewTexture *const> previews)
     {
         if (drawData.Textures == nullptr)
         {
@@ -183,13 +190,58 @@ namespace Physara::Editor::Detail
                 Destroy(*source);
             }
         }
+        // 只按当前布局交付的图像地址识别可选请求. 旧登记的 preview 标志用于区分可回收的存量.
+        // 必需创建可以先借用预览的驻留额度. 规划成功后才按缺口撤销旧预览, 优先撤去不可见项.
         auto remainingResident = ResidentBudget - m_ManagedBytes;
+        std::size_t reclaimable = 0;
+        for (const auto &entry : m_Entries)
+        {
+            if (entry.preview)
+            {
+                reclaimable += entry.managedBytes;
+            }
+        }
+        remainingResident += reclaimable;
+        std::size_t required = 0;
         for (auto *source : *drawData.Textures)
         {
-            // ImGui 只枚举字体与动态缩略图. 固定图集由 renderer 单独传入.
-            if (source->Status == ImTextureStatus_WantCreate || source->Status == ImTextureStatus_WantUpdates)
+            if ((source->Status == ImTextureStatus_WantCreate || source->Status == ImTextureStatus_WantUpdates) &&
+                !VisiblePreview(previews, source))
             {
                 if (auto error = PlanUpload(*source, uploads, remainingResident))
+                {
+                    return error;
+                }
+                required += source->Status == ImTextureStatus_WantCreate;
+            }
+        }
+        auto available = std::size_t(std::ranges::count_if(m_Entries,
+            [](const auto &entry) { return !entry.id.IsValid(); }));
+        for (const bool visible : {false, true})
+        {
+            for (auto &entry : m_Entries)
+            {
+                if (remainingResident >= reclaimable && available >= required)
+                {
+                    break;
+                }
+                if (entry.preview && VisiblePreview(previews, entry.managed) == visible)
+                {
+                    reclaimable -= entry.managedBytes;
+                    Destroy(*entry.managed);
+                    ++available;
+                }
+            }
+        }
+        // 仍在表中的预览继续占用逻辑驻留. 已解除身份的可见图像只能按新请求重新竞争额度.
+        remainingResident -= reclaimable;
+        for (auto *preview : previews)
+        {
+            preview->deferred = nullptr;
+            auto &image = preview->image;
+            if (image.Status == ImTextureStatus_WantCreate || image.Status == ImTextureStatus_WantUpdates)
+            {
+                if (auto error = PlanUpload(image, uploads, remainingResident, preview, previews))
                 {
                     return error;
                 }
@@ -243,9 +295,38 @@ namespace Physara::Editor::Detail
         }
     }
 
+    // 先试算缺口. 仅当闲置预览能同时补齐槽和字节时, 才解除这部分逻辑身份.
+    std::size_t UiTextures::ReclaimIdlePreviews(std::span<UiPreviewTexture *const> previews,
+        std::size_t missingSlots, std::size_t bytes, std::size_t &remainingResident) noexcept
+    {
+        std::array<ImTextureData *, std::tuple_size_v<decltype(m_Entries)>> idle;
+        std::size_t count = 0;
+        auto available = remainingResident;
+        for (const auto &entry : m_Entries)
+        {
+            if (!entry.preview || VisiblePreview(previews, entry.managed))
+            {
+                continue;
+            }
+            idle[count++] = entry.managed;
+            available += entry.managedBytes;
+            if (count >= missingSlots && available >= bytes)
+            {
+                // 到此才修改注册表. Destroy 解除旧代并让仍有像素的缓存可重建, 不等待在途提交.
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    Destroy(*idle[i]);
+                }
+                remainingResident = available;
+                return count;
+            }
+        }
+        return 0;
+    }
+
     // 创建计完整图像, 更新计包围矩形. 规划只借用源元数据, 后续统一预留后才复制像素.
     std::optional<Core::BoundedText> UiTextures::PlanUpload(ImTextureData &source, UiTextureUploads &uploads,
-                                                           std::size_t &remainingResident)
+        std::size_t &remainingResident, UiPreviewTexture *preview, std::span<UiPreviewTexture *const> previews)
     {
         // 核对格式, 行距的来源和纹理尺寸. 边长上限也约束下面的行距和字节乘法.
         const bool create = source.Status == ImTextureStatus_WantCreate;
@@ -286,6 +367,42 @@ namespace Physara::Editor::Detail
             region.SetOrigin(rect.x, rect.y).SetSize(rect.w, rect.h, 1);
         }
         const auto bytes = region.width * region.height * PixelBytes;
+        // 格式和协议非法仍拒绝整批. 只有来自当前预览列表的合法请求可因额度不足而顺延.
+        if (preview)
+        {
+            // 创建项要到复制阶段才占槽. 连同本次尚未注册的请求, 同时核对空槽和不可回绕的代号.
+            const auto creates = std::ranges::count_if(uploads.items,
+                [](const auto &upload) { return !upload.Updates(); });
+            auto freeSlots = std::ranges::count_if(m_Entries,
+                [](const auto &entry) { return !entry.id.IsValid(); });
+            const auto generations = std::numeric_limits<std::uint32_t>::max() - LastTextureGeneration;
+            if (bytes > UploadBudget - uploads.bytes)
+            {
+                preview->deferred = "Preview upload limit";
+            }
+            else if (create)
+            {
+                // 上传和代号无法靠回收补足. 当前布局借用的图像不参与, 已发引用由原提交持有.
+                if (creates < generations && (creates >= freeSlots || bytes > remainingResident))
+                {
+                    const auto missing = creates >= freeSlots ? std::size_t(creates - freeSlots + 1) : 0;
+                    freeSlots += ReclaimIdlePreviews(previews, missing, bytes, remainingResident);
+                }
+                if (bytes > remainingResident)
+                {
+                    preview->deferred = "Preview residency limit";
+                }
+                else if (creates >= freeSlots || creates >= generations)
+                {
+                    preview->deferred = "Preview identity limit";
+                }
+            }
+            if (preview->deferred)
+            {
+                uploads.deferredPreviews.push_back(&source);
+                return std::nullopt;
+            }
+        }
         if (bytes > UploadBudget - uploads.bytes || (create && bytes > remainingResident))
         {
             return Core::BoundedText("Editor UI texture upload or residency budget exceeded");
@@ -294,6 +411,7 @@ namespace Physara::Editor::Detail
         // 此阶段只封存范围. 所有像素在完成统一预留后才写入帧槽.
         auto &upload = uploads.items.emplace_back();
         upload.request = &source;
+        upload.preview = preview != nullptr;
         upload.region = region;
         uploads.bytes += bytes;
         if (create)
@@ -333,7 +451,7 @@ namespace Physara::Editor::Detail
             }
             auto registered = Register(Entry{
                 .imported = {{RHI::ResourceStates::Common, RHI::ResourceStates::Common, true}, {}},
-                .managed = upload.request, .managedBytes = pixels.size()});
+                .managed = upload.request, .managedBytes = pixels.size(), .preview = upload.preview});
             if (const auto *error = std::get_if<Core::BoundedText>(&registered))
             {
                 return *error;

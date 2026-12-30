@@ -24,6 +24,7 @@
 #include "PanelUi.hpp"
 #include "PhysicalInspector.hpp"
 #include "ScenePanels.hpp"
+#include "ImGui/AssetThumbnails.hpp"
 #include "Session/AssetBrowser.hpp"
 #include "Session/FrameStatistics.hpp"
 #include "Session/RecentProjects.hpp"
@@ -35,7 +36,6 @@
 namespace Physara::Editor::Detail
 {
     struct InputClaims;
-    class AssetThumbnails;
     class EditorIcons;
 
     /// @brief 将 View 的准备和拒绝状态转换为设置面板与 Inspector 共用的标签.
@@ -252,7 +252,8 @@ namespace Physara::Editor::Detail
         bool catalogNeeded{};
         std::optional<AssetBrowserIntent> asset;
         std::optional<ModelSource> focusAsset;
-        std::vector<BrowserAsset> thumbnailDemand;
+        /// 同轮卡片和大图的值需求. 在 ImGui 收集纹理前交给预览缓存, 文件动作在封存后才生效.
+        std::vector<PreviewDemand> thumbnailDemand;
         ScreenshotActions screenshots;
     };
 

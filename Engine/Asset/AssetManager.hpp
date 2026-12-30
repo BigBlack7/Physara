@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief CPU 资产请求, 拥有型版本及图片采样语义. 主线程掌管请求与发布.
+/// @brief CPU 资产请求, 拥有型版本及图片采样语义. 主线程掌管请求与发布, 只读预览另取值快照.
 
 #include <cstddef>
 #include <cstdint>
@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <variant>
 #include <vector>
 
@@ -84,7 +85,7 @@ namespace Physara::Asset
         Jpeg
     };
 
-    /// @brief 单层 RGBA8, 从顶部起按行无填充存储. 像素不可修改, 所有引用计入同一保有额度.
+    /// @brief 单层 RGBA8, 从顶部起按行无填充存储. 共享同份只读像素的引用沿用解码时取得的额度.
     struct Rgba8Image
     {
         ImageEncoding encoding;
@@ -336,6 +337,35 @@ namespace Physara::Asset
         std::size_t retainedGeometry = 256 * 1024 * 1024; ///< 候选及所有保有模型的几何.
     };
 
+    /// @brief 一次受控读取产生的指纹和图像. 只供预览, 不携带正式资产或请求身份.
+    /// @note 调用方保留配对的目录条目和请求号. 指纹只标识这次读取的字节, 不能单独定位来源.
+    struct PreviewImage
+    {
+        Core::Sha256Digest fingerprint;
+        std::variant<Rgba8Image, EnvironmentImage> pixels;
+    };
+
+    /// @brief 主线程从服务取得的值快照. worker 不借用服务和目录, 像素额度与正式加载分开.
+    class PreviewReader final
+    {
+    public:
+        /// @brief 同步读取已枚举的纹理或环境. 调用者限制并发量, 缩放后即释放原图.
+        /// @pre entry 来自同一项目的目录快照, 调用期间保持有效. 读取器可随作业移交给后台线程.
+        /// @note 取消在阶段间生效. 即使取得完整图像, 发布前仍须复核请求, 目录和正式登记.
+        /// @return 成功时指纹和像素来自同一文件. 取消返回 monostate, 失败不交付部分像素.
+        [[nodiscard]] std::variant<std::monostate, PreviewImage, AssetFailure>
+            Read(const CatalogEntry &entry, std::stop_token stop) const noexcept;
+
+    private:
+        friend class AssetManager;
+        PreviewReader(const Core::ProjectRoot &root, const ImportLimits &limits)
+            : m_Root(root), m_SourceBytes(limits.sourceBytes), m_ImageBytes(limits.imageBytes) {}
+
+        Core::ProjectRoot m_Root;
+        std::size_t m_SourceBytes;
+        std::size_t m_ImageBytes;
+    };
+
     /// @brief 主线程独占请求表和完成发布. worker 只拥有 CPU 输入和结果.
     /// @note 所有管理接口及析构均由同一主线程串行调用, 只读版本可独立跨线程持有.
     /// 创建后首个实际需求启动 worker. 析构停止接单和发布并收拢所有作业.
@@ -352,6 +382,10 @@ namespace Physara::Asset
         /// @brief 借用本服务绑定的项目, 供文档与刷新使用同一已确认身份.
         /// @note 服务替换或销毁后引用失效. 交给 worker 时复制整个根, 包括已确认的目录身份.
         [[nodiscard]] const Core::ProjectRoot &Root() const noexcept;
+
+        /// @brief 复制本项目的读取身份和单文件额度. 只读预览不修改登记和正式加载队列.
+        /// @note 返回值独立于服务寿命. 服务的 Cancel 和 Shutdown 不负责取消这些读取.
+        [[nodiscard]] PreviewReader PreviewSource() const;
 
         AssetManager(const AssetManager &) = delete;
         AssetManager &operator=(const AssetManager &) = delete;

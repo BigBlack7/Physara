@@ -556,29 +556,50 @@ namespace Physara::Editor::Detail
         m_RevealTree = false;
     }
 
+    void DirectoryHint::Show(const WorkspaceFrame &frame) const
+    {
+        if (path.empty())
+        {
+            return;
+        }
+        const auto status = preview.FinalStatus(frame.thumbnailDemand);
+        if (status.empty())
+        {
+            PanelUi::ShowTooltip(path);
+        }
+        else
+        {
+            PanelUi::ShowTooltip(path + "\n" + PanelUi::Display(status));
+        }
+    }
+
     // 同一个选择框覆盖图像与文字. 即使装饰暂不可用也保留类型和原始路径提示.
     static void DrawEntry(const WorkspaceState &state, WorkspaceFrame &frame, const BrowserEntry &row,
-                          bool grid, bool selected, ImVec2 pos, float width, float height)
+                          bool grid, bool selected, ImVec2 pos, float width, float height, DirectoryHint &hint)
     {
         const auto em = ImGui::GetFontSize();
         const auto side = std::max(1.f, std::min(width - 6.f, height - (grid ? 2.7f * em : 6.f)));
         const ImVec2 image{pos.x + (grid ? (width - side) * .5f : 3.f), pos.y + 3.f};
-        ImTextureData *texture = nullptr;
+        PreviewDisplay preview;
         // 部分露出的行可能只有文字可见. 目录和场景没有加载种类, 不参与预览预算.
         if (row.kind && state.thumbnails && ImGui::IsRectVisible(image, {image.x + side, image.y + side}))
         {
             const auto &selection = state.assetBrowser->Selection();
+            // 用本次枚举的拼写请求预览. 只有选中模型沿用详情里的源 scene, 其它模型按默认选项查找.
             BrowserAsset asset{row.path, *row.kind, selected && selection ? selection->scene : std::nullopt};
-            texture = state.thumbnails->RequestVisible(*state.assets, std::move(asset), frame.thumbnailDemand);
+            const auto scale = ImGui::GetIO().DisplayFramebufferScale;
+            preview = state.thumbnails->RequestVisible(*state.assets, *state.assetBrowser,
+                {std::move(asset), {}, false, selected}, side * std::max(scale.x, scale.y), frame.thumbnailDemand);
         }
         const auto icon = row.directory ? Icon::Folder : row.IsScene() ? Icon::Scene :
                           row.kind == Asset::CatalogKind::Model ? Icon::Mesh : Icon::Texture;
         auto *draw = ImGui::GetWindowDrawList();
         draw->PushClipRect(pos, {pos.x + width, pos.y + height}, true);
-        if (texture)
+        if (auto *texture = preview.image)
         {
-            const float scale = side / float(std::max(texture->Width, texture->Height));
-            const ImVec2 size{texture->Width * scale, texture->Height * scale};
+            // 依据原始宽高适配. 极窄纹理量化到一个采样点后, 缓存尺寸不再代表原比例.
+            const float scale = side / float(std::max(preview.width, preview.height));
+            const ImVec2 size{std::max(1.f, preview.width * scale), std::max(1.f, preview.height * scale)};
             const ImVec2 start{image.x + (side - size.x) * .5f, image.y + (side - size.y) * .5f};
             draw->AddImage(texture->GetTexRef(), start, {start.x + size.x, start.y + size.y});
         }
@@ -594,6 +615,12 @@ namespace Physara::Editor::Detail
         const auto name = PanelUi::Display(std::string_view(row.text).substr(slash + 1));
         constexpr const char *types[] = {"Folder", "Scene", "Model", "Image", "EXR"};
         auto type = std::string(types[FileType(row)]);
+        // CPU 图像已有显示用途, 上传仍可能顺延. 文字与图像命令分开保留, 悬停可查准备或受限原因.
+        if (preview.image)
+        {
+            type = row.kind == Asset::CatalogKind::Model ? "Model base color" :
+                   row.kind == Asset::CatalogKind::Environment ? "EXR / 0 EV" : "Image / sRGB";
+        }
         if (!row.directory)
         {
             const auto parent = row.path.parent_path();
@@ -613,13 +640,14 @@ namespace Physara::Editor::Detail
         draw->PopClipRect();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
         {
-            PanelUi::Tooltip(PanelUi::Display(row.text));
+            // 悬停只在原 Selectable 上判断. 后到的选中项或大图仍能换走普通项的名额.
+            hint = {PanelUi::Display(row.text), preview};
         }
     }
 
     // 整个条目共用一个命中区. 鼠标按下和释放跨帧配对, 键盘另查本轮激活归属.
     void DirectoryView::Item(const WorkspaceState &state, WorkspaceFrame &frame, const BrowserEntry &entry,
-                             float width, float height, bool canOpen)
+                             float width, float height, bool canOpen, DirectoryHint &hint)
     {
         const auto &selection = state.assetBrowser->Selection();
         const bool selected = entry.IsScene() ? m_Scene == entry.path :
@@ -679,13 +707,13 @@ namespace Physara::Editor::Detail
         }
         if (ImGui::IsItemVisible())
         {
-            DrawEntry(state, frame, entry, m_Grid, selected, pos, width, height);
+            DrawEntry(state, frame, entry, m_Grid, selected, pos, width, height, hint);
         }
         ImGui::PopID();
     }
 
     // 按行裁剪, 同行的各格使用相同高度. 在列数改变时保住原来首个可见来源.
-    void DirectoryView::Entries(const WorkspaceState &state, WorkspaceFrame &frame, bool canOpen)
+    void DirectoryView::Entries(const WorkspaceState &state, WorkspaceFrame &frame, bool canOpen, DirectoryHint &hint)
     {
         if (!m_Index || m_Results.empty())
         {
@@ -732,7 +760,7 @@ namespace Physara::Editor::Detail
                         ImGui::SameLine();
                     }
                     const auto i = m_Results[std::size_t(row * columns + col)];
-                    Item(state, frame, m_Index->items[i], width, height, canOpen);
+                    Item(state, frame, m_Index->items[i], width, height, canOpen, hint);
                 }
             }
         }
@@ -741,8 +769,14 @@ namespace Physara::Editor::Detail
 
     // 先绑定快照, 再处理导航和筛选. 条目区里触发的目录变化也要在外层绘制详情前生效.
     std::optional<std::string> DirectoryView::Draw(const WorkspaceState &state, WorkspaceFrame &frame,
-                                                   float height, bool canOpen)
+        float height, bool canOpen, DirectoryHint *deferred)
     {
+        DirectoryHint hint;
+        if (deferred)
+        {
+            // 高度不足时会在绘制条目前返回. 先清除旧提示, 避免外层显示已失效的路径和状态.
+            *deferred = {};
+        }
         frame.catalogNeeded = true;
         if (m_Directory.empty())
         {
@@ -800,7 +834,7 @@ namespace Physara::Editor::Detail
                               ImGuiWindowFlags_AlwaysVerticalScrollbar))
         {
             ImGui::PushID(document);
-            Entries(state, frame, canOpen);
+            Entries(state, frame, canOpen, deferred ? *deferred : hint);
             ImGui::PopID();
         }
         ImGui::EndChild();
@@ -811,6 +845,10 @@ namespace Physara::Editor::Detail
             Filter();
         }
         ImGui::EndDisabled();
+        if (!deferred)
+        {
+            hint.Show(frame);
+        }
         return std::exchange(m_Opened, std::nullopt);
     }
 }

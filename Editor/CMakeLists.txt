@@ -75,6 +75,8 @@ add_library(PhysaraEditor STATIC
     ImGui/UiTextures.cpp
     ImGui/EditorIcons.hpp ImGui/EditorIcons.cpp
     ImGui/AssetThumbnails.hpp ImGui/AssetThumbnails.cpp
+    # 显示用途, 滤波和预览曝光由 Editor 消费. 受控读取和原图解码仍通过 PhysaraAsset.
+    ImGui/PreviewPixels.hpp ImGui/PreviewPixels.cpp
 )
 # UI 与编辑合成分别消费自己的生成接口. UI 包由本目标接入, 合成及遮罩包随 Renderer 部署.
 add_dependencies(PhysaraEditor PhysaraShaderInterfaceEditorUi PhysaraShaderInterfaceEditorOverlay ${EditorUiPackageTarget})
