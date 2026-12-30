@@ -1,7 +1,7 @@
 #include "PreviewPixels.hpp"
 
 /// @file
-/// @brief 缩小时积分覆盖面积, 放大时在同一线性域内插值. 不分配原图大小的浮点中间图.
+/// @brief 图像缩小时积分覆盖面积, 放大时在同一线性域内插值. 与模型卡片共享颜色转换, 不共享滤波足迹.
 
 #include <algorithm>
 #include <array>
@@ -33,7 +33,7 @@ namespace Physara::Editor::Detail
     };
 
     // 线性合成结束后再量化. UI 的 SRGBA8 采样会把这个字节解码回线性显示域.
-    static unsigned char DisplayByte(double linear) noexcept
+    unsigned char DisplayByte(double linear) noexcept
     {
         const double srgb = linear <= .0031308 ? 12.92 * linear : 1.055 * std::pow(linear, 1. / 2.4) - .055;
         return static_cast<unsigned char>(std::clamp(std::lround(srgb * 255), 0L, 255L));
@@ -50,6 +50,11 @@ namespace Physara::Editor::Detail
         }
         return result;
     }();
+
+    double PreviewLinear(unsigned char encoded) noexcept
+    {
+        return LinearColors[encoded];
+    }
 
     using PreviewSum = std::array<double, 4>;
 

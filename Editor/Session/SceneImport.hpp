@@ -36,6 +36,13 @@ namespace Physara::Editor::Detail
         /// @brief 换文档后清除旧意图及展示状态. 操作号继续递增, 避免旧取消请求命中新导入.
         /// @note 共享 Asset 作业继续由资产服务推进.
         void ResetForDocument() noexcept;
+        /// @brief 借当前意图取得共享登记身份. 调用者只在本次 Begin 成功后用它通知浏览器.
+        /// @note 忙时拒绝新请求会保留旧意图. 无意图时返回无效身份, 有身份也须另查加载状态.
+        [[nodiscard]] Asset::AssetId PendingAsset() const noexcept
+        {
+            return m_Pending ? m_Pending->request.asset : Asset::AssetId{};
+        }
+
         [[nodiscard]] const SceneImportStatus &Status() const noexcept { return m_Status; }
 
     private:

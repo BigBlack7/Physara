@@ -121,6 +121,8 @@ cmake --install build/package/product --config Release --prefix build/package/st
 
 按[图像预览指南](../Runtime/Runtime.md#asset-preview)从 Assets 查找 `ForwardReference.exr`。不点 Load 即可看到全景，点 Preview 应显示 128 × 64 和相对亮度。调节预览曝光并复位，主视口和作品修改状态不变。在含 PNG 和 JPEG 的独立测试项目检查切换颜色与数据、透明棋盘、损坏文件恢复及显式卸载。项目素材无需写入安装目录。
 
+从无关目录启动搬移后的程序，在 Assets 搜索 `Reference.gltf`，点 Load 后对照列表、网格与放大后的源几何。按[模型操作](../Runtime/Runtime.md#import)检查 scene、版本、简化提示、Refresh source 和 Unload。另用独立项目的多 scene glTF 和无贴图 GLB，核对选项切换后轮廓、遮挡和材质分区。超限时查类型标识及原因。分别在 OpenGL 与 Vulkan 观察浏览时主图与文档状态。
+
 另开未改动的参考场景，按[属性页指南](../Runtime/Runtime.md#view)将 `day` 从 96 改为 48 lux，在 Shot 增加 2 EV，在 World 只关天空。逐步比对受光面、预曝光和背景，再撤销、重做。保持文件相机与三灯可见，在 `Render > Shadows` 用 32 MiB 分别试 Hard 1024 和 PCF 512。设备允许 16 层时，点光应从缺三层变为六面齐全。展开明细核对计划、实际受光票据和接触阴影原因。参考网格未开启投影，检查遮挡形状时另用有投影物和接收面的副本。
 
 从底栏 `Details` 查看文件与主视口的请求、故障和恢复情况，或从顶栏 `Scene status`、`Frame status` 直达。核对原场景和失败目标，复制原因后修正路径，通过原文件对话框重新确认。启动失败查标准错误。

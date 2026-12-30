@@ -499,6 +499,16 @@ namespace Physara::Editor::Detail
             rows.Print("Preview results reserved: %zu of %zu B, peak %zu B", budget.reserved, budget.resultLimit,
                        budget.reservedPeak);
             rows.Print("Deferred preview uploads: %zu", budget.deferred);
+            // 预留跟随尚未收拢的请求. last 只展示最近接纳的模型结果, peak 也包含后来被取消的实际分配.
+            const auto &model = budget.model;
+            rows.Print("3D workspace: reserved %zu of %zu B, last %zu B, peak %zu B", budget.modelReserved,
+                       model.WorkspaceLimit, model.bytes, budget.modelPeak);
+            rows.Print("Last 3D preview: %zu nodes / %zu primitives / %zu triangles / %zu sample tests",
+                       model.nodes, model.primitives, model.triangles, model.samples);
+            if (!model.failure.empty())
+            {
+                rows.Print("3D preview: %.*s", int(model.failure.size()), model.failure.data());
+            }
             if (!budget.pressure.empty())
             {
                 rows.Print("Preview pressure: %.*s", int(budget.pressure.size()), budget.pressure.data());

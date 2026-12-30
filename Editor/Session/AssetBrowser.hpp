@@ -99,8 +99,13 @@ namespace Physara::Editor::Detail
         /// @brief 切换项目后丢弃旧目录及选择, 保留候选序号和待交给 Runtime 的释放通知.
         /// @note 在主线程收拢源复查. 共享导入由旧资产服务停止, 已发设备工作按原提交退休.
         void ResetProject() noexcept;
+        /// @brief 在用户指定的模型导入受理后通知浏览器. 文档自动请求依赖时不调用.
+        /// @pre id 是服务为该路径和导入选项返回的完整登记身份. scene 保留请求时的可选值.
+        /// @note 仅按来源和选项核对卸载记录. 预览仍需当前登记就绪, 实例提交由导入流程单独决定.
+        void AcceptModelLoad(const std::filesystem::path &path, std::optional<std::uint32_t> scene,
+                             Asset::AssetId id) noexcept;
         /// @brief 自动预览是否因主动卸载或历史容量被阻止. 返回静态原因, 空指针表示仍须核对加载状态.
-        /// @pre target 是当前目录中的纹理或环境, id 是按该来源查询的本轮登记, 未登记时传无效身份.
+        /// @pre target 是当前目录中的来源及其实际选项, id 是按该来源查询的本轮登记, 未登记时传无效身份.
         [[nodiscard]] const char *PreviewBlock(const BrowserAsset &target, Asset::AssetId id) const noexcept;
         /// @brief 首次可见时启动目录枚举, 后续刷新由明确的面板动作触发.
         void ShowCatalog(Asset::AssetManager &assets);
@@ -125,6 +130,7 @@ namespace Physara::Editor::Detail
         /// @brief 尚无发布或构建索引失败时为空. 刷新进行中仍可借读上次发布的索引.
         /// @note 返回引用指向会话的当前槽. 跨帧保留条目编号时须复制共享指针, 使用前核对索引身份.
         [[nodiscard]] const std::shared_ptr<const BrowserIndex> &Index() const noexcept;
+        /// @brief 借用当前选择与采用状态, 二者可以指向不同来源. 会话推进或处理动作后重新读取.
         [[nodiscard]] const std::optional<BrowserAsset> &Selection() const noexcept;
         [[nodiscard]] const ModelChangeStatus &Status() const noexcept;
         /// @brief 面板借看当前重新实例化范围. 选择, 采用流程或文档改变后重新取得.

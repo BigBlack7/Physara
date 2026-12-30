@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <imgui.h>
+#include "EditorIcons.hpp"
 #include "Session/UiFrame.hpp"
 
 namespace Physara::Editor::Detail
@@ -16,12 +17,15 @@ namespace Physara::Editor::Detail
     /// @brief 按固定 ImGui 的 64 位 ImTextureID 协议编码槽位和代, 不编码 RHI 指针.
     [[nodiscard]] ImTextureID EncodeUiTexture(UiTextureId id) noexcept;
 
-    /// @brief 资产预览独占的托管图像. 顺延原因由本轮规划写入, 留到下次布局显示.
+    /// @brief 资产预览独占的托管图像. 布局先读上次规划的原因, 再交付本轮需求.
     /// @note 图像地址同时标识 ImGui 命令和可选请求. 从交付到解除托管关联期间不能搬移图像.
+    /// deferred 借用静态原因文本. deferUpload 是同一帧后续准备的输入, 下轮借出图像时清除.
     struct UiPreviewTexture
     {
         ImTextureData image;
         const char *deferred{};
+        ModelIconFallback modelFallback; ///< 目录行的备用网格图标. 仅在当前布局的模型主图被顺延时替换同一矩形.
+        bool deferUpload{}; ///< 整图准入要求本封存帧让出上传额度. 仅影响尚未接受的像素请求.
     };
 
     /// @brief 请求元数据借用到确认, 紧密 RGBA8 像素借用当前帧槽, 终结 Pass 用于逐项确认.
@@ -45,7 +49,7 @@ namespace Physara::Editor::Detail
         std::vector<UiTextureUpload> items = std::vector<UiTextureUpload>(0);
         std::size_t bytes = 0;
         const ImTextureData *deferredIcons = nullptr; ///< 额度不足时本批仅略过该装饰图集的命令.
-        std::vector<const ImTextureData *> deferredPreviews; ///< 未准入的预览图像命令, 不含原文字和命中区.
+        std::vector<const UiPreviewTexture *> deferredPreviews; ///< 未准入的预览图像命令, 不含原文字和命中区.
         bool usesPlaceholder = false;
         bool reportedPlaceholder = false; ///< 本批首个纹理解析失败是否已触发告警. 有效预览沿独立的状态标签路径处理.
         Renderer::GraphTextureWrite placeholder;
@@ -109,9 +113,9 @@ namespace Physara::Editor::Detail
         /// @brief 校验全部请求并结束逻辑销毁, 未使用上传仍可在后续图中裁剪.
         /// @pre 使用当前上下文封存的绘制数据. 非空 icons 独立传入, 不得同时出现在 drawData.Textures 中.
         /// @param icons 当前 renderer 的不可变装饰图集, 仅在有实际消费且其它请求已准入后规划.
-        /// @param usesIcons 首次创建时是否有非空像素裁剪的图标命令. 复用已接受的图集时无需置位.
+        /// @param usesIcons 首次创建时是否已有直接采样图集的可见命令. 模型备用图块在预览规划后另查.
         /// @param previews 由资产面板按优先级交付的本帧可见纹理, 借用到准备结束.
-        /// @note 推迟只记录本批要跳过的图像地址, 不安装临时身份. 请求与原像素仍由缓存持有.
+        /// @note 顺延项借用原缓存对象到几何准备结束, 用于匹配图像并查找备用标识. 不安装临时身份.
         /// 已处理的逻辑销毁不会随后续准备失败回滚, 仍持有像素的预览可以申请新代.
         [[nodiscard]] std::optional<Core::BoundedText> PlanUploads(const ImDrawData &drawData,
             UiTextureUploads &uploads, ImTextureData *icons, bool usesIcons,

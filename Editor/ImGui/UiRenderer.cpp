@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <span>
@@ -18,6 +19,7 @@
 #include <Core/FrameArena.hpp>
 #include <DeviceHost.hpp>
 #include <EditorUi/Bindings.hpp>
+#include <Renderer/FrameGraph.hpp>
 #include <Shader/RhiProgram.hpp>
 
 #include "Viewport/Viewport.hpp"
@@ -381,10 +383,45 @@ namespace Physara::Editor::Detail
         return std::ranges::all_of(indices, [&](ImDrawIdx index) { return index < vertexCount - draw.VtxOffset; });
     }
 
-    // 先按原列表核对局部索引和裁剪, 再把这一段复制到已预留的 CPU 存储.
+    // 调用方已校验索引范围. 加上命令的分段基址后, 六个索引必须按 PrimRectUV 的顺序指向该行四角.
+    // vertices 指向本列表的帧槽副本起点. 完整匹配才替换四个顶点, 同帧重建仍从封存的模型图开始.
+    static bool ApplyModelIcon(const ImDrawList &list, const ImDrawCmd &draw, const ModelIconFallback &fallback,
+                               std::byte *vertices) noexcept
+    {
+        constexpr unsigned Corners[]{0, 1, 2, 0, 2, 3};
+        if (draw.ElemCount != std::size(Corners) || fallback.firstVertex < 0 ||
+            fallback.firstVertex > list.VtxBuffer.Size - 4)
+        {
+            return false;
+        }
+        const auto first = static_cast<unsigned>(fallback.firstVertex);
+        for (unsigned i = 0; i < draw.ElemCount; ++i)
+        {
+            if (draw.VtxOffset + list.IdxBuffer.Data[draw.IdxOffset + i] != first + Corners[i])
+            {
+                return false;
+            }
+        }
+        const auto &icon = fallback.icon;
+        const ImDrawVert quad[]{
+            {icon.start, icon.uv0, icon.color},
+            {{icon.end.x, icon.start.y}, {icon.uv1.x, icon.uv0.y}, icon.color},
+            {icon.end, icon.uv1, icon.color},
+            {{icon.start.x, icon.end.y}, {icon.uv0.x, icon.uv1.y}, icon.color}};
+        std::memcpy(vertices + first * sizeof(ImDrawVert), quad, sizeof(quad));
+        return true;
+    }
+
+    // 顶点按原布局复制到预留区. 仍按封存列表核对每个局部索引和裁剪, 不移动后续文字的基址.
     static std::optional<Core::BoundedText> AppendGeometry(const ImDrawData &data, const ImDrawList &list,
         UiTextures &textures, UiBatch &batch, UiFrameBindings &bindings, GeometrySize &offset, bool &drawable)
     {
+        const auto vertexCount = static_cast<std::size_t>(list.VtxBuffer.Size);
+        auto *vertices = batch.vertices.subspan(offset.vertices * sizeof(ImDrawVert)).data();
+        if (vertexCount)
+        {
+            std::memcpy(vertices, list.VtxBuffer.Data, vertexCount * sizeof(ImDrawVert));
+        }
         for (const auto &draw : list.CmdBuffer)
         {
             if (draw.UserCallback != nullptr)
@@ -410,15 +447,37 @@ namespace Physara::Editor::Detail
                 return Core::BoundedText("Editor UI prepare rejected an out-of-range indexed draw");
             }
             // 可选预览和图集有独立的纹理命令. 顺延时没有临时身份, 不进入普通的失效占位路径.
-            // 列表仍按原样复制, 保留后续文字的索引基址.
-            if ((batch.uploads.deferredIcons && draw.TexRef._TexData == batch.uploads.deferredIcons) ||
-                (draw.TexRef._TexData &&
-                 std::ranges::find(batch.uploads.deferredPreviews, draw.TexRef._TexData) !=
-                    batch.uploads.deferredPreviews.end()))
+            const auto *source = draw.TexRef._TexData;
+            if (source && source == batch.uploads.deferredIcons)
             {
+                // 这里只跳过采样命令. 为保留后续文字的索引基址, 整张列表的顶点和索引仍计入上传.
                 continue;
             }
-            auto binding = textures.Resolve(draw, batch.uploads, bindings);
+            const auto &deferred = batch.uploads.deferredPreviews;
+            const auto it = std::ranges::find_if(deferred, [&](const auto *item) { return &item->image == source; });
+            std::optional<UiTextureId> binding;
+            if (it != deferred.end())
+            {
+                // 只在原列表中替换模型矩形. 缺少标识或图集也被顺延时, 保留独立的文字与命中区.
+                const auto &fallback = (*it)->modelFallback;
+                auto *atlas = fallback.icon.atlas;
+                if (!atlas || atlas == batch.uploads.deferredIcons || fallback.list != &list)
+                {
+                    continue;
+                }
+                if (!ApplyModelIcon(list, draw, fallback, vertices))
+                {
+                    return Core::BoundedText("Editor UI model preview has an invalid image rectangle");
+                }
+                // 裁剪和索引仍取原命令. 用备用图集重新解析本批身份, 不把它记作模型纹理的读者.
+                auto icon = draw;
+                icon.TexRef = atlas->GetTexRef();
+                binding = textures.Resolve(icon, batch.uploads, bindings);
+            }
+            else
+            {
+                binding = textures.Resolve(draw, batch.uploads, bindings);
+            }
             if (!binding)
             {
                 return Core::BoundedText("Editor UI prepare could not resolve a font or viewport binding");
@@ -431,13 +490,7 @@ namespace Physara::Editor::Detail
             batch.draws.push_back({*clip, arguments, *binding, false, 0});
             drawable = true;
         }
-        if (!list.VtxBuffer.empty())
-        {
-            const auto count = static_cast<std::size_t>(list.VtxBuffer.Size);
-            std::memcpy(batch.vertices.data() + offset.vertices * sizeof(ImDrawVert), list.VtxBuffer.Data,
-                        count * sizeof(ImDrawVert));
-            offset.vertices += count;
-        }
+        offset.vertices += vertexCount;
         if (!list.IdxBuffer.empty())
         {
             const auto count = static_cast<std::size_t>(list.IdxBuffer.Size);
@@ -968,7 +1021,7 @@ namespace Physara::Editor::Detail
             auto *icons = m_Icons.Texture();
             const bool usesIcons = icons && icons->Status == ImTextureStatus_WantCreate &&
                 HasTextureSample(drawData, extent, ImTextureID_Invalid, icons);
-            // 每次准备独立规划顺延集合. 取消后重建同一封存帧时, 不沿用上次的临时身份或上传结论.
+            // 重建时沿用本次布局的整图顺延标记. 临时身份随旧候选撤销, 本批仍重新规划各项请求.
             if (auto error = m_Textures.PlanUploads(drawData, batch.uploads, icons, usesIcons, m_Previews))
             {
                 return TexturePreparationError(*error, m_BaseFontReady);
@@ -1315,6 +1368,31 @@ namespace Physara::Editor
     bool PreparedUiFrame::UsesSurfacePreview() const noexcept
     {
         return m_Data && m_Data->batch && m_Data->batch->usesSurfacePreview;
+    }
+
+    bool PreparedUiFrame::DeferAssetPreviewUploads(const Renderer::CompiledGraphPlan &plan) noexcept
+    {
+        if (!m_Data || !m_Data->owner || !m_Data->batch || !plan.graphGeneration ||
+            m_Data->batch->graphGeneration != plan.graphGeneration)
+        {
+            return false;
+        }
+        // 未采样的创建可能已被图裁剪. 仅采样旧纹理也没有可撤去的像素写入.
+        const auto &items = m_Data->batch->uploads.items;
+        if (!std::ranges::any_of(items, [&](const auto &item)
+            {
+                return item.preview && Renderer::IsLivePass(plan, item.written.pass);
+            }))
+        {
+            return false;
+        }
+        // 只对当前布局借用的集合生效. 连同此前因局部额度未排入的请求一起顺延,
+        // 避免后继候选用另一张新图补回同一压力. 原准备值析构仍逐项撤回临时身份.
+        for (auto *preview : m_Data->owner->m_Previews)
+        {
+            preview->deferUpload = true;
+        }
+        return true;
     }
 
     bool PreparedUiFrame::SurfacePreviewGeometryRejected(SurfacePreviewIssue issue) const noexcept

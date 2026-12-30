@@ -285,6 +285,7 @@ namespace Physara::Runtime
         RebuildWithoutReflections,
         RebuildWithMainView,
         RebuildWithoutViewport,
+        RebuildWithoutAssetUploads, ///< 同一封存帧只顺延一次新资产预览上传.
         UploadPending,
         GraphRejected,
         Cancelled,
@@ -1963,6 +1964,14 @@ namespace Physara::Runtime
                 statistics.RejectGraph(admissionStage, GraphAdmissionStatus::Rejected, "Upload admission failed");
                 return Failed(host, messages, preparationFailure, "Frame.UploadAdmission", "Upload admission failed");
             }
+            // 先顺延存活的资产预览像素写入. 重建后仍按完整 UI 几何和其余工作核算, 不在此处估减字节.
+            // 此时尚未录制, 仅等待和超额可重试. 无效状态或设备错误沿原路径报告.
+            const bool canReduceUploads = admission == Platform::UploadAdmission::Pending ||
+                admission == Platform::UploadAdmission::ExceedsLimit;
+            if (canReduceUploads && prepared && prepared->DeferAssetPreviewUploads(plan))
+            {
+                return {AttemptStatus::RebuildWithoutAssetUploads};
+            }
             switch (admission)
             {
             case Platform::UploadAdmission::Pending:
@@ -1978,8 +1987,6 @@ namespace Physara::Runtime
                 break;
             case Platform::UploadAdmission::Ready: break;
             }
-            const bool canReduceUploads = admission == Platform::UploadAdmission::Pending ||
-                admission == Platform::UploadAdmission::ExceedsLimit;
             if (canReduceUploads)
             {
                 // 保存本次拒绝时的池状态. 后续候选的图规模或成功票据都不能说明此前的容量.
@@ -3136,6 +3143,14 @@ namespace Physara::Runtime
                 previewReason, previewFallback, aoFallback, contactFallback, reflectionFallback, bloomFallback,
                 includeModel, overlay ? &*overlay : nullptr, omitGizmo, pickWork ? &*pickWork : nullptr,
                 omitScreenshot ? nullptr : screenshots, screenshot, messages);
+            if (attempt.status == AttemptStatus::RebuildWithoutAssetUploads)
+            {
+                // 本次只撤回图声明. 预览标记保留在布局借出的图像上, 重建后不会再声明这批写入.
+                // 保持表面预览与截图的对照条件. 拾取和读回均未录制, 留给后继候选结算.
+                assert(!slot.lastSubmission && !screenshot.opened);
+                slot.forward.AbandonGraphDeclaration();
+                continue;
+            }
             // 已进入安全 UI 后, 独立离屏候选的失败不改变窗口等待原普通来源的原因.
             assert(!attempt.hardRejection || messages.error);
             const auto *hardFailure = attempt.hardRejection && mode == Editor::UiFrameMode::Normal ?

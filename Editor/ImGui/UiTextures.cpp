@@ -237,6 +237,7 @@ namespace Physara::Editor::Detail
         remainingResident -= reclaimable;
         for (auto *preview : previews)
         {
+            // 重算本批给布局的原因. 保留整图顺延标记, 已接受且无更新的图像仍按已有身份采样.
             preview->deferred = nullptr;
             auto &image = preview->image;
             if (image.Status == ImTextureStatus_WantCreate || image.Status == ImTextureStatus_WantUpdates)
@@ -246,6 +247,15 @@ namespace Physara::Editor::Detail
                     return error;
                 }
             }
+        }
+        // 模型命令只引用卡片. 确定哪些请求顺延后才能补查图集读者, 以免漏掉唯一一次图标采样.
+        // 备用 M 借用的是先前已规划的字体, 不能据此申请装饰图集.
+        if (icons && !usesIcons && icons->Status == ImTextureStatus_WantCreate)
+        {
+            usesIcons = std::ranges::any_of(uploads.deferredPreviews, [&](const auto *preview)
+            {
+                return preview->modelFallback.icon.atlas == icons;
+            });
         }
         // 固定图集只需首次整图创建. 普通请求扣完上传和驻留字节后, 再判断能否容纳装饰.
         // 无读者时不参与本批. 字节, 注册槽或代号不足时只略过图标命令, 保持 WantCreate 供后续重试.
@@ -376,9 +386,17 @@ namespace Physara::Editor::Detail
             auto freeSlots = std::ranges::count_if(m_Entries,
                 [](const auto &entry) { return !entry.id.IsValid(); });
             const auto generations = std::numeric_limits<std::uint32_t>::max() - LastTextureGeneration;
-            if (bytes > UploadBudget - uploads.bytes)
+            // 整图顺延只跳过合法请求的资源分配. 在回收其它预览前分流, 留下原请求和像素供下轮重试.
+            // 列表指针由本轮模型行在封存前填写. 即使图集不可用也能区分模型行和普通图片.
+            // 各原因与 Preparing preview 使用相同的 16 个可见字形, 避免下次悬停增加几何上传.
+            const bool modelRow = preview->modelFallback.list != nullptr;
+            if (preview->deferUpload)
             {
-                preview->deferred = "Preview upload limit";
+                preview->deferred = modelRow ? "Frame upload limit" : "Preview deferred for frame upload capacity";
+            }
+            else if (bytes > UploadBudget - uploads.bytes)
+            {
+                preview->deferred = modelRow ? "Over upload budget" : "Preview upload limit";
             }
             else if (create)
             {
@@ -390,16 +408,16 @@ namespace Physara::Editor::Detail
                 }
                 if (bytes > remainingResident)
                 {
-                    preview->deferred = "Preview residency limit";
+                    preview->deferred = modelRow ? "UI residency limit" : "Preview residency limit";
                 }
                 else if (creates >= freeSlots || creates >= generations)
                 {
-                    preview->deferred = "Preview identity limit";
+                    preview->deferred = modelRow ? "Texture slot limit" : "Preview identity limit";
                 }
             }
             if (preview->deferred)
             {
-                uploads.deferredPreviews.push_back(&source);
+                uploads.deferredPreviews.push_back(preview);
                 return std::nullopt;
             }
         }

@@ -247,16 +247,13 @@ namespace Physara::Editor::Detail
         }
     }
 
-    bool EditorIcons::Draw(Icon role, ImVec2 position, float size)
+    IconQuad EditorIcons::Quad(Icon role, ImVec2 position, float size)
     {
-        if (!Available(role))
+        // 此处只探测当前窗口的可见性. 全裁剪时也不向备用图块借出图集, 避免触发首次创建.
+        const ImVec2 end{position.x + size, position.y + size};
+        if (!Available(role) || !ImGui::IsRectVisible(position, end))
         {
-            return false;
-        }
-        // 仅被裁剪时仍占用原图槽, 不为视区外的图形生成首用上传需求.
-        if (!ImGui::IsRectVisible(position, {position.x + size, position.y + size}))
-        {
-            return true;
+            return {};
         }
         // 逻辑边长已随字号缩放. 只换算一次帧缓冲比例, 非等比时按较长的一边选档.
         const auto scale = ImGui::GetIO().DisplayFramebufferScale;
@@ -264,9 +261,19 @@ namespace Physara::Editor::Detail
         const auto tile = IconTile(role, pixels > float(IconTile(role, false).edge));
         const ImVec2 uv0{float(tile.x) / AtlasWidth, float(tile.y) / AtlasHeight};
         const ImVec2 uv1{float(tile.x + tile.edge) / AtlasWidth, float(tile.y + tile.edge) / AtlasHeight};
-        // 首次布局时还没有 TexID. 命令保留图集地址, 供准备阶段识别首用或单独略过装饰.
-        ImGui::GetWindowDrawList()->AddImage(m_Image.GetTexRef(), position, {position.x + size, position.y + size},
-                                             uv0, uv1, ImGui::GetColorU32(IM_COL32_WHITE));
-        return true;
+        return {&m_Image, position, end, uv0, uv1, ImGui::GetColorU32(IM_COL32_WHITE)};
+    }
+
+    bool EditorIcons::Draw(Icon role, ImVec2 position, float size)
+    {
+        const auto icon = Quad(role, position, size);
+        if (icon.atlas)
+        {
+            // 首次布局时还没有 TexID. 命令保留图集地址, 供准备阶段识别首用或单独略过装饰.
+            ImGui::GetWindowDrawList()->AddImage(icon.atlas->GetTexRef(), icon.start, icon.end,
+                                                 icon.uv0, icon.uv1, icon.color);
+        }
+        // 树和菜单按返回值安排文字起点. 裁剪只影响本次绘制, 不改变有图角色的占位.
+        return Available(role);
     }
 }

@@ -24,6 +24,24 @@ namespace Physara::Editor
             File, Folder, Info, Light, Panel, Rotation, Scale, Scene, Shortcut, Translate, Mesh, Texture, Count
         };
 
+        /// @brief 布局选好的图标或类型字形. 位置为屏幕逻辑坐标, UV 相对所借图集归一化.
+        /// @note atlas 为空时不读取其余字段. 非空时借到本轮准备结束, 不保证图集已获上传额度.
+        struct IconQuad
+        {
+            ImTextureData *atlas{};
+            ImVec2 start, end, uv0, uv1;
+            ImU32 color{};
+        };
+
+        /// @brief 标识本轮目录行唯一的模型矩形. firstVertex 是列表内的顶点号, 不是字节偏移.
+        /// @note list 只借到这轮绘制数据失效. 合并命令后仍须用局部索引和 VtxOffset 核对四个角.
+        struct ModelIconFallback
+        {
+            const ImDrawList *list{};
+            int firstVertex{};
+            IconQuad icon;
+        };
+
         /// @brief 会话内保持图集地址稳定. renderer 先结束绘制借用并解除托管身份, 再由成员析构释放像素.
         class EditorIcons final
         {
@@ -44,6 +62,11 @@ namespace Physara::Editor
             {
                 return m_Available[static_cast<std::size_t>(role)];
             }
+
+            /// @brief 在当前窗口按逻辑方框选择可见图块. 只取得位置, 颜色和像素映射, 不添加绘制命令.
+            /// @pre role 为 Count 之前的角色, position 是屏幕逻辑坐标, size 为正边长.
+            /// @return 缺图或方框完全被裁剪时返回空图块. 是否仍须留位由 Available 单独说明.
+            [[nodiscard]] IconQuad Quad(Icon role, ImVec2 position, float size);
 
             /// @brief 在当前窗口按逻辑方框绘制装饰, 不占用控件 ID 或改变光标.
             /// @pre role 为 Count 之前的角色, position 为屏幕逻辑坐标中的左上角, size 为正边长.

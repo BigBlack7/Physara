@@ -380,16 +380,18 @@ namespace Physara::Editor::Detail
                 {
                 case Asset::CatalogKind::Model:
                 {
+                    // 刷新失败或加载中也可能保留上次发布的记录. 这里展示其来源供核对, 卡片另查本次就绪状态.
                     const auto loaded = assets.StatusModel(id);
                     showState(loaded);
                     if (loaded.published)
                     {
-                        ImGui::Text("Resolved scene %u, source %s", loaded.published->sourceScene,
-                                    SourcePrefix(loaded.published->sourceVersion).data());
+                        ImGui::TextWrapped("Scene %u / %s", loaded.published->sourceScene,
+                                           SourcePrefix(loaded.published->sourceVersion).data());
                         ImGui::TextWrapped("%s", loaded.published->supportReport.View().data());
                     }
                     // 优先用已枚举文件的规则定位活动固定记录, 目录缺少证据时沿用记录的查找规则.
                     const auto *observed = catalog.published ? catalog.published->FindModel(target.path) : nullptr;
+                    // 默认选项下列出同一路径的各个固定 scene. 是否实际绘制只认对应实例版本的视口回执.
                     for (const auto &model : pinned)
                     {
                         const auto name = model->SourceName();
@@ -453,6 +455,16 @@ namespace Physara::Editor::Detail
                 ImGui::EndDisabled();
             }
             ImGui::EndDisabled();
+            if (target.kind == Asset::CatalogKind::Model)
+            {
+                // 放在操作区之后, 不占用固定行数的加载报告. 目录图不可见时仍能核对卸载原因.
+                if (const auto *blocked = browser.PreviewBlock(target, id))
+                {
+                    ImGui::TextWrapped("%s", blocked);
+                }
+                ImGui::TextWrapped("3D preview uses the loaded source. Simplified lighting, blend coverage, "
+                                   "no extension layers or instance overrides.");
+            }
             ImGui::PopID();
             ImGui::PopID();
             ImGui::PopID();

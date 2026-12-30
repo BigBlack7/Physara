@@ -556,6 +556,7 @@ namespace Physara::Editor::Detail
         m_RevealTree = false;
     }
 
+    // 路径与来源说明已在命中时复制. 只有普通名额可能在后续布局换位, 缓存内的原因须在 Use 前读完.
     void DirectoryHint::Show(const WorkspaceFrame &frame) const
     {
         if (path.empty())
@@ -573,6 +574,32 @@ namespace Physara::Editor::Detail
         }
     }
 
+    // 每个可见模型图位只占一个矩形. 缺图块或仅露出图位边缘时, 取当前字体的 M 作为备用.
+    // 字形仍在居中的标识区域内裁剪. 没有可用字形时保留行内类型文字.
+    static IconQuad ModelMarker(EditorIcons *icons, ImVec2 position, float size)
+    {
+        if (icons)
+        {
+            const auto icon = icons->Quad(Icon::Mesh, position, size);
+            if (icon.atlas)
+            {
+                return icon;
+            }
+        }
+        auto *font = ImGui::GetFontBaked();
+        const auto *glyph = font->FindGlyph('M');
+        if (!glyph || !glyph->Visible)
+        {
+            return {};
+        }
+        const float scale = std::min(size, ImGui::GetFontSize()) / font->Size;
+        const float width = (glyph->X1 - glyph->X0) * scale;
+        const float height = (glyph->Y1 - glyph->Y0) * scale;
+        const ImVec2 start{position.x + (size - width) * .5f, position.y + (size - height) * .5f};
+        return {ImGui::GetFont()->OwnerAtlas->TexRef._TexData, start, {start.x + width, start.y + height},
+                {glyph->U0, glyph->V0}, {glyph->U1, glyph->V1}, ImGui::GetColorU32(ImGuiCol_TextDisabled)};
+    }
+
     // 同一个选择框覆盖图像与文字. 即使装饰暂不可用也保留类型和原始路径提示.
     static void DrawEntry(const WorkspaceState &state, WorkspaceFrame &frame, const BrowserEntry &row,
                           bool grid, bool selected, ImVec2 pos, float width, float height, DirectoryHint &hint)
@@ -582,7 +609,8 @@ namespace Physara::Editor::Detail
         const ImVec2 image{pos.x + (grid ? (width - side) * .5f : 3.f), pos.y + 3.f};
         PreviewDisplay preview;
         // 部分露出的行可能只有文字可见. 目录和场景没有加载种类, 不参与预览预算.
-        if (row.kind && state.thumbnails && ImGui::IsRectVisible(image, {image.x + side, image.y + side}))
+        const bool imageVisible = ImGui::IsRectVisible(image, {image.x + side, image.y + side});
+        if (row.kind && state.thumbnails && imageVisible)
         {
             const auto &selection = state.assetBrowser->Selection();
             // 用本次枚举的拼写请求预览. 只有选中模型沿用详情里的源 scene, 其它模型按默认选项查找.
@@ -595,19 +623,31 @@ namespace Physara::Editor::Detail
                           row.kind == Asset::CatalogKind::Model ? Icon::Mesh : Icon::Texture;
         auto *draw = ImGui::GetWindowDrawList();
         draw->PushClipRect(pos, {pos.x + width, pos.y + height}, true);
+        const float iconSide = std::min(side, em * 3.f);
+        const float inset = (side - iconSide) * .5f;
+        const ImVec2 iconStart{image.x + inset, image.y + inset};
+        const auto marker = icon == Icon::Mesh && imageVisible
+            ? ModelMarker(state.icons, iconStart, iconSide) : IconQuad{};
         if (auto *texture = preview.image)
         {
-            // 依据原始宽高适配. 极窄纹理量化到一个采样点后, 缓存尺寸不再代表原比例.
+            // AddImage 可能为 16 位索引另起一段. 记录追加前的列表顶点数, 不借用可能扩容的数组地址.
+            if (preview.modelFallback)
+            {
+                *preview.modelFallback = {draw, draw->VtxBuffer.Size, marker};
+            }
+            // 模型占满方形画布. 极窄纹理缩到一个采样点后仍以原图宽高适配, 避免按缓存比例拉伸.
             const float scale = side / float(std::max(preview.width, preview.height));
             const ImVec2 size{std::max(1.f, preview.width * scale), std::max(1.f, preview.height * scale)};
             const ImVec2 start{image.x + (side - size.x) * .5f, image.y + (side - size.y) * .5f};
             draw->AddImage(texture->GetTexRef(), start, {start.x + size.x, start.y + size.y});
         }
-        else if (state.icons)
+        else if (marker.atlas)
         {
-            const float size = std::min(side, em * 3.f);
-            const float inset = (side - size) * .5f;
-            state.icons->Draw(icon, {image.x + inset, image.y + inset}, size);
+            draw->AddImage(marker.atlas->GetTexRef(), marker.start, marker.end, marker.uv0, marker.uv1, marker.color);
+        }
+        else if (state.icons && icon != Icon::Mesh)
+        {
+            state.icons->Draw(icon, iconStart, iconSide);
         }
         const float x = grid ? pos.x + 4.f : image.x + side + 7.f;
         const float y = grid ? image.y + side + 3.f : pos.y + (height - 2.1f * em) * .5f;
@@ -615,11 +655,11 @@ namespace Physara::Editor::Detail
         const auto name = PanelUi::Display(std::string_view(row.text).substr(slash + 1));
         constexpr const char *types[] = {"Folder", "Scene", "Model", "Image", "EXR"};
         auto type = std::string(types[FileType(row)]);
-        // CPU 图像已有显示用途, 上传仍可能顺延. 文字与图像命令分开保留, 悬停可查准备或受限原因.
-        if (preview.image)
+        // 模型的类型和所在目录不随预览就绪而变. 用途与简化范围见悬停和详情, 避免为每行增加上传的字形.
+        if (preview.image && row.kind != Asset::CatalogKind::Model)
         {
-            type = row.kind == Asset::CatalogKind::Model ? "Model base color" :
-                   row.kind == Asset::CatalogKind::Environment ? "EXR / 0 EV" : "Image / sRGB";
+            // 纹理和 EXR 沿用 CPU 图像的显示用途. 顺延时跳过采样, 仍保留用途文字和悬停状态.
+            type = row.kind == Asset::CatalogKind::Environment ? "EXR / 0 EV" : "Image / sRGB";
         }
         if (!row.directory)
         {
@@ -642,6 +682,17 @@ namespace Physara::Editor::Detail
         {
             // 悬停只在原 Selectable 上判断. 后到的选中项或大图仍能换走普通项的名额.
             hint = {PanelUi::Display(row.text), preview};
+            // 同一文件可能有多个登记. 使用本行请求取得的版本, 避免借用详情列中另一个 scene 的状态.
+            if (preview.sourceScene)
+            {
+                hint.path += "\nSource scene " + std::to_string(*preview.sourceScene) +
+                             " / CPU revision " + std::to_string(preview.revision.value);
+                // 仅在已有失败结果时省去材质说明, 为完整诊断留出空间. 上传顺延仍保留用途说明.
+                // 状态或失败原因由 DirectoryHint::Show 在名额确定后追加, 此处只复制本行来源和说明.
+                hint.path += preview.preparationFailed ? "\n3D preview unavailable" :
+                    "\n3D preview: simplified light and materials."
+                    "\nBlend uses coverage. Extension layers are omitted.";
+            }
         }
     }
 

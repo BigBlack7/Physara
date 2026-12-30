@@ -9,7 +9,7 @@
 
 | 执行中的任务 | 已指定的下一项 | 活动 change | 下一步 |
 |---|---|---|---|
-| 无 | 无 | 无 | [I02-D01-T03 项目纹理与 EXR 预览已归档](../openspec/changes/archive/2026-12-30-preview-project-textures-and-exr/tasks.md#archive-result)。[I02-D01-T04](Iteration/Active/I02-ProjectAssets.md#i02-d01-t04) 前置已满足，待维护者调度。C 待同步[拾取等待决定](../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/design.md#cold-pick)和[英文验收范围](../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision) |
+| 无 | 无 | 无 | [I02-D01-T04 模型几何缩略图已归档](../openspec/changes/archive/2026-12-30-render-model-geometry-thumbnails/tasks.md#archive-result)。[I02-D01-T05](Iteration/Active/I02-ProjectAssets.md#i02-d01-t05) 前置已满足，待维护者调度。C 待同步[拾取等待决定](../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/design.md#cold-pick)和[英文验收范围](../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision) |
 
 已确认的计划见[迭代索引](#index)。维护者指定完整的 `Ixx-Dxx-Txx` 后才启动 A。审查期间从[本轮交接](CodeReview.md#handoff)查候选版本、轮次与责任人。
 

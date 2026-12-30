@@ -67,7 +67,7 @@
 <a id="asset-preview"></a>
 ### 看清纹理和环境
 
-1. 在 `Assets` 搜索图片或环境，或从树进入 `Textures`、`Environments`。先显示类型和文件名，可见的 PNG、JPEG 与 EXR 会分批显示内容。悬停查看路径与状态。缩略图就绪时文件仍可为 `Unloaded`，无需逐个点 `Load`。已加载模型的 `Model base color` 只提供基色贴图参考。
+1. 在 `Assets` 搜索图片或环境，或从树进入 `Textures`、`Environments`。先显示类型和文件名，可见的 PNG、JPEG 与 EXR 会分批显示内容。悬停查看路径与状态。缩略图就绪时文件仍可为 `Unloaded`，无需逐个点 `Load`。模型在匹配的源 scene 加载就绪前保留类型标识。
 2. 单击文件，在详情中点 `Preview` 放大。小窗口可拉高底区并向下滚动找到详情。查看文件、原始尺寸和状态，用 `Close` 或 Esc 关闭。放大查看不写入项目，也不改变场景选择、历史或相机。
 3. 普通图片默认 `Color (sRGB)`，透明处显示棋盘。切到 `Data (Linear RGB)` 按线性通道检查数据，alpha 不会遮住 RGB。两种方式只改变预览，文件名不能确定材质槽用途。
 4. EXR 显示整幅全景。相对亮度显示 `Relative radiance`，已标定文件显示 `White` 和单位白亮度。拖动 `Preview` 曝光查看亮部或暗部，点 `Reset EV` 回到 0 EV。关闭后设置不保留。
@@ -78,7 +78,10 @@
 ## 导入与更新模型
 
 1. 把模型和外部依赖按原相对路径放入 `Assets/Models`。选择 `File > Import Model`，输入例如 `Assets/Models/Example/Example.gltf`，可选填文件内的 scene 下标。用 `Scene status` 查看进度、取消操作或检查导入结果。模型实例出现后，视口可能仍在准备 GPU 资源。
-2. 在 `View > Assets` 按类型或路径查找模型、纹理与环境，查看缩略图，加载、实例化或卸载。卸载会归还登记容量，已在场景中使用的版本仍由实例保留。
+2. 在 `View > Assets` 按类型或路径查找模型、纹理与环境，查看缩略图，加载、实例化或卸载。列表和网格的模型行显示 `Model` 和所在目录。对模型点 `Load`，缩略图就绪后会替换类型图标。悬停查看完整路径、`3D preview` 简化说明、状态、解析的 scene 与 CPU 版本，选中后在 `Registered` 查源指纹和导入报告。多 scene 且无默认时，取消 `Use default source scene`，输入从 0 开始的编号，按 Enter 后再 Load。只有当前选中行使用明确的编号，其余行按默认选项查找。
+   - 缩略图显示源层级的初始几何，采用固定视角和简化光照。保留基色、金属粗糙度和遮罩，混合透明近似为样本覆盖，省略扩展层、正式环境与实例覆盖。它不代表主视口的受光、绘制或采用状态。
+   - 空图、超限或上传顺延时查悬停提示。可尝试缩小网格降低采样开销，或选中条目优先准备。目录刷新不会重新导入模型。用 `Refresh source` 检查外部变更，已有实例可继续固定旧版。
+   - 卸载归还登记容量，已在场景中使用的版本仍由实例保留。要恢复对应卡片，请对同一来源和 scene 选项重新加载。
 3. 模型源文件变化后，用 `Refresh source` 读取最新依赖。在 `Model refresh` 核对候选号、路径和源 scene。兼容版本准备完成后，点 `Adopt candidate` 一次更新同源同 scene 的实例。有结构冲突时先用 `Prepare reinstantiation` 查看受影响的实体与覆盖，再决定是否点 `Confirm reinstantiation`。准备和复查期间确认按钮暂不可用。要取消仍在进行的候选，点 `Keep current version` 保留旧版本。即使筛选或目录不完整导致来源不可见，仍可取消。用 `Show source` 找回来源后才可确认采用或准备重新实例化。采用或重新实例化后均可撤销。
 
 <a id="edit"></a>

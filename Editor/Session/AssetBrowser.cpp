@@ -120,60 +120,78 @@ namespace Physara::Editor::Detail
         std::optional<ReleasedModelPreparation> released;
         std::unique_ptr<ModelCheckQueue> checks;
         bool catalogStarted{};
-        std::vector<Asset::CatalogEntry> unloaded;
-        std::size_t unloadedUnits{};
-        bool limitReached{};
-        // 每个正式槽最多保留一个经浏览器明确受理的完整身份. 卸载或别名合并后复用槽号不会继承许可.
+        // 卸载记录跟随文件和请求选项. 此时登记已释放, 不能用槽号或解析后的 scene 代替原选项.
+        struct Unloaded
+        {
+            Asset::CatalogEntry file;
+            std::optional<std::uint32_t> scene;
+        };
+
+        // 图像与环境共用原有额度. 模型另计, 默认选项与显式 scene 0 也不能互相解除.
+        struct History
+        {
+            std::vector<Unloaded> unloaded;
+            std::size_t units{};
+            bool limitReached{};
+        };
+        History images;
+        History models;
+        // 正式槽跨种类共用. 只记录完整身份, 槽号复用不会继承明确加载的许可.
         std::vector<Asset::AssetId> explicitLoads;
 
-        // 卸载后登记已不存在. 保存当时的真实拼写和查找规则, 不按界面过滤结果或缓存寿命清理.
-        [[nodiscard]] bool SameSource(const Asset::CatalogEntry &item, const BrowserAsset &target) const noexcept
+        // 卸载后登记已不存在. 保留实际拼写和查找规则. 显式手输路径可能没有对应的目录项.
+        [[nodiscard]] bool SameSource(const Unloaded &item, const std::filesystem::path &path,
+                                      Asset::CatalogKind kind, std::optional<std::uint32_t> scene) const noexcept
         {
-            if (item.kind != target.kind)
+            if (item.file.kind != kind || item.scene != scene)
             {
                 return false;
             }
-            if (const auto *current = catalog ? catalog->FindExact(target.path) : nullptr)
+            if (const auto *current = catalog ? catalog->FindExact(path) : nullptr)
             {
                 // 拼写不同须由两次目录观察共同确认, 避免把大小写敏感目录中的邻项计入同一来源.
-                return item.Name().Matches(current->Name());
+                return item.file.Name().Matches(current->Name());
             }
-            return item.Name().Matches(target.path);
+            return item.file.Name().Matches(path);
         }
 
         // 只在正式登记已经撤销后记录. 条数和 UTF-16 路径单元分别限量, 达限后保留已有记录.
         void RememberUnload(const BrowserAsset &target) noexcept
-        try
         {
-            if (target.kind == Asset::CatalogKind::Model || limitReached ||
-                std::ranges::any_of(unloaded, [&](const auto &item) { return SameSource(item, target); }))
+            auto &history = target.kind == Asset::CatalogKind::Model ? models : images;
+            if (history.limitReached || std::ranges::any_of(history.unloaded, [&](const auto &item)
+                {
+                    return SameSource(item, target.path, target.kind, target.scene);
+                }))
             {
                 return;
             }
-            const auto *observed = catalog ? catalog->FindExact(target.path) : nullptr;
             const auto units = target.path.native().size();
-            if (unloaded.size() >= 4096 || units > 1024 * 1024 - unloadedUnits)
+            if (history.unloaded.size() >= 4096 || units > 1024 * 1024 - history.units)
             {
-                limitReached = true;
+                history.limitReached = true;
                 return;
             }
-            unloaded.push_back(observed ? *observed : Asset::CatalogEntry{target.path, target.kind, {}});
-            unloadedUnits += units;
-        }
-        catch (const std::exception &)
-        {
-            // 正式卸载已成功. 无法可靠保留意图时停止未登记来源的自动读取, 仍允许明确加载.
-            // 其它消费者随后取得的登记也不能替代用户操作.
-            limitReached = true;
+            try
+            {
+                const auto *observed = catalog ? catalog->FindExact(target.path) : nullptr;
+                auto file = observed ? *observed : Asset::CatalogEntry{target.path, target.kind, {}};
+                history.unloaded.push_back({std::move(file), target.scene});
+                history.units += units;
+            }
+            catch (const std::exception &)
+            {
+                // 正式卸载已成功. 无法可靠保留意图时只允许明确加载, 其它消费者不能替代用户操作.
+                history.limitReached = true;
+            }
         }
 
-        // 仅解除这次明确加载所匹配的记录. 归还路径空间不能补回超限期间缺失的历史.
-        void ResumePreview(const BrowserAsset &target, Asset::AssetId id) noexcept
+        // 同一次明确请求提供两份证据. 名称和选项用于移除旧记录, 完整登记身份用于历史不全时放行.
+        // 归还路径空间不能补回超限期间缺失的历史, 该项目内仍须逐次核对登记身份.
+        void ResumePreview(const std::filesystem::path &path, Asset::CatalogKind kind,
+                           std::optional<std::uint32_t> scene, Asset::AssetId id) noexcept
         {
-            if (target.kind == Asset::CatalogKind::Model)
-            {
-                return;
-            }
+            auto &history = kind == Asset::CatalogKind::Model ? models : images;
             // 只使用服务实际返回的槽号, 存量受正式登记表上限约束. 满额前的明确请求也能继续显示.
             try
             {
@@ -186,19 +204,19 @@ namespace Physara::Editor::Detail
             catch (const std::exception &)
             {
                 // 历史完整时仍可按名称解除卸载记录. 历史已有缺口时必须保存登记身份, 失败只影响预览.
-                if (limitReached)
+                if (history.limitReached)
                 {
                     issue.emplace("Load accepted. Not enough memory to resume preview. Retry loading.");
                     return;
                 }
             }
-            std::erase_if(unloaded, [&](const auto &item)
+            std::erase_if(history.unloaded, [&](const auto &item)
             {
-                if (!SameSource(item, target))
+                if (!SameSource(item, path, kind, scene))
                 {
                     return false;
                 }
-                unloadedUnits -= item.source.native().size();
+                history.units -= item.file.source.native().size();
                 return true;
             });
         }
@@ -362,18 +380,35 @@ namespace Physara::Editor::Detail
         m_State->checks.reset();
     }
 
+    void AssetBrowser::AcceptModelLoad(const std::filesystem::path &path, std::optional<std::uint32_t> scene,
+                                       Asset::AssetId id) noexcept
+    try
+    {
+        // 手输路径可能保留点组件. 仅对服务已验证并受理的路径复用 ResourcePath::Parse 的词法化简.
+        // 大小写仍由目录规则判定. 传入原请求的 scene 选项和返回的完整身份, 不重新打开文件.
+        auto source = path.lexically_normal();
+        source.make_preferred();
+        m_State->ResumePreview(source, Asset::CatalogKind::Model, scene, id);
+    }
+    catch (const std::exception &)
+    {
+        // 导入已经受理. 路径临时存储失败时保留卸载意图, 不影响后续实例提交.
+        m_State->issue.emplace("Import accepted. Cannot resume the preview. Retry with Load.");
+    }
+
     const char *AssetBrowser::PreviewBlock(const BrowserAsset &target, Asset::AssetId id) const noexcept
     {
         const auto &state = *m_State;
         // 历史截断后, 查不到卸载记录不能证明用户从未卸载. 先核对本项目明确加载的槽和代.
-        if (state.limitReached && (!id.IsValid() || id.index >= state.explicitLoads.size() ||
+        const auto &history = target.kind == Asset::CatalogKind::Model ? state.models : state.images;
+        if (history.limitReached && (!id.IsValid() || id.index >= state.explicitLoads.size() ||
                                    state.explicitLoads[id.index] != id))
         {
             return "Preview history full. Use Load.";
         }
-        for (const auto &item : state.unloaded)
+        for (const auto &item : history.unloaded)
         {
-            if (state.SameSource(item, target))
+            if (state.SameSource(item, target.path, target.kind, target.scene))
             {
                 return "Unloaded. Use Load to resume preview.";
             }
@@ -389,9 +424,8 @@ namespace Physara::Editor::Detail
         state.catalog.reset();
         state.index.reset();
         state.catalogStarted = false;
-        state.unloaded.clear();
-        state.unloadedUnits = 0;
-        state.limitReached = false;
+        state.models = {};
+        state.images = {};
         state.explicitLoads.clear();
         state.issue.reset();
         // 若旧计划已经交给 Renderer, 其释放通知仍待转交. 延续原序号, 避免与新候选混淆.
@@ -517,6 +551,7 @@ namespace Physara::Editor::Detail
             return Asset::AssetManager::Submission{Asset::AssetFailure{
                 Asset::AssetError::InvalidConfiguration, Core::BoundedText("Unsupported asset type")}};
         };
+        // 推断值只约束刷新后的实例采用. 登记和卡片仍使用 target.scene, 保留默认与显式选择的区别.
         auto sourceScene = target.scene;
         if (!sourceScene && target.kind == Asset::CatalogKind::Model && intent.action == Refresh)
         {
@@ -559,7 +594,7 @@ namespace Physara::Editor::Detail
             return;
         }
         // 只在用户的加载请求真正被受理后解除. 目录刷新和其它消费者的加载不替用户决定.
-        state.ResumePreview(target, std::get<Asset::AssetRequest>(submitted).asset);
+        state.ResumePreview(target.path, target.kind, target.scene, std::get<Asset::AssetRequest>(submitted).asset);
         if (intent.action == Refresh && target.kind == Asset::CatalogKind::Model)
         {
             this->Cancel();

@@ -258,6 +258,11 @@ namespace Physara::Editor
         [[nodiscard]] GizmoPresentation Gizmo() const noexcept;
         /// @brief 封存帧内至少一条有效普通 draw 采样同 View 的表面预览角色.
         [[nodiscard]] bool UsesSurfacePreview() const noexcept;
+        /// @brief 整图上传额度不足时, 若有存活的资产预览写入, 在本封存帧的重建中顺延新预览上传.
+        /// @pre 仅在同图编译后且尚未录制时调用. 返回 true 后放弃本候选, 不确认任何请求.
+        /// @return 仅在同代计划有可顺延的写入时置位并返回 true. 准备已失效或无此写入时不改变请求.
+        /// @note 标记只影响像素上传, 不改封存的几何或已驻留的身份. 下次布局交付需求时解除.
+        [[nodiscard]] bool DeferAssetPreviewUploads(const Renderer::CompiledGraphPlan &plan) noexcept;
         /// @brief 指定预览选项因 UI 几何预算被排除. 仅通过像素裁剪并生成的候选参与此准入.
         /// @note 构图时按实际选项查询. 同帧的备用标签可以有不同的准入结果.
         [[nodiscard]] bool SurfacePreviewGeometryRejected(SurfacePreviewIssue issue) const noexcept;

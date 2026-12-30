@@ -1,7 +1,7 @@
 #include "AssetThumbnails.hpp"
 
 /// @file
-/// @brief 合并可见需求. UI 线程选择不可变来源并裁决发布, 单个 worker 读取和过滤图像.
+/// @brief 合并可见需求. UI 线程选择不可变来源并裁决发布, 单个 worker 过滤图像或绘制模型.
 
 #include <algorithm>
 #include <array>
@@ -26,12 +26,21 @@ namespace Physara::Editor::Detail
     static constexpr std::size_t PixelLimit = 12 * 1024 * 1024;
     static constexpr std::size_t ResultLimit = 5 * 1024 * 1024;
 
-    // 项目切换整体清空. 未登记来源还受当前已发布目录约束, 相同目录内用实际读取指纹淘汰旧变体.
+    // 登记内的内容代用于匹配发布. 模型另存解析出的 scene 和含依赖的指纹, 未登记图片的指纹随结果返回.
+    struct ThumbnailVersion
+    {
+        Asset::ContentRevision revision;
+        std::uint32_t scene{};
+        Core::Sha256Digest source{};
+        bool operator==(const ThumbnailVersion &) const = default;
+    };
+
+    // asset.scene 是请求选项, 默认和显式编号即使解析到同一 scene 也各自匹配登记. 换项目时整体清空.
     struct ThumbnailKey
     {
         BrowserAsset asset;
         Asset::AssetId id;
-        Asset::ContentRevision revision;
+        ThumbnailVersion version;
         PreviewStyle style;
         bool enlarged{};
         bool operator==(const ThumbnailKey &) const = default;
@@ -56,6 +65,8 @@ namespace Physara::Editor::Detail
         PreviewPixels pixels;
         std::optional<Core::Sha256Digest> fingerprint;
         Core::BoundedText reason;
+        ModelPreviewWork model;
+        bool retry{};
     };
 
     using ThumbnailQueue = Core::JobQueue<ThumbnailInput, ThumbnailResult>;
@@ -77,36 +88,17 @@ namespace Physara::Editor::Detail
         return ready(assets.Status(id));
     }
 
-    /// @brief 从正式版本提取显示代号. 未登记的图片和环境另走只读快照.
-    [[nodiscard]] static Asset::ContentRevision Revision(const ThumbnailSource &source) noexcept
+    // 模型还须匹配实际解析的源 scene 与含依赖的指纹. 只复制已发布字段, 不重新读文件或散列.
+    [[nodiscard]] static ThumbnailVersion Version(const ThumbnailSource &source) noexcept
     {
-        return std::visit([](const auto &record) { return record ? record->revision : Asset::ContentRevision{}; },
-                          source);
-    }
-
-    /// @brief 从场景实际引用的材质中选首张基色图, 缺少图像的模型保留类型占位.
-    [[nodiscard]] static const Asset::Rgba8Image *ModelBaseColor(const Asset::ModelRecord &model,
-                                                               std::stop_token stop) noexcept
-    {
-        for (const auto &node : model.nodes)
+        if (const auto *model = std::get_if<Asset::ModelVersion>(&source); model && *model)
         {
-            if (stop.stop_requested())
-            {
-                break;
-            }
-            if (node.mesh)
-            {
-                for (const auto &primitive : model.meshes[*node.mesh].primitives)
-                {
-                    const auto &slot = model.materials[primitive.material].slots[std::size_t(Asset::MaterialSlot::BaseColor)];
-                    if (slot)
-                    {
-                        return &model.images[model.textures[slot->texture].image].pixels;
-                    }
-                }
-            }
+            return {(*model)->revision, (*model)->sourceScene, (*model)->sourceVersion};
         }
-        return nullptr;
+        return std::visit([](const auto &record)
+        {
+            return record ? ThumbnailVersion{record->revision} : ThumbnailVersion{};
+        }, source);
     }
 
     // worker 只交付缩放后的像素或有界原因. 未登记来源的整图随读取结果释放, 取消资格由 UI 线程裁决.
@@ -136,13 +128,10 @@ namespace Physara::Editor::Detail
             }
             else if (const auto *model = std::get_if<Asset::ModelVersion>(&input.source))
             {
-                if (const auto *base = ModelBaseColor(**model, stop))
+                result.pixels = RenderModelPreview(**model, style.edge, result.model, stop);
+                if (!result.model.failure.empty())
                 {
-                    result.pixels = FilterPreview(*base, style, stop);
-                }
-                else
-                {
-                    result.reason.Assign("No base color texture");
+                    result.reason.Assign(result.model.failure);
                 }
             }
             else
@@ -152,7 +141,8 @@ namespace Physara::Editor::Detail
         }
         catch (const std::bad_alloc &)
         {
-            result.reason.Assign("Not enough memory for preview");
+            result.reason.Assign("Not enough memory for preview. Retrying...");
+            result.retry = true;
         }
         return result;
     }
@@ -161,12 +151,12 @@ namespace Physara::Editor::Detail
     static ThumbnailKey ResolveThumbnail(const Asset::AssetManager &assets, const PreviewDemand &demand)
     {
         const auto id = AssetBrowser::Registered(assets, demand.asset);
-        return {demand.asset, id, id.IsValid() ? Revision(CurrentSource(assets, id, demand.asset.kind)) :
-            Asset::ContentRevision{}, demand.style, demand.enlarged};
+        return {demand.asset, id, id.IsValid() ? Version(CurrentSource(assets, id, demand.asset.kind)) :
+            ThumbnailVersion{}, demand.style, demand.enlarged};
     }
 
     // 固定 ImGui 的 Create 在返回前就会清零分配结果. 先取得完整存储, 再交给初构图像配对释放.
-    // FilterPreview 已按受限的尺寸生成紧密 RGBA8, 首传覆盖全图, 不登记局部更新.
+    // 图像滤波和模型绘制都交付紧密 RGBA8, 首传覆盖全图, 不登记局部更新.
     // 任一分配返回空指针时都不交付图像. 作业像素仍归完成包, 发布方可仅缓存失败原因.
     [[nodiscard]] static std::unique_ptr<UiPreviewTexture> MakeDisplayCopy(const PreviewPixels &pixels)
     {
@@ -206,7 +196,7 @@ namespace Physara::Editor::Detail
             bool held{};       ///< 本轮需求命中或已借出绘制指针, 普通淘汰不能复用该项.
             bool registered{}; ///< 已加入本帧 ImGui 用户纹理列表, 与设备是否接受上传无关.
             bool stale{};      ///< 不再交给下一轮布局. 若本轮仍在用, 保留到绘制借用结束.
-            unsigned retryFrames{}; ///< 显示副本分配失败后的剩余 BeginFrame 次数, 零表示没有定时重试.
+            unsigned retryFrames{}; ///< 作业或显示副本分配失败后的剩余帧数, 零表示没有定时重试.
 
             [[nodiscard]] std::size_t Bytes() const noexcept
             {
@@ -259,9 +249,11 @@ namespace Physara::Editor::Detail
             pending.reserve(ThumbnailJobs);
         }
 
-        // 在途作业按档位的正方形上界预留. 缓存只计实际行数, 失败项仍占条目但没有显示字节.
+        // 在途结果按档位的正方形上界预留. 缓存至多一张 1024 大图及其余 256 卡片, 总量在像素额度内.
+        // 失败项只占条目. 模型工作区另按单作业上界预留, 不在 UI 线程读取正在使用的数组.
         void Measure() noexcept
         {
+            budget.modelReserved = 0;
             budget.entries = cache.size();
             budget.pending = pending.size();
             budget.pixels = budget.reserved = budget.resident = budget.deferred = 0;
@@ -281,6 +273,10 @@ namespace Physara::Editor::Detail
             {
                 if (const auto key = job.key.lock())
                 {
+                    if (key->style.use == PreviewUse::Model)
+                    {
+                        budget.modelReserved = ModelPreviewWork::WorkspaceLimit;
+                    }
                     budget.reserved += std::size_t(key->style.edge) * key->style.edge * 4;
                 }
             }
@@ -290,7 +286,7 @@ namespace Physara::Editor::Detail
             budget.jobsPeak = std::max(budget.jobsPeak, budget.pending);
         }
 
-        // 同一来源只允许一份未取消的读取. 新指纹到达时旧图可能已进入本批, 在下一次布局前撤销.
+        // 只接纳本轮仍需要的完成包. 只读图片的指纹变化也会淘汰同源其它尺寸, 已登记给本帧的图延后撤下.
         void Publish(ThumbnailResult &result, UiRenderer &renderer)
         {
             const auto &key = *result.key;
@@ -325,6 +321,18 @@ namespace Physara::Editor::Detail
             const auto &pixels = result.pixels;
             Cached item{key, result.fingerprint, result.reason, pixels.sourceWidth, pixels.sourceHeight,
                         pixels.whiteLuminance};
+            if (key.style.use == PreviewUse::Model)
+            {
+                budget.model = result.model;
+                if (result.retry)
+                {
+                    budget.model.failure = "Model workspace allocation failed";
+                }
+            }
+            if (result.retry)
+            {
+                item.retryFrames = 30;
+            }
             if (!pixels.rgba.empty())
             {
                 item.texture = MakeDisplayCopy(pixels);
@@ -367,7 +375,7 @@ namespace Physara::Editor::Detail
             }
             const auto id = AssetBrowser::Registered(*assets, key.asset);
             return key.id == id && (id.IsValid() ?
-                Revision(CurrentSource(*assets, id, key.asset.kind)) == key.revision : !refresh);
+                Version(CurrentSource(*assets, id, key.asset.kind)) == key.version : !refresh);
         };
         for (auto &job : state.pending)
         {
@@ -386,6 +394,11 @@ namespace Physara::Editor::Detail
                 return true;
             }
             entry.Detach();
+            if (entry.texture)
+            {
+                // 像素可以复用, 上轮绘制列表和顶点位置不能复用. 此时旧准备值已结算或取消.
+                entry.texture->modelFallback = {};
+            }
             entry.held = false;
             return false;
         });
@@ -408,32 +421,43 @@ namespace Physara::Editor::Detail
     {
         auto &state = *m_State;
         auto &style = demand.style;
-        if (demand.asset.kind == Asset::CatalogKind::Model)
+        const bool model = demand.asset.kind == Asset::CatalogKind::Model;
+        if (model)
         {
-            style = {PreviewUse::Material};
+            style = {PreviewUse::Model};
         }
-        else
+        else if (demand.asset.kind == Asset::CatalogKind::Environment)
         {
-            if (demand.asset.kind == Asset::CatalogKind::Environment)
-            {
-                style.use = PreviewUse::Panorama;
-            }
-            style.edge = demand.enlarged ? (size <= 512.f ? 512 : 1024) :
-                         (size <= 64.f ? 64 : size <= 128.f ? 128 : 256);
+            style.use = PreviewUse::Panorama;
         }
+        style.edge = demand.enlarged && !model ? (size <= 512.f ? 512 : 1024) :
+                     (size <= 64.f ? 64 : size <= 128.f ? 128 : 256);
         const auto key = ResolveThumbnail(assets, demand);
-        if (key.asset.kind != Asset::CatalogKind::Model)
+        // 其它消费者可能已把卸载的模型重新登记为就绪. 先核对用户意图, 被阻止的行不挤占可见名额.
+        if (const auto *reason = browser.PreviewBlock(demand.asset, key.id))
         {
-            if (const auto *reason = browser.PreviewBlock(demand.asset, key.id))
+            return {nullptr, reason};
+        }
+        if (model && !key.version.revision.value)
+        {
+            switch (assets.StatusModel(key.id).state)
             {
-                return {nullptr, reason};
+            case Asset::AssetState::Loading: return {nullptr, "Loading model"};
+            case Asset::AssetState::Failed: return {nullptr, "Load failed. Select to see Registered."};
+            case Asset::AssetState::Cancelled: return {nullptr, "Model load cancelled. Use Load."};
+            default: return {nullptr, "Model unloaded. Select a source scene and use Load."};
             }
         }
-        if (!key.revision.value && (key.id.IsValid() || key.asset.kind == Asset::CatalogKind::Model))
+        if (!key.version.revision.value && key.id.IsValid())
         {
             return {nullptr, "See registered load status"};
         }
         PreviewDisplay display;
+        if (model)
+        {
+            display.sourceScene = key.version.scene;
+            display.revision = key.version.revision;
+        }
         // 选择可能在最后一行. 已借给本帧的纹理不允许因较晚出现的高优先级需求被换出.
         if (visible.size() >= ThumbnailEntries)
         {
@@ -460,6 +484,7 @@ namespace Physara::Editor::Detail
         const auto item = std::ranges::find(state.cache, key, &State::Cached::key);
         if (item == state.cache.end())
         {
+            // 首次排队与在途请求都尚无可展示的结果. 只有命中带失败原因的缓存项才改用诊断提示.
             display.status = "Preparing preview";
             return display;
         }
@@ -467,14 +492,21 @@ namespace Physara::Editor::Detail
         {
             // 失败正文借自缓存项. Use 发布完成包时可移动或移除该项, 延后显示也须在此之前读完.
             display.status = item->reason.View();
+            display.preparationFailed = true;
             return display;
         }
         item->held = true;
         const auto &texture = *item->texture;
+        // 本帧上传尚未规划. 这里只能说明最近已知的顺延原因或确认状态, 不能由借到的指针推断上传成功.
+        // 模型悬停已有来源和用途行. 当前字体下准备, 上传和成功各用 16 个可见字形.
+        // 改动这些提示时也要核对 UiTextures 中的顺延原因, 文字的顶点和索引同样占用整图额度.
         display.status = texture.deferred ? texture.deferred :
             texture.image.Status != ImTextureStatus_OK ? "Uploading preview" :
+            model ? "3D preview is ready" :
             key.id.IsValid() ? "Loaded version" : "Preview only / Unloaded";
         display.image = &item->texture->image;
+        // 备用图块跟随已借出的图像, 不随可见名额换位. 普通图片和 EXR 沿用各自的文字退路.
+        display.modelFallback = model ? &item->texture->modelFallback : nullptr;
         display.width = item->width;
         display.height = item->height;
         display.whiteLuminance = item->white;
@@ -515,6 +547,8 @@ namespace Physara::Editor::Detail
         // 两轮登记的对象都来自同一个有界缓存. 第二轮跳过已登记项, 每张图最多占一个借用位置.
         const auto borrow = [&](State::Cached &entry)
         {
+            // 一轮布局只借出一次. 在这里解除旧标记, 同帧重建不会再次借出并抢回已让出的额度.
+            entry.texture->deferUpload = false;
             ImGui::RegisterUserTexture(&entry.texture->image);
             entry.registered = true;
             state.borrowed[count++] = entry.texture.get();
@@ -541,6 +575,7 @@ namespace Physara::Editor::Detail
             }
             else if (!entry.held && entry.texture)
             {
+                // 本轮没有使用这张图. 重显时不再报告隐藏前的临时压力.
                 entry.texture->deferred = nullptr;
             }
         }
@@ -561,6 +596,8 @@ namespace Physara::Editor::Detail
             // Cancel 不会移除已经完成的包. 请求号与键对象都须匹配, 同一路径重新滚入也不能接手旧包.
             while (auto result = state.queue->TakeCompleted())
             {
+                // 取消前已经分配的空间也计入峰值. 最近一次模型结果只在 Publish 接纳时更新.
+                state.budget.modelPeak = std::max(state.budget.modelPeak, result->model.bytes);
                 const auto job = std::ranges::find(state.pending, result->request, &State::Pending::request);
                 if (job != state.pending.end() && !job->cancelled && job->key.lock() == result->key &&
                     renderer && wanted(*result->key))
@@ -586,6 +623,12 @@ namespace Physara::Editor::Detail
                 state.budget.pressure = "Preview queue full";
                 break;
             }
+            // 取消未退的模型仍持有读者与工作区. 跳过其余模型, 留出图像和 EXR 的调度机会.
+            if (key.style.use == PreviewUse::Model && state.budget.modelReserved)
+            {
+                state.budget.pressure = "Model preview worker busy";
+                continue;
+            }
             // 同源的不同尺寸串行取样, 大图全局只留一个在制结果. 被取消的旧作业也要等到真正退出.
             if (std::ranges::any_of(state.pending, [&](const auto &job)
                 {
@@ -604,7 +647,7 @@ namespace Physara::Editor::Detail
             if (key.id.IsValid())
             {
                 input->source = CurrentSource(*assets, key.id, key.asset.kind);
-                if (!key.revision.value || Revision(input->source) != key.revision)
+                if (!key.version.revision.value || Version(input->source) != key.version)
                 {
                     continue;
                 }
@@ -661,6 +704,7 @@ namespace Physara::Editor::Detail
         }
         m_State->cache.clear();
         m_State->budget.pressure = {};
+        m_State->budget.model = {};
         m_State->Measure();
     }
 }

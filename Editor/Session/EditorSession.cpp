@@ -223,7 +223,13 @@ namespace Physara::Editor
             {
                 return Core::BoundedText("Model import requires the active, editable document");
             }
-            return modelImport.Begin(assets, scene, path, {sourceScene}, origin);
+            const auto error = modelImport.Begin(assets, scene, path, {sourceScene}, origin);
+            if (!error)
+            {
+                // 只有本次受理才可取得对应登记. 忙时 PendingAsset 仍可能属于上次导入, 不能解除新来源的卸载记录.
+                assetBrowser.AcceptModelLoad(path, sourceScene, modelImport.PendingAsset());
+            }
+            return error;
         }
 
         /// @brief 每次提交或重放后, 先撤销失效的命中依据. 恢复同名实体不恢复旧选择.
