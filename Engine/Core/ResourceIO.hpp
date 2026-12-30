@@ -148,22 +148,25 @@ namespace Physara::Core
     ReadResourceFile(const ProjectRoot &root, const ResourcePath &source, std::size_t maxBytes,
                      std::stop_token stop = {}, ResourceNameMode name = ResourceNameMode::Spelling);
 
-    /// @brief 目录枚举观察到的文件拼写与逐组件查找规则, 供模型, 纹理和环境条目匹配浏览来源.
+    /// @brief 枚举取得的项目相对拼写和逐组件查找规则. 列出名称不保证正文可读或格式受支持.
     struct ListedResourceFile
     {
         std::filesystem::path source;
         std::vector<std::uint8_t> insensitive;
     };
 
-    /// @brief 只包含已观察到的相对普通文件路径. issue 表示部分结果, 不能据此断定其他文件缺失.
+    /// @brief 文件和可进入的目录分别限额. issue 表示文件扫描不完整, 不能据此断定其他文件缺失.
     struct ResourceListing
     {
         std::vector<ListedResourceFile> files;
         std::optional<ResourceFailure> issue;
+        std::vector<std::filesystem::path> directories; ///< 已核实的项目相对目录, 包含空目录.
+        bool directoriesTruncated{}; ///< 只影响导航展示, 不改变文件枚举的完整性.
     };
 
     /// @brief 在项目根下枚举允许目录, 固定祖先目录, 跳过重解析项. 不读取文件正文.
-    /// @note 同步 worker 入口. 文件数, 访问次数及路径存储分别受限, 取消返回部分结果.
+    /// @note 同步 worker 入口. 本次调用内各分类共用访问额度, 文件和目录分别限制数量及路径总长.
+    /// 缺少分类按空目录处理. 取消可返回已观察到的条目, 调用方仍须核对发布资格.
     /// @pre allowedDirectories 是 Assets 下由调用方选定的直接分类目录名.
     [[nodiscard]] ResourceListing ListResourceFiles(const ProjectRoot &root,
         std::span<const std::wstring_view> allowedDirectories, std::stop_token stop);

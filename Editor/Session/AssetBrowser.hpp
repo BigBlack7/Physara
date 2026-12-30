@@ -4,8 +4,11 @@
 /// @brief 编辑会话的资产选择, 模型采用意图及后台源复查. 面板只读取状态并返回动作.
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "EditorSession.hpp"
 
@@ -21,6 +24,35 @@ namespace Physara::Editor::Detail
         std::optional<std::uint32_t> scene;
 
         bool operator==(const BrowserAsset &) const = default;
+    };
+
+    /// @brief 对应快照内的一项. kind 仅用于可加载的资产, 文件夹和场景不进入登记表.
+    struct BrowserEntry
+    {
+        std::filesystem::path path;
+        std::string text; ///< 原始项目相对路径, 统一使用正斜线进行检索.
+        std::optional<Asset::CatalogKind> kind;
+        bool directory{};
+        std::vector<std::uint8_t> insensitive;
+
+        [[nodiscard]] bool IsScene() const noexcept { return !directory && !kind; }
+        /// @brief 按种类及本轮枚举的组件规则匹配来源. 同一文件的源 scene 由动作持有者另行核对.
+        [[nodiscard]] bool Matches(const BrowserAsset &asset) const noexcept
+        {
+            return kind == asset.kind && Core::ResourceNameView{path, insensitive}.Matches(asset.path);
+        }
+    };
+
+    /// @brief 同一代目录供工作区和文件弹窗借读. 条目编号只在本对象内有效.
+    struct BrowserIndex
+    {
+        /// @brief 复制本次发布的名称及查找规则, 只对场景路径作词法检查. 构建失败交给 Advance 报告.
+        explicit BrowserIndex(const Asset::CatalogSnapshot &snapshot);
+        std::vector<BrowserEntry> items; ///< 目录按路径排列在前, 其后为按路径排列的文件.
+        std::map<std::filesystem::path, std::vector<std::size_t>> children; ///< 仅存目录节点的子目录号.
+
+        /// @brief 按原拼写查找已登记的子目录. 目录表截断时, 未找到不代表磁盘上不存在.
+        [[nodiscard]] bool Contains(const std::filesystem::path &directory) const;
     };
 
     /// @brief 目录动作更新快照. 实例化由文档导入入口处理, 采用确认另携带候选号.
@@ -74,6 +106,8 @@ namespace Physara::Editor::Detail
         /// @brief 在资产发布后的 CPU 边界核对组, 源和匹配的 GPU 资格, 可能提交 Scene 历史.
         void Advance(Asset::AssetManager &assets, Scene::Scene &scene, Renderer::View &view,
                      EditHistory &history, bool frozen);
+        /// @brief 只允许取消原文档仍在进行的那次采用, 不要求当前目录列出该来源.
+        [[nodiscard]] bool CanCancel(Scene::SceneId document, std::uint64_t candidate) const noexcept;
         /// @brief 撤销采用意图和磁盘检查. 共享导入继续由服务管理.
         void Cancel() noexcept;
         void Shutdown() noexcept;
@@ -85,6 +119,9 @@ namespace Physara::Editor::Detail
         /// @brief 交回上一代退出回执. Runtime 在再次取得准备借用前消费.
         [[nodiscard]] std::optional<ReleasedModelPreparation> TakeReleased() noexcept;
 
+        /// @brief 尚无发布或构建索引失败时为空. 刷新进行中仍可借读上次发布的索引.
+        /// @note 返回引用指向会话的当前槽. 跨帧保留条目编号时须复制共享指针, 使用前核对索引身份.
+        [[nodiscard]] const std::shared_ptr<const BrowserIndex> &Index() const noexcept;
         [[nodiscard]] const std::optional<BrowserAsset> &Selection() const noexcept;
         [[nodiscard]] const ModelChangeStatus &Status() const noexcept;
         /// @brief 面板借看当前重新实例化范围. 选择, 采用流程或文档改变后重新取得.

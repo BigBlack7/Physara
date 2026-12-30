@@ -122,7 +122,7 @@ namespace Physara::Editor::Detail
                     bool remove{};
                     if (RecentRow(scene, state.document->path == scene, !reason, remove))
                     {
-                        m_Documents.RequestRecent(ProjectPathText(scene), *state.document, frame);
+                        m_Documents.RequestSelected(ProjectPathText(scene), *state.document, frame);
                     }
                     if (remove)
                     {

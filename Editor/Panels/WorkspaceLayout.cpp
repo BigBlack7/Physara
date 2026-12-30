@@ -265,10 +265,10 @@ namespace Physara::Editor::Detail
         const auto reveal = m_Focused || wasFocused ? std::nullopt : std::exchange(m_Reveal, std::nullopt);
         DrawMenus(state, frame);
         DrawLayoutBar(state, frame);
-        // 详情中定位模型时先解除过滤. 实际选择在会话应用本帧意图时更新.
+        // 定位请求携带原路径和源 scene. 停靠页或目录可在后续帧就绪, 会话选择在本帧封存后更新.
         if (frame.focusAsset)
         {
-            m_Assets.ClearFilter();
+            m_Assets.View().Locate({frame.focusAsset->path, Asset::CatalogKind::Model, frame.focusAsset->scene});
             SetVisible(ActionId::ToggleAssets, true, frame);
             ImGui::SetWindowFocus("Assets###Physara.Assets");
         }

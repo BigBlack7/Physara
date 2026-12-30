@@ -202,7 +202,9 @@ EditorSession SHALL 只在当前有效的成功结果到达时登记快照的已
 
 ### Requirement: Operate scene documents from the product workspace
 
-正式工作区 SHALL 提供 New、Open、Save、Save As 和 Close Scene。当活动文档尚无路径时，Save SHALL 要求输入 Save As 目标。已有路径时，Save SHALL 使用已确认的当前路径。Open 和 Save As SHALL 接收 UTF-8 项目相对的 `Assets/Scenes/*.scene.json` 路径，使用现有文档边界校验。工作区 SHALL 显示当前路径或未命名状态、未保存状态、实际文件操作进度、可用的取消动作和拒绝原因。保存中 SHALL 继续允许场景及主 View 编辑，打开期间 SHALL 遵循文档冻结及候选发布合同。
+正式工作区 SHALL 提供 New、Open、Save、Save As 和 Close Scene。当活动文档尚无路径时，Save SHALL 要求输入 Save As 目标。已有路径时，Save SHALL 使用已确认的当前路径。Open SHALL 接收在当前项目目录中选定的场景。Open 和 Save As SHALL 继续接收 UTF-8 项目相对的 `Assets/Scenes/*.scene.json` 路径，使用现有文档边界校验。工作区 SHALL 显示当前路径或未命名状态、未保存状态、实际文件操作进度、可用的取消动作和拒绝原因。保存中 SHALL 继续允许场景及主 View 编辑，打开期间 SHALL 遵循文档冻结及候选发布合同。
+
+从目录打开场景时，工作区 SHALL 保留选定的项目身份和未经截短的原始项目相对路径。场景选择、显式输入和当前项目的最近场景共用同一打开流程。已选定的目标与保存路径分别保留，确认或保存期间不得按当前行号、显示文字或新选择重新取目标。目录项不能替代对实际根、场景文件、正文和依赖的核验。失败 SHALL 标明本次目标及原因，成功发布后才更新活动场景路径和对应的最近场景。已独立完成的保存按实际结果生效。
 
 New、Open 或 Close Scene 替换有未保存修改的文档时，工作区 SHALL 提供保存后继续、明确放弃或取消。保存后继续 SHALL 只在匹配的保存成功且该快照仍是活动文档的当前持久化版本时提交原替换请求。失败、取消、文档身份失配或保存期间有更新时 SHALL 保留当前文档，提示用户再次处理。放弃 SHALL 仅授权尝试替换已确认身份及版本的文档。首次保存或另存的路径 SHALL 在实际成功后显示为活跃路径。
 
@@ -227,6 +229,21 @@ Close Scene 成功时 SHALL 在编辑边界交付新身份的空、无路径、�
 #### Scenario: Save before closing a modified document
 - **WHEN** 用户对未命名文档选择 Close Scene 并 Save and Continue，首个 Save As 被拒绝或取消，随后选择可用目标并成功保存同一个未再编辑的版本
 - **THEN** 首次操作保留当前脏文档与路径，匹配的第二次保存成功后才发布空场景。再次 Open 成功的目标可恢复本次捕获的修改
+
+#### Scenario: Keep the chosen target through a save decision
+
+- **WHEN** 用户从未命名且有修改的文档打开子目录中的场景，目录中还有同名文件。选择保存后继续，另填一个保存目标，等待期间目录因刷新而重排
+- **THEN** 只向原项目中明确指定的保存目标写入。保存成功且版本仍匹配后只尝试所选场景。取消、保存失败或其间又编辑时不继续，已完成的保存仍反映在路径和保存状态中
+
+#### Scenario: Refuse a stale or invalid catalog target without losing the current scene
+
+- **WHEN** 已列出的场景在实际打开前丢失、路径改指范围外、正文损坏或缺少依赖，用户已选择放弃修改或刚完成独立保存
+- **THEN** 打开失败且目标和原因可查。旧文档、选择、主 View、历史及真实保存结果保留，未成功打开的场景不登记为最近场景，未误开同名文件。修复后可重新选择并打开
+
+#### Scenario: Preserve typed paths and recent scenes alongside the catalog
+
+- **WHEN** 用户分别经目录、手输或粘贴相对路径、当前项目最近场景打开同一文件，再尝试越界路径或切换项目后的旧目标
+- **THEN** 三个合法请求恢复相同内容并使用相同的确认、取消和进度反馈。切换路径输入与目录选择时只提交当前明确确认的目标。越界路径或旧项目请求不替换活动文档
 
 ### Requirement: Persist one optional scene environment request
 

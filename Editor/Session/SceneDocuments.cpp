@@ -6,6 +6,8 @@
 #include <array>
 #include <cassert>
 #include <exception>
+#include <memory>
+#include <string>
 #include <unordered_set>
 #include <utility>
 
@@ -87,7 +89,9 @@ namespace Physara::Editor::Detail
     using FileQueue = Core::JobQueue<DocumentJob, DocumentCompletion>;
 
     /// @brief 优先保留失败原因及内部来源, 有剩余空间时再附加当前文件路径.
-    static Core::BoundedText PathError(const std::filesystem::path &path, std::string_view description) noexcept
+    /// @param overflow 可选的原文接收槽. 原因与路径合计超限时尝试写入, 分配失败仍返回原因.
+    static Core::BoundedText PathError(const std::filesystem::path &path, std::string_view description,
+                                      std::shared_ptr<const std::string> *overflow = nullptr) noexcept
     {
         Core::BoundedText error(description);
         try
@@ -96,12 +100,19 @@ namespace Physara::Editor::Detail
             std::string_view location(reinterpret_cast<const char *>(text.data()), text.size());
             const auto remaining = Core::MaxTextBytes - error.View().size();
             std::string_view prefix = " [";
-            if (const auto slash = location.rfind('/');
-                prefix.size() + location.size() + 1 > remaining && slash != std::string_view::npos)
+            if (prefix.size() + location.size() + 1 > remaining)
             {
+                // 未开始的跟进动作没有自己的操作号, 由上次保存回执单独保留放不下的目标.
+                if (overflow)
+                {
+                    *overflow = std::make_shared<const std::string>(location);
+                }
                 // 目录太长时仍保留完整文件名. 上层文件路径不能挤掉已记录的资产路径.
-                prefix = " [.../";
-                location.remove_prefix(slash + 1);
+                if (const auto slash = location.rfind('/'); slash != std::string_view::npos)
+                {
+                    prefix = " [.../";
+                    location.remove_prefix(slash + 1);
+                }
             }
             if (prefix.size() + location.size() + 1 <= remaining)
             {
@@ -112,7 +123,7 @@ namespace Physara::Editor::Detail
         }
         catch (const std::exception &)
         {
-            // 路径编码失败时仍保留原诊断.
+            // 路径转码或留存失败时仍保留原诊断.
         }
         return error;
     }
@@ -462,6 +473,12 @@ namespace Physara::Editor::Detail
                 std::make_shared<Core::ResourceCommit>(), {}, {}};
             // 转换路径可能抛出异常. 先取展示用的字节, 避免作业入队后因生成回执失败而失去槽记录.
             const auto targetText = started.nextPath.generic_u8string();
+            const std::string_view bytes(reinterpret_cast<const char *>(targetText.data()), targetText.size());
+            SceneFileActivity activity{state.serial, request.action, Core::BoundedText(bytes)};
+            if (activity.target.WasTruncated())
+            {
+                activity.longTarget = std::make_shared<const std::string>(bytes);
+            }
             if (opening)
             {
                 state.Submit(started, ReadDocument{state.scene->PinnedModels()});
@@ -472,8 +489,7 @@ namespace Physara::Editor::Detail
                                                     state.scene->Environment(), state.scene->HeightFog()});
             }
             state.active.emplace(std::move(started));
-            state.activity = {state.serial, request.action,
-                Core::BoundedText({reinterpret_cast<const char *>(targetText.data()), targetText.size()})};
+            state.activity = std::move(activity);
             state.failure.reset();
             state.modelConflict.reset();
             return std::nullopt;
@@ -669,8 +685,10 @@ namespace Physara::Editor::Detail
     }
 
     // 保存已落盘. 跟进动作仍须重新准入, 被拒时不借用保存号或把保存路径当作打开目标.
-    static Core::BoundedText ContinuationError(const SceneFileRequest *request, std::string_view reason) noexcept
+    static Core::BoundedText ContinuationError(SceneFileActivity &save, const SceneFileRequest *request,
+                                              std::string_view reason) noexcept
     {
+        save.continuationDeclined = true;
         const auto action = !request ? "Window close" : request->action == SceneFileAction::New ? "New" :
             request->action == SceneFileAction::Close ? "Close Scene" : "Open";
         Core::BoundedText error(action);
@@ -679,7 +697,8 @@ namespace Physara::Editor::Detail
         if (request && request->action == SceneFileAction::Open)
         {
             const auto *path = std::get_if<std::filesystem::path>(&request->path);
-            return PathError(path ? *path : std::get<SceneDocumentPath>(request->path).Relative(), error.View());
+            return PathError(path ? *path : std::get<SceneDocumentPath>(request->path).Relative(),
+                             error.View(), &save.declinedOpen);
         }
         return error;
     }
@@ -765,16 +784,15 @@ namespace Physara::Editor::Detail
                     const auto *replacement = std::get_if<SceneFileRequest>(&afterSave);
                     if (state.Current(view) != state.saved)
                     {
-                        state.activity.continuationDeclined = true;
-                        state.failure = ContinuationError(replacement, "Scene changed during save. Confirm again.");
+                        state.failure = ContinuationError(state.activity, replacement,
+                                                          "Scene changed during save. Confirm again.");
                         return false;
                     }
                     if (replacement)
                     {
                         if (const auto error = Begin(*replacement, view, history))
                         {
-                            state.activity.continuationDeclined = true;
-                            state.failure = ContinuationError(replacement, error->View());
+                            state.failure = ContinuationError(state.activity, replacement, error->View());
                         }
                         return false;
                     }

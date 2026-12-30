@@ -23,7 +23,7 @@ namespace Physara::Editor::Detail
     static constexpr std::size_t ThumbnailEntries = 32;
     static constexpr std::size_t ThumbnailJobs = 4;
 
-    /// @brief kind 区分 sRGB 图片、模型基色和线性环境的 SDR 展示用途.
+    /// @brief kind 区分 sRGB 图片, 模型基色和线性环境的 SDR 展示用途.
     struct ThumbnailKey
     {
         Asset::AssetId id;
@@ -247,10 +247,21 @@ namespace Physara::Editor::Detail
         });
     }
 
-    ImTextureData *AssetThumbnails::Find(const Asset::AssetManager &assets, const BrowserAsset &source) const noexcept
+    ImTextureData *AssetThumbnails::RequestVisible(const Asset::AssetManager &assets, BrowserAsset source,
+                                                   std::vector<BrowserAsset> &visible) const
     {
+        if (visible.size() >= ThumbnailEntries)
+        {
+            return nullptr;
+        }
         const auto id = AssetBrowser::Registered(assets, source);
         const ThumbnailKey key{id, Revision(CurrentSource(assets, id, source.kind)), source.kind};
+        if (!key.revision.value)
+        {
+            return nullptr;
+        }
+        // 只有已发布且当前就绪的版本占用需求名额. 缓存命中也要保留需求, 供 Use 登记并避免淘汰.
+        visible.push_back(std::move(source));
         const auto found = std::ranges::find(m_State->cache, key, &State::Cached::key);
         return found == m_State->cache.end() ? nullptr : found->image.get();
     }
@@ -278,6 +289,7 @@ namespace Physara::Editor::Detail
         {
             return std::ranges::find(demands, key, &ThumbnailInput::key) != demands.end();
         };
+        // 只登记布局时已有的图像. 下方收取的新像素要等后续布局实际引用才进入绘制列表.
         for (auto &entry : state.cache)
         {
             if (entry.image && wanted(entry.key))

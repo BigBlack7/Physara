@@ -543,6 +543,7 @@ namespace Physara::Core
         ResourceListing result;
         std::size_t visits{};
         std::size_t pathUnits{};
+        std::size_t directoryUnits{};
         bool full{};
 
         /// @brief 保留首条不完整原因, 后续仍可返回其他已观察到的文件.
@@ -577,6 +578,18 @@ namespace Physara::Core
             {
                 Report(ResourceError::CannotOpen, "Cannot enumerate an asset directory within the project root");
                 return;
+            }
+            // 在搜索子项前记录已核实的目录, 空目录也能进入导航. 后续列举失败仍由 issue 标记.
+            // 目录表满只截断导航, 继续按文件额度扫描, 以便独立判断来源是否缺失.
+            const auto length = relative.native().size();
+            if (result.directories.size() < MaxFiles && length <= MaxPathUnits - directoryUnits)
+            {
+                directoryUnits += length;
+                result.directories.push_back(relative);
+            }
+            else
+            {
+                result.directoriesTruncated = true;
             }
             // 同级条目和下一级目录共用已确认的本级查找规则.
             insensitive.push_back(DirectoryIgnoresCase(directory.Get()));

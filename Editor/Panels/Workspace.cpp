@@ -1122,7 +1122,7 @@ namespace Physara::Editor::Detail
             }
             break;
         case NewScene: m_Documents.Request(SceneFileAction::New, *state.document, frame); break;
-        case OpenScene: m_Documents.Request(SceneFileAction::Open, *state.document, frame); break;
+        case OpenScene: m_Documents.ChooseScene(m_Assets.View().Directory(), *state.document, frame); break;
         case SaveScene: m_Documents.Request(SceneFileAction::Save, *state.document, frame); break;
         case SaveSceneAs: m_Documents.Request(SceneFileAction::SaveAs, *state.document, frame); break;
         case CloseScene: m_Documents.Request(SceneFileAction::Close, *state.document, frame); break;
@@ -1910,7 +1910,7 @@ namespace Physara::Editor::Detail
         }
 
         // 路径与未保存确认也在当前 UI 帧参与归属判定, 不从快捷键回调直接启动后台任务.
-        m_Documents.DrawDialog(state.document, state.allowActions, frame);
+        m_Documents.DrawDialog(state, frame);
     }
 
     // 分组切换在下一次布局生效. 两窗口同时可见时也只由显式点击切换目标窗口.
@@ -2300,8 +2300,20 @@ namespace Physara::Editor::Detail
                     m_Diagnostics.Draw(DiagnosticPanel::Resources, state, frame);
                     break;
                 case ActionId::ToggleAssets:
-                    m_Assets.Draw(state, frame);
+                {
+                    // 菜单和模态先于 Assets 绘制. 已交给本帧的文件意图尚未进入文档服务, 需单独检查.
+                    const auto *reason = DisabledReason(ActionId::OpenScene, state);
+                    if (!reason && (HasFileDialog() || frame.file || frame.pickProject || frame.recentProject ||
+                                    frame.project || frame.import || frame.windowClose))
+                    {
+                        reason = "Finish the current file action first";
+                    }
+                    if (auto path = m_Assets.Draw(state, frame, reason); path && !reason)
+                    {
+                        m_Documents.RequestSelected(std::move(*path), *state.document, frame);
+                    }
                     break;
+                }
                 case ActionId::ToggleInspector:
                     inspectorWindow = panel.window;
                     break;

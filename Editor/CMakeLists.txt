@@ -50,6 +50,8 @@ add_library(PhysaraEditor STATIC
     Panels/WorkspaceFeedback.cpp
     Panels/ViewportGuide.cpp
     Panels/WorkspaceLayout.cpp
+    # Assets 和 Open 在 Editor 内共用目录视图. Asset 发布快照, Session 协调文件提交.
+    Panels/DirectoryView.hpp Panels/DirectoryView.cpp
     Panels/AssetPanel.hpp Panels/AssetPanel.cpp
     Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp Panels/ProjectMenu.cpp
     Panels/ScenePanels.hpp Panels/ScenePanels.cpp Panels/Hierarchy.cpp

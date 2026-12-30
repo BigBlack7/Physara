@@ -137,28 +137,61 @@ namespace Physara::Editor::Detail::PanelUi
         return enter;
     }
 
+    // 详情按钮仍按完整控件栈配对按下和释放. 指定固定槽时, 弹窗只按用途复用, 不为每次刷新新建窗口.
+    static bool BeginReportDetails(unsigned previewId, bool clicked)
+    {
+        if (!previewId)
+        {
+            if (clicked)
+            {
+                ImGui::OpenPopup("Details");
+            }
+            return ImGui::BeginPopup("Details", ImGuiWindowFlags_NoResize);
+        }
+
+        const auto popup = ImHashStr("Details", 0, previewId);
+        const auto &context = *ImGui::GetCurrentContext();
+        const int level = context.BeginPopupStack.Size;
+        // 先确认当前层确有这个弹窗, 再按深度读取打开记录. 其它层和同层的其它弹窗由各自的入口管理.
+        // OpenPopup 保存了原按钮所在的 ID 栈顶. 文档, 来源或手势换代后先收起旧正文, 等待新的点击.
+        if (ImGui::IsPopupOpen(popup, ImGuiPopupFlags_None) &&
+            context.OpenPopupStack[level].OpenParentId != ImGui::GetCurrentWindow()->IDStack.back())
+        {
+            ImGui::ClosePopupToLevel(level, true);
+        }
+        if (clicked)
+        {
+            ImGui::OpenPopup(popup);
+            // 复用窗口可能还记着上次的滚动位置. 只在打开时回顶, 正文更新时由 ImGui 按可滚动范围约束.
+            ImGui::SetNextWindowScroll({0.f, 0.f});
+        }
+        // 数字 ID 入口需要显式带上 BeginPopup 的默认标志.
+        return ImGui::BeginPopupEx(popup, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize |
+                                          ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings);
+    }
+
     // 同一段正文每轮只绘制一次. 展开时改向弹层输出, 预览按钮留在原面板.
-    Report::Report(const char *id, int rows)
+    Report::Report(const char *id, int rows, unsigned previewId)
     {
         ImGui::PushID(id);
-        if (ImGui::SmallButton("..."))
-        {
-            ImGui::OpenPopup("Details");
-        }
+        const bool clicked = ImGui::SmallButton("...");
         Tooltip("Show full status");
         ImGui::SameLine();
         m_Height = ImGui::GetTextLineHeightWithSpacing() * rows - ImGui::GetStyle().ItemSpacing.y;
         const auto em = ImGui::GetFontSize();
         const auto extent = ImGui::GetMainViewport()->Size;
         ImGui::SetNextWindowSize({std::min(27.f * em, extent.x * 0.9f), std::min(13.f * em, extent.y * 0.8f)});
-        m_Expanded = ImGui::BeginPopup("Details", ImGuiWindowFlags_NoResize);
+        m_Expanded = BeginReportDetails(previewId, clicked);
         m_Visible = m_Expanded;
         if (!m_Expanded)
         {
             // 预览只裁剪正文. 滚轮和手势仍交给外层面板, 长文在独立弹层内滚动.
             // BeginChild 返回 false 也要在析构时结束子窗口, 让外层仍按预留高度排版.
-            m_Visible = ImGui::BeginChild("Preview", {0.f, m_Height}, 0, ImGuiWindowFlags_NoInputs |
-                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+            constexpr auto flags = ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar |
+                                   ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground;
+            // 数字 ID 由调用方按父窗口分配. 字符串形式还会混入当前控件栈, 适用于作用域稳定的面板.
+            m_Visible = previewId ? ImGui::BeginChild(previewId, {0.f, m_Height}, 0, flags) :
+                                    ImGui::BeginChild("Preview", {0.f, m_Height}, 0, flags);
         }
         ImGui::PushTextWrapPos(0.f);
     }

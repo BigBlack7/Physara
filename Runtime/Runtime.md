@@ -1,6 +1,6 @@
 # Physara 2.0 · OpenGL 与 Vulkan 运行指南
 
-[首次启动](#start) · [参考场景](#example) · [导入模型](#import) · [编辑与保存](#edit) · [画面设置](#view) · [诊断](#diagnostics) · [截图](#capture) · [排查问题](#troubleshooting)
+[首次启动](#start) · [参考场景](#example) · [浏览项目](#browse) · [导入模型](#import) · [编辑与保存](#edit) · [画面设置](#view) · [诊断](#diagnostics) · [截图](#capture) · [排查问题](#troubleshooting)
 
 <a id="start"></a>
 ## 打开编辑器
@@ -46,7 +46,7 @@
 <a id="example"></a>
 ## 打开参考场景，编辑并另存
 
-1. 选择 `File > Open Scene` 或按 Ctrl+O。输入 `Assets/Scenes/ForwardReference.scene.json`，确认后等待模型和环境就绪。
+1. 选择 `File > Open Scene` 或按 Ctrl+O。在 `Scenes` 下单击 `ForwardReference.scene.json`，按 Enter 或点 `Open`，等待模型和环境就绪。也可以在底部 `Assets` 双击这个场景。
 2. 确认视口请求已自动切到 `Physical Lighting`。等只读旧图或占位消失后，应能看到材质球、灰板、彩色标记和环境。在 `Render > Path & quality > Requested opaque path` 切换 Forward、Forward+ 或 Deferred，核对 `Effective opaque path`。单样本支持 None、FXAA 和 1:1 HDR TAA。
 3. 在左侧 `Hierarchy` 中选择 `Directional 96 lux`，切回右侧 `Object`，将灯光的 `Intensity (lux)` 改成 48 后按 Enter。观察受光面。名称仍是作者写下的 `Directional 96 lux`。
 4. 点 `Shot > Exposure`，把 `Exposure compensation (EV)` 改为 2 并确认。再到 `World > Environment`，只关掉 `Sky background`，保留 `Indirect lighting`。检查背景、球面反光和各页的实际结果。按 Ctrl+Z 依次撤销三次，再用 Ctrl+Y 重做。
@@ -54,12 +54,22 @@
 
 项目使用只读的静态 glTF/GLB 模型。模型及其外部文件放在 `Assets/Models`，环境放在 `Assets/Environments`，场景 JSON 只保存引用与编辑结果。不要拆散模型与它引用的文件。动画播放、蒙皮和形变不在支持范围内。
 
+<a id="browse"></a>
+## 浏览项目，选择场景
+
+点底栏 `Assets` 或选 `View > Assets`。从项目的 `Assets` 开始，单击文件夹进入，用上方路径返回上级。`Tree` 显示目录树。窄栏中可用它打开临时目录树。把底区上沿向上拖可看到更多内容。点 `Grid` 切换网格，拖动 `Size` 缩放，点 `List` 返回列表。
+
+- **查找文件**　在搜索框输入文件名或相对路径的一部分，或将 `All types` 切到场景、模型、图片或环境。检索包含当前目录的子目录，两项条件同时生效。清空文字并恢复 `All types` 可回到当前目录的直接子项。悬停查看完整路径，选中文件查看详情。搜索时按 Enter 不会打开结果。
+- **打开场景**　单击场景后按 Enter、双击或点详情的 `Open Scene`。从 File 或 Ctrl+O 进入时可在同一目录中找场景，取消不影响底区。若按下另一项后拖出松开，请重新单击目标或用方向键明确移焦后再确认。要手输或粘贴项目相对路径，点 `Enter path`，例如输入 `Assets/Scenes/ForwardReference.scene.json`。点 `Browse scenes` 可返回目录。替换前如有修改，先决定保存后继续、放弃或取消。另存路径与待打开目标分别确认。
+- **更新目录**　项目内的文件有变化时点 `Refresh`，扫描期间可用 `Stop scan` 取消。点状态按钮查看原因。`Partial` 表示部分目录未能读完，可修复后再刷新。目录只列文件名，实际打开时才检查正文和依赖。打开失败可从 `Scene status` 核对原文档和失败目标。
+- **找回操作**　过滤后不再显示的文件收起操作区，已加载内容仍保留。清空条件或回到原目录可重新选择。保存冲突或导入失败时，可从 `Scene status` 定位模型来源，核对路径和源 scene 再处置。目录刷新与读取某个模型的新版本是两项独立操作。
+
 <a id="import"></a>
 ## 导入与更新模型
 
 1. 把模型和外部依赖按原相对路径放入 `Assets/Models`。选择 `File > Import Model`，输入例如 `Assets/Models/Example/Example.gltf`，可选填文件内的 scene 下标。用 `Scene status` 查看进度、取消操作或检查导入结果。模型实例出现后，视口可能仍在准备 GPU 资源。
 2. 在 `View > Assets` 按类型或路径查找模型、纹理与环境，查看缩略图，加载、实例化或卸载。卸载会归还登记容量，已在场景中使用的版本仍由实例保留。
-3. 模型源文件变化后，用 `Refresh source` 读取最新依赖。兼容版本准备完成后，`Adopt candidate` 一次更新同源同 scene 的实例。有结构冲突时先用 `Prepare reinstantiation` 查看受影响的实体与覆盖，再决定是否确认。`Keep current version` 保留旧版本。采用或重新实例化后均可撤销。
+3. 模型源文件变化后，用 `Refresh source` 读取最新依赖。在 `Model refresh` 核对候选号、路径和源 scene。兼容版本准备完成后，点 `Adopt candidate` 一次更新同源同 scene 的实例。有结构冲突时先用 `Prepare reinstantiation` 查看受影响的实体与覆盖，再决定是否点 `Confirm reinstantiation`。准备和复查期间确认按钮暂不可用。要取消仍在进行的候选，点 `Keep current version` 保留旧版本。即使筛选或目录不完整导致来源不可见，仍可取消。用 `Show source` 找回来源后才可确认采用或准备重新实例化。采用或重新实例化后均可撤销。
 
 <a id="edit"></a>
 ## 编辑与保存
@@ -113,7 +123,7 @@
 
 底栏 `Details`（极窄时为 `...`）旁的摘要优先显示故障、降级、进行中的操作，再显示就绪状态。`+N` 表示还有其它提示。点击进入对应页，或用顶栏 `Scene status`、`Frame status` 直达。`Scene status *` 表示有未保存修改。按 Esc 收起详情，文件作业继续。设置旁的 `...` 可展开完整回执。
 
-- `Scene` 分列当前文件与本次操作目标。打开或另存失败后，核对目标、目录与权限，用 `Open...` 或 `Save As...` 重新输入并确认。导入失败用 `Import...`。仅 CPU 准备好时还需等待实例化，再到 `Assets` 查看固定模型是否已参绘。`Copy` 复制该条原因，无法确认剪贴板时仍可阅读正文。
+- `Scene` 分列当前文件与本次操作目标。很长的路径先显示父目录和文件名，可在 `Full file target` 查看并复制完整相对路径。保存成功但后续打开未能开始时，过长的打开目标单列在 `Open not started`。打开或另存失败后，核对目标、目录与权限，用 `Open...` 重新选择文件或用 `Save As...` 修正保存路径。导入失败用 `Import...`。仅 CPU 准备好时还需等待实例化，再到 `Assets` 查看固定模型是否已参绘。`Copy` 复制该条原因，无法确认剪贴板时仍可阅读正文。
 - `Frame` 分列当前输出、请求、最近接受的画面和故障。`Old image` 只供查看。可恢复的问题会自动重试，匹配输出后在 `Frame history` 保留首错及恢复结果。`Previous document` 和 `Request replaced` 指向原目标。
 - `Capture` 按请求号追踪截图。`Window` 核对同步策略、确认结果和拒因。
 

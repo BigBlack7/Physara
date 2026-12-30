@@ -19,7 +19,10 @@ namespace Physara::Editor::Detail::PanelUi
     public:
         /// @pre id 在当前面板的 ID 作用域内唯一且跨帧稳定, rows 为正的文本行数.
         /// @note 在对象的生命周期内提交正文. 析构时结束预览或弹层, 外层布局始终占用预留高度.
-        Report(const char *id, int rows);
+        /// @param previewId 零值沿用当前控件栈. 非零时为父窗口内唯一的固定槽, 每帧最多使用一次.
+        /// @note 同一槽复用预览和展开窗口. 调用方仍须用目标和手势区分按钮身份.
+        /// 再次绘制该槽时若身份已变, 收起旧正文, 新目标须单独展开.
+        Report(const char *id, int rows, unsigned previewId = 0);
         ~Report();
         /// @brief 本轮预览子窗口或详情弹层需要正文. 用于决定是否请求下一轮明细.
         /// @note 检查的是整个容器, 无需让正文首行留在裁剪区内. 不代表宿主已呈现这一帧.

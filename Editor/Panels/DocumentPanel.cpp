@@ -19,7 +19,10 @@ namespace Physara::Editor::Detail
     void DocumentPanel::Open(Scene::SceneId scene, const char *initialPath)
     {
         m_Project.reset();
-        m_RecentScene.reset();
+        m_ChosenScene.reset();
+        m_Choosing = false;
+        m_ChooserPopup = false;
+        m_Chooser = {};
         m_Scene = scene;
         std::fill(m_Path.begin(), m_Path.end(), '\0');
         std::fill(m_SavePath.begin(), m_SavePath.end(), '\0');
@@ -54,8 +57,8 @@ namespace Physara::Editor::Detail
         m_Project = std::move(target);
     }
 
-    // 干净文档可直接尝试打开. 否则沿用 Open 的换版保护, 另存草稿与最近场景的目标相互独立.
-    void DocumentPanel::RequestRecent(std::string path, const SceneDocumentStatus &document, WorkspaceFrame &frame)
+    // 干净文档可直接尝试打开. 否则沿用 Open 的换版保护, 另存草稿与指定的打开目标相互独立.
+    void DocumentPanel::RequestSelected(std::string path, const SceneDocumentStatus &document, WorkspaceFrame &frame)
     {
         if (!document.modified)
         {
@@ -63,7 +66,7 @@ namespace Physara::Editor::Detail
             return;
         }
         Request(SceneFileAction::Open, document, frame);
-        m_RecentScene = std::move(path);
+        m_ChosenScene = std::move(path);
     }
 
     bool DocumentPanel::HasWindowClose() const noexcept
@@ -111,9 +114,114 @@ namespace Physara::Editor::Detail
         }
     }
 
-    // 文档可能在两次布局间完成打开. 即使旧弹窗尚未显示, 也要让会话知道关闭目标已失效.
-    void DocumentPanel::DrawDialog(const SceneDocumentStatus *document, bool allowActions, WorkspaceFrame &frame)
+    // 先让 Request 建立文档身份并清空旧草稿, 再设置本次选择器的起点.
+    void DocumentPanel::ChooseScene(const std::filesystem::path &directory, const SceneDocumentStatus &document,
+                                    WorkspaceFrame &frame)
     {
+        Request(SceneFileAction::Open, document, frame);
+        m_Chooser.StartChooser(directory);
+        m_Choosing = true;
+        m_Manual = false;
+    }
+
+    // 选择和处置共用同一层模态. 进入处置后不再从光标, 当前目录或查询结果重建目标.
+    void DocumentPanel::DrawChooser(const WorkspaceState &state, WorkspaceFrame &frame)
+    {
+        const auto &document = *state.document;
+        const bool catalog = state.assets && state.assetBrowser && state.scene;
+        // 入口切换在下一帧生效. 本帧的正文, 按钮和确认值都取自同一种输入方式.
+        const bool manual = !catalog || m_Manual;
+        const bool busy = document.operation != 0 || state.navigating || state.gizmoActive;
+        const auto em = ImGui::GetFontSize();
+        ImGui::BeginDisabled(!state.allowActions);
+        if (catalog)
+        {
+            if (ImGui::Button(manual ? "Browse scenes" : "Enter path"))
+            {
+                m_Manual = !m_Manual;
+                m_Chooser.Interrupt();
+            }
+        }
+        else
+        {
+            ImGui::TextDisabled("Scene catalog unavailable. Enter a project-relative path.");
+        }
+        std::optional<std::string> target;
+        if (manual)
+        {
+            ImGui::TextUnformatted("Project-relative path");
+            ImGui::SetNextItemWidth(-1.f);
+            if (ImGui::InputText("##path", m_Path.data(), m_Path.size(), ImGuiInputTextFlags_EnterReturnsTrue) &&
+                (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
+            {
+                target = m_Path.data();
+            }
+        }
+        else if (catalog)
+        {
+            const float remaining = ImGui::GetContentRegionAvail().y - 2.f * ImGui::GetFrameHeightWithSpacing();
+            target = m_Chooser.Draw(state, frame, remaining, state.allowActions && !busy);
+        }
+        const auto *selected = manual ? nullptr : m_Chooser.SelectedScene();
+        if (!manual)
+        {
+            const auto label = selected ? PanelUi::Display(selected->text) : "Select a scene";
+            ImGui::TextUnformatted(label.c_str());
+            PanelUi::Tooltip(label);
+        }
+        // 身份或资格变化后旧按下不能交给同一位置的新按钮.
+        ImGui::PushID(manual ? "Typed" : "FromCatalog");
+        ImGui::PushID(busy ? "Busy" : "Available");
+        ImGui::PushID(static_cast<int>(m_Chooser.Epoch()));
+        if (selected)
+        {
+            ImGui::PushID(static_cast<int>(ImHashData(selected->text.data(), selected->text.size())));
+        }
+        ImGui::BeginDisabled(busy || (!manual && !selected));
+        if (ImGui::Button("Open", {5.f * em, 0.f}))
+        {
+            target = manual ? std::string(m_Path.data()) : selected->text;
+        }
+        ImGui::EndDisabled();
+        if (selected)
+        {
+            ImGui::PopID();
+        }
+        ImGui::PopID();
+        ImGui::PopID();
+        ImGui::PopID();
+        ImGui::SameLine();
+        const bool cancel = ImGui::Button("Cancel", {5.f * em, 0.f});
+        ImGui::EndDisabled();
+        if (busy)
+        {
+            ImGui::SameLine();
+            ImGui::TextDisabled("Finish the current action first");
+        }
+        if (!cancel && !(target && state.allowActions && !busy))
+        {
+            return;
+        }
+        if (!cancel)
+        {
+            RequestSelected(std::move(*target), document, frame);
+            if (!frame.file)
+            {
+                // 仍在这个弹窗中. 下轮显示未保存确认, 首次 Enter 或双击不能再操作处置按钮.
+                m_OpenNext = false;
+                return;
+            }
+        }
+        ImGui::CloseCurrentPopup();
+        m_Action.reset();
+        m_Chooser = {};
+    }
+
+    // 文档可能在两次布局间完成打开. 即使旧弹窗尚未显示, 也要让会话知道关闭目标已失效.
+    void DocumentPanel::DrawDialog(const WorkspaceState &state, WorkspaceFrame &frame)
+    {
+        const auto *document = state.document;
+        const bool allowActions = state.allowActions;
         if (!m_Action)
         {
             return;
@@ -138,16 +246,33 @@ namespace Physara::Editor::Detail
         // 按本轮字号为路径右侧的标签留出空间. 只调整显示宽度, 确认时仍从各自的 UTF-8 缓冲区取值.
         const float em = ImGui::GetFontSize();
         const float pathWidth = std::clamp(main->WorkSize.x - 16.f * em, 4.f * em, 25.f * em);
+        if (m_Choosing)
+        {
+            // 手输栏占满可用宽度, 由窗口给出稳定约束, 避免按上一轮输入框宽度反推窗口.
+            const auto size = main->GetWorkRect().GetSize();
+            const bool browse = !m_Manual && state.assets && state.assetBrowser && state.scene;
+            const float height = browse ? std::min(size.y * .87f, 28.f * em) : 0.f;
+            ImGui::SetNextWindowSize({std::min(size.x * .92f, 48.f * em), height});
+        }
         if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
         {
             m_Action.reset();
             return;
         }
-        if (!matches || (allowActions && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
+        // NewFrame 已先处理顶层弹窗. 目录状态或祖先菜单关闭的同一按键不能再取消外层选择.
+        if (!matches || (allowActions && !m_ChooserPopup && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
         {
             ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
             m_Action.reset();
+            m_Chooser = {};
+            return;
+        }
+        if (m_Choosing)
+        {
+            DrawChooser(state, frame);
+            m_ChooserPopup = m_Action && m_Choosing && ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
+            ImGui::EndPopup();
             return;
         }
         const auto *file = std::get_if<SceneFileAction>(&*m_Action);
@@ -174,12 +299,12 @@ namespace Physara::Editor::Detail
         const bool busy = document->operation != 0 &&
             !(importing && (document->phase == SceneFilePhase::Saving || document->phase == SceneFilePhase::Cancelling));
         ImGui::BeginDisabled(!allowActions || busy);
-        if (m_Project || m_RecentScene)
+        if (m_Project || m_ChosenScene)
         {
-            // 最近场景和项目均已选定. 显示完整来源, 不把显示退路写回路径.
+            // 场景和项目均已选定. 显示完整来源, 不把显示退路写回路径.
             const auto target = m_Project ? m_Project->Path().generic_u8string() : std::u8string{};
             const auto path = m_Project ? std::string_view(reinterpret_cast<const char *>(target.data()), target.size())
-                                        : std::string_view(*m_RecentScene);
+                                        : std::string_view(*m_ChosenScene);
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + pathWidth);
             ImGui::TextUnformatted(PanelUi::Display(path).c_str());
             ImGui::PopTextWrapPos();
@@ -229,7 +354,7 @@ namespace Physara::Editor::Detail
                 else
                 {
                     frame.file = FileIntent{m_ConfirmVersion, *file, ReplaceDecision::Save,
-                                            m_RecentScene.value_or(m_Path.data()),
+                                            m_ChosenScene.value_or(m_Path.data()),
                                             m_SavePath.data()};
                 }
             }
@@ -252,7 +377,7 @@ namespace Physara::Editor::Detail
                               *file == SceneFileAction::Close ? "Close" : "New"))
             {
                 frame.file = FileIntent{document->version, *file, ReplaceDecision::None,
-                                        m_RecentScene.value_or(m_Path.data())};
+                                        m_ChosenScene.value_or(m_Path.data())};
             }
             ImGui::EndDisabled();
         }
@@ -275,7 +400,7 @@ namespace Physara::Editor::Detail
                 else
                 {
                     frame.file = FileIntent{m_ConfirmVersion, *file, ReplaceDecision::Discard,
-                                            m_RecentScene.value_or(m_Path.data())};
+                                            m_ChosenScene.value_or(m_Path.data())};
                 }
             }
             ImGui::EndDisabled();

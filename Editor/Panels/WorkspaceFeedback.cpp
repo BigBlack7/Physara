@@ -128,7 +128,7 @@ namespace Physara::Editor::Detail
     }
 
     // 正文按传入范围复制, 绝不把文件名作为格式串或把显示转义写回剪贴板.
-    bool Workspace::Explain(const char *field, std::string_view reason, const char *caption)
+    bool Workspace::Explain(const char *field, std::string_view reason, const char *caption, std::string_view display)
     {
         if (reason.empty())
         {
@@ -155,7 +155,9 @@ namespace Physara::Editor::Detail
         ImGui::PopID();
         ImGui::SameLine();
         ImGui::TextUnformatted(caption ? caption : field);
-        ImGui::TextUnformatted(reason.data(), reason.data() + reason.size());
+        // 缺字转义仅供查看. 复制按钮的身份和内容均取原始字节.
+        const auto text = display.empty() ? reason : display;
+        ImGui::TextUnformatted(text.data(), text.data() + text.size());
         return copying;
     }
 
@@ -410,10 +412,10 @@ namespace Physara::Editor::Detail
             m_GroupTop = ImGui::GetCursorPosY();
         }
 
-        void Copy(const char *field, std::string_view reason)
+        void Copy(const char *field, std::string_view reason, std::string_view display = {})
         {
             const auto target = Place(field);
-            if (m_Owner.Explain(field, reason))
+            if (m_Owner.Explain(field, reason, nullptr, display))
             {
                 m_Owner.m_FeedbackAnchor = target;
             }
@@ -548,7 +550,17 @@ namespace Physara::Editor::Detail
                 static_cast<unsigned long long>(doc.activity.id),
                 doc.operation ? "" : doc.activity.cancelled ? " cancelled" :
                 doc.lastFailure && !doc.activity.continuationDeclined ? " failed" : " complete");
-            ImGui::TextUnformatted(PanelUi::Display(doc.activity.target.View()).c_str());
+            if (const auto &full = doc.activity.longTarget)
+            {
+                // 受理路径已有 Assets/Scenes/ 前缀. 从末尾回找两级以区分同名文件, 原文另供复制.
+                const auto parent = full->rfind('/', full->rfind('/') - 1);
+                const auto tail = std::string_view(*full).substr(parent);
+                ImGui::TextUnformatted(("..." + PanelUi::Display(tail)).c_str());
+            }
+            else
+            {
+                ImGui::TextUnformatted(PanelUi::Display(doc.activity.target.View()).c_str());
+            }
         }
         if (state.fileError)
         {
@@ -584,6 +596,19 @@ namespace Physara::Editor::Detail
             ImGui::TextUnformatted(doc.activity.continuationDeclined ?
                 "Review the current scene before trying the next action again." :
                 "Check the target and permissions. Use File to retry with the current scene.");
+        }
+        if (doc.activity.longTarget || doc.activity.declinedOpen)
+        {
+            PushOperation(doc.activity.id);
+            if (const auto &full = doc.activity.longTarget)
+            {
+                layout.Copy("Full file target", *full, PanelUi::Display(*full));
+            }
+            if (const auto &next = doc.activity.declinedOpen)
+            {
+                layout.Copy("Open not started", *next, PanelUi::Display(*next));
+            }
+            ImGui::PopID();
         }
         // 导入拒因可能没有受理号, 分组随文档保留. 已受理的任务另用自己的操作号区分同文回执.
         layout.BeginGroup(ImGui::GetID("Model import"));

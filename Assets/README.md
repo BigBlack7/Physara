@@ -49,7 +49,7 @@
 <a id="forward-参考场景"></a>
 ## Forward 参考场景与授权
 
-[参考场景规格](../openspec/specs/forward-reference-scene/spec.md)规定了可复测的几何、光照与相机输入。开发版可直接使用仓库里的四项输入。安装版默认项目已包含这四项。其他项目请保留下表的相对路径。用 `File > Open Scene` 打开 `Assets/Scenes/ForwardReference.scene.json`。打开成功后自动请求 `Physical Lighting`，等待视口显示本场景的受光结果。需要切换时使用视口下拉框或 [`Render > Path & quality > Preview`](../Runtime/Runtime.md#view)。编辑演示用 `Save Scene As` 保存派生文档。
+[参考场景规格](../openspec/specs/forward-reference-scene/spec.md)规定了可复测的几何、光照与相机输入。开发版可直接使用仓库里的四项输入。安装版默认项目已包含这四项。其他项目请保留下表的相对路径。在 [Assets 浏览器](../Runtime/Runtime.md#browse)打开 `Scenes`，双击 `ForwardReference.scene.json`，或用 `File > Open Scene` 选中同一场景并按 Enter。打开成功后自动请求 `Physical Lighting`，等待视口显示本场景的受光结果。需要切换时使用视口下拉框或 [`Render > Path & quality > Preview`](../Runtime/Runtime.md#view)。编辑演示用 `Save Scene As` 保存派生文档。
 
 下表四项为 Physara 第一方原创资产。维护者允许在 Physara 及其衍生版本中使用、复制和修改这四项参考资产，并随项目分发原件及修改件。单独分发或在其他项目中使用须另行取得维护者授权。
 

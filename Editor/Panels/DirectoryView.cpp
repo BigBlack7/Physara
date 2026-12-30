@@ -1,0 +1,816 @@
+#include "DirectoryView.hpp"
+
+/// @file
+/// @brief 从当前目录快照生成树和检索结果. 列表与网格只为当前裁剪区域绘制条目和请求预览.
+
+#include <algorithm>
+#include <cmath>
+#include <string_view>
+#include <utility>
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include "ImGui/AssetThumbnails.hpp"
+#include "ImGui/EditorIcons.hpp"
+#include "PanelUi.hpp"
+#include "Workspace.hpp"
+
+namespace Physara::Editor::Detail
+{
+    // 与索引统一使用正斜线和原始 UTF-8. 缺字替代仅发生在显示边界.
+    static std::string DirectoryText(const std::filesystem::path &path)
+    {
+        const auto bytes = path.generic_u8string();
+        return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+    }
+
+    // 按完整组件限定选择器的起点, 同前缀的相邻目录不能带入.
+    static bool SceneDirectory(const std::filesystem::path &path)
+    {
+        const auto text = DirectoryText(path);
+        return text == "Assets/Scenes" || text.starts_with("Assets/Scenes/");
+    }
+
+    void DirectoryView::StartChooser(const std::filesystem::path &directory)
+    {
+        *this = DirectoryView{};
+        m_Chooser = true;
+        m_Directory = SceneDirectory(directory) ? directory : std::filesystem::path("Assets/Scenes");
+    }
+
+    void DirectoryView::Interrupt() noexcept
+    {
+        ++m_Epoch;
+        m_Pressed = m_Clicked = 0;
+        m_Double = m_OpenPress = false;
+    }
+
+    void DirectoryView::Locate(const BrowserAsset &source)
+    {
+        m_Locate = source;
+        m_Scene.reset();
+        m_Type = 0;
+        m_Query = {};
+        m_Dirty = true;
+        Interrupt();
+    }
+
+    // 进入新目录时从首行显示, 保留检索条件. 是否仍可操作原资产取决于新的结果集.
+    void DirectoryView::Navigate(const std::filesystem::path &path)
+    {
+        m_Directory = path;
+        m_Notice.clear();
+        m_Locate.reset();
+        m_Scene.reset();
+        m_Scroll = m_RevealTree = m_Dirty = true;
+        m_Reveal = 0;
+        Interrupt();
+    }
+
+    // 一次发布只替换索引, 不把当前筛选投影当成完整目录的缺失证据.
+    void DirectoryView::Bind(const AssetBrowser &browser, const Asset::CatalogSnapshot *snapshot)
+    {
+        if (m_Index != browser.Index())
+        {
+            m_Index = browser.Index();
+            m_Notice.clear();
+            m_RevealTree = true;
+            Interrupt();
+            m_Dirty = true;
+            m_Results.clear();
+            if (m_Index)
+            {
+                const std::filesystem::path root(m_Chooser ? "Assets/Scenes" : "Assets");
+                while (m_Directory != root && !m_Index->Contains(m_Directory))
+                {
+                    m_Directory = m_Directory.parent_path();
+                    m_Notice = "Previous folder unavailable. Showing its parent.";
+                    m_Scroll = m_RevealTree = true;
+                    m_Reveal = 0;
+                }
+                if (m_Scene && snapshot && !snapshot->scenes.issue &&
+                    std::ranges::none_of(m_Index->items, [&](const auto &row)
+                    {
+                        return row.IsScene() && row.path == *m_Scene;
+                    }))
+                {
+                    m_Scene.reset();
+                }
+            }
+        }
+        if (!m_Index || !m_Locate)
+        {
+            return;
+        }
+        // 有索引后消费一次定位. 部分扫描未找到时给出重试提示, 后续发布不再自动抢回位置.
+        const auto target = std::move(*m_Locate);
+        m_Locate.reset();
+        const auto match = std::ranges::find_if(m_Index->items, [&](const auto &row) { return row.Matches(target); });
+        if (match == m_Index->items.end())
+        {
+            m_Notice = snapshot && snapshot->issue ? "Partial catalog. Refresh to locate model." :
+                                                    "Model is missing from the catalog.";
+            return;
+        }
+        auto folder = match->path.parent_path();
+        if (m_Index->Contains(folder))
+        {
+            Navigate(folder);
+        }
+        else
+        {
+            // 导航记录截断时从根检索, 仍保留选中模型的精确拼写和源 scene.
+            Navigate("Assets");
+            m_Type = 2;
+        }
+        Filter();
+        const auto position = static_cast<std::size_t>(match - m_Index->items.begin());
+        m_Reveal = std::size_t(std::ranges::find(m_Results, position) - m_Results.begin());
+    }
+
+    // 与筛选框的选项顺序对应. 0 在控件中表示不限类型, 条目中仅目录使用该值.
+    static int FileType(const BrowserEntry &row) noexcept
+    {
+        if (row.IsScene())
+        {
+            return 1;
+        }
+        if (row.kind == Asset::CatalogKind::Model)
+        {
+            return 2;
+        }
+        if (row.kind == Asset::CatalogKind::Image)
+        {
+            return 3;
+        }
+        if (row.kind == Asset::CatalogKind::Environment)
+        {
+            return 4;
+        }
+        return 0;
+    }
+
+    // 无条件时显示直接子项. 有任一条件时在当前子树中找文件, 路径和类型必须同时匹配.
+    void DirectoryView::Filter()
+    {
+        if (!m_Dirty || !m_Index)
+        {
+            return;
+        }
+        m_Results.clear();
+        const auto prefix = DirectoryText(m_Directory) + '/';
+        const bool recursive = m_Query[0] || m_Type;
+        for (std::size_t i = 0; i < m_Index->items.size(); ++i)
+        {
+            const auto &row = m_Index->items[i];
+            if (!row.text.starts_with(prefix))
+            {
+                continue;
+            }
+            if (recursive)
+            {
+                if (row.directory || (m_Type && m_Type != FileType(row)) ||
+                    (m_Query[0] && !ImStristr(row.text.c_str(), nullptr, m_Query.data(), nullptr)))
+                {
+                    continue;
+                }
+            }
+            else if (row.text.find('/', prefix.size()) != std::string::npos)
+            {
+                continue;
+            }
+            m_Results.push_back(i);
+        }
+        m_Dirty = false;
+    }
+
+    const BrowserEntry *DirectoryView::SelectedScene() const
+    {
+        if (m_Scene && m_Index)
+        {
+            for (const auto i : m_Results)
+            {
+                const auto &row = m_Index->items[i];
+                if (row.IsScene() && row.path == *m_Scene)
+                {
+                    return &row;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    const BrowserEntry *DirectoryView::Visible(const BrowserAsset &target) const
+    {
+        if (m_Index)
+        {
+            for (const auto i : m_Results)
+            {
+                const auto &row = m_Index->items[i];
+                if (row.Matches(target))
+                {
+                    return &row;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    bool DirectoryView::Accepts(const AssetBrowser &browser, const AssetBrowserIntent &intent) const
+    {
+        using enum AssetBrowserAction;
+        if (intent.action == RefreshCatalog || intent.action == CancelCatalog)
+        {
+            return true;
+        }
+        if (m_LastFrame != ImGui::GetFrameCount())
+        {
+            return false;
+        }
+        // 取消的是已受理的计划. 部分刷新或索引暂不可用时, 仍可按原文档和候选号退出.
+        if (intent.action == Cancel)
+        {
+            return browser.CanCancel(intent.document, intent.candidate);
+        }
+        if (!m_Index || m_Index != browser.Index())
+        {
+            return false;
+        }
+        if (intent.action == Select)
+        {
+            return intent.target ? Visible(*intent.target) != nullptr : SelectedScene() != nullptr;
+        }
+        if (intent.action == Confirm || intent.action == PlanReplacement)
+        {
+            const auto &status = browser.Status();
+            return status.target && status.candidate == intent.candidate && Visible(*status.target);
+        }
+        // 同一行允许目录规则已证明的别名. 行本身只标识模型文件, 还须核对导入时的源 scene.
+        const auto &selected = browser.Selection();
+        return selected && intent.target && intent.target->scene == selected->scene &&
+               Visible(*selected) && Visible(*selected) == Visible(*intent.target);
+    }
+
+    // 路径过长时保留回上层和完整的祖先菜单, 不能用显示截断的字符串反推路径.
+    void DirectoryView::Breadcrumbs(float width)
+    {
+        const std::filesystem::path root(m_Chooser ? "Assets/Scenes" : "Assets");
+        std::vector<std::filesystem::path> chain;
+        float required = 0.f;
+        for (auto dir = m_Directory; !dir.empty(); dir = dir.parent_path())
+        {
+            chain.push_back(dir);
+            const auto label = PanelUi::Display(DirectoryText(dir.filename()));
+            required += ImGui::CalcTextSize(label.c_str()).x + ImGui::GetFontSize() * 2.f;
+            if (dir == root)
+            {
+                break;
+            }
+        }
+        std::ranges::reverse(chain);
+        const bool compact = required > width;
+        if (compact && chain.size() > 1)
+        {
+            if (ImGui::SmallButton("...##ancestors"))
+            {
+                ImGui::OpenPopup("Ancestors");
+            }
+            if (ImGui::BeginPopup("Ancestors"))
+            {
+                for (std::size_t i = 0; i + 1 < chain.size(); ++i)
+                {
+                    ImGui::PushID(static_cast<int>(i));
+                    if (PanelUi::SelectText(PanelUi::Display(DirectoryText(chain[i])), false))
+                    {
+                        Navigate(chain[i]);
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndPopup();
+            }
+            ImGui::SameLine();
+        }
+        for (std::size_t i = compact ? chain.size() - 1 : 0; i < chain.size(); ++i)
+        {
+            const auto name = PanelUi::Display(DirectoryText(chain[i].filename()));
+            if (i + 1 == chain.size())
+            {
+                const auto at = ImGui::GetCursorScreenPos();
+                const float end = at.x + std::max(ImGui::GetFontSize(), compact ? width - 4.f * ImGui::GetFontSize() :
+                    ImGui::CalcTextSize(name.c_str()).x);
+                ImGui::Dummy({end - at.x, ImGui::GetTextLineHeight()});
+                ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at, {end, at.y + ImGui::GetTextLineHeight()},
+                                          end, name.data(), name.data() + name.size(), nullptr);
+                PanelUi::Tooltip(PanelUi::Display(DirectoryText(chain[i])));
+                break;
+            }
+            ImGui::PushID(static_cast<int>(i));
+            const auto p = ImGui::GetCursorScreenPos();
+            if (ImGui::InvisibleButton("##up", ImGui::CalcTextSize(name.c_str()), ImGuiButtonFlags_EnableNav))
+            {
+                Navigate(chain[i]);
+            }
+            ImGui::GetWindowDrawList()->AddText(p, ImGui::GetColorU32(ImGuiCol_TextLink), name.c_str());
+            ImGui::PopID();
+            ImGui::SameLine();
+            ImGui::TextDisabled("/");
+            ImGui::SameLine();
+        }
+    }
+
+    // 最近请求失败或取消时仍可能有旧结果. 分列两侧扫描问题和仅影响导航的截断.
+    static void CatalogStatus(const WorkspaceState &state, const std::string &notice)
+    {
+        const auto catalog = state.assets->Catalog();
+        const auto &data = catalog.published;
+        const auto &issue = state.assetBrowser->Issue();
+        const bool partial = data && (data->issue || data->scenes.issue || data->directoriesTruncated ||
+                                      data->scenes.directoriesTruncated);
+        const char *title = catalog.state == Asset::AssetState::Loading ? "Scanning" :
+            catalog.failure || issue ? "Error" : catalog.state == Asset::AssetState::Cancelled ? "Cancelled" :
+            partial ? "Partial" : !notice.empty() ? "Notice" : data ? "Ready" : "Waiting";
+        // 状态按钮固定宽度. 即使后台发布了长错误也不移动刷新按钮或结果列表.
+        if (ImGui::Button(title, {ImGui::GetFontSize() * 6.f, 0.f}))
+        {
+            ImGui::OpenPopup("Catalog status");
+        }
+        PanelUi::Tooltip("Show catalog status");
+        if (ImGui::BeginPopup("Catalog status"))
+        {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 20.f);
+            ImGui::TextUnformatted(title);
+            if (data && catalog.state != Asset::AssetState::CpuReady)
+            {
+                ImGui::TextUnformatted("Displaying the last published results.");
+            }
+            if (!notice.empty())
+            {
+                ImGui::TextUnformatted(notice.c_str());
+            }
+            if (issue)
+            {
+                PanelUi::Issue(issue->View());
+            }
+            if (catalog.failure)
+            {
+                PanelUi::Issue(catalog.failure->description.View());
+            }
+            if (data && data->issue)
+            {
+                ImGui::TextUnformatted("Models, textures and environments");
+                PanelUi::Issue(data->issue->description.View(), true);
+            }
+            if (data && data->scenes.issue)
+            {
+                ImGui::TextUnformatted("Scenes");
+                PanelUi::Issue(data->scenes.issue->description.View(), true);
+            }
+            if (data && (data->directoriesTruncated || data->scenes.directoriesTruncated))
+            {
+                ImGui::TextUnformatted("Folder list truncated. Search from the root to find more files.");
+            }
+            ImGui::PopTextWrapPos();
+            ImGui::EndPopup();
+        }
+    }
+
+    // 筛选重算结果并回到起点. 布局和缩放只改变排布, 以原首行的来源定位.
+    void DirectoryView::Toolbar(const WorkspaceState &state, WorkspaceFrame &frame)
+    {
+        const auto em = ImGui::GetFontSize();
+        const auto gap = ImGui::GetStyle().ItemSpacing.x;
+        const float width = ImGui::GetContentRegionAvail().x;
+        const float type = m_Chooser ? 0.f : em * 10.f + gap;
+        const float zoom = m_Grid ? 6.f * em + gap : 0.f;
+        const float buttons = type + zoom + 5.f * em + gap;
+        const bool wrap = width < buttons + 6.f * em;
+        ImGui::SetNextItemWidth(wrap ? -1.f : width - buttons);
+        bool changed = ImGui::InputTextWithHint("##search", m_Chooser ? "Search scenes" : "Search project paths",
+                                                m_Query.data(), m_Query.size());
+        if (!wrap)
+        {
+            ImGui::SameLine();
+        }
+        if (!m_Chooser)
+        {
+            constexpr const char *types[] = {"All types", "Scenes", "Models", "Textures", "Environments"};
+            ImGui::SetNextItemWidth(std::min(10.f * em, width));
+            changed |= ImGui::Combo("##type", &m_Type, types, IM_ARRAYSIZE(types));
+            if (width >= type + 5.f * em)
+            {
+                ImGui::SameLine();
+            }
+        }
+        if (changed)
+        {
+            m_Locate.reset();
+            m_Notice.clear();
+            m_Dirty = m_Scroll = true;
+            m_Reveal = 0;
+            Interrupt();
+        }
+        if (ImGui::Button(m_Grid ? "List" : "Grid", {5.f * em, 0.f}))
+        {
+            m_Grid = !m_Grid;
+            m_Scroll = true;
+            m_Reveal = m_First;
+            Interrupt();
+        }
+        if (m_Grid)
+        {
+            if (width >= type + 11.f * em + gap)
+            {
+                ImGui::SameLine();
+            }
+            ImGui::SetNextItemWidth(6.f * em);
+            if (ImGui::SliderFloat("##zoom", &m_Zoom, 5.f, 13.f, "Size %.1f", ImGuiSliderFlags_AlwaysClamp))
+            {
+                m_Scroll = true;
+                m_Reveal = m_First;
+                Interrupt();
+            }
+        }
+        const bool scanning = state.assets->Catalog().state == Asset::AssetState::Loading;
+        const bool wide = width > 28.f * em;
+        if (ImGui::Button("Tree", {4.f * em, 0.f}))
+        {
+            if (width < 23.f * em)
+            {
+                ImGui::OpenPopup("Folders");
+            }
+            else
+            {
+                m_Tree = !m_Tree;
+            }
+            m_RevealTree = true;
+            Interrupt();
+        }
+        ImGui::SetNextWindowSize({16.f * em, 12.f * em});
+        if (ImGui::BeginPopup("Folders"))
+        {
+            if (m_Index)
+            {
+                Tree(state);
+                if (m_Enter)
+                {
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+            ImGui::EndPopup();
+        }
+        if (wide)
+        {
+            ImGui::SameLine();
+            const float extent = width - 17.f * em - 3.f * gap;
+            const auto start = ImGui::GetCursorScreenPos();
+            ImGui::PushClipRect(start, {start.x + extent, start.y + ImGui::GetFrameHeight()}, true);
+            ImGui::BeginGroup();
+            ImGui::AlignTextToFramePadding();
+            Breadcrumbs(extent);
+            ImGui::EndGroup();
+            ImGui::PopClipRect();
+            ImGui::SameLine(width - 13.f * em - gap + ImGui::GetCursorPosX());
+        }
+        else if (width > 17.f * em + 2.f * gap)
+        {
+            ImGui::SameLine();
+        }
+        if (ImGui::Button(scanning ? "Stop scan" : "Refresh", {7.f * em, 0.f}))
+        {
+            frame.asset = AssetBrowserIntent{scanning ? AssetBrowserAction::CancelCatalog :
+                                                       AssetBrowserAction::RefreshCatalog,
+                                               state.scene->Id()};
+        }
+        PanelUi::Tooltip(scanning ? "Cancel scan" : "Refresh catalog");
+        if (width > 13.f * em + gap)
+        {
+            ImGui::SameLine();
+        }
+        CatalogStatus(state, m_Notice);
+        if (!wide)
+        {
+            Breadcrumbs(width);
+        }
+    }
+
+    // 目录节点按实际父路径分组. 展开只改本视图, 切换目录在遍历结束后统一刷新检索结果.
+    void DirectoryView::Tree(const WorkspaceState &state)
+    {
+        const auto draw = [&](auto &&self, const std::filesystem::path &path) -> void
+        {
+            const auto text = DirectoryText(path);
+            const auto children = m_Index->children.find(path);
+            const bool leaf = children == m_Index->children.end();
+            const bool selected = path == m_Directory;
+            ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+            if (leaf)
+            {
+                flags |= ImGuiTreeNodeFlags_Leaf;
+            }
+            if (selected)
+            {
+                flags |= ImGuiTreeNodeFlags_Selected;
+            }
+            if (m_RevealTree && (selected || DirectoryText(m_Directory).starts_with(text + '/')))
+            {
+                ImGui::SetNextItemOpen(true);
+            }
+            ImGui::PushID(static_cast<int>(ImHashData(text.data(), text.size())));
+            const bool expanded = ImGui::TreeNodeEx("##dir", flags, "%s", "");
+            if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+            {
+                m_Enter = path;
+            }
+            if (ImGui::IsItemVisible())
+            {
+                auto position = ImGui::GetItemRectMin();
+                const float em = ImGui::GetFontSize();
+                position.x += ImGui::GetTreeNodeToLabelSpacing();
+                if (state.icons && state.icons->Draw(Icon::Folder, position, em))
+                {
+                    position.x += em + 4.f;
+                }
+                const auto name = PanelUi::Display(DirectoryText(path.filename()));
+                ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+                PanelUi::Tooltip(PanelUi::Display(text));
+            }
+            if (selected && m_RevealTree)
+            {
+                ImGui::SetScrollHereY(0.5f);
+            }
+            if (expanded)
+            {
+                if (!leaf)
+                {
+                    for (const auto i : children->second)
+                    {
+                        self(self, m_Index->items[i].path);
+                    }
+                }
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        };
+        draw(draw, m_Chooser ? "Assets/Scenes" : "Assets");
+        m_RevealTree = false;
+    }
+
+    // 同一个选择框覆盖图像与文字. 即使装饰暂不可用也保留类型和原始路径提示.
+    static void DrawEntry(const WorkspaceState &state, WorkspaceFrame &frame, const BrowserEntry &row,
+                          bool grid, bool selected, ImVec2 pos, float width, float height)
+    {
+        const auto em = ImGui::GetFontSize();
+        const auto side = std::max(1.f, std::min(width - 6.f, height - (grid ? 2.7f * em : 6.f)));
+        const ImVec2 image{pos.x + (grid ? (width - side) * .5f : 3.f), pos.y + 3.f};
+        ImTextureData *texture = nullptr;
+        // 部分露出的行可能只有文字可见. 目录和场景没有加载种类, 不参与预览预算.
+        if (row.kind && state.thumbnails && ImGui::IsRectVisible(image, {image.x + side, image.y + side}))
+        {
+            const auto &selection = state.assetBrowser->Selection();
+            BrowserAsset asset{row.path, *row.kind, selected && selection ? selection->scene : std::nullopt};
+            texture = state.thumbnails->RequestVisible(*state.assets, std::move(asset), frame.thumbnailDemand);
+        }
+        const auto icon = row.directory ? Icon::Folder : row.IsScene() ? Icon::Scene :
+                          row.kind == Asset::CatalogKind::Model ? Icon::Mesh : Icon::Texture;
+        auto *draw = ImGui::GetWindowDrawList();
+        draw->PushClipRect(pos, {pos.x + width, pos.y + height}, true);
+        if (texture)
+        {
+            const float scale = side / float(std::max(texture->Width, texture->Height));
+            const ImVec2 size{texture->Width * scale, texture->Height * scale};
+            const ImVec2 start{image.x + (side - size.x) * .5f, image.y + (side - size.y) * .5f};
+            draw->AddImage(texture->GetTexRef(), start, {start.x + size.x, start.y + size.y});
+        }
+        else if (state.icons)
+        {
+            const float size = std::min(side, em * 3.f);
+            const float inset = (side - size) * .5f;
+            state.icons->Draw(icon, {image.x + inset, image.y + inset}, size);
+        }
+        const float x = grid ? pos.x + 4.f : image.x + side + 7.f;
+        const float y = grid ? image.y + side + 3.f : pos.y + (height - 2.1f * em) * .5f;
+        const auto slash = row.text.rfind('/');
+        const auto name = PanelUi::Display(std::string_view(row.text).substr(slash + 1));
+        constexpr const char *types[] = {"Folder", "Scene", "Model", "Image", "EXR"};
+        auto type = std::string(types[FileType(row)]);
+        if (!row.directory)
+        {
+            const auto parent = row.path.parent_path();
+            type += " / " + PanelUi::Display(DirectoryText(parent.filename()));
+        }
+        const float end = pos.x + width - 3.f;
+        if (end > x)
+        {
+            // 外部文件名里的 ## 是可见正文, 明确指定结尾.
+            ImGui::RenderTextEllipsis(draw, {x, y}, {end, y + em}, end,
+                                      name.data(), name.data() + name.size(), nullptr);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::RenderTextEllipsis(draw, {x, y + 1.1f * em}, {end, y + 2.1f * em}, end,
+                                      type.data(), type.data() + type.size(), nullptr);
+            ImGui::PopStyleColor();
+        }
+        draw->PopClipRect();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        {
+            PanelUi::Tooltip(PanelUi::Display(row.text));
+        }
+    }
+
+    // 整个条目共用一个命中区. 鼠标按下和释放跨帧配对, 键盘另查本轮激活归属.
+    void DirectoryView::Item(const WorkspaceState &state, WorkspaceFrame &frame, const BrowserEntry &entry,
+                             float width, float height, bool canOpen)
+    {
+        const auto &selection = state.assetBrowser->Selection();
+        const bool selected = entry.IsScene() ? m_Scene == entry.path :
+                              !m_Chooser && selection && entry.Matches(*selection);
+        const auto pos = ImGui::GetCursorScreenPos();
+        ImGui::PushID(static_cast<int>(ImHashData(entry.text.data(), entry.text.size())));
+        const bool hit = ImGui::Selectable("##item", selected, ImGuiSelectableFlags_NoAutoClosePopups,
+                                           {width, height});
+        const auto id = ImGui::GetItemID();
+        // ImGui 的双击计数按位置判断. 还须两次都命中本视图同代的同一来源, 并且当时可打开.
+        if (ImGui::IsItemClicked())
+        {
+            m_Double = m_Clicked == id && ImGui::IsMouseDoubleClicked(0);
+            m_Pressed = id;
+            m_OpenPress = canOpen;
+            m_Clicked = 0;
+        }
+        // NewFrame 已把键盘激活交给当时的导航目标. 弹窗关闭后焦点会恢复, 不能再消费同一按键.
+        // 鼠标单击会隐藏导航光标. 此时仅允许已完成选择的焦点项, 拖出取消后留下的焦点不算选择.
+        const auto activation = ImGui::GetCurrentContext()->NavActivatePressedId;
+        // 有明确激活目标时只认该项的 Selectable 回执, 不能再退回先前选中的行.
+        const bool ownsEnter = activation ? activation == id && hit : selected && !ImGui::IsAnyItemActive();
+        const bool keyboard = ownsEnter && ImGui::IsItemFocused() && !ImGui::GetIO().WantTextInput &&
+            !ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyAlt && !ImGui::IsKeyPressed(ImGuiKey_Escape, false) &&
+            !ImGui::IsMouseDown(0) && !ImGui::IsMouseReleased(0) &&
+            (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+        const bool mouse = hit && ImGui::IsMouseReleased(0) && m_Pressed == id;
+        if (state.allowActions && (mouse || keyboard || (hit && ImGui::IsKeyPressed(ImGuiKey_Space, false))))
+        {
+            const bool activate = keyboard || (mouse && m_Double);
+            m_Clicked = mouse && m_OpenPress && canOpen && !activate ? id : 0;
+            m_Pressed = 0;
+            m_Double = false;
+            m_Locate.reset();
+            if (entry.directory)
+            {
+                m_Enter = entry.path;
+            }
+            else if (entry.IsScene())
+            {
+                m_Scene = entry.path;
+                if (activate && canOpen)
+                {
+                    m_Opened = entry.text;
+                }
+                if (!m_Chooser)
+                {
+                    frame.asset = AssetBrowserIntent{AssetBrowserAction::Select, state.scene->Id()};
+                }
+            }
+            else if (!m_Chooser && entry.kind)
+            {
+                m_Scene.reset();
+                frame.asset = AssetBrowserIntent{AssetBrowserAction::Select, state.scene->Id(),
+                    BrowserAsset{entry.path, *entry.kind, selected ? selection->scene : std::nullopt}};
+            }
+        }
+        if (ImGui::IsItemVisible())
+        {
+            DrawEntry(state, frame, entry, m_Grid, selected, pos, width, height);
+        }
+        ImGui::PopID();
+    }
+
+    // 按行裁剪, 同行的各格使用相同高度. 在列数改变时保住原来首个可见来源.
+    void DirectoryView::Entries(const WorkspaceState &state, WorkspaceFrame &frame, bool canOpen)
+    {
+        if (!m_Index || m_Results.empty())
+        {
+            ImGui::TextDisabled("%s", m_Index ? "No matching files or folders" : "No catalog yet");
+            return;
+        }
+        const auto em = ImGui::GetFontSize();
+        const auto gap = ImGui::GetStyle().ItemSpacing;
+        const float available = std::max(1.f, ImGui::GetContentRegionAvail().x);
+        const int columns = m_Grid ? std::max(1, int((available + gap.x) / (m_Zoom * em + gap.x))) : 1;
+        const float width = (available + gap.x) / float(columns) - gap.x;
+        const float height = m_Grid ? (m_Zoom + 2.7f) * em : em * 2.7f;
+        const float step = height + gap.y;
+        if (columns != m_Columns)
+        {
+            if (!m_Scroll)
+            {
+                m_Reveal = m_First;
+            }
+            m_Scroll = true;
+            m_Columns = columns;
+            Interrupt();
+        }
+        if (m_Scroll)
+        {
+            const auto target = std::min(m_Reveal, m_Results.size() - 1);
+            ImGui::SetScrollY(float(target / columns) * step);
+            m_Scroll = false;
+        }
+        m_First = static_cast<std::size_t>(ImGui::GetScrollY() / step) * columns;
+        const int count = static_cast<int>(m_Results.size());
+        ImGuiListClipper clipper;
+        // 裁剪单位是整行, 包含不足一行的尾部. 内层仍按实际条目数取索引.
+        clipper.Begin((count + columns - 1) / columns, step);
+        ImGui::PushID(static_cast<int>(m_Epoch));
+        while (clipper.Step())
+        {
+            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+            {
+                for (int col = 0; col < columns && row * columns + col < count; ++col)
+                {
+                    if (col)
+                    {
+                        ImGui::SameLine();
+                    }
+                    const auto i = m_Results[std::size_t(row * columns + col)];
+                    Item(state, frame, m_Index->items[i], width, height, canOpen);
+                }
+            }
+        }
+        ImGui::PopID();
+    }
+
+    // 先绑定快照, 再处理导航和筛选. 条目区里触发的目录变化也要在外层绘制详情前生效.
+    std::optional<std::string> DirectoryView::Draw(const WorkspaceState &state, WorkspaceFrame &frame,
+                                                   float height, bool canOpen)
+    {
+        frame.catalogNeeded = true;
+        if (m_Directory.empty())
+        {
+            m_Directory = "Assets";
+        }
+        if (!state.allowActions || m_LastFrame + 1 != ImGui::GetFrameCount())
+        {
+            Interrupt();
+        }
+        if (!canOpen)
+        {
+            m_Clicked = 0;
+            m_Double = m_OpenPress = false;
+        }
+        m_LastFrame = ImGui::GetFrameCount();
+        const auto catalog = state.assets->Catalog();
+        Bind(*state.assetBrowser, catalog.published.get());
+        if (height <= 0.f)
+        {
+            Filter();
+            m_Pressed = m_Clicked = 0;
+            return {};
+        }
+        const float top = ImGui::GetCursorPosY();
+        ImGui::BeginDisabled(!state.allowActions);
+        // 文档代只隔离交互控件. 滚动容器固定复用, 不让旧项目的编辑草稿或按下跟到新项目.
+        const auto id = state.scene->Id();
+        const auto document = static_cast<int>(ImHashData(&id.generation, sizeof(id.generation)));
+        ImGui::PushID(document);
+        Toolbar(state, frame);
+        ImGui::PopID();
+        const auto em = ImGui::GetFontSize();
+        const auto extent = std::max(4.f * em, height - (ImGui::GetCursorPosY() - top));
+        const float width = ImGui::GetContentRegionAvail().x;
+        if (m_Index && m_Tree && width >= 23.f * em)
+        {
+            const float tree = std::min(width * .34f, 13.f * em);
+            if (ImGui::BeginChild("##folders", {tree, extent}, ImGuiChildFlags_Borders,
+                                  ImGuiWindowFlags_HorizontalScrollbar))
+            {
+                ImGui::PushID(document);
+                Tree(state);
+                ImGui::PopID();
+            }
+            ImGui::EndChild();
+            ImGui::SameLine();
+        }
+        if (m_Enter)
+        {
+            Navigate(*m_Enter);
+            m_Enter.reset();
+        }
+        Filter();
+        if (ImGui::BeginChild("##files", {0.f, extent}, ImGuiChildFlags_Borders,
+                              ImGuiWindowFlags_AlwaysVerticalScrollbar))
+        {
+            ImGui::PushID(document);
+            Entries(state, frame, canOpen);
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+        if (m_Enter)
+        {
+            Navigate(*m_Enter);
+            m_Enter.reset();
+            Filter();
+        }
+        ImGui::EndDisabled();
+        return std::exchange(m_Opened, std::nullopt);
+    }
+}

@@ -292,11 +292,15 @@ namespace Physara::Asset
         [[nodiscard]] Core::ResourceNameView Name() const noexcept { return {source, insensitive}; }
     };
 
-    /// @brief 部分目录同样可显示. 存在 issue 时, 缺失的条目没有经过完整核对.
+    /// @brief 一次发布供各浏览入口使用. 原有资产和场景目录独立记录不完整原因.
+    /// 场景只提供普通文件名, 由 Editor 识别文档格式. 它们不能成为加载登记或参与别名归并.
     struct CatalogSnapshot
     {
         std::vector<CatalogEntry> entries; ///< 按实际路径排序, 供显式选中项复用本次扫描的名称证据.
-        std::optional<AssetFailure> issue;
+        std::optional<AssetFailure> issue; ///< 只决定三类可加载资产的缺失判据.
+        std::vector<std::filesystem::path> directories; ///< 可加载资产所属的已观察目录, 包含空目录.
+        bool directoriesTruncated{}; ///< 仅目录记录超出预算, 不能据此判定文件枚举不完整.
+        Core::ResourceListing scenes; ///< 同一请求内单独枚举的 Scenes, 仍含普通 JSON 等非场景文件.
 
         /// @brief 按精确拼写取得本次枚举的条目及其目录规则.
         [[nodiscard]] const CatalogEntry *FindExact(const std::filesystem::path &source) const noexcept;
@@ -370,6 +374,7 @@ namespace Physara::Asset
         [[nodiscard]] Submission RequestEnvironment(const std::filesystem::path &source);
 
         /// @brief 异步取得有界目录快照. 进行中重复刷新共享请求, 不加载条目.
+        /// @note 两侧结果一起发布. CpuReady 仍可包含扫描问题, 失败或取消时保留上次发布的快照.
         [[nodiscard]] std::variant<RequestId, AssetFailure> RefreshCatalog();
         /// @brief 只取消仍匹配的扫描. 作业完成即使迟到也不会覆盖已发布结果.
         void CancelCatalog(RequestId request) noexcept;

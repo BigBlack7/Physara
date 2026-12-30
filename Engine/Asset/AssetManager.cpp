@@ -203,7 +203,7 @@ namespace Physara::Asset
         });
     }
 
-    /// @brief 只列出由各资产入口支持的类型, 目录扫描保持设备和解码无关.
+    // 原三类按扩展名筛选并保持文件顺序. Scenes 保留普通文件名, 场景后缀由文档层解释.
     static CatalogCompletion ScanCatalog(const CatalogJob &job, std::stop_token stop) noexcept
     {
         try
@@ -215,6 +215,8 @@ namespace Physara::Asset
             {
                 snapshot->issue = ResourceImportFailure(*listing.issue);
             }
+            snapshot->directories = std::move(listing.directories);
+            snapshot->directoriesTruncated = listing.directoriesTruncated;
             snapshot->entries.reserve(listing.files.size());
             for (auto &[source, insensitive] : listing.files)
             {
@@ -239,6 +241,12 @@ namespace Physara::Asset
                 {
                     snapshot->entries.push_back({std::move(source), CatalogKind::Environment, std::move(insensitive)});
                 }
+            }
+            // 同一服务和请求号, 各自核对根和 Assets 身份. 场景数量不会挤占模型等资产的枚举额度.
+            if (!stop.stop_requested())
+            {
+                constexpr std::array<std::wstring_view, 1> scenes{L"Scenes"};
+                snapshot->scenes = Core::ListResourceFiles(job.root, scenes, stop);
             }
             return {job.request, std::shared_ptr<const CatalogSnapshot>(std::move(snapshot))};
         }
@@ -700,6 +708,7 @@ namespace Physara::Asset
                 else
                 {
                     auto snapshot = std::get<std::shared_ptr<const CatalogSnapshot>>(std::move(done->result));
+                    // 仅可加载条目参与登记核对. 两侧完整性随快照交付, 不用作业成功替代.
                     ReconcileCatalogAliases(*snapshot);
                     catalog.published = std::move(snapshot);
                     catalog.state = AssetState::CpuReady;

@@ -11,9 +11,7 @@
 
 #include <Asset/ModelAsset.hpp>
 
-#include "ImGui/AssetThumbnails.hpp"
 #include "PanelUi.hpp"
-#include "ImGui/EditorIcons.hpp"
 #include "Workspace.hpp"
 
 namespace Physara::Editor::Detail
@@ -98,201 +96,108 @@ namespace Physara::Editor::Detail
         }
     }
 
-    // 列表取已发布目录, 详情取会话选择. 筛选只改变本轮索引, 被筛掉的已选项仍可查看和操作.
-    // 将动作和可见缩略图需求交回会话, 避免绘制中改变正在借用的目录或固定源.
-    void AssetPanel::Draw(const WorkspaceState &state, WorkspaceFrame &frame)
+    // 同一详情列里每个只读容器只出现一次. 子窗口由 ImGui 跨帧保留, 不能跟随文档, 手势或选择换代.
+    static ImGuiID DetailSlot(const char *name)
+    {
+        return ImHashStr(name, 0, ImGui::GetCurrentWindow()->ID);
+    }
+
+    // 宽布局保留独立的详情列. 选中某项不改变格子尺寸, 双击的第二次命中仍属于同一条目.
+    std::optional<std::string> AssetPanel::Draw(const WorkspaceState &state, WorkspaceFrame &frame,
+                                               const char *openReason)
     {
         if (!state.assets || !state.scene || !state.assetBrowser)
         {
             ImGui::TextUnformatted("Project asset service unavailable");
-            return;
+            return {};
         }
-        frame.assetPanelVisible = true;
+        const float em = ImGui::GetFontSize();
+        const auto area = ImGui::GetContentRegionAvail();
+        const bool wide = area.x >= 46.f * em;
+        const float details = std::min(area.x * .33f, em * 23.f);
+        const float width = wide ? area.x - details - ImGui::GetStyle().ItemSpacing.x : 0.f;
+        const float height = std::max(10.f * em, area.y);
+        std::optional<std::string> opened;
+        const auto id = state.scene->Id();
+        const bool content = ImGui::BeginChild("##browse", {width, height});
+        // 窄布局可把整个上半区滚出视口. 详情仍需核对本轮发布的目录, 但不产生预览需求.
+        opened = m_View.Draw(state, frame, content ? height : 0.f, !openReason);
+        ImGui::EndChild();
+        if (wide)
+        {
+            ImGui::SameLine();
+        }
+        if (m_Document != id)
+        {
+            m_Document = id;
+            ImGui::SetNextWindowScroll({0.f, 0.f});
+        }
+        if (ImGui::BeginChild("##assetDetails", {0.f, height}, ImGuiChildFlags_Borders))
+        {
+            // 先进入可复用的滚动区域, 再让其中的输入框和按钮随文档及手势换代.
+            ImGui::PushID(static_cast<int>(ImHashData(&id.generation, sizeof(id.generation))));
+            ImGui::PushID(static_cast<int>(m_View.Epoch()));
+            // 新选择在本帧封存后生效. 不在同一轮将旧详情的释放意图写回新目标.
+            ImGui::BeginDisabled(!state.allowActions || frame.asset.has_value());
+            if (const auto *row = m_View.SelectedScene())
+            {
+                PanelUi::Section("Scene document");
+                ImGui::PushID(static_cast<int>(ImHashData(row->text.data(), row->text.size())));
+                ImGui::TextWrapped("%s", PanelUi::Display(row->text).c_str());
+                ImGui::BeginDisabled(openReason != nullptr);
+                if (ImGui::Button("Open Scene"))
+                {
+                    opened = row->text;
+                }
+                ImGui::EndDisabled();
+                if (openReason)
+                {
+                    ImGui::TextWrapped("%s", openReason);
+                }
+                ImGui::PopID();
+            }
+            else if (!state.assetBrowser->Selection() || !m_View.Visible(*state.assetBrowser->Selection()))
+            {
+                ImGui::TextDisabled("Project assets");
+                ImGui::TextWrapped("Select a file for details. Double-click a scene or press Enter to open it.");
+            }
+            Details(state, frame);
+            ImGui::EndDisabled();
+            ImGui::PopID();
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+        return opened;
+    }
+
+    // 目录决定可定位的文件, 登记提供 CPU 状态, 当前场景的固定版本须从实例取得.
+    void AssetPanel::Details(const WorkspaceState &state, WorkspaceFrame &frame)
+    {
         const auto &assets = *state.assets;
         const auto &browser = *state.assetBrowser;
-        const auto document = state.scene->Id();
         const auto catalog = assets.Catalog();
         const auto &selection = browser.Selection();
         const auto intent = [&](AssetBrowserAction action, std::optional<BrowserAsset> target = {},
                                 std::uint64_t candidate = 0)
         {
-            frame.asset = AssetBrowserIntent{action, document, std::move(target), candidate};
+            frame.asset = AssetBrowserIntent{action, state.scene->Id(), std::move(target), candidate};
         };
-        // 过滤文字由面板保留. 文档换代后, 原列表的活动控件不能把释放操作交给新场景.
-        ImGui::PushID(static_cast<int>(ImHashData(&document.generation, sizeof(document.generation))));
-        ImGui::BeginDisabled(!state.allowActions);
-        // 装饰与正文共用原按钮. 窄栏让出图槽时保留按钮身份和所在行.
-        const auto padding = ImGui::GetStyle().FramePadding;
-        const bool folder = state.icons && ImGui::GetContentRegionAvail().x >=
-            ImGui::CalcTextSize("   Refresh catalog").x + 2 * padding.x;
-        if (ImGui::Button(folder ? "   Refresh catalog###RefreshCatalog" : "Refresh catalog###RefreshCatalog"))
-        {
-            intent(AssetBrowserAction::RefreshCatalog);
-        }
-        if (folder && ImGui::IsItemVisible())
-        {
-            const auto pos = ImGui::GetItemRectMin();
-            state.icons->Draw(Icon::Folder, {pos.x + padding.x, pos.y + padding.y}, ImGui::GetFontSize());
-        }
-        ContinueRow("Cancel scan");
-        const bool scanning = catalog.state == Asset::AssetState::Loading;
-        ImGui::BeginDisabled(!scanning);
-        if (ImGui::Button("Cancel scan"))
-        {
-            intent(AssetBrowserAction::CancelCatalog);
-        }
-        ImGui::EndDisabled();
-        {
-            PanelUi::Report report("Catalog", 1);
-            if (scanning)
-            {
-                ImGui::TextUnformatted("Scanning");
-            }
-            if (catalog.failure)
-            {
-                PanelUi::Issue(catalog.failure->description.View());
-            }
-            if (catalog.published && catalog.published->issue)
-            {
-                PanelUi::Issue("Partial catalog. " + std::string(catalog.published->issue->description.View()), true);
-            }
-            if (browser.Issue())
-            {
-                PanelUi::Issue(browser.Issue()->View());
-            }
-            if (!scanning && !catalog.failure && !browser.Issue() && catalog.published && !catalog.published->issue)
-            {
-                ImGui::TextUnformatted("Catalog ready");
-            }
-        }
-        const float available = ImGui::GetContentRegionAvail().x;
-        const float typeWidth = ImGui::GetFontSize() * 12.f;
-        const bool inlineType = available > 2.4f * typeWidth;
-        ImGui::SetNextItemWidth(inlineType ? available - typeWidth - ImGui::GetStyle().ItemSpacing.x : -1.f);
-        ImGui::InputTextWithHint("##assetPath", "Filter project paths", m_Filter.data(), m_Filter.size());
-        constexpr const char *types[] = {"All", "Models", "Textures", "Environments"};
-        if (inlineType)
-        {
-            ImGui::SameLine();
-        }
-        ImGui::SetNextItemWidth(-ImGui::CalcTextSize("Type").x - ImGui::GetStyle().ItemInnerSpacing.x);
-        ImGui::Combo("Type", &m_Kind, types, IM_ARRAYSIZE(types));
-        // 过滤只读取已发布路径. 行裁剪后才收集实际可见的预览需求.
-        if (catalog.published)
-        {
-            const auto &entries = catalog.published->entries;
-            std::vector<std::size_t> filtered;
-            filtered.reserve(entries.size());
-            const auto *filterEnd = m_Filter.data() + std::char_traits<char>::length(m_Filter.data());
-            for (std::size_t i = 0; i < entries.size(); ++i)
-            {
-                const auto &entry = entries[i];
-                if (m_Kind && int(entry.kind) + 1 != m_Kind)
-                {
-                    continue;
-                }
-                const auto path = DisplayPath(entry.source);
-                if (filterEnd == m_Filter.data() || ImStristr(path.data(), path.data() + path.size(),
-                                                             m_Filter.data(), filterEnd))
-                {
-                    filtered.push_back(i);
-                }
-            }
-            // 缩略图和路径共用一行. 裁剪步长含行间距, 传给选择控件的是内容高度, 预览像素不决定布局.
-            const float thumb = ImGui::GetFontSize() * 2.5f;
-            const auto row = thumb + ImGui::GetStyle().ItemSpacing.y;
-            if (ImGui::BeginChild("Assets##entries", {0, row * 5.f}, ImGuiChildFlags_Borders))
-            {
-                if (filtered.empty())
-                {
-                    ImGui::TextDisabled("No matching assets");
-                }
-                ImGuiListClipper clipper;
-                clipper.Begin(int(filtered.size()), row);
-                while (clipper.Step())
-                {
-                    for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
-                    {
-                        const auto &entry = entries[filtered[std::size_t(i)]];
-                        BrowserAsset target{entry.source, entry.kind, {}};
-                        // 用当前目录条目的规则匹配旧选择, 显示和请求仍使用实际列出的拼写.
-                        const bool selected = selection && selection->kind == target.kind &&
-                            entry.Name().Matches(selection->path);
-                        if (selected)
-                        {
-                            target.scene = selection->scene;
-                        }
-                        // 路径按完整字节散列, 不让 ### 改变 ID 种子, 过滤重排后也不复用行号.
-                        const auto path = DisplayPath(target.path);
-                        ImGui::PushID(static_cast<int>(ImHashData(path.data(), path.size())));
-                        ImTextureData *texture = nullptr;
-                        // 按可见方框登记当前来源, 再查已完成的版本. 类型图只参与展示, 不占作业名额.
-                        if (frame.thumbnailDemand.size() < 32 && ImGui::IsRectVisible({thumb, thumb}))
-                        {
-                            frame.thumbnailDemand.push_back(target);
-                            texture = state.thumbnails->Find(assets, target);
-                        }
-                        const auto origin = ImGui::GetCursorScreenPos();
-                        const char *label = entry.kind == Asset::CatalogKind::Model ? "3D" :
-                            entry.kind == Asset::CatalogKind::Environment ? "EXR" : "IMG";
-                        const auto role = entry.kind == Asset::CatalogKind::Model ? Icon::Mesh : Icon::Texture;
-                        const bool typeIcon = !texture && state.icons && state.icons->Available(role);
-                        auto display = PanelUi::Display(path);
-                        if (typeIcon)
-                        {
-                            // 上传延后时主图框可能留空, 路径前的类型缩写仍可见. 筛选和动作身份沿用原始路径.
-                            display = std::string(label) + "  " + display;
-                        }
-                        // 先提交覆盖主图与路径的唯一选择行, 再把预览或退路画在同一高亮背景上.
-                        if (PanelUi::SelectText(display, selected, thumb, thumb + ImGui::GetStyle().ItemSpacing.x))
-                        {
-                            intent(AssetBrowserAction::Select, std::move(target));
-                        }
-                        if (texture)
-                        {
-                            // 匹配预览独占主图框. 模型在这里展示材质基色图, 加载状态仍从登记查询.
-                            const float scale = thumb / float(std::max(texture->Width, texture->Height));
-                            const ImVec2 size{float(texture->Width) * scale, float(texture->Height) * scale};
-                            const ImVec2 start{origin.x + (thumb - size.x) * 0.5f, origin.y + (thumb - size.y) * 0.5f};
-                            ImGui::GetWindowDrawList()->AddImage(texture->GetTexRef(), start,
-                                                                 {start.x + size.x, start.y + size.y});
-                        }
-                        else if (typeIcon)
-                        {
-                            state.icons->Draw(role, origin, thumb);
-                        }
-                        else
-                        {
-                            const auto size = ImGui::CalcTextSize(label);
-                            ImGui::GetWindowDrawList()->AddText(
-                                {origin.x + (thumb - size.x) * 0.5f, origin.y + (thumb - size.y) * 0.5f},
-                                ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
-                        }
-                        ImGui::PopID();
-                    }
-                }
-            }
-            ImGui::EndChild();
-        }
-        else
-        {
-            // 首份目录仍在扫描时, 先按有目录时的五行高度占位.
-            ImGui::Dummy({0.f, (ImGui::GetFontSize() * 2.5f + ImGui::GetStyle().ItemSpacing.y) * 5.f});
-        }
-        ImGui::EndDisabled();
-
         // 固定源列表从 Scene 读取. 对已从目录消失的路径仍可追到当前实际版本.
         const auto pinned = state.scene->PinnedModels();
         const bool allowEdits = state.allowActions && !state.frozen && !state.navigating;
         {
-            PanelUi::Report report("Sources", 1);
+            std::optional<PanelUi::Report> report;
             for (const auto &model : pinned)
             {
                 BrowserAsset source{model->source, Asset::CatalogKind::Model, model->sourceScene};
                 if (browser.Missing(source))
                 {
+                    if (!report)
+                    {
+                        report.emplace("Sources", 1, DetailSlot("##sources"));
+                    }
                     ImGui::TextWrapped("Missing source, fixed in scene %u. %s",
-                        model->sourceScene, DisplayPath(model->source).c_str());
+                        model->sourceScene, PanelUi::Display(DisplayPath(model->source)).c_str());
                 }
             }
             if (state.frozen)
@@ -300,9 +205,10 @@ namespace Physara::Editor::Detail
                 ImGui::TextUnformatted("Asset edits are paused while opening a scene");
             }
         }
-        if (selection)
+        const auto *visible = selection && !m_View.SelectedScene() ? m_View.Visible(*selection) : nullptr;
+        if (visible)
         {
-            const auto &target = *selection;
+            const BrowserAsset target{visible->path, *visible->kind, selection->scene};
             const auto path = target.path.generic_u8string();
             ImGui::PushID(static_cast<int>(ImHashData(path.data(), path.size())));
             ImGui::PushID(static_cast<int>(target.kind));
@@ -335,7 +241,7 @@ namespace Physara::Editor::Detail
             ImGui::EndDisabled();
             const auto id = AssetBrowser::Registered(assets, target);
             {
-                PanelUi::Report report("Registered", 3);
+                PanelUi::Report report("Registered", 3, DetailSlot("##registered"));
                 const auto showState = [](const auto &loaded)
                 {
                     ImGui::TextUnformatted(AssetPhase(loaded.state));
@@ -412,14 +318,26 @@ namespace Physara::Editor::Detail
             ImGui::PopID();
             ImGui::PopID();
         }
+        // 切换选择不会改投已受理的刷新. 候选的路径, 源 scene 和编号始终从同一份状态取出.
         const auto &status = browser.Status();
         if (status.phase != ModelChangePhase::Idle && status.target)
         {
             ImGui::PushID(std::to_string(status.candidate).c_str());
             ImGui::SeparatorText("Model refresh");
-            ImGui::TextWrapped("%s", DisplayPath(status.target->path).c_str());
+            ImGui::Text("Candidate #%llu", static_cast<unsigned long long>(status.candidate));
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextUnformatted(PanelUi::Display(DisplayPath(status.target->path)).c_str());
+            ImGui::PopTextWrapPos();
+            if (status.target->scene)
             {
-                PanelUi::Report report("Candidate", 2);
+                ImGui::Text("Source scene %u", *status.target->scene);
+            }
+            else
+            {
+                ImGui::TextDisabled("Default source scene");
+            }
+            {
+                PanelUi::Report report("Candidate", 2, DetailSlot("##candidate"));
                 ImGui::TextUnformatted(AdoptionPhase(status.phase));
                 if (status.revision.value)
                 {
@@ -427,15 +345,28 @@ namespace Physara::Editor::Detail
                 }
                 ImGui::TextWrapped("%s", status.detail.View().data());
             }
+            const bool located = m_View.Visible(*status.target) != nullptr;
+            if (!located)
+            {
+                ImGui::TextWrapped("Locate the source to review or apply this candidate.");
+                if (ImGui::Button("Show source") && state.allowActions)
+                {
+                    m_View.Locate(*status.target);
+                }
+            }
             // 确认动作绑定当前候选序号. 重新实例化时额外展示删除闭包及每条记录的覆盖数量.
-            const auto *replacement = browser.ReplacementPlan();
+            const auto *replacement = located ? browser.ReplacementPlan() : nullptr;
             if (replacement)
             {
                 ImGui::Text("Replace %zu entities with %zu new entities",
                             replacement->before.size(), replacement->after.size());
                 if (ImGui::TreeNode("Affected entities"))
                 {
-                    if (ImGui::BeginChild("##Affected", {0, 120}, ImGuiChildFlags_Borders))
+                    if (ImGui::IsItemToggledOpen())
+                    {
+                        ImGui::SetNextWindowScroll({0.f, 0.f});
+                    }
+                    if (ImGui::BeginChild(DetailSlot("##affected"), {0, 120}, ImGuiChildFlags_Borders))
                     {
                         ImGuiListClipper clipper;
                         clipper.Begin(int(replacement->before.size()));
@@ -454,24 +385,31 @@ namespace Physara::Editor::Detail
                 }
             }
             ImGui::BeginDisabled(!allowEdits);
-            if (status.phase == ModelChangePhase::Conflict && ImGui::Button("Prepare reinstantiation"))
+            const bool pending = browser.CanCancel(state.scene->Id(), status.candidate);
+            // 结束后仍能查看最近回执. 只有在途候选保留处置入口, 其中准备和确认还要求能定位原来源.
+            if (located && pending)
             {
-                intent(AssetBrowserAction::PlanReplacement, {}, status.candidate);
+                // 为候选处置保留一整行. 就绪和复查只改变可用性, 不能占用上一帧的取消位置或改变滚动范围.
+                // 冲突时只请求生成替换计划. 确认针对准备完成的候选号, 交给会话复查磁盘后才可能写入历史.
+                const bool conflict = status.phase == ModelChangePhase::Conflict;
+                const bool ready = status.phase == ModelChangePhase::Ready;
+                const char *label = conflict ? "Prepare reinstantiation" :
+                                    replacement ? "Confirm reinstantiation" : "Adopt candidate";
+                ImGui::BeginDisabled(!conflict && !ready);
+                if (ImGui::Button(label))
+                {
+                    intent(conflict ? AssetBrowserAction::PlanReplacement : AssetBrowserAction::Confirm,
+                           {}, status.candidate);
+                }
+                ImGui::EndDisabled();
             }
-            if (status.phase == ModelChangePhase::Ready &&
-                ImGui::Button(replacement ? "Confirm reinstantiation" : "Adopt candidate"))
-            {
-                intent(AssetBrowserAction::Confirm, {}, status.candidate);
-            }
-            if ((status.phase == ModelChangePhase::Loading || status.phase == ModelChangePhase::Conflict ||
-                status.phase == ModelChangePhase::Preparing || status.phase == ModelChangePhase::Ready ||
-                status.phase == ModelChangePhase::Verifying) && ImGui::Button("Keep current version"))
+            // 放弃只绑定上方列出的在途候选. 来源暂不可见仍可退出, 不卸载已发布的共享版本.
+            if (pending && ImGui::Button("Keep current version"))
             {
                 intent(AssetBrowserAction::Cancel, {}, status.candidate);
             }
             ImGui::EndDisabled();
             ImGui::PopID();
         }
-        ImGui::PopID();
     }
 }

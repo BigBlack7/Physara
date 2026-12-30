@@ -15,6 +15,52 @@
 
 namespace Physara::Editor::Detail
 {
+    // 场景名称只做词法核对. 不对目录中的每个文件打开句柄或分配加载登记.
+    BrowserIndex::BrowserIndex(const Asset::CatalogSnapshot &snapshot)
+    {
+        const auto append = [&](const std::filesystem::path &path, bool directory,
+                                std::optional<Asset::CatalogKind> kind, const std::vector<std::uint8_t> &rules)
+        {
+            const auto bytes = path.generic_u8string();
+            items.push_back({path, {reinterpret_cast<const char *>(bytes.data()), bytes.size()},
+                             kind, directory, rules});
+        };
+        for (const auto &dir : snapshot.directories)
+        {
+            append(dir, true, {}, {});
+        }
+        for (const auto &dir : snapshot.scenes.directories)
+        {
+            append(dir, true, {}, {});
+        }
+        // 先固定目录在 items 中的位置. 文件只在后缀区间排序, 不改变 children 持有的目录下标.
+        std::ranges::sort(items, {}, &BrowserEntry::text);
+        for (std::size_t i = 0; i < items.size(); ++i)
+        {
+            children[items[i].path.parent_path()].push_back(i);
+        }
+        const auto directoryCount = items.size();
+        for (const auto &file : snapshot.entries)
+        {
+            append(file.source, false, file.kind, file.insensitive);
+        }
+        for (const auto &file : snapshot.scenes.files)
+        {
+            if (std::holds_alternative<SceneDocumentPath>(SceneDocumentPath::Parse(file.source)))
+            {
+                append(file.source, false, {}, file.insensitive);
+            }
+        }
+        std::ranges::sort(items.begin() + directoryCount, items.end(), {}, &BrowserEntry::text);
+    }
+
+    bool BrowserIndex::Contains(const std::filesystem::path &directory) const
+    {
+        const auto found = children.find(directory.parent_path());
+        return found != children.end() && std::ranges::any_of(found->second,
+            [&](std::size_t i) { return items[i].path == directory; });
+    }
+
     /// @brief 复查只固定候选版本, 不借用可能更换的 Scene 或 UI.
     struct ModelSourceCheck
     {
@@ -66,6 +112,7 @@ namespace Physara::Editor::Detail
     {
         std::optional<BrowserAsset> selection;
         std::shared_ptr<const Asset::CatalogSnapshot> catalog;
+        std::shared_ptr<const BrowserIndex> index;
         std::optional<Core::BoundedText> issue;
         std::optional<PendingModelChange> pending;
         ModelChangeStatus status;
@@ -199,6 +246,7 @@ namespace Physara::Editor::Detail
         m_State->selection = BrowserAsset{source.path, Asset::CatalogKind::Model, source.scene};
     }
 
+    const std::shared_ptr<const BrowserIndex> &AssetBrowser::Index() const noexcept { return m_State->index; }
     const std::optional<BrowserAsset> &AssetBrowser::Selection() const noexcept { return m_State->selection; }
     const ModelChangeStatus &AssetBrowser::Status() const noexcept { return m_State->status; }
     const std::optional<Core::BoundedText> &AssetBrowser::Issue() const noexcept { return m_State->issue; }
@@ -208,6 +256,12 @@ namespace Physara::Editor::Detail
         const auto &pending = m_State->pending;
         return pending && pending->mode == Scene::ModelReplacement::Reinstantiate && pending->plan ?
             &*pending->plan : nullptr;
+    }
+
+    // 结束后仍保留候选号和诊断供面板显示. 只有 pending 还持有原文档的采用意图.
+    bool AssetBrowser::CanCancel(Scene::SceneId document, std::uint64_t candidate) const noexcept
+    {
+        return m_State->pending && m_State->pending->document == document && m_State->status.candidate == candidate;
     }
 
     void AssetBrowser::Cancel() noexcept
@@ -230,6 +284,7 @@ namespace Physara::Editor::Detail
         auto &state = *m_State;
         state.selection.reset();
         state.catalog.reset();
+        state.index.reset();
         state.catalogStarted = false;
         state.issue.reset();
         // 若旧计划已经交给 Renderer, 其释放通知仍待转交. 延续原序号, 避免与新候选混淆.
@@ -261,9 +316,12 @@ namespace Physara::Editor::Detail
             state.issue.reset();
             return;
         }
-        if (intent.action == Cancel && intent.candidate == state.status.candidate)
+        if (intent.action == Cancel)
         {
-            this->Cancel();
+            if (CanCancel(intent.document, intent.candidate))
+            {
+                this->Cancel();
+            }
             return;
         }
         if (frozen)
@@ -417,7 +475,9 @@ namespace Physara::Editor::Detail
         const auto published = assets.Catalog().published;
         if (published != state.catalog)
         {
+            // 先切换缺失判据并撤下旧索引. 索引分配失败时仍须按新快照核对选择和候选.
             state.catalog = published;
+            state.index.reset();
             if (state.selection && Missing(*state.selection))
             {
                 state.selection.reset();
@@ -425,6 +485,18 @@ namespace Physara::Editor::Detail
             if (state.pending && Missing(*state.status.target))
             {
                 state.End(ModelChangePhase::Failed, Core::BoundedText("Source is missing from the refreshed catalog"));
+            }
+            if (published)
+            {
+                // 展示索引失败不撤销已接纳的模型工作. 再次刷新可重新创建.
+                try
+                {
+                    state.index = std::make_shared<BrowserIndex>(*published);
+                }
+                catch (const std::exception &error)
+                {
+                    state.issue.emplace(error.what());
+                }
             }
         }
         // 先取结果, 再复验文档, 请求代和组计划. 计划可能在同一个 CPU 边界被重新生成.

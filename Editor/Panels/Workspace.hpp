@@ -248,8 +248,8 @@ namespace Physara::Editor::Detail
         bool staleWindowClose = false; ///< 对话框等待期间活动文档已替换.
         std::optional<ImportIntent> import;
         std::optional<std::uint64_t> cancelImport;
-        // 面板可见性用于首次目录刷新. 缩略图需求只覆盖本轮生成的可见行.
-        bool assetPanelVisible{};
+        // Assets 与 Open 均可启动首次目录枚举. 预览需求只取实际显示的资产.
+        bool catalogNeeded{};
         std::optional<AssetBrowserIntent> asset;
         std::optional<ModelSource> focusAsset;
         std::vector<BrowserAsset> thumbnailDemand;
@@ -313,6 +313,23 @@ namespace Physara::Editor::Detail
         void CancelHierarchyInput() noexcept { m_ScenePanels.CancelHierarchyInput(); }
         /// @brief 文档冻结或替换时立即让两窗的活动输入换代, 即使下次布局前已恢复可写.
         void CancelPropertyInput() noexcept;
+        /// @brief 同时撤销两处目录视图的按下和双击记录, 同项目内的导航状态仍保留.
+        void InterruptBrowser() noexcept
+        {
+            m_Assets.View().Interrupt();
+            m_Documents.Interrupt();
+        }
+        /// @brief 只在新项目提交后重置两处视图和文档草稿. 面板显隐与停靠位置仍归工作区.
+        void ResetProject() noexcept
+        {
+            m_Assets = {};
+            m_Documents = {};
+        }
+        /// @brief 会话核实文档后, 按本帧结果复查来源. 放弃采用只核对在途身份, 场景打开走文件意图.
+        [[nodiscard]] bool AcceptsAsset(const AssetBrowser &browser, const AssetBrowserIntent &intent) const
+        {
+            return m_Assets.View().Accepts(browser, intent);
+        }
         /// @brief 在单笔写入和重放边界记录全局字段的目标变化. 无 View 时只更新世界页.
         void ObservePropertyTargets(const Scene::Scene &scene, const Renderer::View *view) noexcept;
         void CancelVisibilityInput() noexcept { m_ScenePanels.CancelVisibilityInput(); }
@@ -410,9 +427,11 @@ namespace Physara::Editor::Detail
         std::optional<Page> m_OpenDetails; ///< 顶栏和底栏在同一弹层作用域打开指定页, 消费后清空.
         const char *m_CopyResult = nullptr; ///< 仅指向静态结果文案, 不保存剪贴板内容.
         /// @brief 展示按长度借用的诊断原文, 用户请求复制后在本页反馈读回结果.
+        /// @param display 可选的缺字显示文本, 只在本次调用期间借用, 复制仍取 reason.
         /// @note 调用方为不同目标提供独立的 ID 作用域. 稳定字段名和正文摘要参与身份, 展示标题可变.
         /// @return Copy 是否正在接收本次激活, 供动态列表保持当前行序.
-        bool Explain(const char *field, std::string_view reason, const char *caption = nullptr);
+        bool Explain(const char *field, std::string_view reason, const char *caption = nullptr,
+                     std::string_view display = {});
 
         /// @brief 保存从列表起点到当前复制目标的行序. id 为零代表未受理或取消拒因.
         struct CaptureRow

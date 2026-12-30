@@ -1,25 +1,27 @@
 #pragma once
 
 /// @file
-/// @brief 资产工作区从只读会话快照收集选择、刷新及确认动作.
+/// @brief 资产浏览和详情共享同一轮检索结果. 所有文件和加载动作在会话边界再次核对.
 
-#include <array>
+#include "DirectoryView.hpp"
 
 namespace Physara::Editor::Detail
 {
-    struct WorkspaceState;
-    struct WorkspaceFrame;
-
-    /// @brief 仅拥有过滤控件状态. 目录, 选择和载荷由领域会话及资产服务持有.
+    /// @brief 持有 Assets 的导航状态. 会话保留可加载资产的选择和采用计划.
     class AssetPanel
     {
     public:
-        /// @brief 消费本帧快照并追加可见预览需求. 实际领域变更在 UI 封存后执行.
-        void Draw(const WorkspaceState &state, WorkspaceFrame &frame);
-        void ClearFilter() noexcept { m_Filter = {}; m_Kind = 0; }
+        /// @brief 返回待打开的场景相对路径. 其他资产意图和预览需求由 frame 带出.
+        /// @param openReason 非空时说明本轮禁止打开的原因, 文件仍可浏览. 字符串仅在绘制期间借用.
+        [[nodiscard]] std::optional<std::string> Draw(const WorkspaceState &state, WorkspaceFrame &frame,
+                                                      const char *openReason);
+        DirectoryView &View() noexcept { return m_View; }
+        const DirectoryView &View() const noexcept { return m_View; }
 
     private:
-        std::array<char, 256> m_Filter{};
-        int m_Kind{};
+        /// @brief 按本轮检索结果绘制资产操作, 另列活动场景的固定来源和独立的刷新候选.
+        void Details(const WorkspaceState &state, WorkspaceFrame &frame);
+        DirectoryView m_View;
+        Scene::SceneId m_Document{}; ///< 详情列在文档切换时回到顶部, 不为每份文档保留一个子窗口.
     };
 }

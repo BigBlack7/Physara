@@ -5,7 +5,9 @@
 /// 文件保存版本与模型请求资格各自管理, CPU 就绪不代表 GPU 已输出相应图像.
 
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -88,7 +90,7 @@ namespace Physara::Editor
     };
 
     /// @brief 最近受理的文件任务. 目标只用于展示, 不能用作下一次保存授权或确认路径.
-    /// @note id 为零时其余字段无意义. target 为有界的项目相对路径, 完整路径由文件操作持有.
+    /// @note id 为零时其余字段无意义. target 为有界摘要, 放不下的原文随回执跨帧保留到下一次受理.
     struct SceneFileActivity
     {
         std::uint64_t id{};
@@ -96,6 +98,9 @@ namespace Physara::Editor
         Core::BoundedText target;
         bool cancelled{};
         bool continuationDeclined{}; ///< 文件已保存, lastFailure 只解释随后的替换或退出为何没有开始.
+        // 逐帧状态副本共享不可变的 UTF-8 原文, 不借用作业或目录条目. 两个路径各有自己的长度判断.
+        std::shared_ptr<const std::string> longTarget; ///< 受理目标超出 target 容量时保留的完整路径.
+        std::shared_ptr<const std::string> declinedOpen; ///< 保存后未启动的打开目标, 仅在拒因放不下全路径时保留.
     };
 
     /// @brief 本轮文件操作和未保存状态. 空路径表示尚未保存的内存文档.

@@ -289,6 +289,7 @@ namespace Physara::Editor
             {
                 RetirePickImage();
                 workspace.CancelHierarchyInput();
+                workspace.InterruptBrowser();
                 workspace.CancelPropertyInput();
                 assetBrowser.Cancel();
                 physicalEdits.Reset();
@@ -853,6 +854,7 @@ namespace Physara::Editor
                 state.drawData = nullptr;
                 state.thumbnails.Clear(state.renderer.get());
                 // 先撤回旧项目的采用计划并保留释放通知, 再收拢共享作业. 后续推进只借用新服务.
+                state.workspace.ResetProject();
                 state.assetBrowser.ResetProject();
                 assets->Shutdown();
                 assets = std::move(next);
@@ -1126,6 +1128,7 @@ namespace Physara::Editor
         {
             state.platform.DiscardInput(input.window.focused);
             state.workspace.CancelHierarchyInput();
+            state.workspace.InterruptBrowser();
             state.workspace.Inspector().Cancel();
         }
         if (renderable)
@@ -1175,7 +1178,8 @@ namespace Physara::Editor
 
         try
         {
-            if (assets && workspace.assetPanelVisible)
+            // 选择器可在 Assets 收起时独立需要目录. ShowCatalog 只发起首次扫描, 后续重试由显式动作触发.
+            if (assets && workspace.catalogNeeded)
             {
                 state.assetBrowser.ShowCatalog(*assets);
             }
@@ -1704,7 +1708,9 @@ namespace Physara::Editor
                 {
                     state.assetBrowser.Focus(*workspace.focusAsset);
                 }
-                if (workspace.asset)
+                // 先应用诊断定位, 再核对动作与当前结果. 实例化也经过这里, 不依赖 Handle 的检查.
+                if (workspace.asset && workspace.asset->document == scene->Id() &&
+                    state.workspace.AcceptsAsset(state.assetBrowser, *workspace.asset))
                 {
                     const auto &intent = *workspace.asset;
                     // 浏览器的实例化交给同一文档的 SceneImport. AssetBrowser 只持有重导入的采用计划.

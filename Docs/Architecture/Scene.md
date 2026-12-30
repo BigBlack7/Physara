@@ -90,6 +90,8 @@ UI 可以在暂时没有可用帧槽时继续处理操作。可绘制轮次先�
 
 [AssetManager](../../Engine/Asset/AssetManager.hpp) 限制请求队列、读取和解码预算。作业产出独立结果，所有者在 CPU 边界检查请求是否仍然有效。取消、刷新和卸载不能让迟到结果重新占用已经换代的条目。[发布规格](../../openspec/specs/cpu-asset-publication/spec.md)
 
+[资产目录](../../Engine/Asset/AssetManager.hpp)在同一次请求中分别枚举可加载资源和场景文件。文件名、可进入的目录和各自的完整性随快照一起发布。工作区和打开弹窗共用只读目录，各自持有导航与检索状态。枚举只证明曾观察到对应路径。只有完整的来源核对才能确认缺失，过滤和目录树截断都不能撤销已接收的工作。
+
 [资产浏览器](../../Editor/Session/AssetBrowser.hpp)刷新后，当前实例仍固定原版本。采用候选需要核对规范路径、源 scene、实例组、版本、覆盖映射和驻留资格。兼容时整组提交。映射冲突时明确告知影响范围，由用户决定是否重新实例化。[浏览器规格](../../openspec/specs/editor-asset-browser/spec.md)
 
 <a id="asset-import"></a>

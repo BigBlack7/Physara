@@ -9,11 +9,13 @@
 #include <string>
 #include <variant>
 
+#include "DirectoryView.hpp"
 #include "Session/SceneDocumentTypes.hpp"
 
 namespace Physara::Editor::Detail
 {
     struct WorkspaceFrame;
+    struct WorkspaceState;
 
     /// @brief 未保存提示的处置选择; None 不携带放弃授权, Save 仍需等待实际保存结果.
     enum class ReplaceDecision : std::uint8_t
@@ -71,13 +73,19 @@ namespace Physara::Editor::Detail
         /// @brief 仅在需要处理未保存内容时显示, 确认仍绑定原文档版本.
         void ConfirmProject(Core::ProjectRoot target, SceneDocumentVersion version);
         /// @brief 接收当前项目的场景相对路径. 有修改时保留完整目标, 确认原文档的处置后再交回意图.
-        void RequestRecent(std::string path, const SceneDocumentStatus &document, WorkspaceFrame &frame);
+        /// @pre 调用方已核对 Open 资格. 目录和最近记录交入 UTF-8 原文, 实际读写由文档服务校验.
+        void RequestSelected(std::string path, const SceneDocumentStatus &document, WorkspaceFrame &frame);
+        /// @brief File 与快捷键共用的场景选择器. 独立保存本次查询及手输草稿.
+        void ChooseScene(const std::filesystem::path &directory, const SceneDocumentStatus &document,
+                         WorkspaceFrame &frame);
+        /// @brief 只中断选择器的条目激活, 保留路径草稿和已选定的替换目标.
+        void Interrupt() noexcept { m_Chooser.Interrupt(); }
         /// @brief 为当前文档打开模型路径草稿, 不取消已有共享资产工作.
         void RequestImport(Scene::SceneId scene);
         /// @brief 在正常工作区层级收集当前文档的路径和处置选择, 模态期间屏蔽全局快捷键.
         /// @note 替换场景或退出时, 同一文档换版会保留路径并撤销原确认, 刷新当轮不能提交.
         /// Scene 换代使弹窗失效. 仅原生关闭提示需另行通知会话, 用户取消则只收起提示.
-        void DrawDialog(const SceneDocumentStatus *document, bool allowActions, WorkspaceFrame &frame);
+        void DrawDialog(const WorkspaceState &state, WorkspaceFrame &frame);
         [[nodiscard]] bool HasDialog() const noexcept { return m_Action.has_value(); }
         [[nodiscard]] bool HasWindowClose() const noexcept;
 
@@ -90,9 +98,15 @@ namespace Physara::Editor::Detail
         /// @brief 有待处理动作时取得显示标题和共用的 ImGui 弹窗标识.
         [[nodiscard]] const char *Title() const noexcept;
 
+        /// @brief 在当前模态收集一种路径来源. 干净文档交回文件意图, 脏文档转入处置确认.
+        void DrawChooser(const WorkspaceState &state, WorkspaceFrame &frame);
+        DirectoryView m_Chooser;
+        bool m_Choosing{};
+        bool m_Manual{};
+        bool m_ChooserPopup{}; ///< 上轮打开的目录子弹层在 NewFrame 中可能已消费 Esc.
         // 两种固定目标都由弹窗持有, 不借用菜单列表. 新请求在 Open 中清除前一次的目标.
         std::optional<Core::ProjectRoot> m_Project;
-        std::optional<std::string> m_RecentScene;
+        std::optional<std::string> m_ChosenScene; ///< 已确认的打开目标, 长度不受手输缓冲区限制.
         Scene::SceneId m_Scene;
         std::optional<std::variant<SceneFileAction, AuxiliaryDialog>> m_Action;
         // 窗口关闭和场景替换共用. 每次换版都要废弃旧交互, 提示文字保留到下一次独立请求.

@@ -115,7 +115,7 @@ cmake --install build/package/product --config Release --prefix build/package/st
 <a id="scene-files"></a>
 ### 检查安装结果
 
-从无关工作目录启动可写副本。用 `File > Open Scene` 打开 `Assets/Scenes/ForwardReference.scene.json`，确认已自动请求 `Physical Lighting`。等待主图匹配后核对实际路径。在 `Hierarchy > Add` 新增灯，用层级的 `Edit > Rename` 改成 `Key Light`。单击球体并核对层级与 `Inspector`。按 F 聚焦，切换 W、E、R 并拖动一次手柄。撤销变换，再撤销取景回到文件相机。用 `Frame > Frame Selection` 对照同一目标。切换材质诊断查看 `Guide`，用 `Return to Physical Lighting` 恢复。修改灯光后另存并重开。
+从无关工作目录启动可写副本。从底栏 `Assets` 进入 `Scenes`，双击 `ForwardReference.scene.json`。再用 `File > Open Scene` 或 Ctrl+O 选中同一文件并按 Enter。核对 [Scene status](../Runtime/Runtime.md#browse) 的实际路径为 `Assets/Scenes/ForwardReference.scene.json`，每次仅打开一次，确认已自动请求 `Physical Lighting`。等待主图匹配后核对实际路径。在 `Hierarchy > Add` 新增灯，用层级的 `Edit > Rename` 改成 `Key Light`。单击球体并核对层级与 `Inspector`。按 F 聚焦，切换 W、E、R 并拖动一次手柄。撤销变换，再撤销取景回到文件相机。用 `Frame > Frame Selection` 对照同一目标。切换材质诊断查看 `Guide`，用 `Return to Physical Lighting` 恢复。修改灯光后另存并重开。
 
 复查[对象属性](../Runtime/Runtime.md#object-fields)时，选 `Smooth dielectric`（`reference-02`），在 `Roughness` 输入 `0.85` 后直接点 `Metallic`，对照原值 `0.24`、覆盖提示和实际受光。拖动粗糙度，松开后撤销一次应回到 `0.85`。再查恢复继承、撤销、重做和另存重开。侧栏收窄后核对分量、重置及切换对象时的定位。邻近的 `Matte dielectric` 原值已经是 `0.85`。
 
