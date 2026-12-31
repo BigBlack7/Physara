@@ -245,11 +245,13 @@ namespace Physara::Scene
     };
 
     /// @brief 从已发布模型的所选 scene 建立独立实例根及节点, 整体成功或拒绝.
+    /// @note 单次 Instantiate 的计划把创作根放在 Change::after 首项. 提交成功后才能用其 ID 查找活动句柄.
     struct Instantiate
     {
         std::optional<EntityHandle> parent;
         Asset::ModelVersion model;
         std::string name;
+        std::array<double, 3> translation{}; ///< 创作根的局部平移, 默认零米. 无父级时为世界坐标.
     };
 
     /// @brief 兼容采用保留现有实体身份, 重新实例化生成新的活动组.

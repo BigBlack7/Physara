@@ -54,6 +54,7 @@ namespace Physara::Shader
         EditorOverlay,
         StaticViewportPick,
         PickIcons,
+        PlacementSample,
         StaticForwardIorSpecular,
         StaticForwardIorSpecularPhysical,
         StaticForwardIorSpecularIbl,

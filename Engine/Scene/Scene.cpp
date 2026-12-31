@@ -504,6 +504,8 @@ namespace Physara::Scene
             EntityRecord root;
             root.id = Allocate();
             root.properties.name = command.name;
+            // 随整棵树一次校验, 源节点始终保留模型内的相对变换.
+            root.properties.local.translation = command.translation;
             if (command.parent)
             {
                 root.parent = Target(*command.parent).record.id;

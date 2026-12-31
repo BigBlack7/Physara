@@ -14,7 +14,7 @@ namespace Physara::Editor::Detail
 {
     // 先固定浏览器来源及会话操作号, 再请求共享模型. 实例资格由 Pending 保存的身份决定.
     std::optional<Core::BoundedText> SceneImport::Begin(Asset::AssetManager &assets, Scene::SceneId scene,
-        const std::filesystem::path &path, Asset::ModelImportOptions options, Origin origin)
+        const std::filesystem::path &path, Asset::ModelImportOptions options, Origin origin, ModelPlacement placement)
     {
         if (m_Pending)
         {
@@ -30,6 +30,8 @@ namespace Physara::Editor::Detail
             m_Status.path.Assign({reinterpret_cast<const char *>(text.data()), text.size()});
             m_Status.detail = {};
             m_Status.modelSource.reset();
+            m_Status.root.reset();
+            m_Status.name = {};
             auto catalogSource = origin == Origin::AssetBrowser ? std::optional(path) : std::nullopt;
             const auto submitted = assets.RequestModel(path, options);
             if (const auto *error = std::get_if<Asset::AssetFailure>(&submitted))
@@ -37,7 +39,8 @@ namespace Physara::Editor::Detail
                 Fail(error->description);
                 return error->description;
             }
-            m_Pending = Pending{scene, std::get<Asset::AssetRequest>(submitted), std::move(catalogSource), {}};
+            m_Pending = Pending{scene, std::get<Asset::AssetRequest>(submitted), placement,
+                                std::move(catalogSource), {}};
             m_Status.phase = SceneImportPhase::Loading;
             return std::nullopt;
         }
@@ -53,6 +56,7 @@ namespace Physara::Editor::Detail
     void SceneImport::Advance(Asset::AssetManager &assets, Scene::Scene &scene, Renderer::View &view,
                               EditHistory &history)
     {
+        m_Created.reset();
         if (!m_Pending)
         {
             return;
@@ -94,6 +98,15 @@ namespace Physara::Editor::Detail
             return;
         }
         const auto &model = outcome.published;
+        const auto &placement = m_Pending->placement;
+        // 同路径和编号可能命中重排前的缓存. 这里只比列表读过的主文件,
+        // 实际依赖仍属于发布记录, 同源组冲突由 Scene 在提交实例事务时校验.
+        if (placement.inspected && (model->inputFiles.empty() ||
+            model->inputFiles.front().fingerprint != *placement.inspected))
+        {
+            Fail(Core::BoundedText("Source scene list changed. Refresh source and choose the scene again."));
+            return;
+        }
         m_Status.phase = SceneImportPhase::CpuReady;
         m_Status.detail = model->supportReport;
         if (history.HasGesture())
@@ -107,11 +120,23 @@ namespace Physara::Editor::Detail
             // 即使领域事务因同源冲突拒绝实例化, 仍能定位本次实际解析的模型场景.
             m_Status.modelSource = ModelSource{model->source, model->sourceScene};
             std::string name(reinterpret_cast<const char *>(stem.data()), stem.size());
-            if (const auto error = history.ApplyScene(scene, view, Scene::Instantiate{{}, model, std::move(name)}))
+            auto plan = scene.Plan(Scene::Instantiate{{}, model, std::move(name), placement.point});
+            if (const auto *error = std::get_if<Core::BoundedText>(&plan))
             {
                 Fail(*error);
                 return;
             }
+            auto &change = std::get<Scene::Change>(plan);
+            // Instantiate 在所有源节点之前追加唯一创作根. 在移走计划之前复制稳定身份.
+            const auto id = change.after.front().id;
+            m_Status.name.Assign(change.after.front().properties.name);
+            if (const auto error = history.ApplyPlannedScene(scene, view, std::move(change)))
+            {
+                Fail(*error);
+                return;
+            }
+            m_SelectionIntent = placement.selectionIntent;
+            m_Created = m_Status.root = scene.Find(id);
             m_Pending.reset();
             m_Status.phase = SceneImportPhase::Instantiated;
         }

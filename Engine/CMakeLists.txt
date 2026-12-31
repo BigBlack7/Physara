@@ -37,6 +37,7 @@ physara_add_shader_interface(ForwardSky Shader/Interface/ForwardSky.json)
 physara_add_shader_interface(DisplayPost Shader/Interface/DisplayPost.json)
 physara_add_shader_interface(EditorOverlay Shader/Interface/EditorOverlay.json)
 physara_add_shader_interface(PickIcons Shader/Interface/PickIcons.json)
+physara_add_shader_interface(PlacementSample Shader/Interface/PlacementSample.json)
 
 # 拾取沿用静态资源布局. 此规则与源码热重载都选择同一源 schema 中的拾取 IO 派生项.
 physara_add_shader_interface(StaticViewportPick Shader/Interface/StaticForward.json DERIVED)
@@ -145,7 +146,10 @@ physara_add_shader_program(StaticSelectionMask StaticForward
 physara_add_shader_program(StaticViewportPick StaticViewportPick
     ../Shaders/Passes/EditorOverlay/StaticViewportPick.json ../Shaders PRODUCT)
 physara_add_shader_program(PickIcons PickIcons ../Shaders/Passes/EditorOverlay/PickIcons.json ../Shaders PRODUCT)
-set_property(DIRECTORY APPEND PROPERTY PHYSARA_STATIC_COVERAGE_ROLES StaticViewportPick PickIcons EditorOverlay)
+# 落点在主路最终合成后单点取样. 与随包接口配对, 修改取样语义须同步主机解码.
+physara_add_shader_program(PlacementSample PlacementSample
+    ../Shaders/Passes/EditorOverlay/PlacementSample.json ../Shaders PRODUCT)
+set_property(DIRECTORY APPEND PROPERTY PHYSARA_STATIC_COVERAGE_ROLES StaticViewportPick PickIcons EditorOverlay PlacementSample)
 foreach(program DisplayColorGrading DisplayFxaa DisplayScale)
     physara_add_shader_program(${program} DisplayPost ../Shaders/PostProcess/${program}.json ../Shaders PRODUCT)
 endforeach()
@@ -317,7 +321,7 @@ add_dependencies(PhysaraRenderer PhysaraShaderInterfaceStaticForward PhysaraShad
     PhysaraShaderInterfaceTypedPreview
     PhysaraShaderInterfaceScreenSpace PhysaraShaderInterfaceHeightFog PhysaraShaderInterfaceTaa
     PhysaraShaderInterfaceDepthOfField PhysaraShaderInterfaceBloom PhysaraShaderInterfaceEditorOverlay
-    PhysaraShaderInterfaceStaticViewportPick PhysaraShaderInterfacePickIcons)
+    PhysaraShaderInterfaceStaticViewportPick PhysaraShaderInterfacePickIcons PhysaraShaderInterfacePlacementSample)
 target_compile_features(PhysaraRenderer PUBLIC cxx_std_20)
 set_target_properties(PhysaraRenderer PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(PhysaraRenderer PRIVATE /W4 /WX /utf-8 /permissive-)
@@ -336,7 +340,7 @@ foreach(program StaticForward StaticCoreGBuffer StaticSurfaceAux StaticDepth For
         StaticSpotShadowPreview StaticPointShadowPreview StaticForwardShadows StaticForwardPhysicalShadows
         StaticForwardIblShadows StaticForwardPlus StaticForwardPlusPhysical StaticForwardPlusIbl
         StaticForwardPlusShadows StaticForwardPlusPhysicalShadows StaticForwardPlusIblShadows ${deferredPrograms}
-        ${surfacePreviewPrograms} ${typedPreviewPrograms} EditorOverlay StaticSelectionMask StaticViewportPick PickIcons
+        ${surfacePreviewPrograms} ${typedPreviewPrograms} EditorOverlay StaticSelectionMask StaticViewportPick PickIcons PlacementSample
         ${iorSpecularPrograms} ${clearcoatPrograms} ${sheenPrograms} ${anisotropyPrograms}
          ${iridescencePrograms} ${refractionPrograms} ${screenSurfacePrograms} ${screenImagePrograms} ${aoColorPrograms}
          ${contactColorPrograms} ${reflectionColorPrograms} HeightFog ${taaPrograms} ${depthOfFieldPrograms} ${bloomPrograms})

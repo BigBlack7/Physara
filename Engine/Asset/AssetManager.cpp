@@ -226,6 +226,86 @@ namespace Physara::Asset
         return std::nullopt;
     }
 
+    // 与正式模型共用受控主文件快照和解析器. 只提取列表, 未选层级不进入几何或材质准备.
+    SceneListResult PreviewReader::Scenes(const std::filesystem::path &path, std::stop_token stop) const noexcept
+    try
+    {
+        Gltf::CheckStop(stop);
+        constexpr std::array<std::wstring_view, 1> models{L"Models"};
+        auto result = Core::ResourcePath::Parse(path, models);
+        if (const auto *error = std::get_if<Core::ResourceFailure>(&result))
+        {
+            return ResourceImportFailure(*error);
+        }
+        const auto &resource = std::get<Core::ResourcePath>(result);
+        if (CatalogType(resource.Relative()) != CatalogKind::Model)
+        {
+            return Fail(AssetError::InvalidPath, "Choose a glTF or GLB under Assets/Models");
+        }
+        auto input = Core::ReadResourceFile(m_Root, resource, std::min(m_SourceBytes, m_ModelInputBytes),
+                                            stop, Core::ResourceNameMode::Lookup);
+        Gltf::CheckStop(stop);
+        if (const auto *error = std::get_if<Core::ResourceFailure>(&input))
+        {
+            return ResourceImportFailure(*error);
+        }
+        const auto &bytes = std::get<Core::ResourceBytes>(input);
+        Gltf::Document document;
+        document.Parse(bytes.bytes, m_ModelParseBytes, stop);
+        const auto scenes = document.Root().Field("scenes");
+        const auto count = scenes.Size();
+        if (!count)
+        {
+            scenes.Error("No scene is declared");
+        }
+        // 列表独立限额, 含所有字符串对象和名称. 不截短成可误选的部分结果.
+        constexpr std::size_t limit = 1024 * 1024;
+        if (count > limit / sizeof(std::string))
+        {
+            scenes.Error("Too many source scenes to list", AssetError::ModelByteLimit);
+        }
+        ModelScenes list{bytes.fingerprint};
+        if (const auto selected = document.Root().Field("scene"))
+        {
+            list.defaultScene = selected.Index();
+            if (*list.defaultScene >= count)
+            {
+                selected.Error("Invalid default scene");
+            }
+        }
+        auto remaining = limit - count * sizeof(std::string);
+        list.names.reserve(count);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            Gltf::CheckStop(stop);
+            const auto name = scenes.At(i).Field("name");
+            const auto value = name ? name.Text() : std::string_view{};
+            if (value.size() >= remaining)
+            {
+                scenes.Error("Source scene names exceed the list budget", AssetError::ModelByteLimit);
+            }
+            remaining -= value.size() + 1;
+            list.names.emplace_back(value);
+        }
+        return list;
+    }
+    catch (const Gltf::ImportCancelled &)
+    {
+        return {};
+    }
+    catch (const Gltf::ImportFailure &failure)
+    {
+        return failure.error;
+    }
+    catch (const std::bad_alloc &)
+    {
+        return Fail(AssetError::OutOfMemory, "Cannot allocate the source scene list");
+    }
+    catch (...)
+    {
+        return Fail(AssetError::UnexpectedFailure, "Cannot inspect the model");
+    }
+
     // 先按项目目录的白名单核对类型, 再用实际打开的文件复核枚举时的查找规则.
     // 正式图像请求还允许程序图片, 不能据此扩大项目浏览范围.
     std::variant<std::monostate, PreviewImage, AssetFailure>

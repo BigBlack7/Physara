@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "PlacementSample",
+  "interface": "PlacementSample",
+  "profile": "GraphicsBaselineV1",
+  "stages": [
+    { "stage": "vertex", "source": "Passes/Forward/Display.vert", "entry": "main" },
+    { "stage": "fragment", "source": "Passes/EditorOverlay/PlacementSample.frag", "entry": "main" }
+  ],
+  "defines": []
+}

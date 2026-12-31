@@ -1,6 +1,7 @@
 #include "Forward.hpp"
 
 #include <PickIcons/Data.hpp>
+#include <PlacementSample/Data.hpp>
 #include "ScreenInputs.hpp"
 
 #include <algorithm>
@@ -1158,7 +1159,7 @@ namespace Physara::Renderer
         std::size_t reflectionBytes = 0, bool useFog = false, bool reactiveTaa = false,
         std::uint64_t dofBytes = 0, std::uint64_t bloomBytes = 0,
         bool editorOverlay = false, bool selectionMask = false, bool viewportPick = false,
-        std::size_t typedPreviewBytes = 0) noexcept
+        std::size_t typedPreviewBytes = 0, bool placement = false) noexcept
     {
         // 主 D32 为 4 字节. 最终表面另有 18 字节颜色, 或在普通颜色附带表面时合计 22 字节.
         std::size_t renderBytesPerPixel = 4 + (needs.NeedsCoreSurface() ? 18 : 0);
@@ -1294,7 +1295,12 @@ namespace Physara::Renderer
         {
             remaining -= std::size_t(output.width) * output.height * 4 + (selectionMask ? renderPixels : 0);
         }
-        if (viewportPick && renderPixels > remaining / 8)
+        if (placement && remaining < sizeof(std::uint32_t))
+        {
+            return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
+                Core::BoundedText("Placement sample exceeds the view attachment budget")};
+        }
+        if (viewportPick && !placement && renderPixels > remaining / 8)
         {
             return ForwardFailure{ViewSettingReason::SceneAttachmentLimit,
                 Core::BoundedText("Viewport pick ID and depth exceed the view attachment budget")};
@@ -1440,7 +1446,7 @@ namespace Physara::Renderer
             data.source.layout.rect.extent, aoWork, effects.contactShadows, reflectionBytes, effects.heightFog, reactiveTaa,
             effects.depthOfField ? PostProcess::DepthOfFieldAttachmentBytes(layouts.render) : 0,
             effects.bloom ? data.bloomPlan->AttachmentBytes() : 0, effects.editorOverlay, effects.selectionCoverage,
-            effects.viewportPick, typedPreviewBytes);
+            effects.viewportPick, typedPreviewBytes, effects.placement);
     }
 
     DepthOfFieldState ForwardFrame::DepthOfFieldForGraph(const Detail::ForwardFrameData &view,
@@ -3156,6 +3162,7 @@ namespace Physara::Renderer
 
     static constexpr Detail::ShaderPipelineRequest EditorOverlayPipeline{Shader::ProductShader::EditorOverlay, 0};
     static constexpr Detail::ShaderPipelineRequest PickIconsPipeline{Shader::ProductShader::PickIcons, 0};
+    static constexpr Detail::ShaderPipelineRequest PlacementPipeline{Shader::ProductShader::PlacementSample, 0};
 
     /// @brief 拾取只有私有写深度的固定阶段, 复用同一布局和绕序变体.
     static Detail::ShaderPipelineRequest PickShader(const Detail::DrawRecord &draw) noexcept
@@ -3163,10 +3170,15 @@ namespace Physara::Renderer
         return {Shader::ProductShader::StaticViewportPick, SelectionShader(draw).variant};
     }
 
-    // 按实际写入代表深度的工作集登记变体. 普通混合不写 ID, 图标只在按下位置有候选时请求.
-    void ForwardRenderer::RequestViewportPick(const ForwardFrame &frame, bool icons) noexcept
+    // 落点直接读合成对, 无需重画几何. 实体拾取按深度写入者登记变体, 仅有候选时追加图标仲裁.
+    void ForwardRenderer::RequestViewportPick(const ForwardFrame &frame, bool icons, bool placement) noexcept
     {
         auto &demand = m_Resources->shaderDemand;
+        if (placement)
+        {
+            demand.Add(PlacementPipeline, false);
+            return;
+        }
         const auto &view = frame.m_Data->views.front();
         for (const auto *work : std::array<const Detail::StaticDrawWork *, 2>{&view, &view.refraction})
         {
@@ -3188,7 +3200,8 @@ namespace Physara::Renderer
         const auto &programs = frame.m_Data->shaders->programs;
         bool waiting = false;
         // 单次拾取可同时用到多种几何布局和图标. 逐键检查当轮需求, 避免首个等待掩盖另一键的硬拒绝.
-        for (auto role : {Shader::ProductShader::StaticViewportPick, Shader::ProductShader::PickIcons})
+        for (auto role : {Shader::ProductShader::StaticViewportPick, Shader::ProductShader::PickIcons,
+                          Shader::ProductShader::PlacementSample})
         {
             for (std::size_t variant = 0; variant < Detail::GeometryPipelineSlots; ++variant)
             {
@@ -3583,21 +3596,69 @@ namespace Physara::Renderer
         PickGraphWork &pick, PickTable &table, RHI::GraphicsPipeline &pipeline, RHI::ViewportState viewport,
         TextureId id);
 
-    /// @brief 请求资格与实际出图参数配对后, 才进入专用 ID 图. 错误在录制前由调用者撤掉该候选.
-    static void AddPickReadback(RenderGraph &graph, SceneGraphResources &versions, std::vector<GraphUpload> &uploads,
+    /// @brief 读取一对实际配对的颜色覆盖和代表深度. 整数结果与普通拾取共用复制协议.
+    /// @pre pixel 为本图有效渲染矩形内的画布坐标. 两个输入都取透明合成后的版本, 不读显示叠加.
+    static TextureId AddPlacementSample(RenderGraph &graph, std::vector<GraphUpload> &uploads,
+        const ForwardOutput &source, const Detail::ForwardPrograms &programs, PickGraphWork &pick,
+        std::array<std::uint32_t, 2> pixel)
+    {
+        // 接口匹配不能证明背景与深度的编码约定未变. 取样程序还须匹配本次构建的模块记录.
+        const auto pipeline = programs.FindPipeline(PlacementPipeline);
+        if (!pipeline || !programs.MatchesSelectionCoverage(Shader::ProductShader::PlacementSample))
+        {
+            throw GraphError{GraphErrorCode::InvalidResource,
+                             Core::BoundedText("Placement sample shader does not match this build")};
+        }
+        const Shader::Generated::PlacementSample::PlacementControls controls{{pixel[0], pixel[1], 0, 0}};
+        const auto bytes = std::as_bytes(std::span(&controls, 1));
+        pick.iconControls.assign(bytes.begin(), bytes.end());
+        const auto cb = UploadPickBuffer(graph, uploads, pick.iconControls, false);
+        const auto texture = TakeGraph(graph.CreateTexture({.width = 1, .height = 1,
+            .format = RHI::Format::R32_UINT, .debugName = "Placement sample", .isRenderTarget = true}));
+        struct Sample
+        {
+            RHI::GraphicsPipeline *pipeline;
+            TextureId color, depth;
+            BufferId controls;
+        };
+        TextureId output;
+        static_cast<void>(TakeGraph(graph.AddPass<Sample>("Model placement",
+            [&](PassBuilder &builder, Sample &data)
+            {
+                data = {pipeline.Get(), source.composite->hdrColor, source.composite->depth, cb};
+                output = builder.Write(texture, GraphUsage::ColorAttachment,
+                    {.load = LoadOp::Clear, .clearValue = std::uint32_t{0xfffffffe}});
+                return output.IsValid() && builder.Read(data.depth, GraphUsage::Sampled, OpaqueDepthRange) &&
+                    builder.Read(data.color, GraphUsage::Sampled) && builder.Read(cb, GraphUsage::ConstantBuffer);
+            }, +[](PassResources &resources, const Sample &data, RHI::CommandList &commands) noexcept -> GraphFailure
+            {
+                RHI::GraphicsState state;
+                state.SetFramebuffer(resources.Framebuffer()).SetPipeline(data.pipeline)
+                    .SetViewport(RasterViewport({0, 0, {1, 1}})).AddBindingSet(resources.BindingSet(0));
+                resources.SetGraphicsState(commands, state);
+                commands.Draw(RHI::DrawArguments().SetVertexCount(3));
+                return {};
+            }, +[](PassPreparation &prep, const Sample &data) -> GraphFailure
+            {
+                const auto constants = prep.ReadBuffer(0, data.controls, GraphUsage::ConstantBuffer);
+                const auto color = prep.SampledTexture(1, data.color);
+                const auto depth = prep.SampledTexture(2, data.depth, OpaqueDepthRange);
+                if (constants && color && depth)
+                {
+                    const std::array items{*constants, *color, *depth};
+                    static_cast<void>(prep.CreateBindingSet(*data.pipeline->GetDesc().bindingLayouts.front(), items));
+                }
+                return {};
+            })));
+        return output;
+    }
+
+    /// @brief 普通点击按实际表面重画 ID, 再按图标锚点的遮挡顺序仲裁.
+    static TextureId AddPickIdentity(RenderGraph &graph, SceneGraphResources &versions, std::vector<GraphUpload> &uploads,
         const Detail::ForwardFrameData &view, const Detail::ForwardShaderGeneration &shaders, const ForwardOutput &source,
-        PickGraphWork &pick, bool ao, bool contact, bool trace)
+        PickGraphWork &pick, bool ao, bool contact, bool trace, std::array<std::uint32_t, 2> pixel)
     {
         const auto &request = pick.request;
-        if (!source.composite || !IsLitPreview(pick.view.preview) || pick.view.previewShadow ||
-            request.view != source.source.view || request.scene != source.source.scene ||
-            request.contentRevision != source.source.contentRevision || request.path != pick.view.opaquePath ||
-            request.cameraRevision != pick.view.cameraRevision || request.requestRevision != pick.view.requestRevision ||
-            request.shaderGeneration != shaders.generation || request.layouts.render != source.source.layout ||
-            request.layouts.display != source.displayLayout || !SamePickCamera(request.camera, source.source.camera))
-        {
-            throw GraphError{GraphErrorCode::InvalidResource, Core::BoundedText("Viewport pick source changed")};
-        }
         const auto count = view.draws.size() + view.refraction.draws.size();
         if (count > ForwardBufferLimit / sizeof(pick.indices.front()) ||
             !CanEncodePickIndices(count, request.icons.size()))
@@ -3629,20 +3690,50 @@ namespace Physara::Renderer
             throw GraphError{GraphErrorCode::InvalidResource, Core::BoundedText("Viewport pick icon visibility program is unavailable or mismatched")};
         }
         // UV 来自原按下所在的显示矩形. 复制使用本图的深度和相机, 只在换算渲染像素时加一次本图抖动.
-        const auto &camera = source.source.camera;
-        const auto pixel = PickPixel(source.source.layout.rect, request.uv, camera.jitterPixels);
         auto viewport = RasterViewport(source.source.layout.rect);
         const auto x = static_cast<int>(pixel[0]);
         const auto y = static_cast<int>(pixel[1]);
         viewport.scissorRects.front() = RHI::Rect(x, x + 1, y, y + 1);
         // 上一候选可能填过身份表但没有进入录制. 索引从本次光栅的绘制顺序重新生成.
-        pick.lookup.clear();
-        pick.copyRecorded = false;
         PickTable table(pick.lookup);
         auto id = AddPickRaster(graph, versions, uploads, view, pick.view.scene, programs, pick, table, viewport);
         if (iconProgram)
         {
             id = AddPickIcons(graph, uploads, source, pick, table, *iconProgram, viewport, id);
+        }
+        return id;
+    }
+
+    /// @brief 核对原呈现与本图的生产参数, 再选择实体 ID 或落点位型的复制来源.
+    /// @note 声明失败由调用者在录制前撤下该分支. 录制过的复制须按实际提交结算, 无法靠重建撤回.
+    static void AddPickReadback(RenderGraph &graph, SceneGraphResources &versions, std::vector<GraphUpload> &uploads,
+        const Detail::ForwardFrameData &view, const Detail::ForwardShaderGeneration &shaders, const ForwardOutput &source,
+        PickGraphWork &pick, bool ao, bool contact, bool trace)
+    {
+        const auto &request = pick.request;
+        if (!source.composite || !IsLitPreview(pick.view.preview) || pick.view.previewShadow ||
+            request.view != source.source.view || request.scene != source.source.scene ||
+            request.contentRevision != source.source.contentRevision || request.path != pick.view.opaquePath ||
+            request.cameraRevision != pick.view.cameraRevision || request.requestRevision != pick.view.requestRevision ||
+            request.shaderGeneration != shaders.generation || request.layouts.render != source.source.layout ||
+            request.layouts.display != source.displayLayout || !SamePickCamera(request.camera, source.source.camera))
+        {
+            throw GraphError{GraphErrorCode::InvalidResource, Core::BoundedText("Viewport pick source changed")};
+        }
+        pick.lookup.clear();
+        pick.copyRecorded = false;
+        const auto &camera = source.source.camera;
+        auto pixel = PickPixel(source.source.layout.rect, request.uv, camera.jitterPixels);
+        TextureId id;
+        if (request.placement)
+        {
+            id = AddPlacementSample(graph, uploads, source, shaders.programs, pick, pixel);
+            pick.sampleCamera = camera;
+            pixel = {0, 0}; // 单点附件只写一个像素. 原采样位置由 UV 和实际生产相机复算.
+        }
+        else
+        {
+            id = AddPickIdentity(graph, versions, uploads, view, shaders, source, pick, ao, contact, trace, pixel);
         }
         struct PickCopy
         {
@@ -4784,6 +4875,7 @@ namespace Physara::Renderer
                     effects.editorOverlay = includeEditorOverlay;
                     effects.selectionCoverage = produced.selectionCoverage.IsValid();
                     effects.viewportPick = true;
+                    effects.placement = pick->request.placement;
                     if (const auto failure = checkAttachments())
                     {
                         if (preview)

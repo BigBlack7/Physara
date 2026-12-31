@@ -299,24 +299,34 @@ namespace Physara::Editor::Detail
         return Source(value && value->textures[index] ? value->textures[index]->image : Asset::ImageVersion{});
     }
 
-    // 先替换会话候选, 再把项目路径提交给对应的资产入口. 路径只保留有界的显示副本.
+    // Status 只保留路径摘要. 来自目录的请求另存完整路径, 用于等待期间复查缺失.
     void PhysicalEdits::Begin(Asset::AssetManager &assets, const Scene::Scene &scene,
                               const PhysicalResourceIntent &intent)
     {
-        Reset();
-        m_Status.target = intent.target;
-        m_Status.path.Assign(intent.path);
-        // 同一路径重试也替换前一次意图. 分配失败时不再发起加载, 已接受的场景来源不变.
+        // 先给新尝试分配序号并检查目标和路径. 旧候选的操作号只在资产服务受理替代请求后更新.
+        PhysicalResourceStatus next;
+        next.target = intent.target;
+        next.path.Assign(intent.path);
+        const auto reject = [&](Core::BoundedText reason)
+        {
+            if (m_Pending)
+            {
+                m_Status.rejected = SourceRejection{next.target, next.operation, next.path, reason};
+                return;
+            }
+            Reset();
+            m_Status = next;
+            Fail(reason);
+        };
         if (!Core::AdvanceGeneration(m_LastOperation))
         {
-            Fail(Core::BoundedText("Source edit operation capacity exhausted"));
-            return;
+            return reject(Core::BoundedText("Source edit operation capacity exhausted"));
         }
-        m_Status.operation = m_LastOperation;
+        next.operation = m_LastOperation;
         const auto before = CurrentSource(scene, intent.target);
         if (!before)
         {
-            Fail(Core::BoundedText("The resource target expired"));
+            reject(Core::BoundedText("The resource target expired"));
             return;
         }
         try
@@ -326,21 +336,37 @@ namespace Physara::Editor::Detail
             const bool environment = std::holds_alternative<Scene::SceneId>(intent.target);
             if (!environment)
             {
+                // CurrentSource 已确认实体代和固定模型. 先检查可知的槽冲突, 不能等到解码后
+                // 才发现新请求本就不合格, 此时旧候选已无法恢复. 实际合入仍由 Scene 复验.
+                const auto &target = std::get<TextureTarget>(intent.target);
+                const auto entity = scene.Get(target.surface.entity);
+                const auto &model = **entity->model;
+                const auto &mesh = model.meshes[*entity->sourceNode->mesh];
+                const auto index = target.surface.primitive;
+                const auto *over = FindSurfaceOverride(entity->record, index);
+                if (auto error = Scene::TextureAssignmentError(model, mesh.primitives[index], over,
+                                                               target.slot, intent.initialUv, true))
+                {
+                    return reject(*error);
+                }
                 // 通用图像入口还接收 Editor 图像, 场景纹理只允许正式 Textures 目录.
                 constexpr std::array<std::wstring_view, 1> textureRoot{L"Textures"};
                 if (!std::holds_alternative<Core::ResourcePath>(Core::ResourcePath::Parse(path, textureRoot)))
                 {
-                    Fail(Core::BoundedText("Choose a relative Assets/Textures image"));
+                    reject(Core::BoundedText("Choose a relative Assets/Textures image"));
                     return;
                 }
             }
+            auto catalog = intent.catalog ? std::optional(path) : std::nullopt;
             const auto result = environment ? assets.RequestEnvironment(path) : assets.RequestImage(path);
             if (const auto *error = std::get_if<Asset::AssetFailure>(&result))
             {
-                Fail(error->description);
+                reject(error->description);
                 return;
             }
-            m_Pending = Pending{*before, intent.initialUv};
+            Reset();
+            m_Status = next;
+            m_Pending = Pending{*before, intent.initialUv, std::move(catalog), {}};
             // 再次选择同一来源时, 资产服务可能返回已有请求. Advance 用它核对发布,
             // 面板的重置和取消则按本次来源操作号区分前后两次选择.
             m_Status.request = std::get<Asset::AssetRequest>(result);
@@ -348,7 +374,7 @@ namespace Physara::Editor::Detail
         }
         catch (const std::exception &error)
         {
-            Fail(Core::BoundedText(error.what()));
+            reject(Core::BoundedText(error.what()));
         }
     }
 
@@ -360,6 +386,17 @@ namespace Physara::Editor::Detail
         if (!m_Pending)
         {
             return;
+        }
+        if (m_Pending->source)
+        {
+            const auto catalog = assets.Catalog().published;
+            const auto kind = std::holds_alternative<TextureTarget>(m_Status.target) ?
+                Asset::CatalogKind::Image : Asset::CatalogKind::Environment;
+            if (catalog && catalog != m_Pending->checkedCatalog && catalog->Missing(*m_Pending->source, kind))
+            {
+                return Fail(Core::BoundedText("Selected source disappeared from the project catalog"));
+            }
+            m_Pending->checkedCatalog = catalog;
         }
         const auto request = m_Status.request;
         const auto apply = [&]<class Status, class Publish>(const Status &status, Publish publish)

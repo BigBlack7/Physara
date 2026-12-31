@@ -397,7 +397,7 @@ namespace Physara::Editor::Detail
             if (entry.texture)
             {
                 // 像素可以复用, 上轮绘制列表和顶点位置不能复用. 此时旧准备值已结算或取消.
-                entry.texture->modelFallback = {};
+                entry.texture->modelFallbacks = {};
             }
             entry.held = false;
             return false;
@@ -437,6 +437,16 @@ namespace Physara::Editor::Detail
         if (const auto *reason = browser.PreviewBlock(demand.asset, key.id))
         {
             return {nullptr, reason};
+        }
+        // 编号来自源场景列表时, 同一路径的旧登记可能仍指向重排前的另一项.
+        if (model && demand.asset.inspected && key.version.revision.value)
+        {
+            const auto record = assets.StatusModel(key.id).published;
+            if (!record || record->inputFiles.empty() ||
+                record->inputFiles.front().fingerprint != *demand.asset.inspected)
+            {
+                return {nullptr, "Source scenes changed. Refresh and choose again."};
+            }
         }
         if (model && !key.version.revision.value)
         {
@@ -504,9 +514,20 @@ namespace Physara::Editor::Detail
             texture.image.Status != ImTextureStatus_OK ? "Uploading preview" :
             model ? "3D preview is ready" :
             key.id.IsValid() ? "Loaded version" : "Preview only / Unloaded";
-        display.image = &item->texture->image;
         // 备用图块跟随已借出的图像, 不随可见名额换位. 普通图片和 EXR 沿用各自的文字退路.
-        display.modelFallback = model ? &item->texture->modelFallback : nullptr;
+        // 行提交时写入 list, 下一个窗口借同一键也不会覆盖前一份矩形.
+        if (model)
+        {
+            auto &rows = item->texture->modelFallbacks;
+            const auto row = std::ranges::find(rows, nullptr, &ModelIconFallback::list);
+            if (row == rows.end())
+            {
+                display.status = VisibleLimit;
+                return display;
+            }
+            display.modelFallback = &*row;
+        }
+        display.image = &item->texture->image;
         display.width = item->width;
         display.height = item->height;
         display.whiteLuminance = item->white;

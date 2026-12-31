@@ -459,13 +459,15 @@ namespace Physara::Editor::Detail
             if (it != deferred.end())
             {
                 // 只在原列表中替换模型矩形. 缺少标识或图集也被顺延时, 保留独立的文字与命中区.
-                const auto &fallback = (*it)->modelFallback;
-                auto *atlas = fallback.icon.atlas;
-                if (!atlas || atlas == batch.uploads.deferredIcons || fallback.list != &list)
+                // 同键在每份目录列表中至多出现一次. 两窗可共用图像地址, 顶点偏移仅对各自的列表有效.
+                const auto &rows = (*it)->modelFallbacks;
+                const auto row = std::ranges::find(rows, &list, &ModelIconFallback::list);
+                auto *atlas = row == rows.end() ? nullptr : row->icon.atlas;
+                if (!atlas || atlas == batch.uploads.deferredIcons)
                 {
                     continue;
                 }
-                if (!ApplyModelIcon(list, draw, fallback, vertices))
+                if (!ApplyModelIcon(list, draw, *row, vertices))
                 {
                     return Core::BoundedText("Editor UI model preview has an invalid image rectangle");
                 }

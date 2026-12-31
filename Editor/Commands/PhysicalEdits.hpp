@@ -112,9 +112,19 @@ namespace Physara::Editor::Detail
         PhysicalResourceTarget target;
         std::string path; ///< 自持的 UTF-8 项目相对路径. 后续控件换代不影响已交出的请求.
         std::optional<std::uint32_t> initialUv{}; ///< 新槽只有 UV1 时的起始采样集.
+        bool catalog{}; ///< 目录来源还受完整刷新确认缺失的约束.
     };
 
     enum class PhysicalResourcePhase { Idle, Pending, Applied, Inactive, Failed, Cancelled };
+
+    /// @brief 与在途请求并存的最近一次准入拒绝. 只作反馈, 不持有另一个加载请求或取消资格.
+    struct SourceRejection
+    {
+        PhysicalResourceTarget target;
+        std::uint64_t operation{};
+        Core::BoundedText path;
+        Core::BoundedText reason;
+    };
 
     /// @brief 最近一次来源编辑的状态. Applied 表示该版本仍是 Scene 请求, GPU 由 View 独立确认.
     /// Inactive 保留上次成功操作的路径, 当前采用的创作值由对应 Inspector 字段显示.
@@ -126,6 +136,7 @@ namespace Physara::Editor::Detail
         Asset::AssetRequest request{}; ///< Pending 时核对资产请求. 同源加载可复用此编号, 编号本身不持有资源.
         Core::BoundedText path; ///< 有界的展示摘要, 不能用作再次提交的原文.
         Core::BoundedText reason;
+        std::optional<SourceRejection> rejected; ///< 原操作结束后仍可查阅, 后续尝试可覆盖, Reset 清除.
     };
 
     /// @brief 只在 record 的当前借用期间读取稀疏槽, 不保留容器元素指针.
@@ -147,7 +158,9 @@ namespace Physara::Editor::Detail
         /// EditOverride 在此替换指定 Primitive 的整份覆盖. Inspector 的单字段意图由 Apply 合并.
         [[nodiscard]] std::optional<Core::BoundedText> ApplyScene(Scene::Scene &scene, Renderer::View &view,
             EditHistory &history, const Scene::Command &command);
-        /// @brief 用户确认路径后替换会话候选. 准入时记住原来源和资产请求代, 拒绝原因留在 Status.
+        /// @brief 检查原绑定并申请共享加载, 受理后才替换等待中的候选. 完整材质组合在提交时校验.
+        /// @pre 纹理目标来自当前槽枚举. 仅为需指定起始 UV 的空槽提供 initialUv.
+        /// @note 准入拒绝时如仍有旧候选, Status 的操作号和路径仍属于旧候选, rejected 单独记录此次拒绝.
         void Begin(Asset::AssetManager &assets, const Scene::Scene &scene, const PhysicalResourceIntent &intent);
         /// @brief 在资产发布后的可编辑边界推进一次. CpuReady 且历史空闲时合入当前字段, 失败保留原创作值.
         void Advance(Asset::AssetManager &assets, Scene::Scene &scene, Renderer::View &view, EditHistory &history);
@@ -167,6 +180,8 @@ namespace Physara::Editor::Detail
         {
             Source before;
             std::optional<std::uint32_t> initialUv;
+            std::optional<std::filesystem::path> source;
+            std::shared_ptr<const Asset::CatalogSnapshot> checkedCatalog;
         };
 
         /// @brief 展示历史只保存已应用版本的身份, 不延长资产寿命.

@@ -186,7 +186,7 @@ namespace Physara::Runtime
         };
         if (scene)
         {
-            // 基线二维格式提供 ID 附件和复制能力. 同一行的 image 访问位取自该目标的独立查询.
+            // 实体 ID 与落点位型共用二维整数附件和复制能力. 同一行的 image 访问位取自该目标的独立查询.
             const auto format = RHI::Format::R32_UINT;
             auto &row = addScreenTarget(format);
             const auto imageBits = RHI::FormatSupport::ShaderUavLoad | RHI::FormatSupport::ShaderUavStore |
@@ -1687,7 +1687,9 @@ namespace Physara::Runtime
                                                bloomFallback, includeModel) : 0;
             const auto overlayBytes = selected[MainViewIndex] && overlay ? slot.forward.SelectionGraphBytes() + 4096 : 0;
             auto *activePick = selected[MainViewIndex] ? pick : nullptr;
-            const auto pickBytes = activePick ? 4096 + slot.forward.WorkCounts().draws * 256 : 0;
+            // 落点只声明固定的坐标上传, 单点绘制与复制. 只有重画实体 ID 才另按 Draw 数预留.
+            const auto pickBytes = !activePick ? 0 : activePick->request.placement ? 4096 :
+                4096 + slot.forward.WorkCounts().draws * 256;
             if (!slot.graphArena.Reserve((prepared ? prepared->GraphStorageBytes() : 0) + 1024 +
                 sceneBytes + overlayBytes + pickBytes))
             {
@@ -2678,11 +2680,11 @@ namespace Physara::Runtime
                 {
                     forward.RequestEditorOverlay(slot.forward, prepared, selection);
                 }
-                // 图标候选随原请求携带, 关闭编辑叠加后仍能请求独立几何 ID. 无空闲端点时由会话保留意图.
+                // 关闭叠加仍可取几何 ID 或落点. 按原请求的用途借端点, 忙时会话保留尚未提交的意图.
                 if (const auto *request = picks ? editor.PendingPick() : nullptr; request && !prepared.previewShadow &&
                     IsLitPreview(prepared.preview))
                 {
-                    auto ready = picks->Prepare(host);
+                    auto ready = picks->Prepare(host, request->placement);
                     if (const auto *reason = std::get_if<Core::BoundedText>(&ready))
                     {
                         editor.DiscardPick(request->id, reason->View());
@@ -2693,7 +2695,7 @@ namespace Physara::Runtime
                         try
                         {
                             pickRequest.emplace(*request);
-                            forward.RequestViewportPick(slot.forward, !request->icons.empty());
+                            forward.RequestViewportPick(slot.forward, !request->icons.empty(), request->placement);
                         }
                         catch (const std::bad_alloc &)
                         {
@@ -3099,7 +3101,7 @@ namespace Physara::Runtime
         if (pickSlot && !mainFailure && mode == Editor::UiFrameMode::Normal &&
             outputs.Color() && outputs.Color()->scene)
         {
-            // 只有已匹配的当前点击会登记程序需求. 冷变体分帧准备时仍交付正常主色,
+            // 仅为本次拾取或落点检查所需的程序. 冷变体分帧准备时仍交付正常主色,
             // 不录制复制或占用在途槽. 下一轮从会话重取最新请求, 重验图像映射.
             if (const auto failure = forward.CheckViewportPick(slot.forward))
             {
@@ -3190,9 +3192,14 @@ namespace Physara::Runtime
                 screenshots->Submitted(host, screenshot, slot.lastSubmission);
             }
             // 此处仍是原复制之后的最近一次提交. 在重组或退回旧图之前, 将成功结果或失败前缀交回读回槽.
-            // 窗口交换另行结算. 未交换会撤销选择资格, 但不能提前复用已送到队列的复制端点.
+            // 窗口交换另行结算. 未交换会撤销选择和放置资格, 但不能提前复用已送到队列的复制端点.
             if (pickWork && pickWork->copyRecorded)
             {
+                if (pickWork->sampleCamera)
+                {
+                    // 请求保留原画面的代与票据, 反投影必须使用实际复制这一轮的生产相机.
+                    pickRequest->camera = *pickWork->sampleCamera;
+                }
                 picks->Submitted(host, editor, diagnostics, *pickSlot, slot.lastSubmission,
                     attempt.status == AttemptStatus::Succeeded && attempt.viewportPublished,
                     std::move(*pickRequest), std::move(pickWork->lookup));

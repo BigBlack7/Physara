@@ -31,7 +31,7 @@ namespace Physara::Editor::Detail
 
     /// @brief 状态文本只借到本次布局结束. 有图时宽高取原图尺寸或模型方形画布, CPU 就绪仍可能等待上传.
     /// @note 只将图像引用交给当帧绘制列表, 不跨帧保存指针. 无图时使用类型或文字占位.
-    /// modelFallback 非空时, 唯一的模型行在发出图像命令前填入备用标识, Use 之后只供准备阶段读取.
+    /// modelFallback 非空时, 当前模型行在下一次请求前填入本行备用标识, Use 之后只供准备阶段读取.
     /// preparationFailed 只描述像素准备结果. 既有像素等待上传时仍可借出 image, 实际状态由 status 说明.
     struct PreviewDisplay
     {
@@ -77,6 +77,7 @@ namespace Physara::Editor::Detail
 
         /// @brief 移除上轮 ImGui 登记, 按已发布目录和正式版本撤销过期缓存及作业.
         /// @pre 会话已取消未结算的准备值, 不再读取上一轮绘制数据.
+        /// @note 保留缓存像素时也要清空各行的备用矩形, 其列表和顶点只在原布局内有效.
         void BeginFrame(UiRenderer *renderer, const Asset::AssetManager *assets) noexcept;
         /// @brief 为可见图像收集有限需求. size 为本帧图像区域的物理像素长边.
         /// @pre 模型使用本行的导入选项, 仅在卡片中显示. 同一轮收集到 Use 之间保持登记与选择快照有效.

@@ -256,6 +256,7 @@ namespace Physara::Editor::Detail
                                    const Platform::WindowState &window)
     {
         WorkspaceFrame frame;
+        m_Use.Begin(state, frame);
         const bool wasFocused = m_Focused;
         BeginLayout(state);
         // 先取走上轮请求. 本轮菜单可能再次请求重置或切页, 留给下一次布局统一消费.
@@ -286,6 +287,7 @@ namespace Physara::Editor::Detail
             // 本轮不会进入 DrawPanels, 在早退处同样结束失去控件的草稿和拖动.
             m_Object.Cancel();
             m_ScenePanels.CancelHierarchyInput();
+            InterruptBrowser();
             return frame;
         }
         if (!m_LayoutReady || reset)
@@ -311,6 +313,18 @@ namespace Physara::Editor::Detail
         // 专注时仅维持普通停靠树的寿命. 临时容器不写入 ini, 普通面板由 Suppressed 跳过.
         ImGui::DockSpaceOverViewport(0, nullptr, m_Focused ? ImGuiDockNodeFlags_KeepAliveOnly : 0);
         DrawPanels(state, viewport, window, reveal, frame);
+        // 等视口和属性窗口均给出本轮命中范围, 再解释释放位置. 这里只交接值, 不应用场景修改.
+        m_Use.Finish(state, frame, m_Assets.View());
+        if (frame.manualImport)
+        {
+            m_Documents.RequestImport(state.scene->Id());
+        }
+        if (frame.locate)
+        {
+            m_Assets.View().Locate(*frame.locate);
+            SetVisible(ActionId::ToggleAssets, true, frame);
+            Reveal(ActionId::ToggleAssets);
+        }
         return frame;
     }
 

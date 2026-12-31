@@ -42,7 +42,9 @@ namespace Physara::Editor::Detail
         void ResumeInput();
         /// @brief 在已接入的适配上按当前发布开始一帧, 由 Session 构建布局并封存绘制数据.
         /// @param resumed 上一轮因窗口暂停跳过 UI 帧, 此时使用启动步长重建时间基线.
-        void BeginFrame(const Platform::WindowState &window, bool resumed);
+        /// @param reservePrimary 主键归宿主的点选手势独占, 仍向控件发布指针移动与其它输入.
+        /// @pre 按布局前的手势状态决定归属. 即使本批会取消点选, 也要在 NewFrame 前隔离主键.
+        void BeginFrame(const Platform::WindowState &window, bool resumed, bool reservePrimary);
         /// @brief 正常退出时保存已建立的本机停靠布局, 返回可独立报告的写入失败.
         /// @pre 本会话的 context 仍为当前 context. 未开始首帧时保留上次布局文件.
         [[nodiscard]] std::optional<Core::BoundedText> SaveWorkspaceLayout() const noexcept;

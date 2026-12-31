@@ -77,8 +77,11 @@
 <a id="import"></a>
 ## 导入与更新模型
 
-1. 把模型和外部依赖按原相对路径放入 `Assets/Models`。选择 `File > Import Model`，输入例如 `Assets/Models/Example/Example.gltf`，可选填文件内的 scene 下标。用 `Scene status` 查看进度、取消操作或检查导入结果。模型实例出现后，视口可能仍在准备 GPU 资源。
-2. 在 `View > Assets` 按类型或路径查找模型、纹理与环境，查看缩略图，加载、实例化或卸载。列表和网格的模型行显示 `Model` 和所在目录。对模型点 `Load`，缩略图就绪后会替换类型图标。悬停查看完整路径、`3D preview` 简化说明、状态、解析的 scene 与 CPU 版本，选中后在 `Registered` 查源指纹和导入报告。多 scene 且无默认时，取消 `Use default source scene`，输入从 0 开始的编号，按 Enter 后再 Load。只有当前选中行使用明确的编号，其余行按默认选项查找。
+1. 把模型和外部依赖按原相对路径放入 `Assets/Models`。在底部 `Assets` 双击模型可直接在原点创建实例。也可拖到主视口，或从 `File > Import Model` 选文件，再点 `Place at origin` 或 `Pick in viewport`。要输入项目相对路径和可选的 scene 编号，点 `Enter path`。
+   - 拖动或点选时，等 `Checking point...` 变为 `Surface` 或 `Ground`。落点是新根的位置，保留源内的偏移和朝向。没有可靠位置时可取消或明确选 `Place at world origin`。留边、测试图和诊断图都不提供表面坐标。
+   - 用 `Scene status` 查看进度或取消导入。成功后核对根名称和 ID，在 Hierarchy 展开子节点。按 F 聚焦整棵子树，可单独撤销取景。若等待时改选了别的对象，用 `Scene status > Select instance root` 返回新根。视口可能仍在准备资源。
+   - 从实例根或源节点的 Object 页点 `Show model source`，可回到对应模型和源 scene。
+2. 在 `View > Assets` 按类型或路径查找模型、纹理与环境，查看缩略图，加载、实例化或卸载。列表和网格的模型行显示 `Model` 和所在目录。对模型点 `Load`，缩略图就绪后会替换类型图标。悬停查看完整路径、`3D preview` 简化说明、状态、解析的 scene 与 CPU 版本，选中后在 `Registered` 查源指纹和导入报告。点 `Scenes...` 可按名称和编号选择。无默认且有多项时须明确选择。也可取消 `Use default source scene`，输入从 0 开始的编号，按 Enter 后再 Load。只有当前选中行使用明确的编号，其余行按默认选项查找。
    - 缩略图显示源层级的初始几何，采用固定视角和简化光照。保留基色、金属粗糙度和遮罩，混合透明近似为样本覆盖，省略扩展层、正式环境与实例覆盖。它不代表主视口的受光、绘制或采用状态。
    - 空图、超限或上传顺延时查悬停提示。可尝试缩小网格降低采样开销，或选中条目优先准备。目录刷新不会重新导入模型。用 `Refresh source` 检查外部变更，已有实例可继续固定旧版。
    - 卸载归还登记容量，已在场景中使用的版本仍由实例保留。要恢复对应卡片，请对同一来源和 scene 选项重新加载。
@@ -107,7 +110,7 @@
 1. 打开参考场景，选中 `Smooth dielectric`。单击 `Roughness`，输入 `0.85`，直接点 `Metallic`。粗糙度从继承的 `0.24` 变成实例覆盖。按 Enter 或用 Tab、Shift+Tab 转到另一输入框也能确认。只看数值不会把显示小数写回文件。粘贴数值或路径时请使用完整单行。制表符、换行或超长粘贴会整段拒绝。输入有误时，在原框改正后重新确认，或用 Esc 放弃。
 2. 从尚未激活的数值框按住左键水平拖动，观察视口变化，松开完成一次编辑。进入文字编辑后，拖动用于选择文字。按 Esc、系统失焦或切换目标会放弃未完成的编辑。一次撤销恢复拖动前的状态。窄栏会把分量或操作放到下一行。
 3. 颜色数字用线性值。点击色块展开 sRGB 选色器，选择显示色会换算成线性 RGB，透明度单独编辑。从输入框直接点已展开的色板，先前的文字修改和这次选色可分两次撤销。超过显示范围的镜面色可直接输入线性值。基色下方按用途展开覆盖模式、镜面、清漆、织物、薄膜和透射等适用项。`Inherited` 表示继承，`Reset override`（窄栏可显示 `Reset`）恢复这一项的源值。薄膜等支持显式固定的字段可用 Enter 保留与源相等的值。Unlit 实例若保存了粗糙度等不参与受光的覆盖，可在 `Surface & coverage` 查看并逐项重置。
-4. 在 `Texture slots` 展开目标槽，输入 `Assets/Textures` 下的项目相对路径并确认。基色 RGB 使用 sRGB，粗糙度和金属度分别取线性 G、B。已有图像可展开 `Sampling & UV` 调整采样器、UV 集和变换。继承图像也能覆盖采样参数。`Reset texture slot` 撤销该槽待处理的来源并清除整槽覆盖。
+4. 在网格子节点的 `Texture slots` 中，把 Assets 里的 PNG 或 JPEG 拖到目标槽标题，或展开后点 `Choose texture...`。也能输入 `Assets/Textures` 下的项目相对路径。点 `Show source` 可定位外置图像。基色 RGB 使用 sRGB，粗糙度和金属度分别取线性 G、B。已有图像可展开 `Sampling & UV` 调整采样器、UV 集和变换。继承图像也能覆盖采样参数。`Reset texture slot` 撤销该槽待处理的来源并清除整槽覆盖。
 5. 路径确认后等待加载。改选其它对象不会把已确认的来源转给新对象。可用 `Cancel source edit` 取消待处理请求，失败时在原槽改正路径。场景接受后，核对该 Primitive 的受光回执和视口。准备期间显示的上一幅画面仍属于原提交。
 
 <a id="view"></a>
@@ -152,7 +155,7 @@
 | 取景与曝光 | 在 `Shot` 的 Camera 选择相机。`Exposure` 集中编辑光圈 f 数、快门秒数、ISO 和 EV 补偿，按 Enter 确认。可比较请求和最近接受的 EV100、预曝光与票据。正交相机也可调曝光 |
 | 镜头 | `Shot > Lens & focus` 以毫米编辑传感器高度和导航焦距，对焦距离用米。场景透视相机保留源视角并显示等效焦距。要改导航焦距或使用飞行操作，先切回 Navigation |
 | 材质诊断 | `Base Color` 看基色，`World Normal` 把世界着色法线映射到 RGB，`Material Channels` 的 R 为材质遮蔽、G 为感知粗糙度、B 为金属度，`Emissive` 看线性自发光。Unlit 在这四种模式均显示基色 |
-| 受光 | `Direct Lighting` 看直接光与自发光，和材质诊断一样按线性值限幅。`Physical Lighting` 使用物理曝光与 ACES 显示，`Guide` 说明实际环境光照和天空用途。在 `World > Environment` 输入 `Assets/Environments` 下的 EXR 路径并按 Enter。可取消来源编辑、调整旋转角度和倍率。天空与间接光照至少保留一项，全部关闭请用 `Remove environment` |
+| 受光 | `Direct Lighting` 看直接光与自发光，和材质诊断一样按线性值限幅。`Physical Lighting` 使用物理曝光与 ACES 显示，`Guide` 说明实际环境光照和天空用途。将 EXR 拖到 `World > Environment` 的 `Drop EXR here`，或点 `Choose EXR...`。也可在 Assets 的 EXR 详情点 `Use... > Assign to World`，或在 World 输入 `Assets/Environments` 下的路径并按 Enter。首次设置同时打开天空与照明，换源保留已有用途、倍率和朝向。可取消来源编辑、调整旋转角度和倍率。天空与间接光照至少保留一项，全部关闭请用 `Remove environment` |
 | 缩放与抗锯齿 | `Render > Path & quality` 的 `Render scale` 调节场景栅格，范围为 0.50 至 1.00。视口按面板物理像素显示。在 `Render > Imaging` 选择 None、FXAA 或 TAA，诊断预览使用自身的显示设置 |
 | 雾与景深 | `World > Fog medium` 设置雾介质，未指定 EXR 也可添加。`Render > Imaging` 选择 Analytic 雾、Physical 景深和 Bloom。点 `Edit medium in World` 或 `Focus and lens in Shot` 调整输入。物理景深需要透视镜头和大于有效焦距的对焦距离 |
 | 颜色 | 在 `Render > Imaging` 修改调色值后按 Enter，或用 `Reset color grading` 恢复中性。物理画面使用 SDR sRGB 输出。`Pending acceptance` 表示新画面待确认，旧画面保留原提交票据与原因 |

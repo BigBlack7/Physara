@@ -233,7 +233,7 @@ namespace Physara::Scene
         return nullptr;
     }
 
-    /// @brief 同时校验继承后采样所需的图像、用途和 UV, 以及可独立修改的参数.
+    // 同时校验继承后采样所需的图像, 用途和 UV, 以及可独立修改的参数.
     static const char *TextureError(const TextureOverride &value, const std::optional<Asset::ModelTextureSlot> &base,
                                     const Asset::ModelPrimitive &primitive, Asset::ImageUse use)
     {
@@ -308,16 +308,15 @@ namespace Physara::Scene
         return std::nullopt;
     }
 
-    std::optional<Core::BoundedText> ValidateOverride(const Asset::ModelRecord &model,
-                                                     const Asset::ModelPrimitive &primitive,
-                                                     const PrimitiveOverride &value,
-                                                     const PrimitiveOverride *previous)
+    // 预检只把即将加入的槽计入配方. 完整事务仍校验所有覆盖和真实图像, 不接收占位版本.
+    enum class MaterialCheck { Layout, Assignment, Commit };
+
+    // 三个阶段共用继承后的扩展依赖和冲突规则. 布局只查声明, 确认时再验新增的切线框架.
+    // 只有提交阶段具备真实图像, 此时逐槽复查来源和采样, 不能沿用发起加载时的结论.
+    static std::optional<Core::BoundedText> CheckOverride(const Asset::ModelMaterial &base,
+        const Asset::ModelPrimitive &primitive, const PrimitiveOverride &value, const PrimitiveOverride *previous,
+        MaterialCheck check)
     {
-        const auto &base = model.materials[primitive.material];
-        if (const auto *error = MaterialError(value.material, base))
-        {
-            return Core::BoundedText(error);
-        }
         const bool coatOverride = HasClearcoatOverride(value);
         if (coatOverride && (base.unlit || base.hasSpecularGlossinessExtension))
         {
@@ -357,22 +356,25 @@ namespace Physara::Scene
         {
             return Core::BoundedText(Asset::DispersionDependencyReason);
         }
-        for (std::size_t i = 0; i < value.textures.size(); ++i)
+        if (check == MaterialCheck::Commit)
         {
-            if (!value.textures[i])
+            for (std::size_t i = 0; i < value.textures.size(); ++i)
             {
-                continue;
-            }
-            const auto &slot = TextureSlots[i];
-            const auto *error = base.unlit && i != static_cast<std::size_t>(Asset::MaterialSlot::BaseColor) ?
-                "Unlit supports only a base color texture" :
-                TextureError(*value.textures[i], base.slots[i], primitive, slot.use);
-            if (error)
-            {
-                Core::BoundedText detail(slot.name);
-                detail.Append(" texture: ");
-                detail.Append(error);
-                return detail;
+                if (!value.textures[i])
+                {
+                    continue;
+                }
+                const auto &slot = TextureSlots[i];
+                const auto *error = base.unlit && i != static_cast<std::size_t>(Asset::MaterialSlot::BaseColor) ?
+                    "Unlit supports only a base color texture" :
+                    TextureError(*value.textures[i], base.slots[i], primitive, slot.use);
+                if (error)
+                {
+                    Core::BoundedText detail(slot.name);
+                    detail.Append(" texture: ");
+                    detail.Append(error);
+                    return detail;
+                }
             }
         }
         const bool clearcoat = base.hasClearcoatExtension || coatOverride;
@@ -383,7 +385,7 @@ namespace Physara::Scene
         {
             return Core::BoundedText("Anisotropy combined with clearcoat or active sheen is unsupported");
         }
-        // 冲突取完整的有效值, 修改 sheen、anisotropy 或厚度图同样可能使薄膜变为活动状态.
+        // 厚度图会改变薄膜是否生效. 即使薄膜本身未改, 也要核对新的 sheen 和各向异性强度.
         const bool filmActive = Asset::HasIridescenceEffect(film.iridescenceFactor.value_or(base.iridescenceFactor),
                 film.iridescenceThicknessMinimum.value_or(base.iridescenceThicknessMinimum),
                 film.iridescenceThicknessMaximum.value_or(base.iridescenceThicknessMaximum),
@@ -416,6 +418,10 @@ namespace Physara::Scene
                 return Core::BoundedText(anisotropy ? "Anisotropy requires source tangents or a usable base normal frame" :
                     "Clearcoat normal texture requires source tangents or a usable base normal frame");
             }
+            if (check == MaterialCheck::Layout)
+            {
+                return std::nullopt;
+            }
             // 核心覆盖可能只校验过 UV 存在性. 曾由扩展确认的基础框架, 可由同一 UV 继续使用.
             const auto *confirmed = previous && (base.hasClearcoatExtension || HasClearcoatOverride(*previous) ||
                 base.hasAnisotropyExtension || HasAnisotropyOverride(*previous)) ? previous : nullptr;
@@ -430,6 +436,45 @@ namespace Physara::Scene
             }
         }
         return std::nullopt;
+    }
+
+    std::optional<Core::BoundedText> TextureAssignmentError(const Asset::ModelRecord &model,
+        const Asset::ModelPrimitive &primitive, const PrimitiveOverride *previous, Asset::MaterialSlot slot,
+        std::optional<std::uint32_t> initialUv, bool verifyFrames)
+    {
+        const auto &base = model.materials[primitive.material];
+        const auto index = static_cast<std::size_t>(slot);
+        if (base.unlit && index != static_cast<std::size_t>(Asset::MaterialSlot::BaseColor))
+        {
+            return Core::BoundedText("Unlit supports only a base color texture");
+        }
+        // 仅替换图像不会改变已验证的槽组合或采样. 新槽则按实际提交时使用的起始 UV 预检.
+        if (previous && previous->textures[index])
+        {
+            return std::nullopt;
+        }
+        const auto uv = initialUv.value_or(base.slots[index] ? base.slots[index]->texCoord : 0);
+        if (uv >= primitive.hasUv.size() || !primitive.hasUv[uv])
+        {
+            return Core::BoundedText("Texture UV set is missing from this Primitive");
+        }
+        auto candidate = previous ? *previous : PrimitiveOverride{};
+        candidate.textures[index].emplace().texCoord = initialUv;
+        return CheckOverride(base, primitive, candidate, previous,
+                             verifyFrames ? MaterialCheck::Assignment : MaterialCheck::Layout);
+    }
+
+    std::optional<Core::BoundedText> ValidateOverride(const Asset::ModelRecord &model,
+                                                     const Asset::ModelPrimitive &primitive,
+                                                     const PrimitiveOverride &value,
+                                                     const PrimitiveOverride *previous)
+    {
+        const auto &base = model.materials[primitive.material];
+        if (const auto *error = MaterialError(value.material, base))
+        {
+            return Core::BoundedText(error);
+        }
+        return CheckOverride(base, primitive, value, previous, MaterialCheck::Commit);
     }
 
     /// @brief 对临时材质描述叠加已验证的实例字段. 源材质本身只读.

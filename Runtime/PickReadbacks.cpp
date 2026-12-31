@@ -8,7 +8,7 @@
 #include <Session/EditorSession.hpp>
 
 /// @file
-/// @brief 将单像素实体索引与本次拾取的映射表配对. 按复制票据轮询, 由编辑器复核选择是否仍有效.
+/// @brief 按复制票据轮询单像素结果. 实体索引配对捕获表, 放置原样交回深度位型或标志, 会话复核消费资格.
 
 namespace Physara::Runtime
 {
@@ -19,11 +19,13 @@ namespace Physara::Runtime
         return {m_Slots.size(), static_cast<std::size_t>(inFlight), m_Skipped, m_Failed};
     }
 
-    // 空指针表示所有槽都在途. 空闲槽首次使用时成对建立单像素存储与观察者, 失败不留下半个端点.
-    std::variant<PickReadbacks::Slot *, Core::BoundedText> PickReadbacks::Prepare(Platform::DeviceHost &host)
+    // 两组互不借位. 空闲槽首次使用时成对建立单像素存储与观察者, 失败不留下半个端点.
+    std::variant<PickReadbacks::Slot *, Core::BoundedText> PickReadbacks::Prepare(
+        Platform::DeviceHost &host, bool placement)
     {
-        const auto found = std::ranges::find(m_Slots, std::uint64_t{}, &Slot::ticket);
-        if (found == m_Slots.end())
+        const auto slots = placement ? std::span(m_Slots).last(1) : std::span(m_Slots).first(m_Slots.size() - 1);
+        const auto found = std::ranges::find(slots, std::uint64_t{}, &Slot::ticket);
+        if (found == slots.end())
         {
             ++m_Skipped;
             return static_cast<Slot *>(nullptr);
@@ -110,7 +112,7 @@ namespace Physara::Runtime
             {
                 continue;
             }
-            // 仅供退休的槽已无请求. 有结果的槽先结束映射并检查整段诊断, 再把索引交给会话.
+            // 仅供退休的槽已无请求. 有结果的槽先结束映射并检查整段诊断, 再按原请求解释四字节.
             if (slot.request)
             {
                 std::size_t pitch = 0;
@@ -130,6 +132,11 @@ namespace Physara::Runtime
                     ++m_Failed;
                     editor.DiscardPick(slot.request->id, "Viewport pick staging read failed");
                     static_cast<void>(log.Write(Core::Severity::Error, "Viewport pick staging read failed"));
+                }
+                else if (slot.request->placement)
+                {
+                    // 放置的零值可以是有限远面. 背景标志和非法深度由落点解码器区分.
+                    editor.CompletePlacement(*slot.request, index, view);
                 }
                 else if (index > slot.lookup.size())
                 {

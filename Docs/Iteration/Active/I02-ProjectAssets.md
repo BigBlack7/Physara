@@ -9,7 +9,9 @@
 <a id="i02-d01"></a>
 ## I02-D01 · 从项目 Assets 浏览、预览和放置资源
 
-**2026-12-29 · A 建议[开发 M 档](../AgentModels.md#development-tier)（GPT-6.3 Astra，`xhigh`）。** 切换项目时，资源解析、异步缩略图与场景编辑必须使用同一项目根和资源版本。旧项目的迟到结果不能落到新文档，切换失败还需保留原会话。[前置已满足](../../../openspec/changes/archive/2026-12-29-visualize-and-link-editor-diagnostics/tasks.md#d02-acceptance)。[T01](#i02-d01-t01)、[T02](#i02-d01-t02)、[T03](#i02-d01-t03) 与 [T04](#i02-d01-t04) 已归档，[T05](#i02-d01-t05) 前置已满足，待维护者调度。
+**2026-12-29 · A 建议[开发 M 档](../AgentModels.md#development-tier)（GPT-6.3 Astra，`xhigh`）。** 切换项目时，资源解析、异步缩略图与场景编辑必须使用同一项目根和资源版本。旧项目的迟到结果不能落到新文档，切换失败还需保留原会话。[前置已满足](../../../openspec/changes/archive/2026-12-29-visualize-and-link-editor-diagnostics/tasks.md#d02-acceptance)。
+
+**2026-12-31 · [D01 整体验收通过](../../../openspec/changes/archive/2026-12-31-place-project-models-and-assign-assets/tasks.md#d01-acceptance)。** [T01](#i02-d01-t01)、[T02](#i02-d01-t02)、[T03](#i02-d01-t03)、[T04](#i02-d01-t04) 与 [T05](#i02-d01-t05) 均已归档。开发版和搬移安装版走通浏览、放置、指派与定位。原版相机和桌子的完整出图与保存重开按计划交 [I03-D02-T01](I03-EditorRendering.md#i03-d02-t01)。
 
 **问题与方案**　v1.0 的构建将源码树的 `Assets` 写入 `ASSETS_PATH`。本轮开始时，[资源定位](../../../Runtime/Resources.cpp)把项目根和程序位置绑在一起。[浏览器](../../../Editor/Panels/AssetPanel.cpp)不列场景，模型小图取第一张基色图，必须另找路径才能把资源指派到字段。恢复直接使用项目目录的便利，同时保住可搬移安装和单一来源。
 
@@ -23,7 +25,7 @@
 | <a id="i02-d01-t02"></a>I02-D01-T02 | 浏览器增加场景、目录树、面包屑、搜索、类型筛选、列表与可缩放网格。双击打开场景，File 与 Ctrl+O 使用同一目录和动作。过滤后不可对不可见的旧资源误操作 | I02-D01-T01 | 已归档 · [browse-project-assets-and-open-scenes](../../../openspec/changes/archive/2026-12-30-browse-project-assets-and-open-scenes/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-30-browse-project-assets-and-open-scenes/review-signed.md#b3-result) |
 | <a id="i02-d01-t03"></a>I02-D01-T03 | 目录和类型有图标。可见的纹理与 EXR 无须逐项 Load 就能看到清晰预览，支持放大查看。缩放、透明边、宽高比、HDR 压缩与用途标签可核对 | I02-D01-T02 | 已归档 · [preview-project-textures-and-exr](../../../openspec/changes/archive/2026-12-30-preview-project-textures-and-exr/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-30-preview-project-textures-and-exr/review-signed.md#b3-signoff) |
 | <a id="i02-d01-t04"></a>I02-D01-T04 | 模型卡片展示实际几何的三维缩略图，匹配源 scene、版本和构图。无贴图也能辨形。等待、失败或超预算用类型图标并说明，浏览不改变主视口与文档 | I02-D01-T03 | 已归档 · [render-model-geometry-thumbnails](../../../openspec/changes/archive/2026-12-30-render-model-geometry-thumbnails/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-30-render-model-geometry-thumbnails/review-signed.md#b4-signoff) |
-| <a id="i02-d01-t05"></a>I02-D01-T05 | 双击或拖入视口实例化，完成后选中新实例并可聚焦。纹理拖到合适的槽，EXR 放到世界页或用菜单指派。每个拖放都有同等的选择器操作，成功可撤销，失效或取消无副作用 | I02-D01-T04 | 待启动 |
+| <a id="i02-d01-t05"></a>I02-D01-T05 | 双击或拖入视口实例化，完成后选中新实例并可聚焦。纹理拖到合适的槽，EXR 放到世界页或用菜单指派。每个拖放都有同等的选择器操作，成功可撤销，失效或取消无副作用 | I02-D01-T04 | 已归档 · [place-project-models-and-assign-assets](../../../openspec/changes/archive/2026-12-31-place-project-models-and-assign-assets/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-31-place-project-models-and-assign-assets/review-signed.md#b2-signoff) |
 
 ### 三处位置，各有用途
 
@@ -49,6 +51,8 @@
 
 <a id="i02-d02"></a>
 ## I02-D02 · 刷新模型、保存场景和导出 PNG / EXR
+
+**2026-12-31 · A 建议[开发 M 档](../AgentModels.md#development-tier)（GPT-6.3 Astra，`xhigh`）。** 保存中的编辑、撤销重做、关闭与切项目都要依据同一份已保存内容判断是否放行。刷新采用还要保护实体身份与材质覆盖，阴影和导出需跨后端核对重开后的作品与画面。[前置已满足](../../../openspec/changes/archive/2026-12-31-place-project-models-and-assign-assets/tasks.md#d01-acceptance)，[T01](#i02-d02-t01) 待维护者指定。
 
 **问题与方案**　漏写后缀会让弹窗消失，撤销回保存点仍被提示丢失修改。改四个空格也可能触发重建，保留当前版本又未说明保存限制。接触阴影能保存，依赖的普通阴影却会复位。把保存、版本采用、重开和导出连成一条有明确结果的工作流。
 

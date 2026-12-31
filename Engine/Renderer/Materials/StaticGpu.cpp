@@ -14,6 +14,7 @@
 #include <DepthOfField/Bindings.hpp>
 #include <EditorOverlay/Bindings.hpp>
 #include <PickIcons/Bindings.hpp>
+#include <PlacementSample/Bindings.hpp>
 #include <StaticViewportPick/Data.hpp>
 #include <ForwardSky/Bindings.hpp>
 #include <GraphicsShaderBindings.hpp>
@@ -768,6 +769,7 @@ namespace Physara::Renderer::Detail
     {
         const auto bindings = role == ProductShader::EditorOverlay ? OverlayBindings(owner.device) :
             role == ProductShader::PickIcons ? PickIconsBindings(owner.device) :
+            role == ProductShader::PlacementSample ? PlacementBindings(owner.device) :
             IsDeferredLighting(role) ? DeferredBindings(owner, role) : GeometryBindings(owner, role);
         if (const auto failure = RHI::CheckGraphicsShaderBindings(owner.device, *program.vertex, *program.fragment,
                                                                   bindings))
@@ -998,6 +1000,10 @@ namespace Physara::Renderer::Detail
         if (key.role == ProductShader::StaticViewportPick)
         {
             return PickPipelineBase + key.variant;
+        }
+        if (key.role == ProductShader::PlacementSample)
+        {
+            return PlacementPipelineSlot;
         }
         if (key.role == ProductShader::PickIcons)
         {
@@ -1247,6 +1253,7 @@ namespace Physara::Renderer::Detail
         case ProductShader::StaticSelectionMask: return selectionMask;
         case ProductShader::EditorOverlay: return editorOverlay;
         case ProductShader::StaticViewportPick: return staticViewportPick;
+        case ProductShader::PlacementSample: return placementSample;
         case ProductShader::PickIcons: return pickIcons;
         default: return colors[LightingIndex(role)];
         }
@@ -1291,6 +1298,10 @@ namespace Physara::Renderer::Detail
         else if (key.role == ProductShader::StaticViewportPick)
         {
             staticViewportPick = source.staticViewportPick;
+        }
+        else if (key.role == ProductShader::PlacementSample)
+        {
+            placementSample = source.placementSample;
         }
         else if (key.role == ProductShader::PickIcons)
         {
@@ -1381,6 +1392,11 @@ namespace Physara::Renderer::Detail
         {
             staticViewportPick = {};
             std::fill_n(pipelines.begin() + PickPipelineBase, GeometryPhaseSlots, RHI::GraphicsPipelineHandle{});
+        }
+        else if (role == ProductShader::PlacementSample)
+        {
+            placementSample = {};
+            pipelines[PlacementPipelineSlot] = nullptr;
         }
         else if (role == ProductShader::PickIcons)
         {
@@ -1499,6 +1515,56 @@ namespace Physara::Renderer::Detail
         pipeline = std::move(ready);
     }
 
+    // 冷装载和候选预检都要检查实际参与片元取样的三个输入. 单独的 D32 无法区分远面和天空.
+    std::span<const Shader::ExpectedActiveResources> PlacementResources() noexcept
+    {
+        static constexpr std::array<std::string_view, 3> fragment{"controls", "sceneColor", "sceneDepth"};
+        static constexpr std::array expected{Shader::ExpectedActiveResources{Shader::Stage::Fragment, 0, fragment}};
+        return expected;
+    }
+
+    RHI::BindingLayoutVector ForwardPrograms::PlacementBindings(RHI::Device &device) const
+    {
+        if (!placementLayout)
+        {
+            const auto layoutsForPoint = Shader::Generated::PlacementSample::MakeBindingLayouts();
+            placementLayout = device.CreateBindingLayout(layoutsForPoint.front());
+            if (!placementLayout)
+            {
+                Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot create placement layout");
+            }
+        }
+        return {placementLayout};
+    }
+
+    void ForwardPrograms::PreparePlacement(ForwardDevice &owner, const Shader::ProductPackages &packages)
+    {
+        auto &pipeline = pipelines[PlacementPipelineSlot];
+        if (pipeline)
+        {
+            return;
+        }
+        auto result = LoadProductProgram(owner.device, ProductShader::PlacementSample, owner.packagePaths.placementSample,
+            packages, Shader::Generated::PlacementSample::AbiHash, PlacementResources());
+        if (const auto *error = std::get_if<ProductProgramFailure>(&result))
+        {
+            RejectProductProgram("Placement sample", *error);
+        }
+        auto program = std::get<Shader::RhiProgram>(std::move(result));
+        RHI::GraphicsPipelineDesc desc;
+        desc.SetVertexShader(program.vertex).SetFragmentShader(program.fragment);
+        desc.bindingLayouts = PlacementBindings(owner.device);
+        desc.renderState.rasterState.SetCullMode(RHI::RasterCullMode::None).EnableScissor();
+        desc.renderState.depthStencilState.DisableDepthTest().DisableDepthWrite().DisableStencil();
+        auto ready = owner.device.CreateGraphicsPipeline(desc, RHI::FramebufferInfo().AddColorFormat(RHI::Format::R32_UINT));
+        if (!ready)
+        {
+            Reject(ViewSettingReason::ScenePipelineUnavailable, "Cannot create placement pipeline");
+        }
+        placementSample = std::move(program);
+        pipeline = std::move(ready);
+    }
+
     RHI::BindingLayoutVector ForwardPrograms::PickIconsBindings(RHI::Device &device) const
     {
         if (!pickIconsLayout)
@@ -1583,6 +1649,11 @@ namespace Physara::Renderer::Detail
         if (key.role == ProductShader::EditorOverlay)
         {
             PrepareEditorOverlay(owner, packages);
+            return;
+        }
+        if (key.role == ProductShader::PlacementSample)
+        {
+            PreparePlacement(owner, packages);
             return;
         }
         if (key.role == ProductShader::PickIcons)

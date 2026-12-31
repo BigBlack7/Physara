@@ -68,6 +68,7 @@ namespace Physara::Renderer
         std::filesystem::path selectionMask{};
         std::filesystem::path staticViewportPick{};
         std::filesystem::path pickIcons{};
+        std::filesystem::path placementSample{};
     };
 
     /// @brief 同一 View 的屏幕读者请求. highestMip 包含零级, 且同时需要真实覆盖.
@@ -378,7 +379,7 @@ namespace Physara::Renderer
         struct ForwardDevice;
     }
 
-    /// @brief 一次候选的读回出口及上传载荷. 复制获接受后移交请求和身份表, 失败前缀只保留退休所需的资源.
+    /// @brief 主路的一次实体拾取或落点读回. 复制获接受后移交请求及相应依据, 失败前缀只等待退休.
     /// 请求和主 View 在构图期间保持有效. 图回调借用本对象及其中的上传字节, 直至本次图尝试结束.
     struct PickGraphWork
     {
@@ -387,8 +388,9 @@ namespace Physara::Renderer
         RHI::StagingTexture &staging;
         std::vector<Scene::EntityHandle> lookup;
         std::vector<std::array<std::uint32_t, 2>> indices;
-        std::vector<std::byte> iconControls;
+        std::vector<std::byte> iconControls; ///< 两种用途互斥. 本次只持有图标仲裁常量或落点的像素坐标常量.
         std::vector<std::byte> iconInstances;
+        std::optional<CameraSnapshot> sampleCamera; ///< 落点真正取样的相机, 含生产帧抖动.
         bool copyRecorded = false; ///< 已进入 Copy 调用, 包括随后报错的前缀. 成功交付另查整图回执.
     };
 
@@ -575,7 +577,7 @@ namespace Physara::Renderer
         /// @param skipContact 同一尝试中撤去选定 View 的接触追踪与消费.
         /// @param skipReflection 本次重组按路撤去透明前配对出口及其追踪, 其它读者仍按各自需求声明.
         /// @param bloomFallback 本次重组对指定 View 旁路 Bloom, 显示直接读取该路的前序 HDR.
-        /// @param pick 当前主 View 的可选单像素复制. 重建候选时沿用原请求和端点, 按新图重建索引表.
+        /// @param pick 当前主 View 的可选单像素复制. 重建时沿用请求和端点, 按新图生成实体表或记录取样相机.
         /// @note 返回的图若带叠加或拾取声明错误, 只可读取拒因. 重试前先销毁旧图并调用 AbandonGraphDeclaration.
         /// @note 同图显式读者完成声明后, 调用方在图活性分析完成且规划物理存储之前结算 Bloom 附件余量.
         [[nodiscard]] GraphResult<ForwardGraph> Declare(RenderGraph &graph, std::vector<GraphUpload> &uploads,
@@ -700,12 +702,12 @@ namespace Physara::Renderer
         /// @brief 选代前登记当前主视口使用的叠加及选中表面角色. 同一帧收尾复用该选择.
         void RequestEditorOverlay(const ForwardFrame &frame, const PreparedView &view,
                                   std::optional<Scene::EntityHandle> selection) noexcept;
-        /// @brief 只请求本次实际主视口拾取用到的静态和图标角色.
+        /// @brief 普通拾取登记静态与图标角色, 放置时只登记合成图单点取样.
         /// @pre 主路已成功规划, 本轮尚未推进原生程序准备. icons 表示按下位置有图标候选.
-        void RequestViewportPick(const ForwardFrame &frame, bool icons) noexcept;
-        /// @brief 主 View 收尾后检查本次点击登记的全部变体. 不追加准备额度或代替图内的覆盖核对.
+        void RequestViewportPick(const ForwardFrame &frame, bool icons, bool placement = false) noexcept;
+        /// @brief 主 View 收尾后检查本次拾取或放置登记的全部变体. 不追加准备额度或代替图内的覆盖核对.
         /// @return ShaderPending 表示仍可按原额度推进. 其它拒因结束请求, 空值允许尝试构图.
-        /// @pre 已为同一帧的主路点击登记需求并冻结程序表. 本轮需求尚未清空.
+        /// @pre 已为同一帧的主路请求登记需求并冻结程序表. 本轮需求尚未清空.
         [[nodiscard]] std::optional<ForwardFailure> CheckViewportPick(const ForwardFrame &frame) const noexcept;
         /// @brief 按本次尝试保留的普通表面和屏幕效果检查主 View 预览. 失败原因交给预览占位.
         /// 需要补画时可使用本帧剩余的活动代原生准备额度. 不切换 Shader 代.
@@ -797,6 +799,7 @@ namespace Physara::Renderer
             bool editorOverlay = false;
             bool selectionCoverage = false;
             bool viewportPick = false;
+            bool placement = false; ///< 仅有单点整数附件, 不计全屏 ID 与私有深度.
         };
 
         /// @brief 基础布局通过 CheckAttachments 后, 按实际批次和本次启用的效果核算单 View 附件总量.

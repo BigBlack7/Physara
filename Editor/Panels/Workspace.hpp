@@ -19,6 +19,7 @@
 #include "Commands/PhysicalEdits.hpp"
 #include "Diagnostics/Panels.hpp"
 #include "AssetPanel.hpp"
+#include "AssetUse.hpp"
 #include "DocumentPanel.hpp"
 #include "ObjectFields.hpp"
 #include "PanelUi.hpp"
@@ -195,7 +196,7 @@ namespace Physara::Editor::Detail
     /// @brief 当前 UI 批次的布局及值意图. 会话封存绘制数据后消费.
     /// @note 视口图像借用当轮 ImGui 列表及字体. 编辑和窗口请求由本值持有.
     /// 相机字段意图只在本批当前文档的编辑边界消费, 先于可替换 Scene 的文件操作.
-    /// object 交接对象页文字与预览. physicalEdits 保存离散操作, physicalSource 用于场景环境.
+    /// object 交接对象页文字与预览. physicalEdits 保存离散操作, physicalSource 交付槽或世界的来源意图.
     struct WorkspaceFrame
     {
         std::optional<bool> screenTiming; ///< 用户本轮确认的分项采集请求.
@@ -252,6 +253,12 @@ namespace Physara::Editor::Detail
         bool catalogNeeded{};
         std::optional<AssetBrowserIntent> asset;
         std::optional<ModelSource> focusAsset;
+        AssetUse *use{}; ///< 借用当前工作区的交互状态, 只在布局期间使用.
+        std::optional<BrowserAsset> locate;
+        std::optional<PlaceModel> place;
+        std::uint64_t lockPoint{}; ///< 非零时, 先复验本次落点, 再允许后台列表沿用该世界坐标.
+        std::optional<Platform::LogicalPoint> sample; ///< 本轮仍需跟踪的窗口逻辑点, 缺席时撤回取样资格.
+        bool manualImport{}, usingAsset{};
         /// 同轮卡片和大图的值需求. 在 ImGui 收集纹理前交给预览缓存, 文件动作在封存后才生效.
         std::vector<PreviewDemand> thumbnailDemand;
         ScreenshotActions screenshots;
@@ -294,6 +301,9 @@ namespace Physara::Editor::Detail
         const RecentProjects *recents;
         bool projectGesture;
         std::string_view pickError; ///< 最新有效点击的拒因, 新选择或换文档时清除.
+        const PlacementProbe *probe{}; ///< 仅供本轮布局借读, 可能仍是移动前的位置.
+        std::optional<Platform::LogicalPoint> press, release;
+        bool escape{};
     };
 
     /// @brief 管理主窗口停靠和展示状态. 主视口显隐及比例由领域快照提供.
@@ -312,6 +322,8 @@ namespace Physara::Editor::Detail
         /// @brief 会话借用工作区的对象输入状态, 供同轮回执或输入中断处理. 不持有 Scene 记录.
         [[nodiscard]] ObjectFields &Inspector() noexcept { return m_Object; }
         void CancelHierarchyInput() noexcept { m_ScenePanels.CancelHierarchyInput(); }
+        [[nodiscard]] bool AimingModel() const noexcept { return m_Use.Aiming(); }
+        void CancelAssetUse() noexcept { m_Use.Cancel(); }
         /// @brief 文档冻结或替换时立即让两窗的活动输入换代, 即使下次布局前已恢复可写.
         void CancelPropertyInput() noexcept;
         /// @brief 同时撤销两处目录视图的按下和双击记录, 同项目内的导航状态仍保留.
@@ -319,12 +331,14 @@ namespace Physara::Editor::Detail
         {
             m_Assets.View().Interrupt();
             m_Documents.Interrupt();
+            m_Use.Cancel();
         }
         /// @brief 只在新项目提交后重置两处视图和文档草稿. 面板显隐与停靠位置仍归工作区.
         void ResetProject() noexcept
         {
             m_Assets = {};
             m_Documents = {};
+            m_Use.Cancel();
         }
         /// @brief 会话核实文档后, 按本帧结果复查来源. 放弃采用只核对在途身份, 场景打开走文件意图.
         [[nodiscard]] bool AcceptsAsset(const AssetBrowser &browser, const AssetBrowserIntent &intent) const
@@ -512,6 +526,7 @@ namespace Physara::Editor::Detail
         ObjectFields m_Object;
         DocumentPanel m_Documents;
         AssetPanel m_Assets;
+        AssetUse m_Use;
         /// @brief 控件激活期间保留 UTF-8 草稿. 退出编辑后重新从宿主快照取值.
         std::array<char, Platform::MaxWindowTitleBytes + 1> m_TitleDraft{};
         bool m_TitleEditing = false;

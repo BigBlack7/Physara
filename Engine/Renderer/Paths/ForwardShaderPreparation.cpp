@@ -14,6 +14,7 @@
 #include <DisplayPost/Data.hpp>
 #include <EditorOverlay/Data.hpp>
 #include <PickIcons/Data.hpp>
+#include <PlacementSample/Data.hpp>
 #include <StaticViewportPick/Data.hpp>
 #include <ForwardDisplay/Data.hpp>
 #include <ForwardSky/Data.hpp>
@@ -1024,6 +1025,7 @@ namespace Physara::Renderer::Detail
         case ProductShader::EditorOverlay: return Generated::EditorOverlay::AbiHash;
         case ProductShader::StaticViewportPick: return Generated::StaticViewportPick::AbiHash;
         case ProductShader::PickIcons: return Generated::PickIcons::AbiHash;
+        case ProductShader::PlacementSample: return Generated::PlacementSample::AbiHash;
         case ProductShader::DisplayColorGrading:
         case ProductShader::DisplayFxaa:
         case ProductShader::DisplayScale: return Generated::DisplayPost::AbiHash;
@@ -1185,9 +1187,11 @@ namespace Physara::Renderer::Detail
                 checking = ShaderPipelineRequest{role, 0};
                 Reject(ViewSettingReason::ScenePipelineUnavailable, failure->context.description.View());
             }
-            if (role == ProductShader::EditorOverlay || role == ProductShader::PickIcons)
+            if (role == ProductShader::EditorOverlay || role == ProductShader::PickIcons ||
+                role == ProductShader::PlacementSample)
             {
-                const auto expected = role == ProductShader::EditorOverlay ? EditorOverlayResources() : PickIconResources();
+                const auto expected = role == ProductShader::EditorOverlay ? EditorOverlayResources() :
+                    role == ProductShader::PickIcons ? PickIconResources() : PlacementResources();
                 if (const auto failure = Shader::CheckActiveResources(*package, expected))
                 {
                     checking = ShaderPipelineRequest{role, 0};

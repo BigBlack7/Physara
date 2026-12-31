@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief Assets 和 Open 的临时目录视图. 共用只读目录, 分别保留导航, 查询和键鼠激活状态.
+/// @brief Assets 与文件选择器的目录视图. 共用只读目录, 分别保留导航, 查询和键鼠激活状态.
 
 #include <array>
 #include <filesystem>
@@ -35,14 +35,20 @@ namespace Physara::Editor::Detail
     public:
         /// @brief 重置为独立的场景选择器. 只取 Assets 当前的场景子目录, 首次绑定索引时再核实.
         void StartChooser(const std::filesystem::path &directory);
-        /// @brief 清除筛选, 在下次有索引的布局中定位一次模型. 不替会话修改选择或申请加载.
+        /// @brief 资产选择器独占分类根和本次选择, 不借用底区已选来源.
+        void StartAssetChooser(Asset::CatalogKind kind, const std::filesystem::path &directory);
+        /// @brief 从当前结果重查本窗口所选文件. 返回值只借到索引替换或视图重置前.
+        [[nodiscard]] const BrowserEntry *Chosen() const;
+        /// @brief 本轮是否提交过目录布局. 行被滚动裁掉时仍可核对来源.
+        [[nodiscard]] bool Current() const noexcept;
+        /// @brief 清除筛选, 在下次有索引的布局中定位一次项目资产. 不替会话修改选择或申请加载.
         void Locate(const BrowserAsset &source);
         /// @brief 撤销跨帧按下和双击记录, 保留当前目录, 查询和文件选择.
         void Interrupt() noexcept;
         /// @brief 供条目和详情控件隔离旧手势. 同一份目录在失焦期间也可能连续换代.
         [[nodiscard]] unsigned Epoch() const noexcept { return m_Epoch; }
         [[nodiscard]] const std::filesystem::path &Directory() const noexcept { return m_Directory; }
-        /// @brief 收集浏览意图. 触发打开时按值交回场景的 UTF-8 项目相对路径.
+        /// @brief 收集浏览意图. 文件被激活时按值交回 UTF-8 项目相对路径, 由调用方区分打开和指派.
         /// @pre 在 ImGui 帧内调用, state 提供同一项目的场景, 资产服务和浏览器.
         /// @param height 可用逻辑高度. 非正时仍更新结果供详情核对, 不绘制条目或申请预览.
         /// @param canOpen 打开资格, 与能否在目录中选择文件分开判断.
@@ -71,6 +77,8 @@ namespace Physara::Editor::Detail
 
         std::filesystem::path m_Directory;
         bool m_Chooser{};
+        std::filesystem::path m_Root{"Assets"};
+        std::optional<Asset::CatalogKind> m_Category;
         bool m_Tree = true;
         bool m_Grid{};
         float m_Zoom = 7.f; ///< 网格预览边长, 以当前字号为单位.
@@ -80,7 +88,7 @@ namespace Physara::Editor::Detail
         std::vector<std::size_t> m_Results; ///< 本轮结果顺序, 每项是 m_Index->items 的下标.
         std::optional<BrowserAsset> m_Locate;
         std::optional<std::filesystem::path> m_Enter; ///< 遍历结束后再进入的目录.
-        std::optional<std::filesystem::path> m_Scene; ///< 本视图的场景选择, 与会话中的可加载资产分开保存.
+        std::optional<std::filesystem::path> m_Scene; ///< 底区的场景或选择器内的文件, 与会话的资产选择分开保存.
         std::optional<std::string> m_Opened; ///< 本次 Draw 返回时取走, 保留完整路径.
         std::string m_Notice;
         bool m_Dirty = true;

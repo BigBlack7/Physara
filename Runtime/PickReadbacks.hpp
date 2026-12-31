@@ -32,11 +32,12 @@ namespace Physara::Runtime
             RHI::EventQueryHandle event;
             std::uint64_t ticket{};
             std::optional<Renderer::PickRequest> request;
-            std::vector<Scene::EntityHandle> lookup; ///< 非零像素 n 对应第 n - 1 项. 与该次提交一起封存.
+            std::vector<Scene::EntityHandle> lookup; ///< 仅实体拾取使用. 非零索引 n 对应第 n - 1 项, 放置时为空.
         };
 
-        /// @brief 借用可写位置并惰性创建端点. 空指针表示全忙, 文本表示准备失败.
-        [[nodiscard]] std::variant<Slot *, Core::BoundedText> Prepare(Platform::DeviceHost &host);
+        /// @brief 借用本用途的可写位置并惰性创建端点. 空指针表示该组全忙, 文本表示准备失败.
+        /// @note 录制前可放弃借用. 实际发出复制后须在下一笔图形提交前调用 Submitted.
+        [[nodiscard]] std::variant<Slot *, Core::BoundedText> Prepare(Platform::DeviceHost &host, bool placement = false);
 
         /// @brief 仅在本轮确实记录 Copy 后调用. 观察原票据, 即使它只能退休已发前缀.
         /// @pre 还没有后继 Graphics 提交, slot 来自 Prepare 且不可同时用于另一复制.
@@ -51,7 +52,8 @@ namespace Physara::Runtime
         [[nodiscard]] Editor::OperationPoolStatistics Statistics() const noexcept;
 
     private:
-        std::array<Slot, Platform::MaxPresentationSlots> m_Slots;
+        // 最后一个位置只借给放置. 已经取消但尚在途的点不会占用实体拾取的名额.
+        std::array<Slot, Platform::MaxPresentationSlots + 1> m_Slots;
         std::uint64_t m_Skipped{}, m_Failed{};
     };
 }

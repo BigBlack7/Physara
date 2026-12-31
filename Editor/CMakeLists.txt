@@ -50,9 +50,10 @@ add_library(PhysaraEditor STATIC
     Panels/WorkspaceFeedback.cpp
     Panels/ViewportGuide.cpp
     Panels/WorkspaceLayout.cpp
-    # Assets 和 Open 在 Editor 内共用目录视图. Asset 发布快照, Session 协调文件提交.
+    # Assets, 场景打开和项目资源选择器共用目录视图. AssetUse 收集手势, Session 协调正式提交.
     Panels/DirectoryView.hpp Panels/DirectoryView.cpp
     Panels/AssetPanel.hpp Panels/AssetPanel.cpp
+    Panels/AssetUse.hpp Panels/AssetUse.cpp
     Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp Panels/ProjectMenu.cpp
     Panels/ScenePanels.hpp Panels/ScenePanels.cpp Panels/Hierarchy.cpp
     # ObjectFields 供局部变换和物理面板共用. ImGui 激活与移焦在此收集, 事务仍由 Session 和 Commands 提交.
@@ -63,6 +64,8 @@ add_library(PhysaraEditor STATIC
     Panels/ConfirmNumber.hpp
     Viewport/Viewport.hpp
     Viewport/Viewport.cpp
+    # 取样坐标和落点还原只使用当前主视口的生产记录.
+    Viewport/PlacementProbe.hpp Viewport/PlacementProbe.cpp
     Viewport/ViewportGizmo.hpp Viewport/ViewportGizmo.cpp
     Viewport/ViewportOverlay.hpp Viewport/ViewportOverlay.cpp
     Viewport/ViewportNavigation.hpp Viewport/ViewportNavigation.cpp

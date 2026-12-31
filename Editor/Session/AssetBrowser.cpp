@@ -348,6 +348,11 @@ namespace Physara::Editor::Detail
         m_State->selection = BrowserAsset{source.path, Asset::CatalogKind::Model, source.scene};
     }
 
+    void AssetBrowser::Locate(BrowserAsset source)
+    {
+        m_State->selection = std::move(source);
+    }
+
     const std::shared_ptr<const BrowserIndex> &AssetBrowser::Index() const noexcept { return m_State->index; }
     const std::optional<BrowserAsset> &AssetBrowser::Selection() const noexcept { return m_State->selection; }
     const ModelChangeStatus &AssetBrowser::Status() const noexcept { return m_State->status; }
@@ -687,6 +692,16 @@ namespace Physara::Editor::Detail
             }
             pending.model = outcome.published;
             state.status.revision = pending.model->revision;
+            // 刷新仍发布新版本, 但旧列表授权的编号只能解释同一主文件. 在建组计划之前退役候选,
+            // 使后续的冲突确认也不能把重排后的场景当成原选择. 外部依赖单独变化仍走常规采用.
+            const auto &inspected = state.status.target->inspected;
+            if (inspected && (pending.model->inputFiles.empty() ||
+                pending.model->inputFiles.front().fingerprint != *inspected))
+            {
+                state.End(ModelChangePhase::Failed,
+                    Core::BoundedText("Source scenes changed. Choose the source scene again before refreshing."));
+                return;
+            }
             if (pending.sourceScene && *pending.sourceScene != pending.model->sourceScene)
             {
                 state.End(ModelChangePhase::Failed,

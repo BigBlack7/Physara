@@ -142,6 +142,8 @@ namespace Physara::Editor
         std::uint64_t pickMappingGeneration{}, selectionIntent{};
         // 仅当 pick 存在时才有意义. BeginPick 为新请求重置它, 旧复制仍由读回槽跟踪.
         bool pickSubmitted = false;
+        std::uint64_t readbackId{}; ///< 取样和拾取共用唯一编号, 选择顺序独立.
+        std::optional<Detail::PlacementProbe> placement;
         std::optional<Renderer::ViewImageLayout> imageInput; ///< 本轮匹配后的命中映射, 不代表图候选已被接受.
         std::uint64_t metricsRevision{};
         std::optional<Scene::EntityHandle> selection;
@@ -217,15 +219,20 @@ namespace Physara::Editor
         /// @brief 浏览与手动路径入口共用文档准入, 各自带上来源约束.
         [[nodiscard]] std::optional<Core::BoundedText> BeginModelImport(Asset::AssetManager &assets, Scene::SceneId scene,
             const std::filesystem::path &path, std::optional<std::uint32_t> sourceScene,
-            Detail::SceneImport::Origin origin)
+            Detail::SceneImport::Origin origin, Detail::ModelPlacement location = {})
         {
             if (!documents || documents->Active().Id() != scene || documents->Frozen())
             {
                 return Core::BoundedText("Model import requires the active, editable document");
             }
-            const auto error = modelImport.Begin(assets, scene, path, {sourceScene}, origin);
+            // 重选同一实体也会推进顺序. 在发起请求前保存此值, 拒绝准入时仍让原拾取结算.
+            location.selectionIntent = selectionIntent;
+            const auto error = modelImport.Begin(assets, scene, path, {sourceScene}, origin, location);
             if (!error)
             {
+                // 更早的拾取已不代表用户当前的选择意图. 复制资源仍按原提交回收.
+                pick.reset();
+                pickError.reset();
                 // 只有本次受理才可取得对应登记. 忙时 PendingAsset 仍可能属于上次导入, 不能解除新来源的卸载记录.
                 assetBrowser.AcceptModelLoad(path, sourceScene, modelImport.PendingAsset());
             }
@@ -239,6 +246,7 @@ namespace Physara::Editor
             {
                 // 逐次重放也要观察中间的稀疏状态. 不能等到下一次布局, 届时原值可能已恢复.
                 workspace.Inspector().ObserveSceneEdit(documents->Active());
+                physicalEdits.RefreshSourceStatus(documents->Active());
                 workspace.ObservePropertyTargets(documents->Active(), view);
             }
             // 只改相机图标时 MatchImage 仍可成功. 撤销旧拾取映射和请求, 让迟到的背景与命中一起失效.
@@ -310,6 +318,11 @@ namespace Physara::Editor
         {
             pickImage.reset();
             pick.reset();
+            if (placement && placement->request)
+            {
+                placement->Reject("Viewport changed. Choose a new point");
+                placement->request.reset();
+            }
         }
 
         /// @brief 撤销整张图的输入资格. 已提交的复制仍由 Runtime 按对应票据退休.
@@ -341,19 +354,52 @@ namespace Physara::Editor
             return std::nullopt;
         }
 
+        /// @brief 移动立即撤回旧点. 只有正式呈现建立的映射才允许一次新的取样.
+        void SamplePoint(std::optional<Platform::LogicalPoint> cursor) noexcept
+        {
+            if (!cursor)
+            {
+                placement.reset();
+                return;
+            }
+            // 同一位置可以继续等原复制, 或沿用其结果和拒因. 映射退出会先撤回 request.
+            if (placement && placement->cursor == *cursor && placement->request)
+            {
+                return;
+            }
+            auto &probe = placement.emplace();
+            probe.cursor = *cursor;
+            const auto uv = imageInput && viewportRegion ?
+                viewportRegion->ImageUv(*imageInput, cursor->x, cursor->y) : std::nullopt;
+            if (!uv || !pickImage || !acceptedImage)
+            {
+                return probe.Reject("Choose a visible lighting image");
+            }
+            if (!Core::AdvanceGeneration(readbackId))
+            {
+                return probe.Reject("Readback identity exhausted");
+            }
+            const auto &image = *acceptedImage;
+            const auto &source = *pickImage;
+            probe.request.emplace(Renderer::PickRequest{readbackId, pickMappingGeneration, source.generation,
+                source.ticket, image.view, image.scene, image.contentRevision, image.requestRevision,
+                image.viewCameraRevision, source.shaderGeneration, source.path, source.layouts, source.camera,
+                *uv, {}, true});
+        }
+
         /// @brief 点击意图只借用已接受的值记录, 按叠加原顺序收集覆盖该显示点的图标.
         void BeginPick(const std::array<double, 2> &uv)
         {
             pick.reset();
             pickError.reset();
-            if (!Core::AdvanceGeneration(selectionIntent))
+            if (!Core::AdvanceGeneration(selectionIntent) || !Core::AdvanceGeneration(readbackId))
             {
                 editError.emplace("Viewport selection intent capacity exhausted");
                 return;
             }
             const auto &image = *acceptedImage;
             const auto &source = *pickImage;
-            Renderer::PickRequest request{selectionIntent, pickMappingGeneration, source.generation, source.ticket,
+            Renderer::PickRequest request{readbackId, pickMappingGeneration, source.generation, source.ticket,
                 image.view, image.scene, image.contentRevision, image.requestRevision, image.viewCameraRevision,
                 source.shaderGeneration, source.path, source.layouts, source.camera, uv, {}};
             const auto &rect = source.layouts.display.rect;
@@ -874,6 +920,10 @@ namespace Physara::Editor
                 if (!frozen)
                 {
                     state.modelImport.Advance(*assets, state.documents->Active(), view, *state.edits);
+                    if (const auto root = state.modelImport.Created(state.selectionIntent))
+                    {
+                        static_cast<void>(Select(*root));
+                    }
                     state.physicalEdits.Advance(*assets, state.documents->Active(), view, *state.edits);
                 }
                 // 浏览器在普通实例及物理编辑推进后查看文档终态, 再评估本轮采用资格.
@@ -1129,6 +1179,20 @@ namespace Physara::Editor
             gizmoCapacity.empty() ? state.gizmoError : std::optional{Core::BoundedText(gizmoCapacity)}, screenshots,
             state.showOverlays, state.documents ? &state.documents->Recents() : nullptr, history.HasGesture(),
             state.pickError ? state.pickError->View() : std::string_view{}};
+        snapshot.probe = state.placement ? &*state.placement : nullptr;
+        snapshot.escape = escapePressed;
+        for (const auto &event : events)
+        {
+            const auto *button = std::get_if<Platform::MouseButtonEvent>(&event);
+            if (button && button->button == Platform::MouseButton::Primary)
+            {
+                auto &position = button->action == Platform::KeyAction::Press ? snapshot.press : snapshot.release;
+                if (!position)
+                {
+                    position = button->positionLogical;
+                }
+            }
+        }
         Detail::InputClaims claims{.gizmoActive = wasManipulating, .cursorMode = input.state.cursorMode};
         if (discard && state.platform.Interactive())
         {
@@ -1145,7 +1209,7 @@ namespace Physara::Editor
             const bool popupBefore = ImGui::IsPopupOpen(nullptr, allPopups);
             // 普通光标重入时, Win32 适配在按钮前向宿主和 ImGui 发布当时的客户区位置.
             // 追加批末位置只会更新后续事件, 无法修正已排队的按钮, 也不能替代宿主封存的按下坐标.
-            state.platform.BeginFrame(input.window, state.suspended);
+            state.platform.BeginFrame(input.window, state.suspended, state.workspace.AimingModel());
             state.gizmo.BeginFrame();
             // 保留布局前的占用, 防止文本或弹窗在本帧释放后, 同批按键又触发领域快捷键.
             const bool keyboardBefore = popupBefore || ImGui::IsAnyItemActive() || ImGui::GetIO().WantTextInput ||
@@ -1154,8 +1218,8 @@ namespace Physara::Editor
             claims.blockingPopup = popupBefore || ImGui::IsPopupOpen(nullptr, allPopups);
             // 源行被滚动裁剪后, 拖动中的载荷仍占用输入, 直到释放或取消.
             const bool active = ImGui::IsAnyItemActive() || ImGui::GetDragDropPayload() != nullptr;
-            claims.uiKeyboard = keyboardBefore || active || ImGui::GetIO().WantTextInput;
-            claims.uiPointer = active || ImGui::GetCurrentContext()->MovingWindow != nullptr;
+            claims.uiKeyboard = workspace.usingAsset || keyboardBefore || active || ImGui::GetIO().WantTextInput;
+            claims.uiPointer = workspace.usingAsset || active || ImGui::GetCurrentContext()->MovingWindow != nullptr;
             try
             {
                 // 在 ImGui 收集本帧纹理列表前, 交接实际出现在绘制数据中的预览.
@@ -1548,7 +1612,12 @@ namespace Physara::Editor
                 }
                 if (workspace.physicalSource)
                 {
-                    if (assets)
+                    const auto *texture = std::get_if<Detail::TextureTarget>(&workspace.physicalSource->target);
+                    if (texture && (interruptObject || state.selection != texture->surface.entity))
+                    {
+                        state.editError.emplace("Texture target changed. Choose it again.");
+                    }
+                    else if (assets)
                     {
                         state.physicalEdits.Begin(*assets, *scene, *workspace.physicalSource);
                     }
@@ -1710,6 +1779,35 @@ namespace Physara::Editor
             // UI 已封存, 这里才把恢复入口和资产动作交给会话, 避免在布局期间改写读取快照.
             if (!discard && assets && scene)
             {
+                if (workspace.locate)
+                {
+                    state.assetBrowser.Locate(std::move(*workspace.locate));
+                }
+                // 冷请求把坐标交给列表后不再跟随视口. 直达导入的请求则连同坐标在下方一次复验.
+                if (workspace.lockPoint && (!state.placement || !state.placement->request ||
+                    state.placement->request->id != workspace.lockPoint || !state.MatchImage(scene, view)))
+                {
+                    state.workspace.CancelAssetUse();
+                    state.importError.emplace("Placement changed. Choose the point again.");
+                }
+                if (workspace.place && !frozen && !workspace.file && !workspace.project && !workspace.windowClose)
+                {
+                    const auto &use = *workspace.place;
+                    const auto &source = use.source;
+                    const bool valid = !use.sample || (state.placement && state.placement->request &&
+                        state.placement->request->id == use.sample && state.placement->point == use.point &&
+                        state.MatchImage(scene, view));
+                    if (!valid || (use.catalog && state.assetBrowser.Missing(source)))
+                    {
+                        state.importError.emplace("Model or placement changed. Choose it again.");
+                    }
+                    else
+                    {
+                        state.importError = state.BeginModelImport(*assets, scene->Id(), source.path, source.scene,
+                            use.catalog ? Detail::SceneImport::Origin::AssetBrowser : Detail::SceneImport::Origin::ExplicitPath,
+                            {use.point, source.inspected});
+                    }
+                }
                 if (workspace.focusAsset)
                 {
                     state.assetBrowser.Focus(*workspace.focusAsset);
@@ -1839,6 +1937,8 @@ namespace Physara::Editor
         {
             state.RetirePickImage();
         }
+        state.SamplePoint(!discard && !frozen && !escapePressed && !workspace.place ?
+            workspace.sample : std::nullopt);
         frame.titleRequest = std::move(workspace.title);
         frame.showOverlays = state.showOverlays;
         frame.vsyncRequest = workspace.vsync;
@@ -1926,11 +2026,21 @@ namespace Physara::Editor
 
     const Renderer::PickRequest *EditorSession::PendingPick() const noexcept
     {
+        const auto &probe = m_State->placement;
+        if (probe && probe->request && !probe->error && !probe->submitted)
+        {
+            return &*probe->request;
+        }
         return m_State->pick && !m_State->pickSubmitted ? &*m_State->pick : nullptr;
     }
 
     void EditorSession::ObservePickSubmission(std::uint64_t id) noexcept
     {
+        if (auto &probe = m_State->placement; probe && probe->request && probe->request->id == id)
+        {
+            probe->submitted = true;
+            return;
+        }
         if (m_State->pick && m_State->pick->id == id)
         {
             m_State->pickSubmitted = true;
@@ -1939,11 +2049,34 @@ namespace Physara::Editor
 
     void EditorSession::DiscardPick(std::uint64_t id, std::string_view reason) noexcept
     {
+        if (auto &probe = m_State->placement; probe && probe->request && probe->request->id == id)
+        {
+            return probe->Reject(reason);
+        }
         if (m_State->pick && m_State->pick->id == id)
         {
             m_State->pickError.emplace(reason);
             m_State->pick.reset();
         }
+    }
+
+    void EditorSession::CompletePlacement(const Renderer::PickRequest &request, std::uint32_t value,
+                                          const Renderer::View &view) noexcept
+    {
+        auto &state = *m_State;
+        auto &probe = state.placement;
+        if (!request.placement || !probe || !probe->submitted || !probe->request ||
+            probe->request->id != request.id || probe->error || probe->point)
+        {
+            return;
+        }
+        if (!state.pickImage || state.pickMappingGeneration != request.mappingGeneration ||
+            request.imageGeneration != probe->request->imageGeneration ||
+            request.sourceTicket != probe->request->sourceTicket || !state.MatchImage(ActiveScene(), &view))
+        {
+            return probe->Reject("Placement image expired");
+        }
+        probe->Resolve(request, value);
     }
 
     bool EditorSession::CompletePick(const Renderer::PickRequest &request, std::optional<Scene::EntityHandle> entity,

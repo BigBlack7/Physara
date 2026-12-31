@@ -623,6 +623,18 @@ namespace Physara::Editor::Detail
             ImGui::TextUnformatted(PanelUi::Display(model.path.View()).c_str());
             PushOperation(model.operation);
             layout.Copy("Import details", model.detail.View());
+            // 名称用于回看导入记录. 定位只接受创建时的运行句柄, 重做恢复的同名根也须重新选择.
+            if (model.root && state.scene && state.scene->Get(*model.root))
+            {
+                ImGui::TextWrapped("Instance root: %s", PanelUi::Display(model.name.View()).c_str());
+                if (layout.LocateButton("Select instance root", available && !state.frozen))
+                {
+                    frame.selection = *model.root;
+                    SetVisible(ActionId::ToggleHierarchy, true, frame);
+                    Reveal(ActionId::ToggleHierarchy);
+                    ImGui::CloseCurrentPopup();
+                }
+            }
             if (model.phase == SceneImportPhase::Failed && model.modelSource)
             {
                 locate("Show model source in Assets", *model.modelSource);

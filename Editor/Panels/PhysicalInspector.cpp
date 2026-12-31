@@ -499,10 +499,21 @@ namespace Physara::Editor::Detail
     /// @brief 只有源 Primitive 的实际 UV 可供选择. 继承图像也能保留自己的 sampler 和变换覆盖.
     static void DrawTexture(TextureTarget target, const Asset::ModelPrimitive &primitive,
         const std::optional<Scene::EffectiveTexture> &effective, const std::optional<Scene::TextureOverride> &sparse,
-        ObjectFields &fields, const PhysicalResourceStatus &resource, WorkspaceFrame &frame)
+        ObjectFields &fields, const PhysicalResourceStatus &resource, WorkspaceFrame &frame,
+        std::optional<std::uint32_t> initialUv, const char *rejection)
     {
         const auto index = static_cast<std::size_t>(target.slot);
-        if (!TextureNode(TextureNames[index]))
+        const auto *source = sparse && sparse->image ? &sparse->image->source : nullptr;
+        // 折叠时标题仍能接收拖放. 展开后的路径入口和选择器沿用同一初建 UV.
+        const bool expanded = TextureNode(TextureNames[index]);
+        if (frame.use)
+        {
+            const auto uv = effective ? effective->slot.texCoord : initialUv.value_or(0);
+            const auto hint = std::string(TextureNames[index]) + " / UV" + std::to_string(uv);
+            frame.use->Field(frame, target, initialUv, hint.c_str(), rejection, expanded, source,
+                source ? sparse->image->asset : Asset::AssetId{}, source ? sparse->image->revision : Asset::ContentRevision{});
+        }
+        if (!expanded)
         {
             return;
         }
@@ -514,18 +525,12 @@ namespace Physara::Editor::Detail
         };
         fields.RequireSurface(slotAvailable);
         // 路径框只承载外部图像. 继承模型图像时仍可从有效槽读到采样器及 UV 变换.
-        const auto *source = sparse && sparse->image ? &sparse->image->source : nullptr;
         const bool pending = resource.phase == PhysicalResourcePhase::Pending &&
             resource.target == PhysicalResourceTarget{target};
         ImGui::TextDisabled("%s", source ? "Project image" : effective ? "Inherited" : "No image");
-        if (primitive.hasUv[0] || primitive.hasUv[1])
+        if (!rejection && (primitive.hasUv[0] || primitive.hasUv[1]))
         {
-            const auto initialUv = !effective && !primitive.hasUv[0] ? std::optional<std::uint32_t>(1) : std::nullopt;
             fields.Source(target, source, initialUv, resource);
-        }
-        else
-        {
-            ImGui::TextDisabled("This Primitive has no supported UV set.");
         }
         // 尚未写入覆盖也可以重置同槽请求. 路径回执变化时保留按钮位置, 采样参数仅由用户展开.
         // 整槽重置还会清除采样覆盖, 因此这里要重新绑定整个槽, 不能沿用路径框的图像身份.
@@ -936,8 +941,15 @@ namespace Physara::Editor::Detail
                 const auto &slot = over ? over->textures[i] : std::nullopt;
                 if (access.ShowsSlot(i, over))
                 {
-                    DrawTexture({target, static_cast<Asset::MaterialSlot>(i)}, primitive, effective->textures[i],
-                                slot, fields, resource, frame);
+                    const auto channel = static_cast<Asset::MaterialSlot>(i);
+                    // 与手输和拖放提交共用配方判定. 布局只检查槽与声明, 不在每帧生成切线.
+                    const auto uv = !effective->textures[i] && !primitive.hasUv[0] ?
+                        std::optional<std::uint32_t>(1) : std::nullopt;
+                    const auto error = Scene::TextureAssignmentError(model, primitive, over, channel, uv, false);
+                    const auto *reason = !access.ShowsSlot(i, nullptr) ? "This combination only supports reset." :
+                        error ? error->View().data() : nullptr;
+                    DrawTexture({target, channel}, primitive, effective->textures[i], slot, fields, resource,
+                                frame, uv, reason);
                 }
             }
         }
@@ -1022,6 +1034,14 @@ namespace Physara::Editor::Detail
     {
         PanelUi::Section("Scene environment");
         const auto &current = scene.Environment();
+        // 先提交固定投放区. 后面的用途和旋转控件只在已有环境时出现.
+        ImGui::TextWrapped("Drop EXR here / Sky and lighting");
+        if (frame.use)
+        {
+            frame.use->Field(frame, scene.Id(), {}, "World / EXR environment", nullptr, true,
+                current ? &current->source->source : nullptr, current ? current->source->asset : Asset::AssetId{},
+                current ? current->source->revision : Asset::ContentRevision{});
+        }
         // 来源框始终属于 Scene. 上一请求成功安装时, 不能丢掉正在输入的下一条路径及选区.
         DrawEnvironmentSource(current ? &current->source->source : nullptr, scene.Id(), frame);
         if (!current)
@@ -1140,6 +1160,25 @@ namespace Physara::Editor::Detail
         }
     }
 
+    // 分开显示仍在结算的操作和被拒的新尝试. 跨页时拒因跟随其目标, 不借用旧请求的取消按钮.
+    static void DrawSourceRejection(const Scene::Scene &scene, const SourceRejection &attempt)
+    {
+        PanelUi::Report report("Rejected source", 3);
+        if (const auto *texture = std::get_if<TextureTarget>(&attempt.target))
+        {
+            const auto entity = scene.Get(texture->surface.entity);
+            ImGui::TextWrapped("Rejected: %s / Primitive %u / %s",
+                entity ? entity->record.id.c_str() : "Retired entity", texture->surface.primitive,
+                TextureNames[static_cast<std::size_t>(texture->slot)]);
+        }
+        else
+        {
+            ImGui::TextUnformatted("Rejected: World environment");
+        }
+        ImGui::TextWrapped("%s", PanelUi::Display(attempt.path.View()).c_str());
+        PanelUi::Issue(attempt.reason.View());
+    }
+
     /// @brief 请求状态属于当前会话, 即使用户已经查看其它实体也标出它的原目标.
     static void DrawResourceStatus(const Scene::Scene &scene, const PhysicalResourceStatus &resource,
                                    WorkspaceFrame &frame)
@@ -1226,6 +1265,10 @@ namespace Physara::Editor::Detail
             {
                 DrawResourceStatus(scene, resource, frame);
             }
+            if (resource.rejected && std::holds_alternative<Scene::SceneId>(resource.rejected->target))
+            {
+                DrawSourceRejection(scene, *resource.rejected);
+            }
         }
         ImGui::EndDisabled();
     }
@@ -1272,6 +1315,10 @@ namespace Physara::Editor::Detail
                     PopIdentity();
                     PopIdentity();
                 }
+                if (ImGui::SmallButton("Show model source"))
+                {
+                    frame.locate = BrowserAsset{model.source, Asset::CatalogKind::Model, model.sourceScene};
+                }
                 const auto report = model.supportReport.View();
                 ImGui::TextWrapped("Model revision %llu: %s", static_cast<unsigned long long>(model.revision.value),
                                    report.empty() ? "Static core profile" : report.data());
@@ -1284,6 +1331,10 @@ namespace Physara::Editor::Detail
         if (std::holds_alternative<TextureTarget>(resource.target))
         {
             DrawResourceStatus(scene, resource, frame);
+        }
+        if (resource.rejected && std::holds_alternative<TextureTarget>(resource.rejected->target))
+        {
+            DrawSourceRejection(scene, *resource.rejected);
         }
         ImGui::EndDisabled();
     }

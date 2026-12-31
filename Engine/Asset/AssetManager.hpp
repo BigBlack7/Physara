@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <stop_token>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -345,10 +346,25 @@ namespace Physara::Asset
         std::variant<Rgba8Image, EnvironmentImage> pixels;
     };
 
+    /// @brief 只标识查询时读取的主文件, 不证明依赖或所选层级可以导入.
+    /// @note 不含路径或登记身份, 请求方须另存来源. 缺少默认项时只有单项列表可省略编号.
+    struct ModelScenes
+    {
+        Core::Sha256Digest fingerprint;
+        std::optional<std::uint32_t> defaultScene;
+        std::vector<std::string> names; ///< 保留原顺序和空名, 下标就是源 scene 编号.
+    };
+    using SceneListResult = std::variant<std::monostate, ModelScenes, AssetFailure>;
+
     /// @brief 主线程从服务取得的值快照. worker 不借用服务和目录, 像素额度与正式加载分开.
     class PreviewReader final
     {
     public:
+        /// @brief 在调用线程同步查阅项目模型的 scene 声明. 不生成加载登记或读取外部依赖.
+        /// @note 传入项目相对路径, 调用方安排后台作业. 名称列表超出独立额度时整份拒绝.
+        /// @return 取消时交回空值. 调用者须复核项目, 查询身份和正式导入的主文件指纹.
+        [[nodiscard]] SceneListResult Scenes(const std::filesystem::path &path, std::stop_token stop) const noexcept;
+
         /// @brief 同步读取已枚举的纹理或环境. 调用者限制并发量, 缩放后即释放原图.
         /// @pre entry 来自同一项目的目录快照, 调用期间保持有效. 读取器可随作业移交给后台线程.
         /// @note 取消在阶段间生效. 即使取得完整图像, 发布前仍须复核请求, 目录和正式登记.
@@ -359,11 +375,14 @@ namespace Physara::Asset
     private:
         friend class AssetManager;
         PreviewReader(const Core::ProjectRoot &root, const ImportLimits &limits)
-            : m_Root(root), m_SourceBytes(limits.sourceBytes), m_ImageBytes(limits.imageBytes) {}
+            : m_Root(root), m_SourceBytes(limits.sourceBytes), m_ImageBytes(limits.imageBytes),
+              m_ModelInputBytes(limits.modelInputBytes), m_ModelParseBytes(limits.modelParseBytes) {}
 
         Core::ProjectRoot m_Root;
         std::size_t m_SourceBytes;
         std::size_t m_ImageBytes;
+        std::size_t m_ModelInputBytes;
+        std::size_t m_ModelParseBytes;
     };
 
     /// @brief 主线程独占请求表和完成发布. worker 只拥有 CPU 输入和结果.

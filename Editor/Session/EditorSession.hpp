@@ -202,13 +202,17 @@ namespace Physara::Editor
                                  GizmoPresentation gizmo = GizmoPresentation::Absent,
                                  std::optional<std::vector<Renderer::PickIcon>> icons = std::nullopt) noexcept;
 
-        /// @brief 借用仍有资格且尚未提交的点击. 替换选择, 撤销请求或退出该映射都会结束借用.
-        /// Runtime 在提交或跨轮保存前复制请求及其图标. 结算后不得继续使用该指针.
+        /// @brief 借用本轮尚未提交的单点请求. 待发落点优先, 已发落点不阻止返回实体拾取.
+        /// @note Runtime 在提交或跨轮保存前复制请求. 会话推进, 意图变化或映射退役后须重新查询.
         [[nodiscard]] const Renderer::PickRequest *PendingPick() const noexcept;
         /// @brief 锁存本意图已得到提交, 后续轮只接受相同身份的结果.
         void ObservePickSubmission(std::uint64_t id) noexcept;
         /// @brief 准备, 录制或查询失败时仅收束同号意图并保留具体原因, 选择保持现值.
         void DiscardPick(std::uint64_t id, std::string_view reason) noexcept;
+        /// @brief 按复制的真实生产相机结算放置点. 原文档或呈现映射失效时丢弃.
+        /// @pre 读回方已确认本次提交完成且映射成功. value 是落点程序写出的原始单像素位型.
+        void CompletePlacement(const Renderer::PickRequest &request, std::uint32_t value,
+                               const Renderer::View &view) noexcept;
         /// @brief 本轮输入处理完后应用命中或背景, 仍须匹配原请求与当前实体代.
         /// @note 过期背景也不能清空选择. 命中还须确认该实体当前的本地可见性.
         /// @pre 读回方已确认提交和查询完成, 并用该次捕获表解码. 只有合法的零索引传空值.

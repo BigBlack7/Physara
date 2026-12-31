@@ -36,7 +36,24 @@ namespace Physara::Editor::Detail
     {
         *this = DirectoryView{};
         m_Chooser = true;
+        m_Root = "Assets/Scenes";
         m_Directory = SceneDirectory(directory) ? directory : std::filesystem::path("Assets/Scenes");
+    }
+
+    // 分类根同时限制面包屑和目录树. 只继承同类子目录, 其它状态随新选择器重置.
+    void DirectoryView::StartAssetChooser(Asset::CatalogKind kind, const std::filesystem::path &directory)
+    {
+        *this = DirectoryView{};
+        m_Chooser = true;
+        m_Category = kind;
+        m_Root = kind == Asset::CatalogKind::Model ? "Assets/Models" :
+                 kind == Asset::CatalogKind::Image ? "Assets/Textures" : "Assets/Environments";
+        m_Directory = DirectoryText(directory).starts_with(DirectoryText(m_Root) + '/') ? directory : m_Root;
+    }
+
+    bool DirectoryView::Current() const noexcept
+    {
+        return m_LastFrame == ImGui::GetFrameCount();
     }
 
     void DirectoryView::Interrupt() noexcept
@@ -81,7 +98,7 @@ namespace Physara::Editor::Detail
             m_Results.clear();
             if (m_Index)
             {
-                const std::filesystem::path root(m_Chooser ? "Assets/Scenes" : "Assets");
+                const auto &root = m_Root;
                 while (m_Directory != root && !m_Index->Contains(m_Directory))
                 {
                     m_Directory = m_Directory.parent_path();
@@ -89,7 +106,7 @@ namespace Physara::Editor::Detail
                     m_Scroll = m_RevealTree = true;
                     m_Reveal = 0;
                 }
-                if (m_Scene && snapshot && !snapshot->scenes.issue &&
+                if (!m_Category && m_Scene && snapshot && !snapshot->scenes.issue &&
                     std::ranges::none_of(m_Index->items, [&](const auto &row)
                     {
                         return row.IsScene() && row.path == *m_Scene;
@@ -109,8 +126,8 @@ namespace Physara::Editor::Detail
         const auto match = std::ranges::find_if(m_Index->items, [&](const auto &row) { return row.Matches(target); });
         if (match == m_Index->items.end())
         {
-            m_Notice = snapshot && snapshot->issue ? "Partial catalog. Refresh to locate model." :
-                                                    "Model is missing from the catalog.";
+            m_Notice = snapshot && snapshot->issue ? "Partial catalog. Refresh to locate source." :
+                                                    "Source is missing from the catalog.";
             return;
         }
         auto folder = match->path.parent_path();
@@ -122,7 +139,7 @@ namespace Physara::Editor::Detail
         {
             // 导航记录截断时从根检索, 仍保留选中模型的精确拼写和源 scene.
             Navigate("Assets");
-            m_Type = 2;
+            m_Type = 2 + static_cast<int>(target.kind);
         }
         Filter();
         const auto position = static_cast<std::size_t>(match - m_Index->items.begin());
@@ -164,7 +181,7 @@ namespace Physara::Editor::Detail
         for (std::size_t i = 0; i < m_Index->items.size(); ++i)
         {
             const auto &row = m_Index->items[i];
-            if (!row.text.starts_with(prefix))
+            if (!row.text.starts_with(prefix) || (m_Category && !row.directory && row.kind != m_Category))
             {
                 continue;
             }
@@ -187,12 +204,18 @@ namespace Physara::Editor::Detail
 
     const BrowserEntry *DirectoryView::SelectedScene() const
     {
+        return m_Category ? nullptr : Chosen();
+    }
+
+    // 场景行和目录都没有资产种类. 即使选中路径仍在结果中, 也要排除同名替代目录.
+    const BrowserEntry *DirectoryView::Chosen() const
+    {
         if (m_Scene && m_Index)
         {
             for (const auto i : m_Results)
             {
                 const auto &row = m_Index->items[i];
-                if (row.IsScene() && row.path == *m_Scene)
+                if (!row.directory && row.kind == m_Category && row.path == *m_Scene)
                 {
                     return &row;
                 }
@@ -255,7 +278,7 @@ namespace Physara::Editor::Detail
     // 路径过长时保留回上层和完整的祖先菜单, 不能用显示截断的字符串反推路径.
     void DirectoryView::Breadcrumbs(float width)
     {
-        const std::filesystem::path root(m_Chooser ? "Assets/Scenes" : "Assets");
+        const auto &root = m_Root;
         std::vector<std::filesystem::path> chain;
         float required = 0.f;
         for (auto dir = m_Directory; !dir.empty(); dir = dir.parent_path())
@@ -386,7 +409,7 @@ namespace Physara::Editor::Detail
         const float buttons = type + zoom + 5.f * em + gap;
         const bool wrap = width < buttons + 6.f * em;
         ImGui::SetNextItemWidth(wrap ? -1.f : width - buttons);
-        bool changed = ImGui::InputTextWithHint("##search", m_Chooser ? "Search scenes" : "Search project paths",
+        bool changed = ImGui::InputTextWithHint("##search", m_Chooser && !m_Category ? "Search scenes" : "Search project paths",
                                                 m_Query.data(), m_Query.size());
         if (!wrap)
         {
@@ -552,7 +575,7 @@ namespace Physara::Editor::Detail
             }
             ImGui::PopID();
         };
-        draw(draw, m_Chooser ? "Assets/Scenes" : "Assets");
+        draw(draw, m_Root);
         m_RevealTree = false;
     }
 
@@ -602,7 +625,8 @@ namespace Physara::Editor::Detail
 
     // 同一个选择框覆盖图像与文字. 即使装饰暂不可用也保留类型和原始路径提示.
     static void DrawEntry(const WorkspaceState &state, WorkspaceFrame &frame, const BrowserEntry &row,
-                          bool grid, bool selected, ImVec2 pos, float width, float height, DirectoryHint &hint)
+                          bool grid, bool selected, const BrowserAsset *options, ImVec2 pos,
+                          float width, float height, DirectoryHint &hint)
     {
         const auto em = ImGui::GetFontSize();
         const auto side = std::max(1.f, std::min(width - 6.f, height - (grid ? 2.7f * em : 6.f)));
@@ -612,9 +636,13 @@ namespace Physara::Editor::Detail
         const bool imageVisible = ImGui::IsRectVisible(image, {image.x + side, image.y + side});
         if (row.kind && state.thumbnails && imageVisible)
         {
-            const auto &selection = state.assetBrowser->Selection();
-            // 用本次枚举的拼写请求预览. 只有选中模型沿用详情里的源 scene, 其它模型按默认选项查找.
-            BrowserAsset asset{row.path, *row.kind, selected && selection ? selection->scene : std::nullopt};
+            // 独立选择器从默认选项开始, 不能借用底栏同路径的显式 scene.
+            BrowserAsset asset{row.path, *row.kind, {}};
+            if (options)
+            {
+                asset.scene = options->scene;
+                asset.inspected = options->inspected;
+            }
             const auto scale = ImGui::GetIO().DisplayFramebufferScale;
             preview = state.thumbnails->RequestVisible(*state.assets, *state.assetBrowser,
                 {std::move(asset), {}, false, selected}, side * std::max(scale.x, scale.y), frame.thumbnailDemand);
@@ -701,7 +729,7 @@ namespace Physara::Editor::Detail
                              float width, float height, bool canOpen, DirectoryHint &hint)
     {
         const auto &selection = state.assetBrowser->Selection();
-        const bool selected = entry.IsScene() ? m_Scene == entry.path :
+        const bool selected = (m_Category || entry.IsScene()) ? m_Scene == entry.path :
                               !m_Chooser && selection && entry.Matches(*selection);
         const auto pos = ImGui::GetCursorScreenPos();
         ImGui::PushID(static_cast<int>(ImHashData(entry.text.data(), entry.text.size())));
@@ -713,11 +741,19 @@ namespace Physara::Editor::Detail
         {
             m_Double = m_Clicked == id && ImGui::IsMouseDoubleClicked(0);
             m_Pressed = id;
-            m_OpenPress = canOpen;
+            m_OpenPress = !m_Chooser && entry.kind == Asset::CatalogKind::Model ?
+                state.allowActions && !state.frozen && !state.model.Pending() && !state.navigating && !state.gizmoActive :
+                canOpen;
             m_Clicked = 0;
         }
-        // NewFrame 已把键盘激活交给当时的导航目标. 弹窗关闭后焦点会恢复, 不能再消费同一按键.
-        // 鼠标单击会隐藏导航光标. 此时仅允许已完成选择的焦点项, 拖出取消后留下的焦点不算选择.
+        // 源行未必是先前选中行. 拖动必须消费本次点击, 标签和内容仍走同一绘制与出栈路径.
+        if (!m_Chooser && entry.kind && frame.use && m_Pressed == id &&
+            frame.use->Drag(state, entry, selected, Epoch()))
+        {
+            m_Double = m_OpenPress = false;
+            m_Clicked = 0;
+        }
+        // 弹窗关闭恢复的导航焦点不能复用同批按键.
         const auto activation = ImGui::GetCurrentContext()->NavActivatePressedId;
         // 有明确激活目标时只认该项的 Selectable 回执, 不能再退回先前选中的行.
         const bool ownsEnter = activation ? activation == id && hit : selected && !ImGui::IsAnyItemActive();
@@ -725,11 +761,12 @@ namespace Physara::Editor::Detail
             !ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyAlt && !ImGui::IsKeyPressed(ImGuiKey_Escape, false) &&
             !ImGui::IsMouseDown(0) && !ImGui::IsMouseReleased(0) &&
             (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
-        const bool mouse = hit && ImGui::IsMouseReleased(0) && m_Pressed == id;
+        const bool mouse = hit && ImGui::IsMouseReleased(0) && m_Pressed == id &&
+            (!frame.use || !frame.use->Dragging());
         if (state.allowActions && (mouse || keyboard || (hit && ImGui::IsKeyPressed(ImGuiKey_Space, false))))
         {
             const bool activate = keyboard || (mouse && m_Double);
-            m_Clicked = mouse && m_OpenPress && canOpen && !activate ? id : 0;
+            m_Clicked = mouse && m_OpenPress && !activate ? id : 0;
             m_Pressed = 0;
             m_Double = false;
             m_Locate.reset();
@@ -737,10 +774,10 @@ namespace Physara::Editor::Detail
             {
                 m_Enter = entry.path;
             }
-            else if (entry.IsScene())
+            else if (m_Category || entry.IsScene())
             {
                 m_Scene = entry.path;
-                if (activate && canOpen)
+                if (activate && canOpen && (keyboard || m_OpenPress))
                 {
                     m_Opened = entry.text;
                 }
@@ -752,13 +789,22 @@ namespace Physara::Editor::Detail
             else if (!m_Chooser && entry.kind)
             {
                 m_Scene.reset();
-                frame.asset = AssetBrowserIntent{AssetBrowserAction::Select, state.scene->Id(),
-                    BrowserAsset{entry.path, *entry.kind, selected ? selection->scene : std::nullopt}};
+                BrowserAsset source = selected ? *selection : BrowserAsset{entry.path, *entry.kind, {}};
+                source.path = entry.path;
+                if (activate && mouse && m_OpenPress && source.kind == Asset::CatalogKind::Model && frame.use)
+                {
+                    frame.use->Place(state, frame, source);
+                }
+                else
+                {
+                    frame.asset = AssetBrowserIntent{AssetBrowserAction::Select, state.scene->Id(), source};
+                }
             }
         }
         if (ImGui::IsItemVisible())
         {
-            DrawEntry(state, frame, entry, m_Grid, selected, pos, width, height, hint);
+            const auto *options = !m_Chooser && selected && entry.kind ? &*selection : nullptr;
+            DrawEntry(state, frame, entry, m_Grid, selected, options, pos, width, height, hint);
         }
         ImGui::PopID();
     }
@@ -837,7 +883,7 @@ namespace Physara::Editor::Detail
         {
             Interrupt();
         }
-        if (!canOpen)
+        if (!canOpen && m_Chooser)
         {
             m_Clicked = 0;
             m_Double = m_OpenPress = false;

@@ -22,6 +22,7 @@ namespace Physara::Editor::Detail
         std::filesystem::path path;
         Asset::CatalogKind kind;
         std::optional<std::uint32_t> scene;
+        std::optional<Core::Sha256Digest> inspected; ///< 从显式列表选定的编号只适用于同一主文件.
 
         bool operator==(const BrowserAsset &) const = default;
     };
@@ -141,6 +142,8 @@ namespace Physara::Editor::Detail
 
         /// @brief 从模型记录的实际文件拼写定位导入配置. 源版本的处置随后由显式动作发起.
         void Focus(const ModelSource &source);
+        /// @brief 从属性位置返回对应的文件, 不申请正式加载.
+        void Locate(BrowserAsset source);
         /// @brief 只查询共享服务的现有登记. 模型还区分默认与显式源 scene, 命中不保证本次加载就绪.
         [[nodiscard]] static Asset::AssetId Registered(const Asset::AssetManager &assets,
                                                        const BrowserAsset &target) noexcept;

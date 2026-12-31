@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "PlacementSample",
+  "blocks": [
+    { "name": "PlacementControls", "layout": "std140", "fields": [
+      { "name": "pixel", "type": "uint4" }
+    ] }
+  ],
+  "resources": [
+    { "name": "controls", "kind": "constant-buffer", "set": 0, "slot": 0, "stages": ["fragment"], "block": "PlacementControls" },
+    { "name": "sceneColor", "kind": "texture2d", "set": 0, "slot": 1, "stages": ["fragment"] },
+    { "name": "sceneDepth", "kind": "texture2d", "set": 0, "slot": 2, "stages": ["fragment"] }
+  ],
+  "io": [
+    { "stage": "fragment", "direction": "out", "name": "outSample", "location": 0, "type": "uint32" }
+  ]
+}

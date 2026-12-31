@@ -77,7 +77,7 @@ namespace Physara::Scene
 
     inline constexpr std::size_t MaterialSlotCount = static_cast<std::size_t>(Asset::MaterialSlot::Count);
 
-    /// @brief 返回标准材质槽的图像用途, 由实例编辑、校验和采样解析共用.
+    /// @brief 返回标准材质槽的图像用途, 由实例编辑, 校验和采样解析共用.
     /// @pre slot 是有效的材质槽枚举.
     [[nodiscard]] Asset::ImageUse TextureUse(Asset::MaterialSlot slot) noexcept;
 
@@ -90,6 +90,15 @@ namespace Physara::Scene
 
         bool operator==(const PrimitiveOverride &) const = default;
     };
+
+    /// @brief 对既有合法材质预检指派后的槽存在性, UV 与配方. 不生成图像或修改覆盖.
+    /// @pre primitive 属于 model, previous 指向当前已验证的覆盖, 无覆盖时传空. slot 为有效枚举.
+    /// @param initialUv 仅初建空槽时指定. 未指定则沿用源槽的 UV, 无源槽时用 UV0.
+    /// @param verifyFrames 确认指派时检查新增切线框架. 逐帧布局只查声明, 不扫描网格.
+    /// @return 有值时为拒因. 通过预检仍须在实际写入时验证图像版本与当时的材质组合.
+    [[nodiscard]] std::optional<Core::BoundedText> TextureAssignmentError(const Asset::ModelRecord &model,
+        const Asset::ModelPrimitive &primitive, const PrimitiveOverride *previous, Asset::MaterialSlot slot,
+        std::optional<std::uint32_t> initialUv, bool verifyFrames);
 
     /// @brief 只读采样描述. ModelImage 借用模型版本, 其余参数为当前有效值.
     struct EffectiveTexture

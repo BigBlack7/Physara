@@ -1126,7 +1126,7 @@ namespace Physara::Editor::Detail
         case SaveScene: m_Documents.Request(SceneFileAction::Save, *state.document, frame); break;
         case SaveSceneAs: m_Documents.Request(SceneFileAction::SaveAs, *state.document, frame); break;
         case CloseScene: m_Documents.Request(SceneFileAction::Close, *state.document, frame); break;
-        case ImportModel: m_Documents.RequestImport(state.document->version.scene); break;
+        case ImportModel: m_Use.ChooseModel(state, m_Assets.View().Directory()); break;
         case DeleteSelection: frame.edits.emplace_back(Scene::EraseSubtree{*state.selection}); break;
         case Move:
         case Rotate:

@@ -330,7 +330,7 @@ namespace Physara::Editor::Detail
         const auto *visible = selection && !m_View.SelectedScene() ? m_View.Visible(*selection) : nullptr;
         if (visible)
         {
-            const BrowserAsset target{visible->path, *visible->kind, selection->scene};
+            const BrowserAsset target{visible->path, *visible->kind, selection->scene, selection->inspected};
             const auto path = target.path.generic_u8string();
             ImGui::PushID(static_cast<int>(ImHashData(path.data(), path.size())));
             ImGui::PushID(static_cast<int>(target.kind));
@@ -342,6 +342,7 @@ namespace Physara::Editor::Detail
             if (target.kind == Asset::CatalogKind::Model)
             {
                 auto source = target;
+                source.inspected.reset();
                 bool defaultScene = !target.scene;
                 if (ImGui::Checkbox("Use default source scene", &defaultScene))
                 {
@@ -383,6 +384,11 @@ namespace Physara::Editor::Detail
                     // 刷新失败或加载中也可能保留上次发布的记录. 这里展示其来源供核对, 卡片另查本次就绪状态.
                     const auto loaded = assets.StatusModel(id);
                     showState(loaded);
+                    if (target.inspected && loaded.published && (loaded.published->inputFiles.empty() ||
+                        loaded.published->inputFiles.front().fingerprint != *target.inspected))
+                    {
+                        ImGui::TextWrapped("Scene list and registered file differ. Refresh and choose again.");
+                    }
                     if (loaded.published)
                     {
                         ImGui::TextWrapped("Scene %u / %s", loaded.published->sourceScene,
@@ -450,9 +456,30 @@ namespace Physara::Editor::Detail
                 ImGui::BeginDisabled(state.model.Pending());
                 if (ImGui::Button("Instantiate"))
                 {
-                    intent(AssetBrowserAction::Instantiate, target);
+                    frame.use->Place(state, frame, target);
+                }
+                ContinueRow("Scenes...");
+                if (ImGui::Button("Scenes..."))
+                {
+                    frame.use->Inspect(state, target);
                 }
                 ImGui::EndDisabled();
+            }
+            if (target.kind == Asset::CatalogKind::Environment)
+            {
+                ContinueRow("Use...");
+                if (ImGui::Button("Use..."))
+                {
+                    ImGui::OpenPopup("Use environment");
+                }
+                if (ImGui::BeginPopup("Use environment"))
+                {
+                    if (ImGui::MenuItem("Assign to World"))
+                    {
+                        frame.use->Environment(state, frame, target);
+                    }
+                    ImGui::EndPopup();
+                }
             }
             ImGui::EndDisabled();
             if (target.kind == Asset::CatalogKind::Model)

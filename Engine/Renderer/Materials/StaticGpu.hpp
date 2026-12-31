@@ -561,6 +561,8 @@ namespace Physara::Renderer::Detail
     [[nodiscard]] std::span<const Shader::ExpectedActiveResources> EditorOverlayResources() noexcept;
     /// @brief 冷包与热发布共用的图标拾取资源配方, 包含锚点遮挡所需的片元场景深度.
     [[nodiscard]] std::span<const Shader::ExpectedActiveResources> PickIconResources() noexcept;
+    /// @brief 落点的像素坐标, 代表深度和几何覆盖必须同时参与片元阶段.
+    [[nodiscard]] std::span<const Shader::ExpectedActiveResources> PlacementResources() noexcept;
 
     /// @brief 两种只写深度的几何角色使用独立的阶段槽, 片元没有颜色输出.
     [[nodiscard]] bool IsDepthRole(Shader::ProductShader role) noexcept;
@@ -840,7 +842,7 @@ namespace Physara::Renderer::Detail
         /// @brief 借用该角色已载入包的内容摘要, 尚未载入时为空. 替换程序后重新取值.
         [[nodiscard]] std::string_view ProgramContent(Shader::ProductShader role) const noexcept;
         /// @brief 核对实际原生表中的位置与覆盖程序是否为构建时配对的模块.
-        /// @pre role 已在本表装载. 可核对场景位置和覆盖, 选择遮罩, 拾取 ID 或图标显示与拾取程序.
+        /// @pre role 已在本表装载. 可核对场景位置与覆盖, 选择遮罩, 实体与图标拾取, 编辑叠加和落点取样.
         [[nodiscard]] bool MatchesSelectionCoverage(Shader::ProductShader role) const noexcept;
         /// @brief 接续同设备同角色, 包内容及固定状态相同的 Pipeline. 天空槽随带布局, 颜色角色共用设备布局.
         /// @note 几何程序的摘要复制失败时保留目标槽原状. 成功后两代各自保活其句柄.
@@ -858,6 +860,7 @@ namespace Physara::Renderer::Detail
         Shader::RhiProgram editorOverlay;
         Shader::RhiProgram staticViewportPick;
         Shader::RhiProgram pickIcons;
+        Shader::RhiProgram placementSample;
         Shader::RhiProgram coreGBuffer;
         Shader::RhiProgram surfaceAux;
         std::array<Shader::RhiProgram, ScreenGeometryRoleCount> screenGeometry;
@@ -869,6 +872,7 @@ namespace Physara::Renderer::Detail
         RHI::GraphicsPipelineHandle skyPipeline;
         mutable RHI::BindingLayoutHandle editorOverlayLayout; ///< 同设备固定 ABI, 与帧内资源分别准备.
         mutable RHI::BindingLayoutHandle pickIconsLayout;
+        mutable RHI::BindingLayoutHandle placementLayout;
         std::array<RHI::InputLayoutHandle, GeometryLayoutCount> inputLayouts;
         std::array<RHI::InputLayoutHandle, GeometryLayoutCount> pickInputLayouts; ///< 第二路逐实例输入存放索引和覆盖标志.
         std::array<RHI::GraphicsPipelineHandle, ScenePipelineCount> pipelines;
@@ -884,6 +888,10 @@ namespace Physara::Renderer::Detail
         void PreparePickIcons(ForwardDevice &owner, const Shader::ProductPackages &packages);
         /// @brief 惰性创建图标仲裁用的常量和深度布局, 供候选预检及实际 Pipeline 共用.
         [[nodiscard]] RHI::BindingLayoutVector PickIconsBindings(RHI::Device &device) const;
+        /// @brief 落点使用单像素整数输出的全屏三角形. 只有原生管线就绪才发布程序和管线.
+        void PreparePlacement(ForwardDevice &owner, const Shader::ProductPackages &packages);
+        /// @brief 惰性取得像素常量和合成对的固定布局, 供热重载预检与管线创建共用.
+        [[nodiscard]] RHI::BindingLayoutVector PlacementBindings(RHI::Device &device) const;
         /// @brief 颜色和表面角色共用几何集合, 受光角色按配方附加灯光集合.
         [[nodiscard]] RHI::BindingLayoutVector GeometryBindings(ForwardDevice &owner, Shader::ProductShader role) const;
         /// @brief 屏幕光照组合 Froxel, 表面采样和灯光布局. 表面集合只保留片元重建所需的绑定.

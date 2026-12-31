@@ -939,7 +939,10 @@ namespace Physara::Editor::Detail
         const std::string original(reinterpret_cast<const char *>(path.data()), path.size());
         const bool matching = status.target == PhysicalResourceTarget{target};
         // 路径可能超过状态摘要长度. 仅在原目标保留完整的失败输入, 不把摘要当作新路径.
-        const bool failed = matching && status.phase == PhysicalResourcePhase::Failed;
+        const bool rejected = status.rejected && status.rejected->target == PhysicalResourceTarget{target};
+        // 同一槽也能先有在途请求, 再有未通过准入的新输入. 路径框优先解释后者,
+        // 原操作的阶段和取消入口仍由对象页的来源回执显示.
+        const bool failed = rejected || (matching && status.phase == PhysicalResourcePhase::Failed);
         if (m_Loading && m_Loading->id == id && failed)
         {
             if (!m_Previous || m_Previous->id != id)
@@ -973,7 +976,7 @@ namespace Physara::Editor::Detail
         }
         else if (failed)
         {
-            PanelUi::Issue(status.reason.View());
+            PanelUi::Issue(rejected ? status.rejected->reason.View() : status.reason.View());
         }
         else if (matching && status.phase == PhysicalResourcePhase::Pending)
         {

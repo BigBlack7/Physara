@@ -139,6 +139,8 @@ namespace Physara::Editor
         Core::BoundedText detail;
         // CPU 源发布后才知道实际解析的 scene, 可据此进入资产恢复.
         std::optional<ModelSource> modelSource;
+        std::optional<Scene::EntityHandle> root; ///< 实例提交时的根句柄. 删除或重放后须在活动 Scene 重查.
+        Core::BoundedText name; ///< 创建时的名称摘要, 不跟随改名, 不能用作定位键.
 
         [[nodiscard]] bool Pending() const noexcept
         {

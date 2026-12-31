@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 主视口点击的值快照和整数读回坐标. 原图及运行实体身份随请求保留.
+/// @brief 主视口选取实体和放置模型共用的呈现快照与单像素坐标换算.
 
 #include <algorithm>
 #include <array>
@@ -22,13 +22,14 @@ namespace Physara::Renderer
         std::array<float, 4> anchor; ///< xy 为稳定显示像素, z 为光栅深度, w 沿用叠加类别与高亮符号.
     };
 
-    /// @brief 会话冻结的单选意图. 图使用匹配的生产相机解析 uv, 原图代仅标识按下依据.
+    /// @brief 会话为一次点击或一个放置位置冻结的请求. 用 id 区分同一映射上的多次操作.
+    /// @note 图使用匹配的生产相机解析 uv. 放置读回带回该相机, 原图代和来源票据仍指向输入时的呈现.
     struct PickRequest
     {
         std::uint64_t id;
         std::uint64_t mappingGeneration; ///< 取景失效后退出的会话代. 同取景的新颜色可以接续.
-        std::uint64_t imageGeneration; ///< 按下所依据的颜色产物代.
-        std::uint64_t sourceTicket; ///< 产生该颜色的提交. 之后的 ID 复制另有完成票据.
+        std::uint64_t imageGeneration; ///< 输入所依据的颜色产物代.
+        std::uint64_t sourceTicket; ///< 产生该颜色的提交. 后续复制另有自己的完成票据.
         ViewId view;
         Scene::SceneId scene;
         std::uint64_t contentRevision;
@@ -40,6 +41,7 @@ namespace Physara::Renderer
         CameraSnapshot camera;
         std::array<double, 2> uv; ///< 相对于有效显示矩形的左上原点坐标, 两轴均在 [0, 1) 内.
         std::vector<PickIcon> icons;
+        bool placement{}; ///< 仅读代表深度与覆盖, 不参与选择或图标仲裁.
     };
 
     /// @brief 非零 uint32 区间内预留全部候选, 避免先加后溢出.

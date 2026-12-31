@@ -359,7 +359,7 @@ namespace Physara::Editor::Detail
         io.AddMousePosEvent(static_cast<float>(position.x), static_cast<float>(position.y));
     }
 
-    void GlfwPlatform::BeginFrame(const Platform::WindowState &window, bool resumed)
+    void GlfwPlatform::BeginFrame(const Platform::WindowState &window, bool resumed, bool reservePrimary)
     {
         // GLFW backend 会覆盖 IO 中的尺寸与像素比. 先保留上一帧布局的度量,
         // 再让 backend 更新时间和窗口状态, 本轮布局最终采用宿主发布的值.
@@ -384,6 +384,19 @@ namespace Physara::Editor::Detail
         {
             // backend 已更新自己的时钟, 恢复首帧沿用它的启动步长.
             io.DeltaTime = 1.0f / 60.0f;
+        }
+        // GLFW 已把同一次按下送给两条队列. 点选只用宿主的事件坐标, 在 NewFrame 分批消费前
+        // 去掉 ImGui 的主键边沿, 否则画布外取消仍会激活原处控件. 跨帧松开时按钮一直为抬起态,
+        // AddMouseButtonEvent 会过滤重复的抬起, 不影响下一次独立按下.
+        auto &queue = m_Context->InputEventsQueue;
+        if (reservePrimary && !queue.empty())
+        {
+            const auto tail = std::remove_if(queue.begin(), queue.end(), [](const ImGuiInputEvent &event)
+            {
+                return event.Type == ImGuiInputEventType_MouseButton &&
+                       event.MouseButton.Button == ImGuiMouseButton_Left;
+            });
+            queue.resize(static_cast<int>(tail - queue.begin()));
         }
         // 使用 Session 已选定的 atlas 模式, 在布局之前推进固定 ImGui 的帧内状态.
         ImGui::NewFrame();

@@ -24,7 +24,8 @@ namespace Physara::Editor::Detail
     {
         ImTextureData image;
         const char *deferred{};
-        ModelIconFallback modelFallback; ///< 目录行的备用网格图标. 仅在当前布局的模型主图被顺延时替换同一矩形.
+        // 同一预览键在 Assets 和当前选择器各至多一行. 共享像素和上传, 每个列表独立替换自己的矩形.
+        std::array<ModelIconFallback, 2> modelFallbacks{};
         bool deferUpload{}; ///< 整图准入要求本封存帧让出上传额度. 仅影响尚未接受的像素请求.
     };
 

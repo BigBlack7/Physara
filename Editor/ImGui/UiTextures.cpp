@@ -254,7 +254,10 @@ namespace Physara::Editor::Detail
         {
             usesIcons = std::ranges::any_of(uploads.deferredPreviews, [&](const auto *preview)
             {
-                return preview->modelFallback.icon.atlas == icons;
+                return std::ranges::any_of(preview->modelFallbacks, [icons](const ModelIconFallback &row)
+                {
+                    return row.list && row.icon.atlas == icons;
+                });
             });
         }
         // 固定图集只需首次整图创建. 普通请求扣完上传和驻留字节后, 再判断能否容纳装饰.
@@ -387,9 +390,10 @@ namespace Physara::Editor::Detail
                 [](const auto &entry) { return !entry.id.IsValid(); });
             const auto generations = std::numeric_limits<std::uint32_t>::max() - LastTextureGeneration;
             // 整图顺延只跳过合法请求的资源分配. 在回收其它预览前分流, 留下原请求和像素供下轮重试.
-            // 列表指针由本轮模型行在封存前填写. 即使图集不可用也能区分模型行和普通图片.
+            // RequestVisible 按首个空位借出矩形, 行在下次借用前填好列表指针.
+            // 首项即可标识模型行, 图集是否可用则须按各行分别判断.
             // 各原因与 Preparing preview 使用相同的 16 个可见字形, 避免下次悬停增加几何上传.
-            const bool modelRow = preview->modelFallback.list != nullptr;
+            const bool modelRow = preview->modelFallbacks.front().list != nullptr;
             if (preview->deferUpload)
             {
                 preview->deferred = modelRow ? "Frame upload limit" : "Preview deferred for frame upload capacity";
