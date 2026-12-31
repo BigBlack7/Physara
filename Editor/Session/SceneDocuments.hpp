@@ -19,13 +19,14 @@ namespace Physara::Editor::Detail
     class SceneDocuments final
     {
     public:
-        /// @brief 接管活动 Scene, 绑定主 View 身份并以当前版本建立初始保存基线.
+        /// @brief 接管活动 Scene, 绑定主 View 身份并以当前持久化内容建立初始基线.
         /// @pre scene 非空, root 为项目资源根; View 仍由组合调用者持有.
         SceneDocuments(Core::ProjectRoot root, std::unique_ptr<Scene::Scene> scene, const Renderer::View &view);
         ~SceneDocuments();
         SceneDocuments(const SceneDocuments &) = delete;
         SceneDocuments &operator=(const SceneDocuments &) = delete;
 
+        /// @brief 借用活动文档. Begin, Advance 或 CommitProject 成功安装新文档后原引用失效.
         [[nodiscard]] Scene::Scene &Active() noexcept;
         [[nodiscard]] Renderer::ViewId MainView() const noexcept;
         /// @brief 文档会话已停止接收操作及发布结果.
@@ -35,12 +36,14 @@ namespace Physara::Editor::Detail
         /// @brief Open 准备期间和 Shutdown 后冻结编辑. Close 成功后可立即编辑新文档.
         /// Save 和已接受取消后的作业收尾允许继续编辑, 作业占槽期间仍须等候下一次文件操作.
         [[nodiscard]] bool Frozen() const noexcept;
-        /// @brief 复制当前文档及操作状态. 以活动 Scene 和主 View 的持久化版本共同判断未保存修改.
+        /// @brief 复制当前文档及操作状态. 按 Scene 和主 View 内容判断修改, 版本仍供异步决定核对.
         /// @pre view 是构造时登记的主 View.
+        /// @note 未取回的保存仍使用旧基线. 原生关闭还要检查 waitForSaveOnClose 及历史中的待恢复预览.
         [[nodiscard]] SceneDocumentStatus Status(const Renderer::View &view) const;
 
         /// @brief 在编辑边界接受文件意图或返回原因. New/Close 当场提交, 其余由 Advance 推进.
-        /// @note 替换先核对 discard 是否匹配持久化版本. Open 接受后冻结文档编辑并结束字段预览.
+        /// @note 无放弃授权时按内容判断, 不允许未收束的预览掩盖修改. 有授权时必须匹配版本.
+        /// Open 冻结文档并结束字段预览.
         /// Save 捕获自持快照后允许继续编辑, 当前路径和保存基线只随成功结果更新.
         /// 文件槽可用时, 本次准入检查会消费上一笔同名冲突. 同步拒绝不发布新的 activity.
         [[nodiscard]] std::optional<Core::BoundedText> Begin(const SceneFileRequest &request, Renderer::View &view,

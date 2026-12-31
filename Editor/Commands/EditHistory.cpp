@@ -31,6 +31,13 @@ namespace Physara::Editor::Detail
                 m_Applied < m_Count && mayReplay(m_Applied)};
     }
 
+    bool EditHistory::HasChangedPreview() const noexcept
+    {
+        // 仅占用控件或已经拖回首值时, 结束手势不会再改变持久化内容.
+        return (m_Active && m_Active->before != m_Active->after) ||
+               (m_Object && m_Object->change && m_Object->change->before != m_Object->change->after);
+    }
+
     void EditHistory::Clear() noexcept
     {
         for (std::size_t i = 0; i < m_Count; ++i)

@@ -101,6 +101,7 @@ namespace Physara::Editor
         /// @pre Runtime 已将同一活动 Scene 的变更转给全部槽, 包括尚未取得的槽.
         void AcknowledgeSceneRenderChanges() noexcept;
         /// @brief 复制当前文档状态, 主 View 失配或未接入文档时为空.
+        /// @note 返回值反映查询时已发布的保存结果和当前创作值. 判断窗口能否退出须使用 RequestWindowClose.
         [[nodiscard]] std::optional<SceneDocumentStatus> SceneStatus(const Renderer::View &view) const;
         /// @brief 借用会话实际建立的 UI 程序内容摘要. 仅 CPU 会话时为空, 跨会话留存须复制.
         [[nodiscard]] std::string_view UiProgramContent() const noexcept;
@@ -151,7 +152,7 @@ namespace Physara::Editor
         [[nodiscard]] const SceneImportStatus &ImportStatus() const noexcept;
         /// @brief 取消匹配的实例意图, 其它消费者可继续使用共享解码结果.
         [[nodiscard]] bool CancelModelImport(std::uint64_t operation) noexcept;
-        /// @brief 解释原生关闭意图. 干净文档可立即退出, 未保存文档等待工作区决策.
+        /// @brief 解释原生关闭意图. 无修改且不受在途保存或可回退预览影响时可直接退出, 否则交工作区决策.
         /// @pre 已接入文档时传入其主 View. Runtime 在推进当轮文件结果及 UI 之前调用.
         /// @return false 时宿主应清除原生关闭标记并继续运行; 重复关闭保留已提示或正在保存的决定.
         /// 后续放弃由 EditorFrame::closeWindow 交回, 保存后退出由 AdvanceSceneDocument 交回.

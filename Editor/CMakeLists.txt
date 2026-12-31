@@ -41,6 +41,8 @@ add_library(PhysaraEditor STATIC
     Session/UserSettings.hpp Session/UserSettings.cpp
     Session/RecentProjects.hpp Session/RecentProjects.cpp
     Session/SceneDocuments.hpp Session/SceneDocuments.cpp
+    # 保存点只在 Editor 的文档边界比较持久化字段, 不引入 JSON 或资产服务依赖到 Scene.
+    Session/SceneSavepoint.hpp Session/SceneSavepoint.cpp
     Session/SceneDocumentAssets.hpp Session/SceneDocumentAssets.cpp
     Session/SceneImport.hpp Session/SceneImport.cpp
     Session/AssetBrowser.hpp Session/AssetBrowser.cpp

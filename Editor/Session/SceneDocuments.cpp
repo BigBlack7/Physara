@@ -16,6 +16,7 @@
 
 #include "Commands/EditHistory.hpp"
 #include "SceneDocumentAssets.hpp"
+#include "SceneSavepoint.hpp"
 
 namespace Physara::Editor::Detail
 {
@@ -277,6 +278,8 @@ namespace Physara::Editor::Detail
         std::shared_ptr<SceneOpenInputs> open;
         // 保存后至多跟进一种动作. 替换文档与切项目分别复验, 只有关闭窗口能让 Advance 批准退出.
         std::variant<std::monostate, SceneFileRequest, CloseWindowAfterSave, ProjectTransfer> afterSave;
+        std::unique_ptr<SceneSavepoint> snapshot; ///< 保存成功才能移交, 文件作业不借用此记录.
+        bool changesBaseline{}; ///< 回执到达前若又回到原基线, 不能直接退出.
     };
 
     /// @brief 活动文档, 保存基线和串行操作的唯一 owner, 与 worker 的结果存储分离.
@@ -286,6 +289,7 @@ namespace Physara::Editor::Detail
             : root(std::move(projectRoot)), scene(std::move(initial)), view(main.Id())
         {
             saved = Current(main);
+            baseline = std::make_unique<SceneSavepoint>(*scene, main.DocumentRequests());
         }
 
         /// @brief 主 View 跨文档复用. Scene 身份区分不同文档, 两个版本分别覆盖各自的持久化内容.
@@ -297,7 +301,8 @@ namespace Physara::Editor::Detail
         Core::ProjectRoot root;
         std::unique_ptr<Scene::Scene> scene;
         Renderer::ViewId view;
-        SceneDocumentVersion saved;
+        SceneDocumentVersion saved; ///< 当前基线对应的捕获版本. 保存后继续须匹配两个 owner 的版本.
+        std::unique_ptr<SceneSavepoint> baseline; ///< 当前文档的比较依据. 在途快照由 active 独立持有.
         std::optional<std::filesystem::path> path;
         std::optional<Core::Sha256Digest> openedSourceHash;
         std::optional<Core::BoundedText> failure;
@@ -333,6 +338,8 @@ namespace Physara::Editor::Detail
         void Install(CandidateDocument candidate, std::optional<std::filesystem::path> next,
                      Renderer::View &main, EditHistory &history, bool changeProject = false)
         {
+            // 内容记录和 View 都可能准备失败. 先完成分配, 发布时只接管这一份候选的内容.
+            auto initial = std::make_unique<SceneSavepoint>(*candidate.scene, candidate.view);
             auto result = main.PrepareDocumentUpdate(view, std::move(candidate.view));
             if (const auto *error = std::get_if<Core::BoundedText>(&result))
             {
@@ -359,6 +366,7 @@ namespace Physara::Editor::Detail
             path = std::move(next);
             openedSourceHash = candidate.sourceHash;
             saved = Current(main);
+            baseline = std::move(initial);
             offer.reset();
             history.Clear();
         }
@@ -410,9 +418,13 @@ namespace Physara::Editor::Detail
     {
         const auto &state = *m_State;
         const auto current = state.Current(view);
+        const bool modified = state.baseline->Modified(*state.scene, view.DocumentRequests());
+        // 先于当轮文件结果到达的关闭意图也要看到风险. 获准取消的写入已经失去发布资格.
+        const bool pending = !modified && state.active && state.active->phase == SceneFilePhase::Saving &&
+                             state.active->changesBaseline;
         return {current, state.path, state.active ? state.active->phase : SceneFilePhase::Idle,
-                Operation(), current != state.saved, state.failure, state.modelConflict,
-                state.openedSourceHash, state.activity};
+                Operation(), modified, state.failure, state.modelConflict,
+                state.openedSourceHash, state.activity, pending};
     }
 
     std::optional<Core::BoundedText> SceneDocuments::Begin(const SceneFileRequest &request, Renderer::View &view,
@@ -438,9 +450,15 @@ namespace Physara::Editor::Detail
             {
                 return Core::BoundedText("The overwrite decision has expired. Review the target again");
             }
-            if (ReplacesScene(request.action) && (request.discard ? request.discard != current : current != state.saved))
+            if (ReplacesScene(request.action) && (request.discard ? request.discard != current :
+                state.baseline->Modified(*state.scene, view.DocumentRequests())))
             {
                 return Core::BoundedText("Resolve unsaved changes before replacing this scene");
+            }
+            // 手势可能从未保存的首值拖到保存点. 打开会取消预览, 直接替换也会丢失首值.
+            if (ReplacesScene(request.action) && !request.discard && history.HasChangedPreview())
+            {
+                return Core::BoundedText("Finish the active edit before replacing this scene");
             }
             if (request.action == SceneFileAction::New || request.action == SceneFileAction::Close)
             {
@@ -493,7 +511,7 @@ namespace Physara::Editor::Detail
             }
             ActiveFileOperation started{state.serial, opening ? SceneFilePhase::Reading : SceneFilePhase::Saving,
                 state.Current(view), path, path.Relative(), std::stop_source{},
-                std::make_shared<Core::ResourceCommit>(), {}, {}};
+                std::make_shared<Core::ResourceCommit>(), {}, {}, {}};
             // 转换路径可能抛出异常. 先取展示用的字节, 避免作业入队后因生成回执失败而失去槽记录.
             const auto targetText = started.nextPath.generic_u8string();
             const std::string_view bytes(reinterpret_cast<const char *>(targetText.data()), targetText.size());
@@ -519,8 +537,14 @@ namespace Physara::Editor::Detail
                     }
                     policy = offer->file;
                 }
-                state.Submit(started, SaveDocument{state.scene->Snapshot(), view.DocumentRequests(),
-                                                    state.scene->Environment(), state.scene->HeightFog(), policy});
+                // 先从同一载荷准备待确认的保存点. 入队后不再为保存点分配, 不在回执时读取更新后的值.
+                SaveDocument save{state.scene->Snapshot(), view.DocumentRequests(),
+                                  state.scene->Environment(), state.scene->HeightFog(), policy};
+                started.snapshot = std::make_unique<SceneSavepoint>(save.entities, save.view, save.environment,
+                                                                    save.heightFog, started.captured.document);
+                // 当前线程尚未让出编辑权, 活动实体仍与快照一致. 单文件槽保证结算前没有其它保存推进基线.
+                started.changesBaseline = state.baseline->Modified(*state.scene, save.view);
+                state.Submit(started, std::move(save));
             }
             state.active.emplace(std::move(started));
             state.activity = std::move(activity);
@@ -825,8 +849,9 @@ namespace Physara::Editor::Detail
                     const auto published = std::get<Core::ResourcePublication>(result);
                     state.catalogUpdate |= state.activity.action == SceneFileAction::SaveAs ||
                         published == Core::ResourcePublication::Created;
-                    // 记录捕获时的两个 revision, 不用届时的新值把保存期间的编辑误标为已保存.
+                    // 整体更换保存点及其比较缓存. 即使当前版本没变, 相对新保存点的结果也可能反转.
                     state.saved = active.captured;
+                    state.baseline = std::move(active.snapshot);
                     state.path = std::move(active.nextPath);
                     // 先把成功的保存记到原项目. 后续切换是否获准不影响此次保存的归属.
                     state.recents.Remember(state.root, state.path);
@@ -839,7 +864,7 @@ namespace Physara::Editor::Detail
                     {
                         return false;
                     }
-                    // 磁盘和另存路径已经生效. 新编辑只使后续替换或退出失效, 仍相对刚保存的版本显示修改.
+                    // 磁盘和另存路径已经生效. 跟进被拒也保留这次保存, 星号取决于当前内容与新基线的差异.
                     // 切换还需核对原确认版本和目标目录. 下一步由 CommitProject 处理, 此处不批准退出.
                     if (auto *project = std::get_if<ProjectTransfer>(&afterSave))
                     {
@@ -847,6 +872,7 @@ namespace Physara::Editor::Detail
                         return false;
                     }
                     const auto *replacement = std::get_if<SceneFileRequest>(&afterSave);
+                    // 即使用户又撤销回捕获内容, 旧的跟进授权也已随中途的版本变化失效.
                     if (state.Current(view) != state.saved)
                     {
                         state.failure = ContinuationError(state.activity, replacement,

@@ -35,7 +35,7 @@ namespace Physara::Editor::Detail
         m_OpenNext = true;
     }
 
-    // 普通保存和无需确认的空文档切换可直接提交, 其余操作由模态收集路径和未保存处置.
+    // 已命名文档可直接保存. 新建和关闭看动作到达时的修改状态, 恢复到保存点的非空场景也可直接替换.
     void DocumentPanel::Request(SceneFileAction action, const SceneDocumentStatus &document, WorkspaceFrame &frame)
     {
         if ((action == SceneFileAction::Save && document.path) ||
@@ -246,6 +246,8 @@ namespace Physara::Editor::Detail
             return;
         }
         const bool closing = HasWindowClose();
+        // 普通保存和关窗各自结算. 等待结果期间取消的是关窗, 不向文件槽提交取消请求.
+        const bool waitForSave = closing && !m_Save && document && document->waitForSaveOnClose;
         const auto *file = std::get_if<SceneFileAction>(&*m_Action);
         const bool replacing = closing || m_Project || (file && ReplacesScene(*file));
         const bool decision = !m_Choosing && (m_Save ? m_Save->overwrite != 0 : replacing);
@@ -253,7 +255,7 @@ namespace Physara::Editor::Detail
         // 用原有标题栏显示等待, 不增减自动居中的正文行. 保留 ### 后的窗口身份和按住的返回按钮.
         const char *title = Title();
         std::string pendingTitle;
-        const bool waiting = decision && state.allowActions && m_ShownEpoch == m_Epoch &&
+        const bool waiting = decision && !waitForSave && state.allowActions && m_ShownEpoch == m_Epoch &&
                              state.activationInput.waitingForDesktop && !m_StepInput.Presented();
         if (waiting)
         {
@@ -279,6 +281,9 @@ namespace Physara::Editor::Detail
         // 按本轮字号为路径右侧的标签留出空间. 只调整显示宽度, 确认时仍从各自的 UTF-8 缓冲区取值.
         const float em = ImGui::GetFontSize();
         const float pathWidth = std::clamp(main->WorkSize.x - 16.f * em, 4.f * em, 25.f * em);
+        constexpr auto WaitingText = "Waiting for the save result.";
+        constexpr auto UnsavedText = "The current scene has unsaved changes.";
+        constexpr auto CleanText = "No unsaved changes.";
         if (m_Choosing)
         {
             // 手输栏占满可用宽度, 由窗口给出稳定约束, 避免按上一轮输入框宽度反推窗口.
@@ -293,6 +298,18 @@ namespace Physara::Editor::Detail
             const auto width = std::min(size.x * .92f, 34.f * em);
             ImGui::SetNextWindowSizeConstraints({width, 0.f}, {width, size.y * .9f});
             ImGui::SetNextWindowPos(main->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        }
+        else if (closing)
+        {
+            // 关窗时三种提示可能在同一次按下期间切换. 从首轮就给最长提示留宽,
+            // 避免回执使弹窗越过右缘, 下一轮重新居中时移走仍有效的 Cancel.
+            // 用本帧字体测量, 按工作区安全边距限制最小宽度. 按钮行仍由弹窗自动布局.
+            const auto &style = ImGui::GetStyle();
+            const float textWidth = std::max({ImGui::CalcTextSize(WaitingText).x, ImGui::CalcTextSize(UnsavedText).x,
+                                              ImGui::CalcTextSize(CleanText).x});
+            const float available = std::max(0.f, main->WorkSize.x - 2.f * style.DisplaySafeAreaPadding.x);
+            const float width = std::min(textWidth + 2.f * style.WindowPadding.x, available);
+            ImGui::SetNextWindowSizeConstraints({width, 0.f}, {FLT_MAX, FLT_MAX});
         }
         if (waiting)
         {
@@ -319,9 +336,10 @@ namespace Physara::Editor::Detail
         }
         // 普通保存完成可能只改变保存基线, 文档版本和弹窗步骤号仍然相同.
         // 这里记录正在展示的选项, 文档的修改状态仍取自会话. 选择器和命名草稿各有自己的步骤.
-        // 替换处置按钮时重新等待新目标显示. 同一步骤的 Cancel 仍有效, 保留它的输入分界和手势.
+        // 等待页与拒写后的 Close 都没有星号. 等待期间逐轮清除决定资格, 避免沿用空白位置的交换回执.
+        // 同一步骤的 Cancel 使用独立的输入分界.
         const bool showUnsaved = !m_Choosing && !m_Save && replacing && document && document->modified;
-        if (stepChanged || showUnsaved != m_ShownUnsaved)
+        if (stepChanged || showUnsaved != m_ShownUnsaved || waitForSave)
         {
             m_ShownUnsaved = showUnsaved;
             m_StepInput = {};
@@ -363,7 +381,7 @@ namespace Physara::Editor::Detail
         const bool importing = !file && !closing && !m_Project;
         const bool busy = document->operation != 0 &&
             !(importing && (document->phase == SceneFilePhase::Saving || document->phase == SceneFilePhase::Cancelling));
-        const bool discard = showUnsaved || (closing && !m_Save);
+        const bool discard = showUnsaved || (closing && !m_Save && !waitForSave);
         // 关闭时普通保存可能还占用文件槽. 放弃可以先于保存取得资格, 不能共用主动作的输入分界.
         const bool staleDiscard = discard &&
             m_DiscardInput.PreviousActivation(state.queuedAtSwap, state.activationInput, true);
@@ -430,9 +448,19 @@ namespace Physara::Editor::Detail
                     frame.import = ImportIntent{m_Scene, m_Path.data(), m_SourceScene.data()};
                 }
             }
+            else if (waitForSave)
+            {
+                // 成功可能重新出现差异, 失败则保留原基线. 结果到达前只允许取消关闭.
+                // 空白占用两个处置按钮的行内宽度, 使 Cancel 相对正文左边缘的偏移保持一致.
+                ImGui::TextUnformatted(WaitingText);
+                const float padding = 2.f * ImGui::GetStyle().FramePadding.x;
+                ImGui::Dummy({ImGui::CalcTextSize(saveLabel).x + padding, 0.f});
+                ImGui::SameLine();
+                ImGui::Dummy({ImGui::CalcTextSize("Discard").x + padding, ImGui::GetFrameHeight()});
+            }
             else if (showUnsaved)
             {
-                ImGui::TextUnformatted("The current scene has unsaved changes.");
+                ImGui::TextUnformatted(UnsavedText);
                 if (m_StepInput.Button(saveLabel))
                 {
                     // 未命名时这次选择只进入命名步骤. 再次确认目标后才产生保存及跟进意图.
@@ -470,9 +498,10 @@ namespace Physara::Editor::Detail
                 float width = 0.f;
                 if (!showUnsaved)
                 {
-                    // 仅原生关闭会在保存成功后仍有这一行. 保留说明行和两个按钮原来的宽度,
+                    // 原生关闭在保存成功后可能已无差异, 等待中的写入失败也可能仍匹配旧保存点.
+                    // 两种情况都要明确选择 Close. 保留说明行和两个按钮原来的宽度,
                     // 用不参与导航的空白替代保存按钮. Close 提供行高, Cancel 仍在原处接收松开.
-                    ImGui::TextUnformatted("No unsaved changes.");
+                    ImGui::TextUnformatted(CleanText);
                     const float padding = 2.f * ImGui::GetStyle().FramePadding.x;
                     ImGui::Dummy({ImGui::CalcTextSize(saveLabel).x + padding, 0.f});
                     width = ImGui::CalcTextSize(discardLabel).x + padding;

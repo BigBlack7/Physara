@@ -107,6 +107,9 @@ namespace Physara::Editor::Detail
         [[nodiscard]] EditSessionId Id() const noexcept { return m_Id; }
         [[nodiscard]] EditState Snapshot(bool frozen = false) const noexcept;
         [[nodiscard]] bool HasGesture() const noexcept { return m_Active || m_Object; }
+        /// @brief 活动手势是否有取消时要恢复的差异. 临时预览命中保存点不能代替用户的替换决定.
+        /// @note 只比较手势首值与最后接受值. 首样被拒或已拖回起点时可返回 false, 此时仍可能占用历史.
+        [[nodiscard]] bool HasChangedPreview() const noexcept;
         [[nodiscard]] bool HasObjectGesture() const noexcept { return m_Object.has_value(); }
         /// @brief 拖动取得输入后立即占用历史, 包括首样未变或在面板就被拒绝的情形. 同一目标可继续采样.
         /// @pre 会话先提交移焦文字, 再传入本轮面板读取的存活实体. 采样和结束由同一手势驱动.

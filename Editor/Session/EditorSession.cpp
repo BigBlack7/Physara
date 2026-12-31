@@ -879,10 +879,13 @@ namespace Physara::Editor
             return false;
         }
         const auto document = SceneStatus(view);
-        if (!document || !document->modified)
+        // 本轮文件回执尚未推进. 撤销回旧保存点后, 在途写入仍可能让当前内容重新变成未保存.
+        // 预览暂时与保存点一致时, 弹窗打断手势仍可能恢复尚未保存的首值.
+        if (!document || (!document->modified && !document->waitForSaveOnClose && !state.edits->HasChangedPreview()))
         {
             return true;
         }
+        // 这里只登记一次意图. 本轮可能先收到保存回执, 实际选项由工作区布局时重新取到的状态决定.
         state.workspace.RequestWindowClose(document->version);
         return false;
     }
@@ -1370,14 +1373,8 @@ namespace Physara::Editor
                     state.editError = std::move(result);
                 }
             }
-            if (wasManipulating && nextInput < events.size())
-            {
-                // 快捷键也从释放后的领域快照判断资格, 包含刚结算的历史事务.
-                claims.gizmoActive = state.gizmo.Active();
-                snapshot.gizmoActive = claims.gizmoActive;
-                snapshot.edits = history.Snapshot(frozen);
-            }
             // UI 已经封存. 后续动作只更新资格与目标快照, 不重入面板布局.
+            // snapshot.document 借用本轮的状态副本. 重取后同步更新指针, 已收集的文件决定仍保留原版本.
             const auto refreshEditSnapshot = [&]
             {
                 document = view ? SceneStatus(*view) : std::nullopt;
@@ -1385,6 +1382,14 @@ namespace Physara::Editor
                 snapshot.selection = state.selection;
                 snapshot.edits = history.Snapshot(frozen);
             };
+            if (wasManipulating && nextInput < events.size())
+            {
+                // 跨轮手势只放行释放之后的事件. 末次采样可能新增修改或刚好回到保存点,
+                // 后续快捷键须同时看到实际文档状态和刚结算的历史资格.
+                claims.gizmoActive = state.gizmo.Active();
+                snapshot.gizmoActive = claims.gizmoActive;
+                refreshEditSnapshot();
+            }
             const auto apply = [&](std::span<const Detail::EditAction> actions)
             {
                 if (!actions.empty())
@@ -1749,7 +1754,8 @@ namespace Physara::Editor
                                 state.gizmoError = result ? std::move(result) : std::move(error);
                                 if (step.gesture.finished)
                                 {
-                                    snapshot.edits = history.Snapshot(frozen);
+                                    // 按下和释放均在本批时, 同样按最后一次领域写入解释后续事件.
+                                    refreshEditSnapshot();
                                 }
                                 // StepGizmo 只收到当前 Press 之后的事件. 跳过已消费的前缀, 循环再前进到首个未处理事件.
                                 i += step.consumed;
@@ -1871,7 +1877,8 @@ namespace Physara::Editor
             {
                 const auto &intent = *workspace.windowClose;
                 const auto current = SceneStatus(*view);
-                if (!current || current->version != intent.version)
+                if (!current || current->version != intent.version || current->waitForSaveOnClose ||
+                    state.edits->HasChangedPreview())
                 {
                     state.fileError.emplace("The active scene changed. Request window close again.");
                 }

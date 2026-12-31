@@ -34,7 +34,7 @@ namespace Physara::Editor
         Close
     };
 
-    /// @brief 可替换活动 Scene 的动作, 共用未保存版本的处置规则.
+    /// @brief 可替换活动 Scene 的动作, 共用未保存内容的处置规则.
     [[nodiscard]] constexpr bool ReplacesScene(SceneFileAction action) noexcept
     {
         return action == SceneFileAction::New || action == SceneFileAction::Open || action == SceneFileAction::Close;
@@ -52,6 +52,7 @@ namespace Physara::Editor
     };
 
     /// @brief 标识当前文档及两个持久化 owner 的已观察 revision.
+    /// @note 撤销回相同内容也会推进版本. 该值用于核对决定的时效, 修改提示取 SceneDocumentStatus::modified.
     struct SceneDocumentVersion
     {
         Scene::SceneId scene;
@@ -111,19 +112,21 @@ namespace Physara::Editor
     };
 
     /// @brief 本轮文件操作和未保存状态. 空路径表示尚未保存的内存文档.
+    /// @note 保存回执可在 version 不变时同时改变路径和修改标记. 推进文件操作后须重新取状态.
     struct SceneDocumentStatus
     {
         SceneDocumentVersion version;
         std::optional<std::filesystem::path> path;
         SceneFilePhase phase = SceneFilePhase::Idle;
         std::uint64_t operation{}; ///< 仅活动文件槽提供取消目标. 槽释放后回到零, activity 仍可供查看.
-        bool modified{};
+        bool modified{}; ///< 相对当前文档内容基线的实际持久化差异, 与版本授权分开.
         std::optional<Core::BoundedText> lastFailure; ///< 含保存后的跟进拒因, 需结合 activity 判断哪一步失败.
         // 保存冲突指向该次快照中实际固定的模型来源及所选场景.
         std::optional<ModelSource> modelConflict;
         /// 成功 Open 时解析的文件字节摘要, 后续内存编辑不改写它. 新建或保存成功后为空.
         std::optional<Core::Sha256Digest> openedSourceHash;
         SceneFileActivity activity; ///< 最近受理的打开或保存. 请求在准入前被拒时不分配新记录.
+        bool waitForSaveOnClose{}; ///< 当前无差异, 但在途保存可能改变基线. 等待期间只可取消此次关闭.
     };
 
     /// @brief 单次实例意图的阶段. CpuReady 可以等待活动手势结束, Instantiated 仅确认 Scene 事务成功.
