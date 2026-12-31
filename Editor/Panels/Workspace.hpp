@@ -25,6 +25,7 @@
 #include "PanelUi.hpp"
 #include "PhysicalInspector.hpp"
 #include "ScenePanels.hpp"
+#include "ImGui/ActivationInput.hpp"
 #include "ImGui/AssetThumbnails.hpp"
 #include "Session/AssetBrowser.hpp"
 #include "Session/FrameStatistics.hpp"
@@ -239,6 +240,10 @@ namespace Physara::Editor::Detail
         std::optional<Platform::SetWindowVSync> vsync;
         std::optional<std::uint64_t> cancelDocument; ///< 本轮看到的文件操作编号, 会话接受时再次核对资格.
         std::optional<FileIntent> file;
+        /// 有值时会话要回传本轮保存的准入结果. 零表示不带覆盖许可, 非零指向待复核的同名冲突.
+        /// 已命名文档直接 Save 时没有模态草稿, 只通过 file 提交.
+        std::optional<std::uint64_t> saveDecision;
+        std::uint64_t dismissOverwrite{}; ///< 只放弃此次同名冲突, 不取消独立的在途写入.
         // 选择目录由下一次宿主轮询前的原生对话框完成. 其余三项自持菜单选择或确认结果.
         bool pickProject{};
         std::optional<std::filesystem::path> recentProject;
@@ -249,7 +254,7 @@ namespace Physara::Editor::Detail
         bool staleWindowClose = false; ///< 对话框等待期间活动文档已替换.
         std::optional<ImportIntent> import;
         std::optional<std::uint64_t> cancelImport;
-        // Assets 与 Open 均可启动首次目录枚举. 预览需求只取实际显示的资产.
+        // Assets, 打开选择器和命名框都可请求目录. 预览需求只取实际显示的资产.
         bool catalogNeeded{};
         std::optional<AssetBrowserIntent> asset;
         std::optional<ModelSource> focusAsset;
@@ -262,6 +267,7 @@ namespace Physara::Editor::Detail
         /// 同轮卡片和大图的值需求. 在 ImGui 收集纹理前交给预览缓存, 文件动作在封存后才生效.
         std::vector<PreviewDemand> thumbnailDemand;
         ScreenshotActions screenshots;
+        bool firstDecision{}; ///< 本轮有尚未取得显示回执的可见确认目标. 多个面板共用一次合成等待.
     };
 
     /// @brief 本次布局及动作路由使用的只读借用. 会话在 UI 封存后才修改领域 owner.
@@ -304,6 +310,11 @@ namespace Physara::Editor::Detail
         const PlacementProbe *probe{}; ///< 仅供本轮布局借读, 可能仍是移动前的位置.
         std::optional<Platform::LogicalPoint> press, release;
         bool escape{};
+        /// 上一轮 UI 交换回执中的 ImGui 待处理事件数. 空值表示无回执, 与已交换且无积压的零值不同.
+        /// 每个面板按自己的布局判断回执是否适用, 不从最近展示的诊断或主视口图像推算.
+        std::optional<int> queuedAtSwap;
+        // 本轮各入口共享同一批按下. presses 的存储由平台适配持有, 不放入返回的工作区意图.
+        ActivationInput activationInput; ///< 按下可晚于多轮布局才派发, 与上轮有无回执无关.
     };
 
     /// @brief 管理主窗口停靠和展示状态. 主视口显隐及比例由领域快照提供.
@@ -354,6 +365,11 @@ namespace Physara::Editor::Detail
         /// @brief 文件模态共用快捷键门控. HasWindowClose 只覆盖提示阶段, 保存跟进另由文件操作持有.
         [[nodiscard]] bool HasFileDialog() const noexcept { return m_Documents.HasDialog(); }
         [[nodiscard]] bool HasWindowClose() const noexcept { return m_Documents.HasWindowClose(); }
+        /// @brief 布局结束后交回本次保存的准入结果. 未受理的输入仍可原处修正.
+        void SaveSubmitted(std::uint64_t operation, const std::optional<Core::BoundedText> &error) noexcept
+        {
+            m_Documents.SaveSubmitted(operation, error);
+        }
         /// @brief 登记已核实的切换目标. 下次可布局时询问原文档的处置, 本次调用不替换文档.
         void ConfirmProject(Core::ProjectRoot target, SceneDocumentVersion version)
         {
@@ -433,7 +449,7 @@ namespace Physara::Editor::Detail
         enum class Page : std::uint8_t { Scene, Frame, Capture, Window };
         /// @brief 在底栏消费本轮打开请求. 异步消息只更新摘要, 不切换已打开的页.
         void DrawFeedback(const WorkspaceState &state, WorkspaceFrame &frame);
-        /// @brief 展示文件与导入两个独立进度. 重试只打开新草稿, 取消意图携带当前操作号.
+        /// @brief 展示文件与导入的独立进度. 可恢复延后的保存草稿或重开相应入口, 取消按当前操作号提交.
         void DrawSceneFeedback(const WorkspaceState &state, WorkspaceFrame &frame);
         /// @brief 菜单和详情共用的截图快照与取消入口. 只有文件菜单可以发起新截图.
         void DrawCaptureFeedback(const WorkspaceState &state, WorkspaceFrame &frame);

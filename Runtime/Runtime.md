@@ -29,7 +29,7 @@
 
 **切换项目**　在 File 菜单查看 `Current project`，用 `Open Project...` 选择项目文件夹或它的 `Assets` 文件夹。文件夹可含空格和中文。也可运行 `.\bin\Release\Physara.exe "--project=D:\My Projects\Studio"`。使用本机盘符的绝对路径。选择器取消、目标无效或重选当前项目时，原文档保留。启动时选定的项目不可用可重选，隐藏、采样或设定轮询上限的运行会报告失败。
 
-有未保存修改时，可保存后继续、放弃或取消。保存仍写入原项目，未命名文档需填写原项目内的场景相对路径。保存期间有新编辑或目标目录失效时留在原项目，查看 Scene status 核对保存和切换的各自结果。只读项目可以打开与编辑，写入失败不会改存别处。
+有未保存修改时，可保存后继续、放弃或取消。先保存会写入原项目。未命名时在原项目选场景目录并填作品名。保存期间有新编辑或目标项目失效时留在原项目，查看 `Scene status` 核对保存和切换的各自结果。只读项目可以打开与编辑，写入失败不会改存别处。
 
 **重新进入**　切换成功后进入空文档。用 `File > Recent Projects` 重开项目，`Recent Scenes` 只列当前项目最近成功打开或保存的场景。`Remove` 只移除快捷记录。最近记录位于 `%LOCALAPPDATA%\Physara\RecentProjects.json`，不会替你选择下次启动的项目。
 
@@ -50,7 +50,7 @@
 2. 确认视口请求已自动切到 `Physical Lighting`。等只读旧图或占位消失后，应能看到材质球、灰板、彩色标记和环境。在 `Render > Path & quality > Requested opaque path` 切换 Forward、Forward+ 或 Deferred，核对 `Effective opaque path`。单样本支持 None、FXAA 和 1:1 HDR TAA。
 3. 在左侧 `Hierarchy` 中选择 `Directional 96 lux`，切回右侧 `Object`，将灯光的 `Intensity (lux)` 改成 48 后按 Enter。观察受光面。名称仍是作者写下的 `Directional 96 lux`。
 4. 点 `Shot > Exposure`，把 `Exposure compensation (EV)` 改为 2 并确认。再到 `World > Environment`，只关掉 `Sky background`，保留 `Indirect lighting`。检查背景、球面反光和各页的实际结果。按 Ctrl+Z 依次撤销三次，再用 Ctrl+Y 重做。
-5. 用 `File > Save Scene As` 或 Ctrl+Shift+S 另存为 `Assets/Scenes/MyLighting.scene.json`。确认保存成功后退出，再次启动并打开这个新文件，检查照度、曝光补偿和天空用途。保留原始参考文件可随时对照。
+5. 用 `File > Save Scene As` 或 Ctrl+Shift+S，选 `Assets/Scenes`，把名称改为 `MyLighting`。核对 `Save to` 已显示 `Assets/Scenes/MyLighting.scene.json`，按 Enter。如果已存在，点 `Edit name` 换一个新名称。确认保存成功后退出，再次启动并打开这个新文件，检查照度、曝光补偿和天空用途。保留原始参考文件可随时对照。
 
 项目使用只读的静态 glTF/GLB 模型。模型及其外部文件放在 `Assets/Models`，环境放在 `Assets/Environments`，场景 JSON 只保存引用与编辑结果。不要拆散模型与它引用的文件。动画播放、蒙皮和形变不在支持范围内。
 
@@ -61,7 +61,7 @@
 
 - **查找文件**　在搜索框输入文件名或相对路径的一部分，或将 `All types` 切到场景、模型、图片或环境。检索包含当前目录的子目录，两项条件同时生效。清空文字并恢复 `All types` 可回到当前目录的直接子项。悬停查看完整路径，选中文件查看详情。搜索时按 Enter 不会打开结果。
 - **打开场景**　单击场景后按 Enter、双击或点详情的 `Open Scene`。从 File 或 Ctrl+O 进入时可在同一目录中找场景，取消不影响底区。若按下另一项后拖出松开，请重新单击目标或用方向键明确移焦后再确认。要手输或粘贴项目相对路径，点 `Enter path`，例如输入 `Assets/Scenes/ForwardReference.scene.json`。点 `Browse scenes` 可返回目录。替换前如有修改，先决定保存后继续、放弃或取消。另存路径与待打开目标分别确认。
-- **更新目录**　项目内的文件有变化时点 `Refresh`，扫描期间可用 `Stop scan` 取消。点状态按钮查看原因。`Partial` 表示部分目录未能读完，可修复后再刷新。目录枚举只记录名称，场景在实际打开时才检查正文和依赖。打开失败可从 `Scene status` 核对原文档和失败目标。
+- **更新目录**　另存成功后，Assets 与打开选择器会自动更新。目录和筛选仍保留，找不到时先核对所在目录和查询条件。外部改动可点 `Refresh`，扫描期间用 `Stop scan` 取消。点状态按钮查看原因。`Partial` 表示部分目录未能读完，可修复后再刷新。刷新失败不撤销成功的保存。目录枚举只记录名称，打开时才检查正文和依赖。
 - **找回操作**　过滤后不再显示的文件收起操作区，已加载内容仍保留。清空条件或回到原目录可重新选择。保存冲突或导入失败时，可从 `Scene status` 定位模型来源，核对路径和源 scene 再处置。目录刷新与读取某个模型的新版本是两项独立操作。
 
 <a id="asset-preview"></a>
@@ -90,7 +90,9 @@
 <a id="edit"></a>
 ## 编辑与保存
 
-- **场景文件**　在 `File` 中新建、打开、保存、另存的快捷键分别为 Ctrl+N、Ctrl+O、Ctrl+S、Ctrl+Shift+S。首次保存请填写项目相对路径，例如 `Assets/Scenes/Example.scene.json`，并确认目标目录已存在。`Close Scene` 回到空白未命名场景。通过 `Scene status` 核对路径、进度和失败原因。确认期间如有新编辑，原来的放弃操作会失效。检查内容后重新确认。`After save` 表示保存已经完成，后续打开、替换或关闭未能开始。
+- **保存**　按 Ctrl+S 首次保存，或按 Ctrl+Shift+S 另存。在 `Folder` 选项目内已有的场景目录，在 `Scene name` 只填名称。核对 `Project` 和 `Save to`，按 Enter 或点 `Save`。名称末尾自动补一次 `.scene.json`。也可点 `Enter path` 输入完整项目相对路径，如 `Assets/Scenes/Example.scene.json`。目录缺失时请先在项目中准备好目录再点 `Refresh`。
+- **同名文件**　首次保存或另存遇到同名文件时，点 `Overwrite` 才替换所示文件。`Edit name` 或 Esc 返回改名，`Cancel` 取消操作。已命名作品按 Ctrl+S 会直接更新当前文件。保存失败后可在原处修正。若正在操作其它控件，从 `Scene status > Resume save...` 返回草稿。用 `Cancel file` 取消在途操作，进入文件提交阶段后以最终结果为准。
+- **未保存修改**　新建（Ctrl+N）、打开（Ctrl+O）、`Close Scene`、切项目或退出时可先保存、放弃或取消。先保存时，未命名文档会进入上述命名步骤。保存期间又有新编辑，须重新确认后续动作。放弃后若打开或切换失败，仍可继续编辑原文档。`Close Scene` 成功后回到空白未命名场景。`After save` 表示保存已完成，后续动作未能开始。
 - **选择**　在 `Hierarchy` 选实体，或在正常的 `Direct Lighting`、`Physical Lighting` 画面中单击。可见手柄优先，其次是未被挡住的灯和相机图标，再是最近的有效表面。MASK 孔洞和普通 BLEND 让点击穿过，物理受光中写入深度的透射入口可选。命中背景会清空选择。选中后查看层级高亮、`Inspector` 或视口 `Guide` 中的名称和 ID。
 - **查找与定位**　在 `Hierarchy` 顶部输入名称或稳定 ID 的一部分，英文字母忽略大小写。搜索会展开匹配路径，浅灰色祖先给出位置。悬停查看完整名称和 ID。点 `X` 清空查询。若从画面选中了搜索结果外的对象，点 `Locate`（窄栏中为 `Go`）清空查询并定位一次。折叠状态会保留，定位时会展开必要的父行。
 - **创建**　空场景也能点层级里的 `Add`。空组、相机、方向灯、点灯和聚光灯都建在根级并自动选中。新相机复制导航位姿和透视镜头。选行只选择对象，需要换镜头时到 `Shot > Camera` 选择来源。方向灯从 1 lux 开始，点灯和聚光灯从 (0, 0, 2) m、1 cd 开始。可在 `Inspector` 提高强度观察受光。
@@ -139,7 +141,7 @@
 
 底栏 `Details`（极窄时为 `...`）旁的摘要优先显示故障、降级、进行中的操作，再显示就绪状态。`+N` 表示还有其它提示。点击进入对应页，或用顶栏 `Scene status`、`Frame status` 直达。`Scene status *` 表示有未保存修改。按 Esc 收起详情，文件作业继续。设置旁的 `...` 可展开完整回执。
 
-- `Scene` 分列当前文件与本次操作目标。很长的路径先显示父目录和文件名，可在 `Full file target` 查看并复制完整相对路径。保存成功但后续打开未能开始时，过长的打开目标单列在 `Open not started`。打开或另存失败后，核对目标、目录与权限，用 `Open...` 重新选择文件或用 `Save As...` 修正保存路径。导入失败用 `Import...`。仅 CPU 准备好时还需等待实例化，再到 `Assets` 查看固定模型是否已参绘。`Copy` 复制该条原因，无法确认剪贴板时仍可阅读正文。
+- `Scene` 分列当前文件与本次操作目标。很长的路径先显示父目录和文件名，可在 `Full file target` 查看并复制完整相对路径。保存成功但后续打开未能开始时，过长的打开目标单列在 `Open not started`。已开始的打开单独报告结果。打开失败用 `Open...` 重选。保存失败先检查目录、权限和来源，修正[保存草稿](#edit)或用 `Save As...` 改存。导入失败用 `Import...`。仅 CPU 准备好时还需等待实例化，再到 `Assets` 查看固定模型是否已参绘。`Copy` 复制该条原因，无法确认剪贴板时仍可阅读正文。
 - `Frame` 分列当前输出、请求、最近接受的画面和故障。`Old image` 只供查看。可恢复的问题会自动重试，匹配输出后在 `Frame history` 保留首错及恢复结果。`Previous document` 和 `Request replaced` 指向原目标。
 - `Capture` 按请求号追踪截图。`Window` 核对同步策略、确认结果和拒因。
 

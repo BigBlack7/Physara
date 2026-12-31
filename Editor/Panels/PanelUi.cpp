@@ -3,15 +3,135 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
+#include <utility>
 
 #include <imgui.h>
 #include <imgui_internal.h>
 
 /// @file
-/// @brief 面板按剩余宽度排列控件. 外部文本绕开 ImGui 标签解析, 业务值由调用者持有.
+/// @brief 按 ImGui 事件顺序判断激活来源, 按剩余宽度排列控件. 外部文本绕开标签解析, 业务值由调用者持有.
 
 namespace Physara::Editor::Detail::PanelUi
 {
+    // 只看指定前缀中能发起决定的按下. 松开由原控件配对, 不把同轮后续的新按下算进旧前缀.
+    static bool HasActivation(const ImVector<ImGuiInputEvent> &events, int count) noexcept
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            const auto &event = events[i];
+            if (event.Type == ImGuiInputEventType_MouseButton && event.MouseButton.Down &&
+                event.MouseButton.Button == ImGuiMouseButton_Left)
+            {
+                return true;
+            }
+            if (event.Type == ImGuiInputEventType_Key && event.Key.Down)
+            {
+                const auto key = event.Key.Key;
+                if (key == ImGuiKey_Enter || key == ImGuiKey_KeypadEnter || key == ImGuiKey_Space ||
+                    key == ImGuiKey_Escape || key == ImGuiKey_GamepadFaceDown || key == ImGuiKey_GamepadFaceRight)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // NewFrame 可能把同批按下和松开分到多轮. InputEventsTrail 是已消费的部分,
+    // InputEventsQueue 是剩余部分. 按全部事件扣减旧前缀, 只用其中的激活按下阻止当前决定.
+    bool ActivationBoundary::PreviousActivation(std::optional<int> queuedAtSwap, const ActivationInput &input,
+                                                bool decision) noexcept
+    {
+        const auto &context = *ImGui::GetCurrentContext();
+        const auto &events = context.InputEventsTrail;
+        const bool visible = !ImGui::GetCurrentWindow()->Hidden;
+        // 上轮的绘制状态只供这次判断. 本轮未调用 Button 时不能向下一轮传递更早的常亮记录.
+        const bool drewEnabled = std::exchange(m_DrewEnabled, false);
+        // 回执只对应上一轮. 初次测量或中断后的首次布局不能借用别的窗口内容取得资格.
+        // 连续可用时保留最初的分界, 后续交换不把积压的新输入重新划为旧输入.
+        if (!visible || m_LastLayout != context.FrameCount - 1)
+        {
+            m_Phase = decision ? Phase::Preview : Phase::Showing;
+            m_PreviewTicket = 0;
+        }
+        else if (decision && Presented() && queuedAtSwap && !drewEnabled)
+        {
+            // 忙碌或其它输入阻断时也会画出禁用按钮. 恢复后仍须先交付一次可用状态.
+            m_Phase = Phase::Showing;
+        }
+        else if (!Presented() && queuedAtSwap)
+        {
+            // 首次交换返回时桌面仍可能是旧内容. 同一目标要在预览绘制完成后再交换并通过合成等待.
+            // 共用窗口可能先完成另一个面板的旧预览. 零票据的普通交换也不能解除本目标的等待.
+            const auto [ticket, completed] = input.decision;
+            if (!decision || (m_Phase == Phase::Showing && drewEnabled && ticket > m_PreviewTicket &&
+                              !input.waitingForDesktop))
+            {
+                // 预览的完成值只允许转入 Showing. 决定按钮用随后常亮布局的交换划分输入,
+                // 该次交换之前的按下即使晚到也仍属于旧输入. 普通操作只取首次交换.
+                m_Phase = Phase::Presented;
+                m_QueuedBeforeStep = *queuedAtSwap;
+                m_FirstSwap = input.swap;
+            }
+            else if (!ticket || input.waitingForDesktop)
+            {
+                m_Phase = Phase::Preview;
+                m_PreviewTicket = 0;
+            }
+            else if (!m_PreviewTicket)
+            {
+                // 连续的非零票据保留首张, 避免每轮都追赶新提交. 普通交换清除预览, 缺回执则保留.
+                m_PreviewTicket = ticket;
+            }
+            else if (ticket > m_PreviewTicket && completed >= m_PreviewTicket)
+            {
+                // 此处记录覆盖预览的这次交换, 不能同时把它当作常亮按钮的交换.
+                // 本轮允许绘制常亮按钮. 如果仍被禁用或裁掉, 后续布局还要再等有效回执.
+                m_Phase = Phase::Showing;
+                m_PreviewTicket = ticket;
+            }
+        }
+        m_LastLayout = visible ? context.FrameCount : -1;
+
+        // 隐藏测量, 取得后取消或槽忙仍可推进 UI. 尚无回执时整轮已消费的按下都不能交给新步骤.
+        if (!Presented())
+        {
+            return HasActivation(events, events.Size);
+        }
+        // 回调可能晚于多次交换. 每个目标都用自己的首次回执判断同一条消息.
+        // queued 与旧前缀起点相同, 取较远的位置即可. 两段相加会重复扣除仍在队列中的输入.
+        for (const auto &press : input.presses)
+        {
+            if (press.tick < (press.mouse ? m_FirstSwap.mouse : m_FirstSwap.keyboard))
+            {
+                m_QueuedBeforeStep = std::max(m_QueuedBeforeStep, press.queued);
+            }
+        }
+        const int count = std::min(m_QueuedBeforeStep, events.Size);
+        m_QueuedBeforeStep -= count;
+        return HasActivation(events, count);
+    }
+
+    // 预览时仍由同一按钮占位. 移除导航候选会让默认焦点落到改名或取消上, 改变 Enter 的目标.
+    // 降低亮度只影响本轮绘制. 在绘制按钮前取得的预览回执, 不表示常亮画面已显示.
+    bool ActivationBoundary::Button(const char *label, float width)
+    {
+        const bool enabled = !(ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled);
+        const bool dim = m_Phase == Phase::Preview && enabled;
+        if (dim)
+        {
+            const auto &style = ImGui::GetStyle();
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, style.Alpha * style.DisabledAlpha);
+        }
+        const bool pressed = ImGui::Button(label, {width, 0.f});
+        if (dim)
+        {
+            ImGui::PopStyleVar();
+        }
+        m_DrewEnabled = enabled && !dim && ImGui::IsItemVisible();
+        return Presented() && pressed;
+    }
+
     // 单行 InputText 在字符回调之前就会丢弃制表符, 替换换行, 插入时还可能截短 UTF-8.
     // 在控件实际读取时只取一次原文, 按替换选区后的字节数和原始字符判断整次粘贴能否无损完成.
     static bool FitsPaste(const ImGuiInputTextState &state, const char *text, int limit)

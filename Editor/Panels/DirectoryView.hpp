@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ImGui/AssetThumbnails.hpp"
+#include "PanelUi.hpp"
 #include "Session/AssetBrowser.hpp"
 
 namespace Physara::Editor::Detail
@@ -91,6 +92,10 @@ namespace Physara::Editor::Detail
         std::optional<std::filesystem::path> m_Scene; ///< 底区的场景或选择器内的文件, 与会话的资产选择分开保存.
         std::optional<std::string> m_Opened; ///< 本次 Draw 返回时取走, 保留完整路径.
         std::string m_Notice;
+        // Assets 和选择器各自跟踪工具栏. 请求号只在所属项目内有效, 非扫描状态用零号表示刷新入口.
+        Scene::SceneId m_ScanDocument;
+        Asset::RequestId m_ScanRequest;
+        PanelUi::ActivationBoundary m_ScanInput;
         bool m_Dirty = true;
         bool m_Scroll = true;
         bool m_RevealTree = true;

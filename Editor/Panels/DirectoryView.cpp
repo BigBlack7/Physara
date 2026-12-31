@@ -454,7 +454,8 @@ namespace Physara::Editor::Detail
                 Interrupt();
             }
         }
-        const bool scanning = state.assets->Catalog().state == Asset::AssetState::Loading;
+        const auto catalog = state.assets->Catalog();
+        const bool scanning = catalog.state == Asset::AssetState::Loading;
         const bool wide = width > 28.f * em;
         if (ImGui::Button("Tree", {4.f * em, 0.f}))
         {
@@ -499,13 +500,38 @@ namespace Physara::Editor::Detail
         {
             ImGui::SameLine();
         }
-        if (ImGui::Button(scanning ? "Stop scan" : "Refresh", {7.f * em, 0.f}))
+        // 补扫可能紧接旧轮开始. 用本次布局的请求号区分按钮, 使旧按钮已捕获的按下无法在新轮释放生效.
+        // 控件 ID 只在 ImGui 内配对, 实际取消仍传递完整请求号.
+        // 滚轮可能让同批的按下留到下一轮. 换文档或请求时, 新按钮先等待自己的窗口交换.
+        // 刷新与停止共用位置. 由请求号和文档决定取消对象, 不能从松开时的最新目录重新取号.
+        const auto request = scanning ? catalog.request : Asset::RequestId{};
+        if (m_ScanDocument != state.scene->Id() || m_ScanRequest != request)
+        {
+            m_ScanDocument = state.scene->Id();
+            m_ScanRequest = request;
+            m_ScanInput = {};
+        }
+        const bool previous = m_ScanInput.PreviousActivation(state.queuedAtSwap, state.activationInput, scanning);
+        // 只有在途扫描有可取消的请求. 刷新只需普通交换, 停止须等当前请求的预览绘制完成.
+        // 与文档弹窗共用窗口时只追加等待请求. 较早弹窗的完成票据不能替新扫描取得资格.
+        const bool firstDecision = state.allowActions && scanning && !m_ScanInput.Presented() &&
+                                   !ImGui::GetCurrentWindow()->Hidden;
+        if (firstDecision)
+        {
+            frame.firstDecision = true;
+        }
+        ImGui::PushID(static_cast<int>(ImHashData(&catalog.request.value, sizeof(catalog.request.value))));
+        ImGui::BeginDisabled(previous);
+        if (m_ScanInput.Button(scanning ? "Stop scan" : "Refresh", 7.f * em))
         {
             frame.asset = AssetBrowserIntent{scanning ? AssetBrowserAction::CancelCatalog :
                                                        AssetBrowserAction::RefreshCatalog,
-                                               state.scene->Id()};
+                                               m_ScanDocument, {}, 0, m_ScanRequest};
         }
-        PanelUi::Tooltip(scanning ? "Cancel scan" : "Refresh catalog");
+        ImGui::EndDisabled();
+        ImGui::PopID();
+        PanelUi::Tooltip(firstDecision && state.activationInput.waitingForDesktop ? "Waiting for desktop presentation" :
+                         scanning ? "Cancel scan" : "Refresh catalog");
         if (width > 13.f * em + gap)
         {
             ImGui::SameLine();
@@ -882,6 +908,7 @@ namespace Physara::Editor::Detail
         if (!state.allowActions || m_LastFrame + 1 != ImGui::GetFrameCount())
         {
             Interrupt();
+            m_ScanInput = {};
         }
         if (!canOpen && m_Chooser)
         {

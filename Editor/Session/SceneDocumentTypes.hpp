@@ -80,16 +80,19 @@ namespace Physara::Editor
     };
 
     /// @brief 绑定当前文档身份的文件意图. discard 是对指定版本的放弃授权, 不预先清除原内容.
-    /// Open 和 SaveAs 使用请求路径, Save 沿用活动文档路径, New 无需文件名.
+    /// Open 和 SaveAs 使用请求路径, Save 沿用活动文档路径, New 和 Close 无需文件名.
+    /// 显式 SaveAs 即使选中活动路径也按新建尝试, 同名时须另行确认.
     struct SceneFileRequest
     {
         SceneFileAction action;
         Scene::SceneId scene;
         std::variant<std::filesystem::path, SceneDocumentPath> path; ///< 来自 UI 或启动解析的项目相对文件名.
         std::optional<SceneDocumentVersion> discard; ///< 只放弃该版本, 更晚编辑需要重新处理.
+        std::uint64_t overwrite{}; ///< 仅 SaveAs 可携带刚返回的同名冲突操作号, 路径和版本仍须匹配.
     };
 
     /// @brief 最近受理的文件任务. 目标只用于展示, 不能用作下一次保存授权或确认路径.
+    /// 保存后已受理的 Open 使用新号并标记 followsSave. 跟进未启动时保留原保存号和拒因.
     /// @note id 为零时其余字段无意义. target 为有界摘要, 放不下的原文随回执跨帧保留到下一次受理.
     struct SceneFileActivity
     {
@@ -98,9 +101,13 @@ namespace Physara::Editor
         Core::BoundedText target;
         bool cancelled{};
         bool continuationDeclined{}; ///< 文件已保存, lastFailure 只解释随后的替换或退出为何没有开始.
-        // 逐帧状态副本共享不可变的 UTF-8 原文, 不借用作业或目录条目. 两个路径各有自己的长度判断.
+        // 逐帧状态副本共享不可变的 UTF-8 原文, 不借用作业或目录条目.
+        // 保存路径和跟进目标可以同时超限. 一次保存最多跟进一个动作, 两种拒绝目标互斥.
         std::shared_ptr<const std::string> longTarget; ///< 受理目标超出 target 容量时保留的完整路径.
         std::shared_ptr<const std::string> declinedOpen; ///< 保存后未启动的打开目标, 仅在拒因放不下全路径时保留.
+        std::shared_ptr<const std::string> declinedProject; ///< 保存后切换失败且拒因放不下的完整项目根.
+        bool needsOverwrite{}; ///< 此次另存遇到可替换文件, 未写入. 不能用此标志代替用户确认.
+        bool followsSave{}; ///< 打开之前的保存已经独立成功.
     };
 
     /// @brief 本轮文件操作和未保存状态. 空路径表示尚未保存的内存文档.

@@ -739,20 +739,33 @@ namespace Physara::Core
         return PinPhysicalWriteDirectory(found, std::move(actual));
     }
 
-    /// @brief 现有文件须为普通文件. 以重解析点本身查询, 替换只操作其所在目录的叶子名字.
-    static bool CanReplaceFile(const std::wstring &name)
+    /// @brief 只在明确不存在时允许新建. 按叶子本身查询, 不沿链接取得其它文件的覆盖资格.
+    static std::variant<std::monostate, ResourceFileStamp, ResourceFailure> InspectDestination(const std::wstring &name)
     {
-        const FileHandle check(CreateFileW(name.c_str(), FILE_READ_ATTRIBUTES,
+        const FileHandle check(CreateFileW(name.c_str(), FILE_READ_ATTRIBUTES | DELETE,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
         if (check.Get() == INVALID_HANDLE_VALUE)
         {
-            return GetLastError() == ERROR_FILE_NOT_FOUND;
+            if (GetLastError() == ERROR_FILE_NOT_FOUND)
+            {
+                return std::monostate{};
+            }
+            return Fail(ResourceError::CannotOpen, "Cannot access the destination. Check permissions and file use");
         }
         BY_HANDLE_FILE_INFORMATION info{};
-        return GetFileType(check.Get()) == FILE_TYPE_DISK && GetFileInformationByHandle(check.Get(), &info) &&
-            (info.dwFileAttributes &
-             (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_DEVICE | FILE_ATTRIBUTE_REPARSE_POINT)) == 0;
+        constexpr auto invalid = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_DEVICE |
+            FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_READONLY;
+        if (GetFileType(check.Get()) != FILE_TYPE_DISK || !GetFileInformationByHandle(check.Get(), &info) ||
+            (info.dwFileAttributes & invalid))
+        {
+            return Fail(ResourceError::CannotOpen, "The destination must be a writable regular file");
+        }
+        return ResourceFileStamp{
+            (std::uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow,
+            (std::uint64_t(info.ftCreationTime.dwHighDateTime) << 32) | info.ftCreationTime.dwLowDateTime,
+            (std::uint64_t(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime,
+            (std::uint64_t(info.nFileSizeHigh) << 32) | info.nFileSizeLow};
     }
 
     /// @brief 持有临时文件的删除权. 清理使用句柄, 无需通过文件名找回临时文件.
@@ -802,9 +815,9 @@ namespace Physara::Core
         return FileHandle(result);
     }
 
-    /// @brief 完整写入后以同目录一次重命名为提交点. replace 只由原文档保存入口启用.
+    /// @brief 完整写入后以同目录一次重命名为提交点. 未指定原件时由系统保证不替换同名文件.
     static std::optional<ResourceFailure>
-    WritePinnedFile(WriteDirectory &directory, const std::filesystem::path &leaf, bool replace,
+    WritePinnedFile(WriteDirectory &directory, const std::filesystem::path &leaf, const ResourceFileStamp *previous,
                     std::span<const std::byte> data, ResourceCommit &commit, std::stop_token stop)
     {
         const auto cancelled = [&] { return stop.stop_requested() || commit.IsCancelled(); };
@@ -814,7 +827,7 @@ namespace Physara::Core
             return cancelledFailure;
         }
         const auto destination = directory.path + L'\\' + leaf.native();
-        if (destination.size() >= 32768 || (replace && !CanReplaceFile(destination)))
+        if (destination.size() >= 32768)
         {
             return Fail(ResourceError::CannotOpen, "Destination is not a writable file entry");
         }
@@ -822,7 +835,7 @@ namespace Physara::Core
         // 所有分配发生在取得提交资格之前.
         std::vector<std::byte> storage(sizeof(FILE_RENAME_INFO) + destination.size() * sizeof(wchar_t));
         auto *rename = new (storage.data()) FILE_RENAME_INFO{};
-        rename->ReplaceIfExists = replace ? TRUE : FALSE;
+        rename->ReplaceIfExists = previous ? TRUE : FALSE;
         rename->FileNameLength = static_cast<DWORD>(destination.size() * sizeof(wchar_t));
         std::memcpy(storage.data() + offsetof(FILE_RENAME_INFO, FileName), destination.data(), rename->FileNameLength);
 
@@ -867,6 +880,17 @@ namespace Physara::Core
         {
             return Fail(ResourceError::IncompleteWrite, "Cannot retain the destination directory for publication");
         }
+        if (previous)
+        {
+            // 临时文件写入可能很慢. 在最后可取消点复核原件, 拒绝已观察到的变化.
+            // 观察句柄在检查结束时关闭. Begin 只裁决本作业与取消的先后, 不锁定其它进程的写入.
+            const auto observed = InspectDestination(destination);
+            const auto *current = std::get_if<ResourceFileStamp>(&observed);
+            if (!current || *current != *previous)
+            {
+                return Fail(ResourceError::CannotOpen, "The destination changed or became unavailable. Retry the save");
+            }
+        }
         if (cancelled() || !commit.Begin())
         {
             return cancelledFailure;
@@ -885,9 +909,9 @@ namespace Physara::Core
         return std::nullopt;
     }
 
-    std::optional<ResourceFailure>
+    std::variant<ResourcePublication, ResourceFileStamp, ResourceFailure>
     WriteResourceFile(const ProjectRoot &root, const ResourcePath &target, std::span<const std::byte> data,
-                      ResourceCommit &commit, std::stop_token stop)
+                      ResourceWritePolicy policy, ResourceCommit &commit, std::stop_token stop)
     {
         if (stop.stop_requested() || commit.IsCancelled())
         {
@@ -898,8 +922,32 @@ namespace Physara::Core
         {
             return *error;
         }
-        return WritePinnedFile(std::get<WriteDirectory>(opened), target.Relative().filename(), true,
-                               data, commit, stop);
+        auto &directory = std::get<WriteDirectory>(opened);
+        const auto leaf = target.Relative().filename();
+        const auto observed = InspectDestination(directory.path + L'\\' + leaf.native());
+        if (const auto *error = std::get_if<ResourceFailure>(&observed))
+        {
+            return *error;
+        }
+        // 已确认覆盖须匹配原件, 只新建遇到原件时仅返回观察值. 普通更新沿用本轮取得的原件信息.
+        // 目标缺席时传空指针, 由最终重命名保护检查之后才出现的同名文件.
+        const auto *previous = std::get_if<ResourceFileStamp>(&observed);
+        if (const auto *confirmed = std::get_if<ResourceFileStamp>(&policy))
+        {
+            if (!previous || *previous != *confirmed)
+            {
+                return Fail(ResourceError::CannotOpen, "Destination changed. Review the target and confirm again");
+            }
+        }
+        else if (previous && std::get<ResourceWriteMode>(policy) == ResourceWriteMode::Create)
+        {
+            return *previous;
+        }
+        if (auto failure = WritePinnedFile(directory, leaf, previous, data, commit, stop))
+        {
+            return *failure;
+        }
+        return previous ? ResourcePublication::Replaced : ResourcePublication::Created;
     }
 
     std::optional<ResourceFailure>
@@ -926,6 +974,6 @@ namespace Physara::Core
             return *error;
         }
         // 截图文件名由调用方生成. 同名冲突由最终重命名裁决, 避免预查与发布之间的竞争.
-        return WritePinnedFile(std::get<WriteDirectory>(opened), leaf, false, data, commit, stop);
+        return WritePinnedFile(std::get<WriteDirectory>(opened), leaf, nullptr, data, commit, stop);
     }
 }

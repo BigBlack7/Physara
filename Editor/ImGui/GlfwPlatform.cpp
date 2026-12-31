@@ -12,6 +12,11 @@
 #include <string_view>
 #include <utility>
 
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <Windows.h>
+#include <dwmapi.h>
+
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -191,8 +196,10 @@ namespace Physara::Editor::Detail
             // 创建失败可能只留下 context. 已建立的平台适配先恢复 GLFW 回调及 Win32 窗口过程.
             if (ImGui::GetIO().BackendPlatformUserData != nullptr)
             {
+                // 官方 backend 仍持有接入前的宿主回调, 在这里一并撤下本会话的键鼠转发.
                 ImGui_ImplGlfw_Shutdown();
             }
+            ImGui::GetIO().UserData = nullptr;
             ImGui::DestroyContext(m_Context);
         }
     }
@@ -295,6 +302,32 @@ namespace Physara::Editor::Detail
             io.SetAppAcceptingEvents(false);
             return std::nullopt;
         }
+        // 当前会话独占 ImGui context, GLFW 的 user pointer 仍归宿主. 在官方回调之前取原生消息时间,
+        // 避免处理按键或鼠标时的其它窗口调用改变观察值. 官方回调照常先转给宿主, 再写入 ImGui.
+        m_Received.reserve(Platform::InputEventCapacity);
+        m_Published.reserve(Platform::InputEventCapacity);
+        io.UserData = this;
+        glfwSetKeyCallback(window, [](GLFWwindow *source, int key, int scan, int action, int mods)
+        {
+            const auto time = static_cast<std::uint32_t>(GetMessageTime());
+            const int before = ImGui::GetCurrentContext()->InputEventsQueue.Size;
+            ImGui_ImplGlfw_KeyCallback(source, key, scan, action, mods);
+            if (action == GLFW_PRESS && (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER ||
+                                         key == GLFW_KEY_SPACE || key == GLFW_KEY_ESCAPE))
+            {
+                static_cast<GlfwPlatform *>(ImGui::GetIO().UserData)->ObservePress(time, before, false);
+            }
+        });
+        glfwSetMouseButtonCallback(window, [](GLFWwindow *source, int button, int action, int mods)
+        {
+            const auto time = static_cast<std::uint32_t>(GetMessageTime());
+            const int before = ImGui::GetCurrentContext()->InputEventsQueue.Size;
+            ImGui_ImplGlfw_MouseButtonCallback(source, button, action, mods);
+            if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
+            {
+                static_cast<GlfwPlatform *>(ImGui::GetIO().UserData)->ObservePress(time, before, true);
+            }
+        });
         try
         {
             // 布局只与最近项目共用目录定位和文件替换流程, 各自的读取上限及失败处理相互独立.
@@ -306,6 +339,56 @@ namespace Physara::Editor::Detail
             // 布局路径及读取只影响本机设置, 默认布局仍可用于本次会话.
         }
         return std::nullopt;
+    }
+
+    // 消息时间和系统计数同用启动后的毫秒数. 取高字中的待派发类别, 用于区分同一刻度内的输入.
+    // 不在呈现回执中泵消息, 宿主的下一批输入仍由原轮询或等待收集.
+    void GlfwPlatform::ObserveUiSwap(bool firstDecision) noexcept
+    {
+        if (m_Interactive)
+        {
+            // 新决定请求等待时才调用 DwmFlush. 返回后采样的是线程时钟和消息队列,
+            // 没有将桌面上某个按钮的可见时刻与本次窗口票据配对.
+            m_WaitingForDesktop = firstDecision && FAILED(DwmFlush());
+            // 交换本身仍然成立. 保留其输入边界供安全返回, 合成失败另行阻止批准决定.
+            constexpr auto types = QS_KEY | QS_MOUSEBUTTON | QS_POSTMESSAGE | QS_ALLPOSTMESSAGE;
+            const auto tick = GetTickCount64();
+            const auto pending = HIWORD(GetQueueStatus(types));
+            // 投递消息可能承载键盘或鼠标输入. 无法区分时两类都跳过本刻度, 不改动宿主的消息顺序.
+            constexpr auto posted = QS_POSTMESSAGE | QS_ALLPOSTMESSAGE;
+            // 新决定还要排除与交接同刻度的按下. 加一只提高可接受的最早消息时间, 不阻塞线程.
+            // 即使队列此刻为空, 同一毫秒内已取走的消息与本次交接也无法按时间排序.
+            m_SwapTime.keyboard = tick + (firstDecision || (pending & (posted | QS_KEY)) != 0);
+            m_SwapTime.mouse = tick + (firstDecision || (pending & (posted | QS_MOUSEBUTTON)) != 0);
+            m_QueuedAtSwap = m_Context->InputEventsQueue.Size;
+        }
+    }
+
+    // 原生消息有时晚几轮才派发. 用 32 位无符号差还原本次按下的系统时间, 跨越低位回绕仍有效.
+    // 每次按下也交给宿主. 超过单批容量时宿主会拒绝发布, 不扩容或保留不完整的下一批.
+    void GlfwPlatform::ObservePress(std::uint32_t messageTime, int before, bool mouse) noexcept
+    {
+        const int queued = m_Context->InputEventsQueue.Size;
+        if (queued <= before || m_Received.size() >= Platform::InputEventCapacity)
+        {
+            return;
+        }
+        const auto now = GetTickCount64();
+        const auto age = static_cast<std::uint32_t>(now) - messageTime;
+        m_Received.push_back({age <= now ? now - age : 0, queued, mouse});
+    }
+
+    std::optional<int> GlfwPlatform::TakeQueuedAtSwap() noexcept
+    {
+        return std::exchange(m_QueuedAtSwap, std::nullopt);
+    }
+
+    ActivationInput GlfwPlatform::TakeActivations() noexcept
+    {
+        // 归还上次借出的存储后交换两批. 后续回调只追加到接收区, 不会改变面板正借读的记录.
+        m_Published.clear();
+        m_Published.swap(m_Received);
+        return {m_SwapTime, m_Published, m_WaitingForDesktop};
     }
 
     std::span<const Platform::InputEvent>
@@ -330,6 +413,7 @@ namespace Physara::Editor::Detail
         auto &io = ImGui::GetIO();
         io.SetAppAcceptingEvents(false);
         io.ClearEventsQueue();
+        m_Received.clear();
         io.ClearInputKeys();
         io.ClearInputMouse();
         // 固定版本的 ClearInputMouse 保留点击历史. 中断多击序列, 独立于恢复帧的时间步长.
@@ -391,12 +475,24 @@ namespace Physara::Editor::Detail
         auto &queue = m_Context->InputEventsQueue;
         if (reservePrimary && !queue.empty())
         {
-            const auto tail = std::remove_if(queue.begin(), queue.end(), [](const ImGuiInputEvent &event)
+            // 主键边沿连同它的原生记录一并移除, 其后的键盘按下仍要指向压缩后的相同事件.
+            std::erase_if(m_Received, [](const NativePress &press) { return press.mouse; });
+            auto next = m_Received.begin();
+            int retained = 0;
+            for (int i = 0; i < queue.Size; ++i)
             {
-                return event.Type == ImGuiInputEventType_MouseButton &&
-                       event.MouseButton.Button == ImGuiMouseButton_Left;
-            });
-            queue.resize(static_cast<int>(tail - queue.begin()));
+                const auto &event = queue[i];
+                if (event.Type != ImGuiInputEventType_MouseButton || event.MouseButton.Button != ImGuiMouseButton_Left)
+                {
+                    queue[retained++] = event;
+                }
+                if (next != m_Received.end() && next->queued == i + 1)
+                {
+                    next->queued = retained;
+                    ++next;
+                }
+            }
+            queue.resize(retained);
         }
         // 使用 Session 已选定的 atlas 模式, 在布局之前推进固定 ImGui 的帧内状态.
         ImGui::NewFrame();

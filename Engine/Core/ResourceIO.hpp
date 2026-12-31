@@ -186,13 +186,25 @@ namespace Physara::Core
         std::atomic<Phase> m_Phase{Phase::Pending};
     };
 
-    /// @brief 写入已校验目录的独占临时文件, 刷新并关闭写入句柄后按同目录替换.
-    /// @note 同步 worker 入口. 失败或提交前取消保留目标, 清理只作用于本次取得的临时句柄.
-    /// 目标父目录须已存在; data 仅在调用中借用, 编码与大小预算由调用方确定.
-    /// @return 空值表示实际替换成功. commit 只用于这一次写入, 取得资格后不再接受取消.
-    [[nodiscard]] std::optional<ResourceFailure>
+    /// @brief 同卷内观察到的普通文件. 识别确认期间的替换和常规改写, 不代表内容锁.
+    struct ResourceFileStamp
+    {
+        std::uint64_t index, created, written, bytes;
+        bool operator==(const ResourceFileStamp &) const noexcept = default;
+    };
+
+    /// @brief Create 只新建. Update 更新当前文件, 若已消失则尝试以不覆盖的方式重建.
+    enum class ResourceWriteMode { Create, Update };
+    /// @brief 传入文件观察值表示确认替换该原件. 原件缺失或信息变化时拒绝, 不转为新建.
+    using ResourceWritePolicy = std::variant<ResourceWriteMode, ResourceFileStamp>;
+    /// @brief 发布时采用的写入方式. 上层据此识别普通保存重建文件后所需的目录刷新.
+    enum class ResourcePublication { Created, Replaced };
+    /// @brief 在已存在的受控目录内独占写入临时文件, 刷新并关闭写入句柄后同目录发布.
+    /// @return 仅 ResourcePublication 表示成功. Create 遇到可替换文件时交回其身份供单独确认.
+    /// @note 同步 worker 入口. data 仅在调用期间借用. 失败及提交前取消保留原件并清理临时文件.
+    [[nodiscard]] std::variant<ResourcePublication, ResourceFileStamp, ResourceFailure>
     WriteResourceFile(const ProjectRoot &root, const ResourcePath &target, std::span<const std::byte> data,
-                      ResourceCommit &commit, std::stop_token stop = {});
+                      ResourceWritePolicy policy, ResourceCommit &commit, std::stop_token stop = {});
 
     /// @brief 在调用方选定的本地绝对目录发布独立文件, 保留同名文件. leaf 只接受单个文件名.
     /// @note 同步 worker 入口. 目录须存在. 取消或失败通过独占句柄清理本次临时文件.

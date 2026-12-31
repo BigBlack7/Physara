@@ -137,10 +137,12 @@ namespace Physara::Editor
         [[nodiscard]] std::optional<Core::BoundedText>
             RequestSceneFile(const SceneFileRequest &request, Renderer::View &view);
         /// @brief 保存当前快照后尝试指定的 New/Open/Close. 仅实际成功且版本匹配才继续.
+        /// @pre 调用者已核对本次决定对应的文档和版本. replacement 中的打开目标独立于保存路径.
+        /// @param overwrite 未命名文档确认覆盖时传入同名冲突号. 普通保存或首次尝试传零.
         /// @note 已有路径时使用当前路径, 否则使用 saveAs. 接受返回不表示原替换已经完成.
         /// 保存期间的新编辑使继续意图失效, 后续原因由 SceneStatus 返回.
         [[nodiscard]] std::optional<Core::BoundedText> SaveBeforeReplacing(SceneFileRequest replacement,
-            const std::filesystem::path &saveAs, Renderer::View &view);
+            const std::filesystem::path &saveAs, Renderer::View &view, std::uint64_t overwrite = 0);
         /// @brief 按操作编号请求取消, 进入替换提交后返回不可取消原因.
         [[nodiscard]] std::optional<Core::BoundedText> CancelSceneFile(std::uint64_t operation) noexcept;
         /// @brief 为当前可编辑文档请求静态模型. 成功准入后由 CPU 边界提交实例.

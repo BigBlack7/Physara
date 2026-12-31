@@ -155,6 +155,9 @@ namespace Physara::Editor
         Detail::AssetBrowser assetBrowser;
         Detail::AssetThumbnails thumbnails;
         const ImDrawData *drawData = nullptr; ///< 借用本轮封存数据, 随下一次 Advance 失效.
+        bool firstDecision{}; ///< 只随同轮 drawData 使用, 在实际窗口交换后划分新目标的原生输入.
+        Detail::DecisionProgress decision;
+        bool decisionQueryFailed{};
         Platform::WindowExtent extentPixels; ///< 仅在 drawData 有效时使用, 单位为 framebuffer 像素.
         // 上一轮是否可接收交互, 与本批次的窗口事实合用.
         bool inputAvailable = true;
@@ -805,14 +808,14 @@ namespace Physara::Editor
     }
 
     std::optional<Core::BoundedText> EditorSession::SaveBeforeReplacing(SceneFileRequest replacement,
-        const std::filesystem::path &saveAs, Renderer::View &view)
+        const std::filesystem::path &saveAs, Renderer::View &view, std::uint64_t overwrite)
     {
         auto &state = *m_State;
         if (!state.documents)
         {
             return Core::BoundedText("No scene document is attached");
         }
-        return state.documents->SaveBeforeReplacing(std::move(replacement), saveAs, view, *state.edits);
+        return state.documents->SaveBeforeReplacing(std::move(replacement), saveAs, view, *state.edits, overwrite);
     }
 
     std::optional<Core::BoundedText> EditorSession::CancelSceneFile(std::uint64_t operation) noexcept
@@ -896,6 +899,8 @@ namespace Physara::Editor
             {
                 return true;
             }
+            // 先取走原项目本轮的目录需求. 随后切换若失败, 已提交的文件仍要在原根可见.
+            const bool saved = state.documents->TakeCatalogUpdate();
             if (auto next = state.documents->CommitProject(view, *state.edits))
             {
                 // 结束已封存的 UI 借用再撤销旧项目预览. 已发提交的原生引用随原票据退休.
@@ -911,6 +916,11 @@ namespace Physara::Editor
                 assets->Shutdown();
                 assets = std::move(next);
                 state.inputAvailable = false;
+            }
+            else if (saved)
+            {
+                // 切根成功后旧目录已经退役. 同项目内即使跟进打开或关闭场景, 仍须观察已写入的文件.
+                state.assetBrowser.SceneSaved(*assets);
             }
             state.ObserveDocumentReplacement(before, wasFrozen);
             // 若文档已替换, 此时原实例及属性意图均已撤销. 新服务即使复用请求号也不会接手旧编辑.
@@ -998,11 +1008,22 @@ namespace Physara::Editor
         }
         if (const auto &intent = workspace.file)
         {
+            if (workspace.saveDecision)
+            {
+                // 从模态取得的决定绑定布局时的两个持久化版本. 普通 Save 在动作到达时直接捕获.
+                const auto current = editor.SceneStatus(view);
+                if (!current || current->version != intent->version)
+                {
+                    return Core::BoundedText("The scene changed. Confirm the current version again");
+                }
+            }
             SceneFileRequest request{intent->action, intent->version.scene, DraftPath(intent->path), {}};
             if (intent->decision == Detail::ReplaceDecision::Save)
             {
-                return editor.SaveBeforeReplacing(std::move(request), DraftPath(intent->savePath), view);
+                return editor.SaveBeforeReplacing(std::move(request), DraftPath(intent->savePath), view,
+                                                  workspace.saveDecision.value_or(0));
             }
+            request.overwrite = workspace.saveDecision.value_or(0);
             if (intent->decision == Detail::ReplaceDecision::Discard)
             {
                 request.discard = intent->version;
@@ -1180,6 +1201,8 @@ namespace Physara::Editor
             state.showOverlays, state.documents ? &state.documents->Recents() : nullptr, history.HasGesture(),
             state.pickError ? state.pickError->View() : std::string_view{}};
         snapshot.probe = state.placement ? &*state.placement : nullptr;
+        // 即使本轮因暂停跳过布局也要取走回执. 各面板只在当前快照中独立核对上一轮的控件.
+        snapshot.queuedAtSwap = state.platform.TakeQueuedAtSwap();
         snapshot.escape = escapePressed;
         for (const auto &event : events)
         {
@@ -1210,11 +1233,20 @@ namespace Physara::Editor
             // 普通光标重入时, Win32 适配在按钮前向宿主和 ImGui 发布当时的客户区位置.
             // 追加批末位置只会更新后续事件, 无法修正已排队的按钮, 也不能替代宿主封存的按下坐标.
             state.platform.BeginFrame(input.window, state.suspended, state.workspace.AimingModel());
+            // 主键隔离可能压缩队列. 取调整后的位置与本轮已消费的事件对照, 不按宿主事件下标配对.
+            snapshot.activationInput = state.platform.TakeActivations();
+            // 有值且为零也代表交换成功. 缺回执时不复用状态中上一次的完成值或查询错误.
+            if (snapshot.queuedAtSwap)
+            {
+                snapshot.activationInput.decision = state.decision;
+                snapshot.activationInput.waitingForDesktop |= state.decisionQueryFailed;
+            }
             state.gizmo.BeginFrame();
             // 保留布局前的占用, 防止文本或弹窗在本帧释放后, 同批按键又触发领域快捷键.
             const bool keyboardBefore = popupBefore || ImGui::IsAnyItemActive() || ImGui::GetIO().WantTextInput ||
                                         ImGui::GetDragDropPayload() != nullptr;
             workspace = state.workspace.Draw(snapshot, state.viewport, input.window);
+            state.firstDecision = workspace.firstDecision;
             claims.blockingPopup = popupBefore || ImGui::IsPopupOpen(nullptr, allPopups);
             // 源行被滚动裁剪后, 拖动中的载荷仍占用输入, 直到释放或取消.
             const bool active = ImGui::IsAnyItemActive() || ImGui::GetDragDropPayload() != nullptr;
@@ -1248,7 +1280,7 @@ namespace Physara::Editor
 
         try
         {
-            // 选择器可在 Assets 收起时独立需要目录. ShowCatalog 只发起首次扫描, 后续重试由显式动作触发.
+            // 打开和命名都可在 Assets 收起时申请目录. ShowCatalog 只负责首次扫描, 保存后的刷新另行推进.
             if (assets && workspace.catalogNeeded)
             {
                 state.assetBrowser.ShowCatalog(*assets);
@@ -1846,7 +1878,7 @@ namespace Physara::Editor
                 else if (intent.savePath)
                 {
                     state.fileError = state.documents->SaveBeforeWindowClose(DraftPath(*intent.savePath), *view,
-                                                                            *state.edits);
+                        *state.edits, workspace.saveDecision.value_or(0));
                 }
                 else
                 {
@@ -1863,7 +1895,7 @@ namespace Physara::Editor
                     saveAs = DraftPath(*decision.savePath);
                 }
                 state.fileError = state.documents->RequestProject(std::move(decision.target), decision.version,
-                                                                 saveAs, *view, history);
+                    saveAs, *view, history, workspace.saveDecision.value_or(0));
             }
             else if (view && state.documents && !discard && workspace.recentProject)
             {
@@ -1914,6 +1946,15 @@ namespace Physara::Editor
             state.editError.emplace(error.what());
         }
 
+        if (workspace.dismissOverwrite && state.documents)
+        {
+            state.documents->DismissOverwrite(workspace.dismissOverwrite);
+        }
+        if (workspace.saveDecision && state.documents)
+        {
+            // 文件替换, 窗口关闭和项目切换的先保存共用这次回传. 同步错误优先于当前文件槽的编号.
+            state.workspace.SaveSubmitted(state.documents->Operation(), state.fileError);
+        }
         if (!state.navigation.Active() && input.state.cursorMode == Platform::CursorMode::Relative)
         {
             frame.hostRequest = Platform::SetCursorMode{Platform::CursorMode::Normal};
@@ -2268,6 +2309,22 @@ namespace Physara::Editor
     {
         auto &state = *m_State;
         state.display = display;
+        // Runtime 仅在窗口交换成功时给出票据. 正常图与安全图都合成本轮 UI, 无须主视口也发布.
+        // 这里计数的是回执时已进入 ImGui 的事件. 原生消息要等 GLFW 派发才入队,
+        // 因此本次计数不包含已到达窗口但尚未回调的输入.
+        // 迟到的按下随派发批次补交, 各面板用当前目标首次匹配的回执时间判断归属.
+        if (state.drawData && display.ticket && display.image != FrameImage::Unconfirmed &&
+            (recovery == FrameRecovery::Normal || recovery == FrameRecovery::SafeUi))
+        {
+            // 新目标的首次交换只供预览. 后续交换先核对较早的绘制完成, 再请求本次桌面合成.
+            // 无请求的普通帧不提供决定票据, 包括失焦或重入时只清理输入的布局.
+            const auto ticket = state.firstDecision ? display.ticket : 0;
+            const auto completed = state.renderer ? state.renderer->ObserveDecision(ticket) : std::nullopt;
+            // 等待中与查询失败都没有新完成值. 只有后者需要和窗口等待失败一起向面板报告.
+            state.decision = {ticket, completed.value_or(0)};
+            state.decisionQueryFailed = ticket && !completed;
+            state.platform.ObserveUiSwap(state.firstDecision);
+        }
         auto &failure = state.frameDiagnostic;
         const auto *scene = ActiveScene();
         if (!scene || (!primary && !failure))

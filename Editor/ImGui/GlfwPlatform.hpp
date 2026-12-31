@@ -4,11 +4,15 @@
 /// @brief Session 私有的 ImGui context 和 GLFW 输入适配.
 /// 适配借用宿主窗口, 管理回调接合和 CPU 帧准备. 只有交互会话读写本机布局.
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <vector>
 
 #include <Core/Error.hpp>
 #include <GlfwAccess.hpp>
+
+#include "ActivationInput.hpp"
 
 struct ImGuiContext;
 
@@ -29,6 +33,17 @@ namespace Physara::Editor::Detail
         /// @return 成功返回空值. 失败返回有界正文, 已取得的 UI 资源由适配析构释放.
         [[nodiscard]] std::optional<Core::BoundedText> Attach(Platform::DeviceHost &host, bool interactive);
         [[nodiscard]] bool Interactive() const noexcept { return m_Interactive; }
+        /// @brief 记录含当前 UI 的窗口交换. 只在宿主交换成功后, 下一次轮询前调用.
+        /// @param firstDecision 本轮仍有目标等待确认资格. 同一窗口只等待一次, 后续交换可能继续请求.
+        /// @note 等待失败时只保留安全返回的输入边界. 后续是否等待由该次布局重新决定. 固定会话不记录交互回执.
+        void ObserveUiSwap(bool firstDecision) noexcept;
+        /// @brief 取走上次回执记录的 ImGui 排队数, 不从队列移除事件.
+        /// @return 未交换或已取走时为空. 有值时与同一轮 TakeActivations 的 swap 配对, 另查等待结果.
+        [[nodiscard]] std::optional<int> TakeQueuedAtSwap() noexcept;
+        /// @brief 取走本轮派发的原生按下, 供各面板比对原始时间. 借用至下次取走或适配析构.
+        /// @pre 在 BeginFrame 完成主键隔离后, 布局前调用一次.
+        /// @note 此处只提供窗口线程的等待结果. 会话另用同次交换的 Graphics 查询结果补全输入.
+        [[nodiscard]] ActivationInput TakeActivations() noexcept;
         /// @brief 从本宿主的发布中借用接入后到达的事件, 保持其顺序与原有借用期.
         /// @pre 已完成接入, input 来自同一宿主的有效发布.
         /// @return 固定会话和接入前已发布的批次均为空. 交互会话的首个新批次略过旧前缀.
@@ -50,10 +65,19 @@ namespace Physara::Editor::Detail
         [[nodiscard]] std::optional<Core::BoundedText> SaveWorkspaceLayout() const noexcept;
 
     private:
+        /// @brief 官方回调已入队后核对原始按下时刻. 不用派发或 ImGui 消费时刻代替消息时刻.
+        void ObservePress(std::uint32_t messageTime, int before, bool mouse) noexcept;
+
         GLFWwindow *m_Window = nullptr; ///< 借用自宿主, 仅在输入适配寿命内使用.
         ImGuiContext *m_Context = nullptr;
         std::filesystem::path m_WorkspacePath;
         Platform::Detail::GlfwAccess::InputBoundary m_InputBoundary;
+        // 只交给紧接的 Advance. display 还会用于诊断, 不可从它推断上一次布局已经交换.
+        std::optional<int> m_QueuedAtSwap;
+        ActivationTime m_SwapTime;
+        bool m_WaitingForDesktop{};
+        // 回调只追加, 布局只借用. 两批都在接入时按宿主单批上限预留, 回调中不分配.
+        std::vector<NativePress> m_Received, m_Published;
         bool m_Interactive = true;
     };
 }

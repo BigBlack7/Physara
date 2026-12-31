@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include <Asset/AssetManager.hpp>
+
 #include "EditorSession.hpp"
 
 namespace Physara::Editor::Detail
@@ -70,6 +72,7 @@ namespace Physara::Editor::Detail
         Scene::SceneId document;
         std::optional<BrowserAsset> target;
         std::uint64_t candidate{};
+        Asset::RequestId catalogRequest{}; ///< 工具栏交回意图时的扫描号. 取消只作用于同一项目的该请求.
     };
 
     /// @brief 当前文档级采用流程的阶段, 与共享资产登记的 CPU 状态独立.
@@ -108,8 +111,11 @@ namespace Physara::Editor::Detail
         /// @brief 自动预览是否因主动卸载或历史容量被阻止. 返回静态原因, 空指针表示仍须核对加载状态.
         /// @pre target 是当前目录中的来源及其实际选项, id 是按该来源查询的本轮登记, 未登记时传无效身份.
         [[nodiscard]] const char *PreviewBlock(const BrowserAsset &target, Asset::AssetId id) const noexcept;
-        /// @brief 首次可见时启动目录枚举, 后续刷新由明确的面板动作触发.
+        /// @brief 首次需要目录时启动枚举, 失败后由用户重试.
         void ShowCatalog(Asset::AssetManager &assets);
+        /// @brief 当前项目成功另存或新建文件后调用. 已用目录立即申请刷新或等在途扫描结算后补扫.
+        /// @pre assets 属于保存所在的项目. 从未请求过目录时仍由 ShowCatalog 按需启动.
+        void SceneSaved(Asset::AssetManager &assets);
         /// @brief 应用 UI 已封存的意图. 加载走共享服务, 冻结时仅处理允许的浏览动作.
         void Handle(Asset::AssetManager &assets, Scene::Scene &scene, const AssetBrowserIntent &intent, bool frozen);
         /// @brief 在资产发布后的 CPU 边界核对组, 源和匹配的 GPU 资格, 可能提交 Scene 历史.

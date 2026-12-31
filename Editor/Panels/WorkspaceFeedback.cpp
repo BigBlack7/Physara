@@ -516,7 +516,7 @@ namespace Physara::Editor::Detail
         }
         ImGui::PopID();
 
-        // 再次打开原对话框, 由用户重新填写并确认当前目标. 不能直接重复 I/O 或实例化.
+        // 重试只进入相应的对话框, 不能直接重复 I/O 或实例化.
         const auto retry = [&](const char *label, ActionId action, bool failed)
         {
             if (layout.FixedButton(label, available && failed && !DisabledReason(action, state)))
@@ -526,8 +526,20 @@ namespace Physara::Editor::Detail
             }
         };
         retry("Open...", ActionId::OpenScene, doc.lastFailure || state.fileError);
-        continueRow("Save As...");
-        retry("Save As...", ActionId::SaveSceneAs, doc.lastFailure || state.fileError);
+        continueRow(m_Documents.HasDeferredSave() ? "Resume save..." : "Save As...");
+        if (m_Documents.HasDeferredSave())
+        {
+            // 本轮文件模态已经布局完毕. 关闭详情后由下次布局复核原尝试, 此按钮不重发文件请求.
+            if (layout.FixedButton("Resume save...", available && !DisabledReason(ActionId::SaveSceneAs, state)))
+            {
+                m_Documents.ResumeSave();
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        else
+        {
+            retry("Save As...", ActionId::SaveSceneAs, doc.lastFailure || state.fileError);
+        }
         continueRow("Import...");
         retry("Import...", ActionId::ImportModel, model.phase == SceneImportPhase::Failed || state.importError);
 
@@ -549,7 +561,12 @@ namespace Physara::Editor::Detail
                 doc.activity.action == SceneFileAction::SaveAs ? "Save As" : "Save",
                 static_cast<unsigned long long>(doc.activity.id),
                 doc.operation ? "" : doc.activity.cancelled ? " cancelled" :
+                doc.activity.needsOverwrite ? " not saved (file exists)" :
                 doc.lastFailure && !doc.activity.continuationDeclined ? " failed" : " complete");
+            if (doc.activity.followsSave)
+            {
+                ImGui::TextUnformatted("Previous save completed before this open.");
+            }
             if (const auto &full = doc.activity.longTarget)
             {
                 // 受理路径已有 Assets/Scenes/ 前缀. 从末尾回找两级以区分同名文件, 原文另供复制.
@@ -597,7 +614,8 @@ namespace Physara::Editor::Detail
                 "Review the current scene before trying the next action again." :
                 "Check the target and permissions. Use File to retry with the current scene.");
         }
-        if (doc.activity.longTarget || doc.activity.declinedOpen)
+        // 同一回执可能既要展开保存路径又要说明跟进失败的目标. 各自用原文复制, 展示时才转义缺字.
+        if (doc.activity.longTarget || doc.activity.declinedOpen || doc.activity.declinedProject)
         {
             PushOperation(doc.activity.id);
             if (const auto &full = doc.activity.longTarget)
@@ -607,6 +625,10 @@ namespace Physara::Editor::Detail
             if (const auto &next = doc.activity.declinedOpen)
             {
                 layout.Copy("Open not started", *next, PanelUi::Display(*next));
+            }
+            if (const auto &project = doc.activity.declinedProject)
+            {
+                layout.Copy("Project switch failed", *project, PanelUi::Display(*project));
             }
             ImGui::PopID();
         }

@@ -30,6 +30,8 @@ namespace Physara::Editor::Detail
         [[nodiscard]] Renderer::ViewId MainView() const noexcept;
         /// @brief 文档会话已停止接收操作及发布结果.
         [[nodiscard]] bool IsStopped() const noexcept;
+        /// @brief 当前文件槽的操作号, 空闲返回零. 不借用最近完成的回执.
+        [[nodiscard]] std::uint64_t Operation() const noexcept;
         /// @brief Open 准备期间和 Shutdown 后冻结编辑. Close 成功后可立即编辑新文档.
         /// Save 和已接受取消后的作业收尾允许继续编辑, 作业占槽期间仍须等候下一次文件操作.
         [[nodiscard]] bool Frozen() const noexcept;
@@ -40,17 +42,19 @@ namespace Physara::Editor::Detail
         /// @brief 在编辑边界接受文件意图或返回原因. New/Close 当场提交, 其余由 Advance 推进.
         /// @note 替换先核对 discard 是否匹配持久化版本. Open 接受后冻结文档编辑并结束字段预览.
         /// Save 捕获自持快照后允许继续编辑, 当前路径和保存基线只随成功结果更新.
+        /// 文件槽可用时, 本次准入检查会消费上一笔同名冲突. 同步拒绝不发布新的 activity.
         [[nodiscard]] std::optional<Core::BoundedText> Begin(const SceneFileRequest &request, Renderer::View &view,
                                                            EditHistory &history);
         /// @brief 将替换意图附到本次保存. 只在同一操作成功且当前版本仍等于保存版本时继续.
         /// @note 保存阶段仍可编辑. 失败, 取消或保存期间版本改变时丢弃继续意图, 保留活动文档.
+        /// 以下先保存入口的 overwrite 仅用于未命名文档, 指向用户刚确认的同名冲突.
         [[nodiscard]] std::optional<Core::BoundedText> SaveBeforeReplacing(SceneFileRequest replacement,
-            const std::filesystem::path &saveAs, Renderer::View &view, EditHistory &history);
+            const std::filesystem::path &saveAs, Renderer::View &view, EditHistory &history, std::uint64_t overwrite = 0);
         /// @brief 接受一次保存及其窗口退出跟进. 调用前须确认用户选择的文档版本仍匹配.
         /// @param saveAs 仅未命名文档使用. 路径或准入失败时不挂接退出动作.
         /// @return 空值只表示已排入保存. 实际文件结果和退出资格由 Advance 结算.
         [[nodiscard]] std::optional<Core::BoundedText> SaveBeforeWindowClose(const std::filesystem::path &saveAs,
-            Renderer::View &view, EditHistory &history);
+            Renderer::View &view, EditHistory &history, std::uint64_t overwrite = 0);
         /// @brief 该操作仍占用关闭请求, 包括已接受取消但尚未收回作业的阶段.
         [[nodiscard]] bool SavingBeforeWindowClose() const noexcept;
         /// @brief 取消指定操作的发布资格. 已进入文件替换时拒绝取消, 等待实际结果.
@@ -60,12 +64,17 @@ namespace Physara::Editor::Detail
         /// @note 只推进匹配的主 View 和当前操作; 失败记入 Status 并保留原活动文档.
         /// @return 仅在窗口关闭所等待的保存成功且捕获版本仍为当前版本时返回 true.
         [[nodiscard]] bool Advance(Asset::AssetManager &assets, Renderer::View &view, EditHistory &history);
+        /// @brief 在文件推进后, 切根前取走本项目的目录更新需求. 不依赖后续打开是否覆盖最近回执.
+        /// @return 另存成功或普通保存重建了文件时为 true. 成功切换项目后丢弃该需求.
+        [[nodiscard]] bool TakeCatalogUpdate() noexcept;
+        /// @brief 用户返回改名或关闭确认时释放匹配的冲突. 不干预其它操作及其取消裁决.
+        void DismissOverwrite(std::uint64_t operation) noexcept;
         /// @brief 绑定所选目录和用户确认的版本. saveAs 有值表示先完成原根的保存.
         /// @pre 不保存时, 调用方已确认文档干净或用户明确放弃该版本. 选中同一项目无副作用.
         /// @return 空值表示同根或已受理. 真正替换由 CommitProject 完成, 原项目的保存可单独成功.
         [[nodiscard]] std::optional<Core::BoundedText> RequestProject(Core::ProjectRoot target,
             SceneDocumentVersion confirmed, const std::optional<std::filesystem::path> &saveAs,
-            Renderer::View &view, EditHistory &history);
+            Renderer::View &view, EditHistory &history, std::uint64_t overwrite = 0);
         /// @brief 在文件推进之后, 旧导入推进之前发布已确认项目. 失败时原服务和文档均有效.
         /// @return 成功时取得同一新根的资产服务, owner 必须在本次边界结束前替换旧服务.
         /// @note 没有候选或准备失败时返回空. 失败原因见 Status, 已完成的保存及其路径仍然生效.

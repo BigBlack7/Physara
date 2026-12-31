@@ -54,7 +54,8 @@ add_library(PhysaraEditor STATIC
     Panels/DirectoryView.hpp Panels/DirectoryView.cpp
     Panels/AssetPanel.hpp Panels/AssetPanel.cpp
     Panels/AssetUse.hpp Panels/AssetUse.cpp
-    Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp Panels/ProjectMenu.cpp
+    # 文档模态与保存草稿共用同一组工作区意图, 实际文件操作仍由 Session 受理.
+    Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp Panels/DocumentSave.cpp Panels/ProjectMenu.cpp
     Panels/ScenePanels.hpp Panels/ScenePanels.cpp Panels/Hierarchy.cpp
     # ObjectFields 供局部变换和物理面板共用. ImGui 激活与移焦在此收集, 事务仍由 Session 和 Commands 提交.
     Panels/ObjectFields.hpp Panels/ObjectFields.cpp
@@ -69,6 +70,7 @@ add_library(PhysaraEditor STATIC
     Viewport/ViewportGizmo.hpp Viewport/ViewportGizmo.cpp
     Viewport/ViewportOverlay.hpp Viewport/ViewportOverlay.cpp
     Viewport/ViewportNavigation.hpp Viewport/ViewportNavigation.cpp
+    ImGui/ActivationInput.hpp
     ImGui/GlfwPlatform.hpp
     ImGui/GlfwPlatform.cpp
     ImGui/WorkspaceIni.hpp ImGui/WorkspaceIni.cpp
@@ -92,8 +94,9 @@ target_include_directories(PhysaraEditor PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
     PRIVATE "${PROJECT_BINARY_DIR}/Generated/Shader/$<CONFIG>")
 # Session 公开 Platform 输入, RHI 绘制值和 Renderer 的 View 请求. Shader 加载及 ImGui/GLFW 留在私有实现.
 # 场景 JSON, ImGuizmo 与相机/Inspector 的 GLM 数学辅助均留在 Editor 私有实现.
+# GlfwPlatform 按面板请求调用 DwmFlush. 静态库的最终消费者负责链接 dwmapi, 公开头不依赖 DWM.
 target_link_libraries(PhysaraEditor PUBLIC PhysaraPlatform PhysaraRHI PhysaraRenderer
-    PRIVATE PhysaraAsset PhysaraShader imgui imguizmo glfw glm nlohmann_json)
+    PRIVATE PhysaraAsset PhysaraShader imgui imguizmo glfw glm nlohmann_json dwmapi)
 target_compile_definitions(PhysaraEditor PRIVATE GLFW_INCLUDE_NONE)
 target_compile_features(PhysaraEditor PUBLIC cxx_std_20)
 set_target_properties(PhysaraEditor PROPERTIES CXX_EXTENSIONS OFF)

@@ -120,6 +120,7 @@ namespace Physara::Editor::Detail
         std::optional<ReleasedModelPreparation> released;
         std::unique_ptr<ModelCheckQueue> checks;
         bool catalogStarted{};
+        std::optional<Asset::RequestId> beforeSave; ///< 已在保存前开始的目录轮次, 等结算后再发一次.
         // 卸载记录跟随文件和请求选项. 此时登记已释放, 不能用槽号或解析后的 scene 代替原选项.
         struct Unloaded
         {
@@ -330,6 +331,23 @@ namespace Physara::Editor::Detail
         }
     }
 
+    void AssetBrowser::SceneSaved(Asset::AssetManager &assets)
+    {
+        auto &state = *m_State;
+        const auto catalog = assets.Catalog();
+        if (catalog.state == Asset::AssetState::Loading)
+        {
+            // 服务会合并扫描中的请求. 记下这轮编号, 让 Advance 在其结束后申请提交后的快照.
+            state.beforeSave = catalog.request;
+        }
+        else if (state.catalogStarted || catalog.published)
+        {
+            state.beforeSave.reset();
+            state.RefreshCatalog(assets);
+        }
+        // 从未浏览过的项目仍由 ShowCatalog 按需启动, 不为保存强制打开面板.
+    }
+
     Asset::AssetId AssetBrowser::Registered(const Asset::AssetManager &assets, const BrowserAsset &target) noexcept
     {
         return assets.FindRegistered(target.path, target.kind == Asset::CatalogKind::Model ?
@@ -429,6 +447,7 @@ namespace Physara::Editor::Detail
         state.catalog.reset();
         state.index.reset();
         state.catalogStarted = false;
+        state.beforeSave.reset();
         state.models = {};
         state.images = {};
         state.explicitLoads.clear();
@@ -442,6 +461,10 @@ namespace Physara::Editor::Detail
     {
         auto &state = *m_State;
         using enum AssetBrowserAction;
+        if (intent.document != scene.Id())
+        {
+            return;
+        }
         if (intent.action == RefreshCatalog)
         {
             state.RefreshCatalog(assets);
@@ -449,11 +472,8 @@ namespace Physara::Editor::Detail
         }
         if (intent.action == CancelCatalog)
         {
-            assets.CancelCatalog(assets.Catalog().request);
-            return;
-        }
-        if (intent.document != scene.Id())
-        {
+            // 目录序号只在当前服务内有效. 上方先排除旧文档, 再由服务核对请求号和进行中状态.
+            assets.CancelCatalog(intent.catalogRequest);
             return;
         }
         if (intent.action == Select)
@@ -622,7 +642,19 @@ namespace Physara::Editor::Detail
     try
     {
         auto &state = *m_State;
-        const auto published = assets.Catalog().published;
+        const auto catalog = assets.Catalog();
+        if (state.beforeSave && (catalog.request != *state.beforeSave || catalog.state != Asset::AssetState::Loading))
+        {
+            // 更新一轮就能覆盖期间的多次保存. 已有更新请求时尊重它的失败或取消, 不自动重试.
+            const bool needsScan = catalog.request == *state.beforeSave;
+            state.beforeSave.reset();
+            if (needsScan)
+            {
+                state.RefreshCatalog(assets);
+            }
+        }
+        // 发起下一轮不会同步替换索引. 这里仍消费本轮边界已经发布的结果, 即使补扫还在等待.
+        const auto &published = catalog.published;
         if (published != state.catalog)
         {
             // 先切换缺失判据并撤下旧索引. 索引分配失败时仍须按新快照核对选择和候选.

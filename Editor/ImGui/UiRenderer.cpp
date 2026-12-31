@@ -615,6 +615,54 @@ namespace Physara::Editor::Detail
         }
     }
 
+    // 一个事件足以覆盖同轮所有面板. 只观察已交换的 Graphics 前缀, 不等待整台设备空闲.
+    // 此处丢弃事件只撤下 CPU 观察, 不取消已提交的工作或提前释放窗口资源.
+    std::optional<std::uint64_t> UiRenderer::ObserveDecision(std::uint64_t ticket) noexcept
+    {
+        if (!ticket)
+        {
+            m_DecisionEvent.Reset();
+            return 0;
+        }
+        if (m_Host.GetDevice() != &m_Device || m_Host.HasFatalGraphicsError())
+        {
+            m_DecisionEvent.Reset();
+            return std::nullopt;
+        }
+        const auto errors = m_Host.CaptureRhiErrors();
+        if (!m_DecisionEvent)
+        {
+            // 在队尾设置事件后才绑定本次票据. 创建或设置失败时不能沿用上次的票据.
+            m_DecisionEvent = m_Device.CreateEventQuery();
+            if (m_DecisionEvent && errors.IsClear())
+            {
+                m_Device.SetEventQuery(m_DecisionEvent, RHI::CommandQueue::Graphics);
+                if (errors.IsClear())
+                {
+                    m_DecisionTicket = ticket;
+                    return 0;
+                }
+            }
+        }
+        else
+        {
+            // 轮询期间不把事件改挂到最新提交. 较晚出现的面板仍须按自己的预览票据判断覆盖范围.
+            const bool complete = m_Device.PollEventQuery(m_DecisionEvent);
+            if (errors.IsClear())
+            {
+                if (!complete)
+                {
+                    return 0;
+                }
+                m_DecisionEvent.Reset();
+                return m_DecisionTicket;
+            }
+        }
+        // 失败不能伪装成 Pending. 下一次交换重新捕获, 不沿用出错的观察.
+        m_DecisionEvent.Reset();
+        return std::nullopt;
+    }
+
     // 先验证宿主设备和固定 Shader 接口, 再向当前 ImGui context 发布能力及基础 atlas.
     UiRenderer::CreateResult UiRenderer::Create(Platform::DeviceHost &host, const UiRendererDesc &desc)
     {

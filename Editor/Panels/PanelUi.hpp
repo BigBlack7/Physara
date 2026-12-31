@@ -1,9 +1,10 @@
 #pragma once
 
 /// @file
-/// @brief 单窗口面板共用的排版与文字预览. 在会话线程的当前 ImGui 帧内调用.
+/// @brief 单窗口面板共用的输入判断, 排版与文字预览. 在会话线程的当前 ImGui 帧内调用.
 /// 字符串仅在调用期间借用. label 是固定界面文案, 外部名称和路径先经 Display 生成预览.
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -11,8 +12,42 @@
 
 #include <Core/Error.hpp>
 
+#include "ImGui/ActivationInput.hpp"
+
 namespace Physara::Editor::Detail::PanelUi
 {
+    /// @brief 按连续可用的目标记录输入分界, 同时核对当时积压的事件和后来派发的原生按下.
+    /// @note 由面板在换目标时重置. 实例不保存按钮标签或 ImGui ID, 也不跨帧借用输入列表.
+    class ActivationBoundary final
+    {
+    public:
+        /// @brief 在控件处理输入前核对上一轮交换与本轮按下.
+        /// @pre 在所属窗口内每轮布局对每个实例调用一次. 需要预览的决定和安全返回分别使用独立实例.
+        /// @param queuedAtSwap 上一轮窗口交换回执中的 ImGui 排队数, 零表示已交换且队列空, 缺值表示无回执.
+        /// @param input 上一轮交换时间及本轮新派发的按下. 旧消息可以在后续多次交换后才到达.
+        /// @param decision 会提交处置或停止扫描时为真, 另需同一目标的预览完成及常亮按钮的交换.
+        /// @return 本轮消费的旧前缀中有激活按下时为真. 尚无适用回执时检查全部已消费事件.
+        [[nodiscard]] bool PreviousActivation(std::optional<int> queuedAtSwap, const ActivationInput &input,
+                                              bool decision = false) noexcept;
+        /// @brief 当前输入边界已匹配交换回执. 仍须检查当轮的动作资格和旧按下.
+        [[nodiscard]] bool Presented() const noexcept { return m_Phase == Phase::Presented; }
+        /// @brief 等待预览完成期间以禁用亮度绘制按钮, 保留键盘导航位置. 常亮布局另等交换后才接受按下.
+        /// @pre 每个实例每轮至多绘制一个按钮. 先用 PreviousActivation 的结果禁用旧按下, 避免跨帧捕获.
+        /// @note 记录本次布局的可用性和裁剪结果, 下一轮与窗口回执配对. 调用本身不能证明桌面已更新.
+        [[nodiscard]] bool Button(const char *label, float width = 0.f);
+
+    private:
+        // Preview 只展示目标. Showing 可以绘制常亮按钮, 到 Presented 才能接受激活.
+        // 普通操作从 Showing 开始, 只需连续布局和交换, 安全返回无需绘制决定按钮.
+        enum class Phase { Preview, Showing, Presented };
+        Phase m_Phase = Phase::Preview;
+        int m_LastLayout{-1}; ///< 只登记非隐藏布局, 中途缺席后重新等待交换.
+        int m_QueuedBeforeStep{}; ///< ImGui 仍待分帧消费的旧事件前缀长度.
+        ActivationTime m_FirstSwap; ///< 本次取得资格的时间分界. 资格持续期间固定, 重新取得时更新.
+        std::uint64_t m_PreviewTicket{}; ///< 预览首张票据, 完成时推进至对应交换. 常亮画面必须晚于它.
+        bool m_DrewEnabled{}; ///< 上轮确实按可用状态绘制了按钮. 禁用或缺席时不取得确认资格.
+    };
+
     /// @brief 为只读回执预留固定行数. 预览和展开的完整正文取同一轮值, 作用域内不放操作控件.
     class Report final
     {
