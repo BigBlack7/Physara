@@ -257,6 +257,10 @@ namespace Physara::Scene
     /// @brief 兼容采用保留现有实体身份, 重新实例化生成新的活动组.
     enum class ModelReplacement { Adopt, Reinstantiate };
 
+    /// @brief 普通换绑预检的首个冲突类别. Mapping 和 Override 可供调用方另行请求重建计划.
+    /// @note None 也可能伴随一般错误. 成功与否仍以 Plan 的返回值为准.
+    enum class ModelConflict { None, Mapping, Override };
+
     /// @brief 为同源实例组准备显式换绑或重新实例化. 调用方在提交前确认相应 GPU 资源.
     struct ReplaceModelGroup
     {
@@ -398,7 +402,9 @@ namespace Physara::Scene
 
         /// @brief 为跨 owner 事务准备受影响的记录, 由 Replay 完成校验和应用.
         /// @note 不预留 ID 或修改 Scene. 计划须在活动状态仍满足原记录前提时应用.
-        [[nodiscard]] EditResult Plan(const Command &command) const;
+        /// @param conflict 可空. 调用时先置为 None, 普通换绑遇到关联或覆盖冲突才写入具体类别.
+        /// @return 模型组已是目标版本时返回空 Change. 非空计划自持两端记录, 不含用户确认或驻留资格.
+        [[nodiscard]] EditResult Plan(const Command &command, ModelConflict *conflict = nullptr) const;
 
         /// @brief 将已有事务反向或正向应用. 只接受原 Scene 和同一历史前提.
         [[nodiscard]] std::optional<Core::BoundedText> Replay(const Change &change, bool undo);

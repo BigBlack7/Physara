@@ -3,14 +3,17 @@
 /// @file
 /// @brief 编辑会话的资产选择, 主动卸载记录, 模型采用意图及后台源复查. 面板只读取状态并返回动作.
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include <Asset/AssetManager.hpp>
+#include <Asset/ModelAsset.hpp>
 
 #include "EditorSession.hpp"
 
@@ -73,15 +76,45 @@ namespace Physara::Editor::Detail
         std::optional<BrowserAsset> target;
         std::uint64_t candidate{};
         Asset::RequestId catalogRequest{}; ///< 工具栏交回意图时的扫描号. 取消只作用于同一项目的该请求.
+        std::optional<Scene::EntityHandle> retiringCamera; ///< 确认重建时, 此次决定包含的取景回退目标.
     };
 
     /// @brief 当前文档级采用流程的阶段, 与共享资产登记的 CPU 状态独立.
+    /// @note Ready 只允许发起复查. Applied 表示场景已提交. Kept 仅记录用户明确保留的结果.
     enum class ModelChangePhase
     {
-        Idle, Loading, Conflict, Preparing, Ready, Verifying, Applied, Current, Failed
+        Idle, Loading, Conflict, Preparing, Ready, Verifying, Applied, Current, Kept, Failed
+    };
+
+    /// @brief 同一文档组在比较时的两个端点. 仅保留摘要与计数, 不固定候选或编辑历史.
+    /// @note instances 计同源根, overrides 计含修改的 Primitive 记录. 准备重建时计入随组退役的后代覆盖.
+    /// 决定结束后按仍使用相应固定版本的实例重计, 已移除的覆盖另记在 removedOverrides.
+    /// 差异标志可同时成立, 只说明源输入或解码结果的差异, 不表示某个实例已经参绘.
+    struct ModelComparison
+    {
+        Core::Sha256Digest previous{}, next{};
+        std::uint32_t scene{};
+        Asset::ModelDifference difference = Asset::ModelDifference::Unproven;
+        Scene::ModelConflict conflict{};
+        std::size_t instances{}, overrides{};
+        bool geometry{}, color{}, images{}, dependencies{};
+        Core::BoundedText reason; ///< 映射或覆盖的首个拒因, 不被上传进度覆盖.
+    };
+
+    /// @brief 按当前计划借看实际影响范围, 重新实例化时包括将退役的其它后代.
+    /// @note candidate 和两张表均借自待处理请求. 重新规划, 取消或提交后须重新取得, 不跨帧保存.
+    struct ModelReview
+    {
+        const Asset::ModelRecord &candidate;
+        std::span<const Scene::EntityHandle> members;
+        /// 冲突和重建时按层级顺序列出本组没有同号成员的节点. 值是 candidate.nodes 的下标,
+        /// 展示时再查 sourceIndex. 多个实例共用一份列表, 不计入 members 的退役数量.
+        std::span<const std::uint32_t> candidateOnly;
     };
 
     /// @brief 面板展示的采用身份, 目标与最近进度或失败信息.
+    /// @note target 保留请求时的选项, resolvedScene 来自本次 CPU 结果. 终态仍可显示候选号,
+    /// 继续操作前须另查当前文档和待处理意图.
     struct ModelChangeStatus
     {
         std::uint64_t candidate{};
@@ -89,6 +122,11 @@ namespace Physara::Editor::Detail
         std::optional<BrowserAsset> target;
         Core::BoundedText detail;
         Asset::ContentRevision revision;
+        std::optional<ModelComparison> comparison;
+        Scene::SceneId document;
+        std::optional<std::uint32_t> resolvedScene;
+        bool replacement{};
+        std::size_t removedOverrides{}; ///< 已完成重建实际移除的覆盖数, 不随当前组继续变化.
     };
 
     /// @brief 浏览选择与采用流程相互独立. 每轮只在 Editor 的 CPU 边界修改.
@@ -117,14 +155,16 @@ namespace Physara::Editor::Detail
         /// @pre assets 属于保存所在的项目. 从未请求过目录时仍由 ShowCatalog 按需启动.
         void SceneSaved(Asset::AssetManager &assets);
         /// @brief 应用 UI 已封存的意图. 加载走共享服务, 冻结时仅处理允许的浏览动作.
+        /// @pre 调用方已按本轮目录核对动作目标. 保留旧版只要求文档和候选号仍匹配.
         void Handle(Asset::AssetManager &assets, Scene::Scene &scene, const AssetBrowserIntent &intent, bool frozen);
         /// @brief 在资产发布后的 CPU 边界核对组, 源和匹配的 GPU 资格, 可能提交 Scene 历史.
         void Advance(Asset::AssetManager &assets, Scene::Scene &scene, Renderer::View &view,
                      EditHistory &history, bool frozen);
         /// @brief 只允许取消原文档仍在进行的那次采用, 不要求当前目录列出该来源.
         [[nodiscard]] bool CanCancel(Scene::SceneId document, std::uint64_t candidate) const noexcept;
-        /// @brief 撤销采用意图和磁盘检查. 共享导入继续由服务管理.
+        /// @brief 内部撤销在途意图和磁盘检查, 不产生用户保留回执. 共享导入继续由服务管理.
         void Cancel() noexcept;
+        /// @brief 结束在途采用并收拢复查线程. 已借出计划的释放通知仍由 Runtime 消费.
         void Shutdown() noexcept;
         /// @brief 将匹配的准备输入借给 Renderer, 直到会话再次推进.
         /// @note 已借出的计划退出时产生回执. 上次退出未交付时暂不借出新计划.
@@ -140,8 +180,15 @@ namespace Physara::Editor::Detail
         /// @brief 借用当前选择与采用状态, 二者可以指向不同来源. 会话推进或处理动作后重新读取.
         [[nodiscard]] const std::optional<BrowserAsset> &Selection() const noexcept;
         [[nodiscard]] const ModelChangeStatus &Status() const noexcept;
+        /// @brief 仅在原文档的检查版本仍匹配且有比较结果时交付借用. 下一次场景或浏览器操作后重取.
+        /// @note 冲突时也可查看旧组. 有明细不表示已取得可提交计划或用户确认.
+        [[nodiscard]] std::optional<ModelReview> Review(const Scene::Scene &scene) const noexcept;
         /// @brief 面板借看当前重新实例化范围. 选择, 采用流程或文档改变后重新取得.
         [[nodiscard]] const Scene::Change *ReplacementPlan() const noexcept;
+        /// @brief 返回本次重建会使之回退的活动相机. 组外相机和导航视图都不产生回退.
+        /// @pre scene 和 view 属于同一活动文档. 取景可独立于文档版本变化, 消费确认时须再查.
+        [[nodiscard]] std::optional<Scene::EntityHandle> RetiringCamera(const Scene::Scene &scene,
+                                                                         const Renderer::View &view) const;
         [[nodiscard]] const std::optional<Core::BoundedText> &Issue() const noexcept;
         /// @brief 按最新完整快照的类型, 路径和已采集的目录规则判断缺失. 部分快照不能证明来源已消失.
         [[nodiscard]] bool Missing(const BrowserAsset &asset) const noexcept;

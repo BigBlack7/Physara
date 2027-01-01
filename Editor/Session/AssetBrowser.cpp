@@ -96,16 +96,50 @@ namespace Physara::Editor::Detail
     {
         Scene::SceneId document;
         Asset::AssetRequest load;
-        std::optional<std::uint32_t> sourceScene;
+        Asset::AssetId reselectedDefault; ///< 显式选中了文件默认项时, 保留同文件默认登记的完整身份.
         Asset::ModelVersion model;
         Scene::ModelReplacement mode = Scene::ModelReplacement::Adopt;
         std::optional<Scene::Change> plan;
         std::vector<Scene::EntityHandle> handles;
+        std::vector<std::uint32_t> candidateOnly; ///< 没有同号活动成员的候选节点下标, 不属于退役闭包.
         std::uint64_t checkedRevision{};
         ModelCheckQueue::Id check;
+        std::optional<Scene::EntityHandle> confirmedCamera;
         // 取得准备借用时标记. 未交给 Renderer 的后继计划退役时不产生回执.
         bool handedToRenderer{};
     };
+
+    // 用导入时保留的摘要和源值生成面板概览. 各项独立比较, 不能据此给实例槽建立映射.
+    static ModelComparison Compare(const Asset::ModelRecord &previous, const Asset::ModelRecord &next)
+    {
+        ModelComparison result{previous.sourceVersion, next.sourceVersion, next.sourceScene,
+                               Asset::CompareModelSources(previous, next)};
+        const auto sameGeometry = [](const Asset::ModelMesh &a, const Asset::ModelMesh &b)
+        {
+            return a.sourceIndex == b.sourceIndex &&
+                std::ranges::equal(a.primitives, b.primitives, {}, &Asset::ModelPrimitive::geometryFingerprint,
+                                   &Asset::ModelPrimitive::geometryFingerprint);
+        };
+        result.geometry = !std::ranges::equal(previous.meshes, next.meshes, sameGeometry);
+        result.color = !std::ranges::equal(previous.materials, next.materials, {},
+                                           &Asset::ModelMaterial::baseColor, &Asset::ModelMaterial::baseColor);
+        result.images = !std::ranges::equal(previous.images, next.images,
+            [](const Asset::ModelImage &a, const Asset::ModelImage &b)
+            {
+                return a.sourceIndex == b.sourceIndex && a.pixels.width == b.pixels.width &&
+                       a.pixels.height == b.pixels.height && a.pixelFingerprint == b.pixelFingerprint;
+            });
+        // 首文件的变化已由源版本和描述单独表达. 这里专指参与导入的外部文件.
+        if (!previous.inputFiles.empty() && !next.inputFiles.empty())
+        {
+            result.dependencies = !std::ranges::equal(std::span(previous.inputFiles).subspan(1),
+                std::span(next.inputFiles).subspan(1), [](const auto &a, const auto &b)
+                {
+                    return a.source == b.source && a.fingerprint == b.fingerprint;
+                });
+        }
+        return result;
+    }
 
     /// @brief 一个会话同时只推进一个采用流程. 目录和共享资产请求由 AssetManager 发布.
     /// 主动卸载的来源随项目保留, 不依附于某一份文档, 当前选择或可淘汰的缩略图.
@@ -117,6 +151,7 @@ namespace Physara::Editor::Detail
         std::optional<Core::BoundedText> issue;
         std::optional<PendingModelChange> pending;
         ModelChangeStatus status;
+        std::uint64_t observedRevision{}; ///< 仅在文档变化后复查已结束的显示结果.
         std::optional<ReleasedModelPreparation> released;
         std::unique_ptr<ModelCheckQueue> checks;
         bool catalogStarted{};
@@ -139,6 +174,36 @@ namespace Physara::Editor::Detail
         History models;
         // 正式槽跨种类共用. 只记录完整身份, 槽号复用不会继承明确加载的许可.
         std::vector<Asset::AssetId> explicitLoads;
+
+        // 按槽号查找, 用登记代和文档限定有效期. checkedPins 为假时, scene 仅供没有同文件实例时参考.
+        // 核对固定版后, scene 有值表示已确定的默认编号, 空值表示须显式重选. 两种状态均不持有模型.
+        struct DefaultChoice
+        {
+            Asset::AssetId asset;
+            Scene::SceneId document;
+            std::optional<std::uint32_t> scene;
+            bool checkedPins{};
+        };
+        std::vector<DefaultChoice> defaults;
+
+        // 提交前留足槽位, 避免历史已经接受变更后再分配. 未登记时不替默认来源发起加载.
+        void ReserveDefault(Asset::AssetId id)
+        {
+            if (id.IsValid() && defaults.size() <= id.index)
+            {
+                defaults.resize(id.index + 1);
+            }
+        }
+
+        // 显式刷新匹配活动组或成功提交后, 才用事先预留的登记槽记录重选结果并清除重选要求.
+        void AcceptReselection() noexcept
+        {
+            const auto id = pending->reselectedDefault;
+            if (id.IsValid())
+            {
+                defaults[id.index] = {id, pending->document, pending->model->sourceScene, true};
+            }
+        }
 
         // 卸载后登记已不存在. 保留实际拼写和查找规则. 显式手输路径可能没有对应的目录项.
         [[nodiscard]] bool SameSource(const Unloaded &item, const std::filesystem::path &path,
@@ -243,7 +308,7 @@ namespace Physara::Editor::Detail
             }
         }
 
-        /// @brief 结束本次采用并保留阶段诊断. 共享导入的发布资格仍归 AssetManager.
+        // 先撤销后台复查和计划借用, 再释放候选. 已采用和明确保留只留下展示摘要.
         void End(ModelChangePhase phase, Core::BoundedText detail, bool adopted = false) noexcept
         {
             if (pending)
@@ -253,6 +318,11 @@ namespace Physara::Editor::Detail
             }
             status.phase = phase;
             status.detail = detail;
+            if (phase == ModelChangePhase::Idle || phase == ModelChangePhase::Failed)
+            {
+                status.comparison.reset();
+                status.replacement = false;
+            }
         }
 
         /// @brief 申请目录作业并保留准入错误, 上一份可读快照仍由服务持有.
@@ -268,30 +338,158 @@ namespace Physara::Editor::Detail
             }
         }
 
-        /// @brief 只在文档记录变化后重查组. 不相关变更保留既有 GPU 和确认资格.
+        // 计划改变时, 旧驻留回执和磁盘复查均失去授权. 冲突页的准备按钮也要换代.
+        bool NextPlan()
+        {
+            // 首次发布沿用刷新号, 加载期间按下的保留按钮仍指向同一次请求.
+            if (status.phase == ModelChangePhase::Loading)
+            {
+                return true;
+            }
+            RetirePlan();
+            if (!Core::AdvanceGeneration(status.candidate))
+            {
+                End(ModelChangePhase::Failed, Core::BoundedText("Model adoption identity exhausted"));
+                return false;
+            }
+            return true;
+        }
+
+        // 冲突时从当前实例及来源成员取得明细. 有计划时沿用 before 的句柄顺序, 包含重建删除闭包.
+        void Describe(const Scene::Scene &scene, const Asset::ModelRecord &previous, Scene::ModelConflict conflict,
+                      Core::BoundedText reason)
+        {
+            auto &current = *pending;
+            auto report = Compare(previous, *current.model);
+            report.conflict = conflict;
+            report.reason = reason;
+            if (!current.plan)
+            {
+                current.handles.clear();
+                scene.VisitEntities([&](Scene::EntityHandle handle, const Scene::EntityView &entry)
+                {
+                    if (entry.model && Asset::SameModelSource(**entry.model, *current.model))
+                    {
+                        current.handles.push_back(handle);
+                    }
+                });
+            }
+            // 汇总本组所有实例仍存活的源节点号. 附加后代即使同号也只参与退役和损失统计.
+            std::vector<std::uint32_t> represented;
+            for (const auto handle : current.handles)
+            {
+                const auto entry = scene.Get(handle);
+                const auto &record = entry->record;
+                if (record.model && Asset::SameModelSource(*record.model, *current.model))
+                {
+                    ++report.instances;
+                }
+                if (conflict != Scene::ModelConflict::None && entry->sourceNode &&
+                    Asset::SameModelSource(**entry->model, *current.model))
+                {
+                    represented.push_back(entry->sourceNode->sourceIndex);
+                }
+                report.overrides += record.overrides.size();
+            }
+            current.candidateOnly.clear();
+            if (conflict != Scene::ModelConflict::None)
+            {
+                std::ranges::sort(represented);
+                const auto &nodes = current.model->nodes;
+                for (std::uint32_t i = 0; i < nodes.size(); ++i)
+                {
+                    if (!std::ranges::binary_search(represented, nodes[i].sourceIndex))
+                    {
+                        current.candidateOnly.push_back(i);
+                    }
+                }
+            }
+            status.comparison = report;
+        }
+
+        // 显式实例也按文件当时的默认项取证, 不能用实例选中的编号代替. 每次规划都要核对全部同文件固定版.
+        // 普通 Load 可能已读到改指后的编号. 首次取得固定版证据要先替换参考值, 即使随后会拒绝候选.
+        bool CheckDefault(std::span<const Asset::ModelVersion> versions)
+        {
+            const auto &current = *pending;
+            auto &choice = defaults[current.load.asset.index];
+            std::optional<std::uint32_t> pinned;
+            for (const auto &version : versions)
+            {
+                if (!Asset::SameModelFile(*version, *current.model))
+                {
+                    continue;
+                }
+                if (!version->defaultScene || (pinned && pinned != version->defaultScene))
+                {
+                    // 首次核对若缺少统一的默认项, 记下重选要求. 已核对时, 撤销带回的冲突只阻止本次规划.
+                    if (!choice.checkedPins)
+                    {
+                        choice.scene.reset();
+                        choice.checkedPins = true;
+                    }
+                    return false;
+                }
+                pinned = version->defaultScene;
+            }
+            if (!choice.checkedPins && pinned)
+            {
+                choice.scene = pinned;
+                choice.checkedPins = true;
+            }
+            else if (!choice.checkedPins && !choice.scene)
+            {
+                // 既无同文件固定版也无参考值时, 暂记首次解析值. 保持 checkedPins 为假, 等待固定版取证.
+                choice.scene = current.model->sourceScene;
+            }
+            return choice.scene == current.model->sourceScene && (!pinned || pinned == choice.scene);
+        }
+
+        // 首次加载完成或场景文档变化时, 按活动固定版规划. 旧记录与句柄均相同才可复用原准备.
         void Plan(Scene::Scene &scene)
         {
             auto &current = *pending;
-            const auto revision = scene.Versions().document;
             const auto versions = scene.PinnedModels();
-            if (std::ranges::none_of(versions, [&](const auto &version)
-                { return Asset::SameModelSource(*version, *current.model); }))
+            if (!status.target->scene && !CheckDefault(versions))
             {
+                End(ModelChangePhase::Failed,
+                    Core::BoundedText("The default source scene changed. Select the intended source scene."));
+                return;
+            }
+            const auto previous = std::ranges::find_if(versions, [&](const auto &version)
+                { return Asset::SameModelSource(*version, *current.model); });
+            if (previous == versions.end())
+            {
+                status.comparison.reset();
+                observedRevision = scene.Versions().document;
                 End(ModelChangePhase::Current, Core::BoundedText("Source loaded. No active instances use it."));
                 return;
             }
-            auto result = scene.Plan(Scene::ReplaceModelGroup{current.model, current.mode});
-            current.checkedRevision = revision;
+            Scene::ModelConflict conflict{};
+            auto result = scene.Plan(Scene::ReplaceModelGroup{current.model, current.mode}, &conflict);
+            current.checkedRevision = scene.Versions().document;
             if (const auto *error = std::get_if<Core::BoundedText>(&result))
             {
-                RetirePlan();
-                status.phase = ModelChangePhase::Conflict;
-                status.detail = *error;
+                if (conflict == Scene::ModelConflict::None)
+                {
+                    End(ModelChangePhase::Failed, *error);
+                    return;
+                }
+                if (NextPlan())
+                {
+                    status.replacement = false;
+                    Describe(scene, **previous, conflict, *error);
+                    status.phase = ModelChangePhase::Conflict;
+                    status.detail = *error;
+                }
                 return;
             }
             auto plan = std::get<Scene::Change>(std::move(result));
             if (plan.Empty())
             {
+                AcceptReselection();
+                status.comparison.reset();
+                observedRevision = current.checkedRevision;
                 End(ModelChangePhase::Current, Core::BoundedText("The effective group already matches the source"));
                 return;
             }
@@ -301,20 +499,71 @@ namespace Physara::Editor::Detail
             {
                 handles.push_back(*scene.Find(record.id));
             }
-            if (!current.plan || current.plan->before != plan.before || current.handles != handles)
+            if (current.plan && current.plan->before == plan.before && current.handles == handles)
             {
-                RetirePlan();
-                if (!Core::AdvanceGeneration(status.candidate))
-                {
-                    End(ModelChangePhase::Failed, Core::BoundedText("Model adoption identity exhausted"));
-                    return;
-                }
-                status.phase = ModelChangePhase::Preparing;
-                status.detail.Assign("Waiting for the candidate's static geometry and material uploads");
+                // 无关创建可能占用尚未发布的新 ID. 重建不转移旧覆盖, 资源准备不依赖这些新 ID.
+                current.plan = std::move(plan);
+                return;
             }
-            // 重新实例化的空闲持久 ID 可被无关创建消耗. 组未变时用最新 ID, 复用同一静态资源资格.
+            if (current.plan && current.mode == Scene::ModelReplacement::Reinstantiate)
+            {
+                // 用户只要求准备原范围的重建. 组或附加后代变化时, 先重新判断能否保留覆盖.
+                current.mode = Scene::ModelReplacement::Adopt;
+                RetirePlan();
+                Plan(scene);
+                return;
+            }
+            if (!NextPlan())
+            {
+                return;
+            }
             current.plan = std::move(plan);
             current.handles = std::move(handles);
+            status.replacement = current.mode == Scene::ModelReplacement::Reinstantiate;
+            if (status.replacement && status.comparison)
+            {
+                // 准备替换时保留触发重建的原始原因, 损失范围改用完整的删除闭包.
+                conflict = status.comparison->conflict;
+                Describe(scene, **previous, conflict, status.comparison->reason);
+            }
+            else
+            {
+                Describe(scene, **previous, conflict, {});
+            }
+            status.phase = ModelChangePhase::Preparing;
+            status.detail.Assign("Waiting for the candidate's static geometry and material uploads");
+        }
+
+        // 保留后统计旧版, 采用后统计新版. 文档变化时重算该版本的实例和覆盖数, 最后一根消失时撤下结果.
+        void ObserveGroup(const Scene::Scene &scene)
+        {
+            observedRevision = scene.Versions().document;
+            if (!status.comparison || !status.target)
+            {
+                return;
+            }
+            auto &report = *status.comparison;
+            const auto &version = status.phase == ModelChangePhase::Applied ? report.next : report.previous;
+            report.instances = 0;
+            report.overrides = 0;
+            scene.VisitEntities([&](Scene::EntityHandle, const Scene::EntityView &entry)
+            {
+                if (!entry.model)
+                {
+                    return;
+                }
+                const auto &model = **entry.model;
+                if (model.sourceScene == report.scene && model.sourceVersion == version &&
+                    model.SourceName().Matches(status.target->path))
+                {
+                    report.instances += entry.record.model ? 1 : 0;
+                    report.overrides += entry.record.overrides.size();
+                }
+            });
+            if (report.instances == 0)
+            {
+                status = ModelChangeStatus{.candidate = status.candidate};
+            }
         }
     };
 
@@ -374,6 +623,17 @@ namespace Physara::Editor::Detail
     const std::shared_ptr<const BrowserIndex> &AssetBrowser::Index() const noexcept { return m_State->index; }
     const std::optional<BrowserAsset> &AssetBrowser::Selection() const noexcept { return m_State->selection; }
     const ModelChangeStatus &AssetBrowser::Status() const noexcept { return m_State->status; }
+
+    std::optional<ModelReview> AssetBrowser::Review(const Scene::Scene &scene) const noexcept
+    {
+        const auto &pending = m_State->pending;
+        if (!pending || pending->document != scene.Id() || !pending->model ||
+            pending->checkedRevision != scene.Versions().document || !m_State->status.comparison)
+        {
+            return {};
+        }
+        return ModelReview{*pending->model, pending->handles, pending->candidateOnly};
+    }
     const std::optional<Core::BoundedText> &AssetBrowser::Issue() const noexcept { return m_State->issue; }
 
     const Scene::Change *AssetBrowser::ReplacementPlan() const noexcept
@@ -381,6 +641,23 @@ namespace Physara::Editor::Detail
         const auto &pending = m_State->pending;
         return pending && pending->mode == Scene::ModelReplacement::Reinstantiate && pending->plan ?
             &*pending->plan : nullptr;
+    }
+
+    // 重建全部分配新 ID. 只有在真实删除闭包里的活动相机才会被 EditHistory 切回导航.
+    std::optional<Scene::EntityHandle> AssetBrowser::RetiringCamera(const Scene::Scene &scene,
+                                                                    const Renderer::View &view) const
+    {
+        const auto &camera = view.DocumentRequests().cameraEntityId;
+        if (camera && ReplacementPlan())
+        {
+            const auto handle = scene.Find(*camera);
+            const auto &handles = m_State->pending->handles;
+            if (handle && std::ranges::find(handles, *handle) != handles.end())
+            {
+                return handle;
+            }
+        }
+        return {};
     }
 
     // 结束后仍保留候选号和诊断供面板显示. 只有 pending 还持有原文档的采用意图.
@@ -451,6 +728,7 @@ namespace Physara::Editor::Detail
         state.models = {};
         state.images = {};
         state.explicitLoads.clear();
+        state.defaults.clear();
         state.issue.reset();
         // 若旧计划已经交给 Renderer, 其释放通知仍待转交. 延续原序号, 避免与新候选混淆.
         state.status = ModelChangeStatus{.candidate = state.status.candidate};
@@ -486,7 +764,11 @@ namespace Physara::Editor::Detail
         {
             if (CanCancel(intent.document, intent.candidate))
             {
-                this->Cancel();
+                // 只有用户的明确决定才留下保留结果. 比较尚未完成时不能断言两端匹配或冲突.
+                state.End(ModelChangePhase::Kept, Core::BoundedText(state.status.comparison ?
+                    "Old source in this session only. Save and Save As require matching source files." :
+                    "Refresh cancelled. Source match unknown. Save and Save As will verify the pinned files."));
+                state.ObserveGroup(scene);
             }
             return;
         }
@@ -502,6 +784,15 @@ namespace Physara::Editor::Detail
             {
                 return;
             }
+            if (state.pending->checkedRevision != scene.Versions().document)
+            {
+                state.Plan(scene);
+            }
+            if (!state.pending || state.status.candidate != intent.candidate ||
+                assets.StatusModel(state.pending->load.asset).request != state.pending->load.request)
+            {
+                return;
+            }
             auto &pending = *state.pending;
             if (intent.action == PlanReplacement && state.status.phase == ModelChangePhase::Conflict)
             {
@@ -510,15 +801,6 @@ namespace Physara::Editor::Detail
             }
             else if (intent.action == Confirm && state.status.phase == ModelChangePhase::Ready)
             {
-                if (pending.checkedRevision != scene.Versions().document)
-                {
-                    state.Plan(scene);
-                }
-                if (!state.pending || state.status.phase != ModelChangePhase::Ready ||
-                    state.status.candidate != intent.candidate || assets.StatusModel(pending.load.asset).request != pending.load.request)
-                {
-                    return;
-                }
                 if (!state.checks)
                 {
                     state.checks = std::make_unique<ModelCheckQueue>(2, 1, CheckModelSource);
@@ -529,6 +811,7 @@ namespace Physara::Editor::Detail
                 if (const auto *id = std::get_if<ModelCheckQueue::Id>(&submitted))
                 {
                     pending.check = *id;
+                    pending.confirmedCamera = intent.retiringCamera;
                     state.status.phase = ModelChangePhase::Verifying;
                     state.status.detail.Assign("Verifying the actual model and dependency bytes");
                 }
@@ -547,6 +830,8 @@ namespace Physara::Editor::Detail
         const auto id = Registered(assets, target);
         if (intent.action == Unload)
         {
+            // 撤销前按登记核对别名与 scene 选项, 列表检查摘要不属于加载身份.
+            const bool displayed = state.status.target && Registered(assets, *state.status.target) == id;
             if (const auto error = assets.Unload(id))
             {
                 state.issue = error->description;
@@ -556,6 +841,10 @@ namespace Physara::Editor::Detail
             if (state.pending && state.pending->load.asset == id)
             {
                 this->Cancel();
+            }
+            else if (!state.pending && displayed)
+            {
+                state.status = ModelChangeStatus{.candidate = state.status.candidate};
             }
             state.selection.reset();
             return;
@@ -576,31 +865,13 @@ namespace Physara::Editor::Detail
             return Asset::AssetManager::Submission{Asset::AssetFailure{
                 Asset::AssetError::InvalidConfiguration, Core::BoundedText("Unsupported asset type")}};
         };
-        // 推断值只约束刷新后的实例采用. 登记和卡片仍使用 target.scene, 保留默认与显式选择的区别.
-        auto sourceScene = target.scene;
-        if (!sourceScene && target.kind == Asset::CatalogKind::Model && intent.action == Refresh)
+        // 刷新前暂存上次发布的编号. 它只初始化新登记代或新文档的参考值, 不改变实际请求选项.
+        std::optional<std::uint32_t> publishedDefault;
+        if (intent.action == Refresh && target.kind == Asset::CatalogKind::Model && !target.scene && id.IsValid())
         {
             if (const auto published = assets.StatusModel(id).published)
             {
-                sourceScene = published->sourceScene;
-            }
-            else
-            {
-                // 未明确选择源 scene 时, 从仍匹配的固定记录推断默认采用目标.
-                const auto *observed = state.catalog ? state.catalog->FindModel(target.path) : nullptr;
-                for (const auto &model : scene.PinnedModels())
-                {
-                    const auto name = model->SourceName();
-                    if (observed ? observed->Name().Matches(model->source) : name.Matches(target.path))
-                    {
-                        if (sourceScene && *sourceScene != model->sourceScene)
-                        {
-                            state.issue.emplace("Choose a source scene for this model before refreshing");
-                            return;
-                        }
-                        sourceScene = model->sourceScene;
-                    }
-                }
+                publishedDefault = published->sourceScene;
             }
         }
         // 源刷新推进同一登记的请求代. 只有模型刷新会另起一个文档采用流程.
@@ -622,18 +893,26 @@ namespace Physara::Editor::Detail
         state.ResumePreview(target.path, target.kind, target.scene, std::get<Asset::AssetRequest>(submitted).asset);
         if (intent.action == Refresh && target.kind == Asset::CatalogKind::Model)
         {
+            const auto load = std::get<Asset::AssetRequest>(submitted);
+            if (!target.scene)
+            {
+                state.ReserveDefault(load.asset);
+                auto &choice = state.defaults[load.asset.index];
+                if (choice.asset != load.asset || choice.document != scene.Id())
+                {
+                    choice = {load.asset, scene.Id(), publishedDefault};
+                }
+            }
             this->Cancel();
             if (!Core::AdvanceGeneration(state.status.candidate))
             {
                 state.issue.emplace("Model adoption identity exhausted");
                 return;
             }
-            state.pending.emplace(PendingModelChange{.document = scene.Id(),
-                .load = std::get<Asset::AssetRequest>(submitted), .sourceScene = sourceScene});
-            state.status.target = target;
+            state.pending.emplace(PendingModelChange{.document = scene.Id(), .load = load});
+            state.status = ModelChangeStatus{.candidate = state.status.candidate, .target = target};
+            state.status.document = scene.Id();
             state.status.phase = ModelChangePhase::Loading;
-            state.status.revision = {};
-            state.status.detail = {};
         }
     }
 
@@ -695,6 +974,22 @@ namespace Physara::Editor::Detail
         }
         if (!state.pending)
         {
+            // 文档换代或 Undo/Redo 已换掉显示的固定端点时, 旧结果不再代表当前状态.
+            const auto &info = state.status;
+            bool expired = info.target && info.document != scene.Id();
+            // Current 未保存可复核的两个端点, 场景变化后撤下同版或无实例的结论.
+            if (info.phase == ModelChangePhase::Current && state.observedRevision != scene.Versions().document)
+            {
+                expired = true;
+            }
+            if (!expired && info.target && info.comparison && state.observedRevision != scene.Versions().document)
+            {
+                state.ObserveGroup(scene);
+            }
+            if (expired)
+            {
+                state.status = ModelChangeStatus{.candidate = state.status.candidate};
+            }
             return;
         }
         auto &pending = *state.pending;
@@ -724,6 +1019,7 @@ namespace Physara::Editor::Detail
             }
             pending.model = outcome.published;
             state.status.revision = pending.model->revision;
+            state.status.resolvedScene = pending.model->sourceScene;
             // 刷新仍发布新版本, 但旧列表授权的编号只能解释同一主文件. 在建组计划之前退役候选,
             // 使后续的冲突确认也不能把重排后的场景当成原选择. 外部依赖单独变化仍走常规采用.
             const auto &inspected = state.status.target->inspected;
@@ -734,11 +1030,20 @@ namespace Physara::Editor::Detail
                     Core::BoundedText("Source scenes changed. Choose the source scene again before refreshing."));
                 return;
             }
-            if (pending.sourceScene && *pending.sourceScene != pending.model->sourceScene)
+            // 显式编号由请求指定. 默认编号须等 Plan 核对同文件的固定版本后再判断, 不能提前按 CPU 值拒绝.
+            const auto selected = state.status.target->scene;
+            if (selected && selected != pending.model->sourceScene)
             {
                 state.End(ModelChangePhase::Failed,
-                    Core::BoundedText("The default source scene changed. Select the intended source scene."));
+                    Core::BoundedText("The requested source scene does not match the loaded scene."));
                 return;
+            }
+            // 只有用户明确重选了该文件本次解析的默认项, 才能在核实活动组后更新旧选择.
+            // 绑定当前登记代, 等待确认期间卸载或复用槽位不会把许可交给后继登记.
+            if (selected && pending.model->defaultScene == pending.model->sourceScene)
+            {
+                pending.reselectedDefault = assets.FindRegistered(pending.model->source, Asset::ModelImportOptions{});
+                state.ReserveDefault(pending.reselectedDefault);
             }
             state.Plan(scene);
         }
@@ -755,8 +1060,16 @@ namespace Physara::Editor::Detail
                 return;
             }
             pending.check = {};
+            // View 的取景绑定可独立于文档变化. 新回退对象须重新确认, 不撤销仍适用的驻留准备.
+            if (pending.confirmedCamera != RetiringCamera(scene, view))
+            {
+                state.status.phase = ModelChangePhase::Ready;
+                state.status.detail.Assign("Camera fallback changed. Review the impact and confirm again.");
+                return;
+            }
             if (history.HasGesture())
             {
+                // 复查只对应这次确认. 手势结束后由用户重新确认并复读, 不暂存本次通过结果.
                 state.status.phase = ModelChangePhase::Ready;
                 state.status.detail.Assign("Finish the active edit and confirm again");
                 return;
@@ -768,7 +1081,14 @@ namespace Physara::Editor::Detail
             }
             else
             {
-                state.End(ModelChangePhase::Applied, Core::BoundedText("The scene now pins the new source version"), true);
+                state.AcceptReselection();
+                if (state.status.replacement)
+                {
+                    state.status.removedOverrides = state.status.comparison->overrides;
+                }
+                state.End(ModelChangePhase::Applied,
+                          Core::BoundedText("The scene now pins the new source version"), true);
+                state.ObserveGroup(scene);
             }
         }
     }
@@ -780,6 +1100,7 @@ namespace Physara::Editor::Detail
     std::optional<ModelAssetPreparation> AssetBrowser::AcquireGpu(const Scene::Scene *scene) noexcept
     {
         auto &state = *m_State;
+        // 释放通知只有一个槽位. 上一代尚未交回 Runtime 时不再借出, 以免连续取消覆盖通知.
         if (!state.released && state.status.phase == ModelChangePhase::Preparing && state.pending &&
             state.pending->plan && scene &&
             state.pending->document == scene->Id() && state.pending->checkedRevision == scene->Versions().document)
@@ -800,6 +1121,7 @@ namespace Physara::Editor::Detail
             return;
         }
         using enum Renderer::ViewSettingReason;
+        // 暂时等待仅更新进度. 就绪仍需用户确认和文件复查, 其余拒绝结束本次计划.
         if (reason == None)
         {
             state.status.phase = ModelChangePhase::Ready;

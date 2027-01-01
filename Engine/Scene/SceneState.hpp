@@ -67,7 +67,8 @@ namespace Physara::Scene
 
         /// @brief 预检异步准备所需的变更, 临时节点在返回前释放, 活动记录和代保持有效.
         /// @note 校验使用与提交相同的层级, 绑定和世界范围检查.
-        [[nodiscard]] std::optional<Core::BoundedText> Validate(const Change &change);
+        /// @param conflict 由 Scene::Plan 预置为 None 或传空指针. 只在本次预检中借用.
+        [[nodiscard]] std::optional<Core::BoundedText> Validate(const Change &change, ModelConflict *conflict);
     };
 
     /// @brief 领域输入的值域检查, 只返回是否合法, 不修正调用者的创作值.
@@ -110,8 +111,10 @@ namespace Physara::Scene
                                                               std::uint32_t slot) noexcept;
     /// @brief 按固定源叠加语义检查材质值, 纹理用途和 UV, 返回首个拒绝原因.
     /// @param previous 同一固定模型及 Primitive 的已提交覆盖, 用于复用输入相同的切线校验.
+    /// @param rebind 仅换绑时非空, 同时启用普通法线槽复查. 切线生成超出预算时清除覆盖冲突分类.
     [[nodiscard]] std::optional<Core::BoundedText> ValidateOverride(const Asset::ModelRecord &model,
                                                                     const Asset::ModelPrimitive &primitive,
                                                                     const PrimitiveOverride &value,
-                                                                    const PrimitiveOverride *previous = nullptr);
+                                                                    const PrimitiveOverride *previous,
+                                                                    ModelConflict *rebind);
 }

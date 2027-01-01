@@ -94,6 +94,13 @@ namespace Physara::Scene
         return TextureSlots[index].use;
     }
 
+    std::string_view TextureName(Asset::MaterialSlot slot) noexcept
+    {
+        const auto index = static_cast<std::size_t>(slot);
+        assert(index < TextureSlots.size());
+        return TextureSlots[index].name;
+    }
+
     const Asset::ModelPrimitive *FindPrimitive(const Asset::ModelMesh &mesh, std::uint32_t slot) noexcept
     {
         // 导入为每个源 Primitive 保留一个有序槽, 包括无有效三角形的槽.
@@ -290,10 +297,10 @@ namespace Physara::Scene
         return source;
     }
 
-    /// @brief 继承已确认的同 UV 框架. 未确认的有效 UV 通过角点生成校验, 失败定位到实际槽.
+    // 只复用同一几何上已确认的 UV 框架. 其余有效 UV 交给角点生成器验证, 失败定位到实际法线槽.
     static std::optional<Core::BoundedText> NormalFrameError(const Asset::ModelPrimitive &primitive,
         const Asset::ModelMaterial &base, std::size_t slot, std::optional<std::uint32_t> uv,
-        const PrimitiveOverride *previous)
+        const PrimitiveOverride *previous, ModelConflict *rebind)
     {
         if (!uv || (previous && uv == NormalUv(base, previous, slot)) || uv == NormalUv(base, nullptr, slot) ||
             uv == SourceTangentUv(base, primitive))
@@ -303,6 +310,11 @@ namespace Physara::Scene
         const auto location = slot == CoatNormal ? "clearcoatNormalTexture.texCoord" : "normalTexture.texCoord";
         if (const auto error = Asset::ValidateNormalUvFrame(primitive, *uv, location))
         {
+            // 只有实际几何不能生成该框架才说明覆盖不再可用. 资源失败不能授权重建.
+            if (rebind && error->reason != Asset::AssetError::UnsupportedModel)
+            {
+                *rebind = ModelConflict::None;
+            }
             return error->description;
         }
         return std::nullopt;
@@ -315,7 +327,7 @@ namespace Physara::Scene
     // 只有提交阶段具备真实图像, 此时逐槽复查来源和采样, 不能沿用发起加载时的结论.
     static std::optional<Core::BoundedText> CheckOverride(const Asset::ModelMaterial &base,
         const Asset::ModelPrimitive &primitive, const PrimitiveOverride &value, const PrimitiveOverride *previous,
-        MaterialCheck check)
+        MaterialCheck check, ModelConflict *rebind = nullptr)
     {
         const bool coatOverride = HasClearcoatOverride(value);
         if (coatOverride && (base.unlit || base.hasSpecularGlossinessExtension))
@@ -409,7 +421,8 @@ namespace Physara::Scene
                 return Core::BoundedText(reason);
             }
         }
-        if (clearcoat || anisotropy)
+        // 清漆和各向异性均未启用时, 仅换绑复查普通法线覆盖. 规划, 提交和重放都按两端各自的几何校验.
+        if (clearcoat || anisotropy || (rebind && value.textures[Normal]))
         {
             const auto baseUv = NormalUv(base, &value, Normal);
             const auto coatUv = clearcoat ? NormalUv(base, &value, CoatNormal) : std::nullopt;
@@ -425,14 +438,14 @@ namespace Physara::Scene
             // 核心覆盖可能只校验过 UV 存在性. 曾由扩展确认的基础框架, 可由同一 UV 继续使用.
             const auto *confirmed = previous && (base.hasClearcoatExtension || HasClearcoatOverride(*previous) ||
                 base.hasAnisotropyExtension || HasAnisotropyOverride(*previous)) ? previous : nullptr;
-            if (auto error = NormalFrameError(primitive, base, Normal, baseUv, confirmed))
+            if (auto error = NormalFrameError(primitive, base, Normal, baseUv, confirmed, rebind))
             {
                 return error;
             }
             // 同一 UV 的两槽共用未变换切线. 各自的采样变换在着色时应用, 此处只需校验一次角点框架.
             if (coatUv && coatUv != baseUv)
             {
-                return NormalFrameError(primitive, base, CoatNormal, coatUv, confirmed);
+                return NormalFrameError(primitive, base, CoatNormal, coatUv, confirmed, rebind);
             }
         }
         return std::nullopt;
@@ -467,14 +480,14 @@ namespace Physara::Scene
     std::optional<Core::BoundedText> ValidateOverride(const Asset::ModelRecord &model,
                                                      const Asset::ModelPrimitive &primitive,
                                                      const PrimitiveOverride &value,
-                                                     const PrimitiveOverride *previous)
+                                                     const PrimitiveOverride *previous, ModelConflict *rebind)
     {
         const auto &base = model.materials[primitive.material];
         if (const auto *error = MaterialError(value.material, base))
         {
             return Core::BoundedText(error);
         }
-        return CheckOverride(base, primitive, value, previous, MaterialCheck::Commit);
+        return CheckOverride(base, primitive, value, previous, MaterialCheck::Commit, rebind);
     }
 
     /// @brief 对临时材质描述叠加已验证的实例字段. 源材质本身只读.

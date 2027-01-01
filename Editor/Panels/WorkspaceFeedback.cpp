@@ -606,9 +606,14 @@ namespace Physara::Editor::Detail
         };
         if (doc.modelConflict.has_value())
         {
+            // 拒因可能只指向外部依赖. 用失败快照的模型路径和源 scene 定位, 不跟随当前卡片.
+            const auto path = doc.modelConflict->path.generic_u8string();
+            ImGui::TextWrapped("Scene %u / %s", doc.modelConflict->scene,
+                PanelUi::Display(reinterpret_cast<const char *>(path.c_str())).c_str());
             locate("Show conflicting model in Assets", *doc.modelConflict);
+            ImGui::TextWrapped("Restore matching files or refresh and apply the model before saving.");
         }
-        if (state.fileError || doc.lastFailure)
+        else if (state.fileError || doc.lastFailure)
         {
             ImGui::TextUnformatted(doc.activity.continuationDeclined ?
                 "Review the current scene before trying the next action again." :

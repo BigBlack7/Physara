@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -59,6 +60,7 @@ namespace Physara::Asset
         std::optional<ModelBounds> bounds;
         std::vector<ModelVertex> vertices;
         std::vector<std::uint32_t> indices;
+        Core::Sha256Digest geometryFingerprint{}; ///< 导入时有效顶点和索引的比较依据, 不参与持久化.
     };
 
     /// @brief 一个被选中节点引用的源 mesh, primitives 保持源槽顺序, 多个节点可共享此表项.
@@ -83,6 +85,7 @@ namespace Physara::Asset
     {
         std::uint32_t sourceIndex;
         Rgba8Image pixels;
+        Core::Sha256Digest pixelFingerprint{}; ///< 对照采用前后实际解码像素, 不作为图像身份.
     };
 
     /// @brief glTF texture 到本记录 image/sampler 表的关联, 不合并不同采样器的纹理身份.
@@ -130,6 +133,9 @@ namespace Physara::Asset
         std::array<float, 2> scale{1, 1};
         float rotationRadians{};
         bool hasTransformExtension = false; ///< 显式缺省变换也保留声明身份.
+
+        /// 仅在同一份已解码的模型内排序. texture 下标不能跨版本直接比较.
+        auto operator<=>(const ModelTextureSlot &) const = default;
     };
 
     enum class ModelAlpha
@@ -140,7 +146,7 @@ namespace Physara::Asset
     };
 
     /// @brief 文件级扩展报告目录, 包含只支持核心回退的旧 specular-glossiness.
-    /// 成员顺序与报告中的扩展名、声明状态和源材质状态共用.
+    /// 扩展名, 声明状态和源材质状态共用此顺序.
     enum class ModelExtension : std::uint8_t
     {
         PunctualLights, Unlit, EmissiveStrength, TextureTransform, Ior, Specular, Clearcoat, Sheen,
@@ -201,7 +207,7 @@ namespace Physara::Asset
         return value > 0 && narrowed == 0 ? std::nullopt : std::optional{narrowed};
     }
 
-    /// @brief 从已校验的中心 IOR 和 20/Abbe 派生红、蓝端点, 绿端点仍用输入 IOR.
+    /// @brief 从已校验的中心 IOR 和 20/Abbe 派生红光与蓝光端点, 绿光仍用输入 IOR.
     /// @note Khronos RGB 近似. 兼容 IOR 保持原值, 红端至少为 1, 蓝端按 FP32 范围交付.
     [[nodiscard]] inline std::array<float, 2> DispersionIorEndpoints(float ior, float dispersion) noexcept
     {
@@ -393,7 +399,7 @@ namespace Physara::Asset
         std::vector<std::uint32_t> children;
     };
 
-    /// @brief 模型源校验所需的规范相对路径、字节上界和摘要. 仅保留实际消费的输入.
+    /// @brief 模型源校验所需的规范相对路径, 字节上界和摘要. 仅保留实际消费的输入.
     struct ModelInputFile
     {
         std::filesystem::path source;
@@ -408,8 +414,17 @@ namespace Physara::Asset
         Core::Sha256Digest fingerprint{};
     };
 
+    /// @brief 原快照的分项证据. 仅用于比较两次导入, 不改变 v1 源指纹或授予保存资格.
+    struct ModelRefreshEvidence
+    {
+        Core::Sha256Digest tokens; ///< JSON 仅去掉字符串外的排版空白.
+        Core::Sha256Digest payload; ///< GLB 在 JSON 块之后的全部字节, 含块头.
+        std::optional<Core::Sha256Digest> mapping; ///< 屏蔽选定数值后的有序描述摘要, 缺席时不能据此配对.
+        bool binary{};
+    };
+
     /// @brief 源位置与局部索引均以当前记录为基准. sourceVersion 是持久指纹, 与进程内 revision 分开.
-    /// source 相对项目资源根, roots 索引 nodes; 指纹含模型正文、选定 scene 和实际外部依赖快照.
+    /// source 相对项目资源根, roots 索引 nodes. 指纹含模型正文, 选定 scene 和实际外部依赖快照.
     /// AssetManager 发布后仅交付 const 共享引用, 旧版本可跨请求和 manager 寿命持有.
     /// supportReport 是可能截断的支持说明, CpuReady 不表示 Scene 实例化或 GPU 驻留已经完成.
     struct ModelRecord
@@ -420,8 +435,11 @@ namespace Physara::Asset
         std::vector<std::uint8_t> insensitive; ///< 源路径各组件在实际目录中的查找规则.
         std::chrono::steady_clock::time_point nameObservedAt{}; ///< 目录规则的采样时点, 与 CPU 发布顺序独立.
         Core::Sha256Digest sourceVersion{};
-        std::optional<Core::Sha256Digest> descriptionFingerprint; ///< 已验证 glTF JSON 字节的同源映射证据.
+        std::optional<Core::Sha256Digest> descriptionFingerprint; ///< glTF 原文件或 GLB 首个 JSON 块的字节摘要.
+        std::optional<ModelRefreshEvidence> refresh;
         std::uint32_t sourceScene{};
+        /// 同次读取的文件默认项, 未声明且仅有一个 scene 时取 0. 可与实际导入的 sourceScene 不同或为空.
+        std::optional<std::uint32_t> defaultScene;
         Core::BoundedText supportReport;
         /// 全文件的已知声明, 可含其它 scene 的输入.
         std::array<ModelExtensionDeclaration, ModelExtensionNames.size()> declaredExtensions{};
@@ -440,14 +458,10 @@ namespace Physara::Asset
         [[nodiscard]] Core::ResourceNameView SourceName() const noexcept { return {source, insensitive}; }
     };
 
-    /// @brief 用实际源 scene 和路径关联两个固定版本.
+    /// @brief 在同一项目内核对文件身份, 供默认刷新跨 scene 取证. 实例归组还须用 SameModelSource.
     /// 拼写有差异时用较新的受控读取判断别名. 同时观测或没有先后证据时用双方共同支持的规则.
-    [[nodiscard]] inline bool SameModelSource(const ModelRecord &left, const ModelRecord &right) noexcept
+    [[nodiscard]] inline bool SameModelFile(const ModelRecord &left, const ModelRecord &right) noexcept
     {
-        if (left.sourceScene != right.sourceScene)
-        {
-            return false;
-        }
         if (left.nameObservedAt == right.nameObservedAt)
         {
             return left.SourceName().Matches(right.SourceName());
@@ -455,6 +469,21 @@ namespace Physara::Asset
         return left.nameObservedAt > right.nameObservedAt ? left.SourceName().Matches(right.source) :
             right.SourceName().Matches(left.source);
     }
+
+    /// @brief 用实际源 scene 和路径关联两个固定版本.
+    [[nodiscard]] inline bool SameModelSource(const ModelRecord &left, const ModelRecord &right) noexcept
+    {
+        return left.sourceScene == right.sourceScene && SameModelFile(left, right);
+    }
+
+    /// @brief 仅判断源关系. Scene 仍须针对每个存活成员校验实际组件和覆盖.
+    enum class ModelDifference { Same, Formatting, Content, Unproven };
+
+    /// @brief 对称比较两个固定端点, 供规划, 提交和双向重放共用. 不访问文件.
+    /// @pre 两份记录属于同一项目, 路径按各自读取时的目录规则解释.
+    /// @return 来源或关联无法确认时返回 Unproven. Formatting 仍是不同的持久版本.
+    /// @note Content 不保证输出像素发生变化, 也不能代替对当前实例覆盖和驻留的校验.
+    [[nodiscard]] ModelDifference CompareModelSources(const ModelRecord &left, const ModelRecord &right) noexcept;
 
     /// @brief 从固定模型的材质和对应图像查询 CPU 支持. KHR_lights_punctual 由节点单独报告.
     /// @pre materialIndex 索引本模型的 materials, 槽引用已校验且图像已解码.

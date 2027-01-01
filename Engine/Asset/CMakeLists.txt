@@ -17,6 +17,8 @@ add_library(PhysaraAsset STATIC
     GltfGeometry.hpp GltfGeometry.cpp
     GltfTangents.hpp GltfTangents.cpp StaticTangents.hpp
     GltfImport.hpp GltfImport.cpp
+    # 刷新依据在导入作业内生成, 解析器只供 Asset 私用. Scene 通过 ModelAsset.hpp 比较固定记录.
+    GltfRefresh.hpp GltfRefresh.cpp
 )
 # TinyEXR 只由环境解码实现消费, 对外发布自持浮点像素.
 # 程序图片借用已有 miniz 校验 PNG 块, 不向图片消费者传播其头文件.

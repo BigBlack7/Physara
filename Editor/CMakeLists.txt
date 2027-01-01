@@ -54,7 +54,8 @@ add_library(PhysaraEditor STATIC
     Panels/WorkspaceLayout.cpp
     # Assets, 场景打开和项目资源选择器共用目录视图. AssetUse 收集手势, Session 协调正式提交.
     Panels/DirectoryView.hpp Panels/DirectoryView.cpp
-    Panels/AssetPanel.hpp Panels/AssetPanel.cpp
+    # ModelImpact 与 AssetPanel 共用当前计划的只读视图, 候选和文件复查仍由 Session 管理.
+    Panels/AssetPanel.hpp Panels/AssetPanel.cpp Panels/ModelImpact.cpp
     Panels/AssetUse.hpp Panels/AssetUse.cpp
     # 文档模态与保存草稿共用同一组工作区意图, 实际文件操作仍由 Session 受理.
     Panels/DocumentPanel.hpp Panels/DocumentPanel.cpp Panels/DocumentSave.cpp Panels/ProjectMenu.cpp

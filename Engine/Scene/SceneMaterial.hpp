@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <variant>
 
 #include <Asset/ModelAsset.hpp>
@@ -80,6 +81,10 @@ namespace Physara::Scene
     /// @brief 返回标准材质槽的图像用途, 由实例编辑, 校验和采样解析共用.
     /// @pre slot 是有效的材质槽枚举.
     [[nodiscard]] Asset::ImageUse TextureUse(Asset::MaterialSlot slot) noexcept;
+
+    /// @brief 取得该用途在覆盖诊断与槽明细中的名称, 返回静态文本.
+    /// @pre slot 是有效的材质槽枚举.
+    [[nodiscard]] std::string_view TextureName(Asset::MaterialSlot slot) noexcept;
 
     /// @brief 槽位是 glTF 源 Primitive 下标, 由实体固定的模型版本解释.
     struct PrimitiveOverride

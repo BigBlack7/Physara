@@ -46,12 +46,13 @@ namespace Physara::Editor::Detail
         {
         case Idle: return "";
         case Loading: return "Refreshing source";
-        case Conflict: return "Source mapping conflict";
+        case Conflict: return "Adoption conflict";
         case Preparing: return "GPU preparation pending";
-        case Ready: return "GPU ready for confirmation";
+        case Ready: return "GPU ready";
         case Verifying: return "Rechecking source bytes";
-        case Applied: return "Adopted in the scene";
-        case Current: return "Source current";
+        case Applied: return "Applied in scene";
+        case Current: return "Refresh complete";
+        case Kept: return "Kept current version";
         case Failed: return "Refresh or adoption failed";
         }
         return "";
@@ -292,6 +293,54 @@ namespace Physara::Editor::Detail
         ImGui::EndPopup();
     }
 
+    // 候选, 动作或将退役的取景相机改变时, 已按下的控件不能把释放事件交给新目标.
+    // 交换分界排除排队和迟到的旧按下. 准备只请求计划, 确认还须等可用按钮的显示回执.
+    void AssetPanel::DrawDecision(const WorkspaceState &state, WorkspaceFrame &frame, bool ready, bool replacing)
+    {
+        const auto &browser = *state.assetBrowser;
+        const auto &status = browser.Status();
+        const bool prepare = status.phase == ModelChangePhase::Conflict;
+        const char *label = prepare ? "Prepare reinstantiation" :
+                            replacing ? "Confirm reinstantiation" : "Adopt candidate";
+        const auto camera = replacing && state.view ? browser.RetiringCamera(*state.scene, *state.view) : std::nullopt;
+        if (camera)
+        {
+            ImGui::PushID(static_cast<int>(camera->index));
+            ImGui::PushID(std::to_string(camera->generation).c_str());
+        }
+        const auto id = ImGui::GetID(label);
+        if (!ready || id != m_DecisionId)
+        {
+            m_DecisionInput = {};
+            m_DecisionId = id;
+        }
+        const bool previous = ready &&
+            m_DecisionInput.PreviousActivation(state.queuedAtSwap, state.activationInput, !prepare);
+        ImGui::BeginDisabled(!ready || previous);
+        if (m_DecisionInput.Button(label))
+        {
+            const auto action = prepare ? AssetBrowserAction::PlanReplacement : AssetBrowserAction::Confirm;
+            frame.asset = AssetBrowserIntent{action, state.scene->Id(), {}, status.candidate, {}, camera};
+            m_DecisionInput = {};
+        }
+        ImGui::EndDisabled();
+        if (!ImGui::IsItemVisible())
+        {
+            m_DecisionInput = {};
+        }
+        else if (ready && !prepare && !m_DecisionInput.Presented() && !frame.asset)
+        {
+            frame.firstDecision = true;
+            PanelUi::Tooltip(state.activationInput.waitingForDesktop ? "Waiting for desktop presentation" :
+                             "Waiting for the confirmation button to be shown");
+        }
+        if (camera)
+        {
+            ImGui::PopID();
+            ImGui::PopID();
+        }
+    }
+
     // 目录决定可定位的文件, 登记提供 CPU 状态, 当前场景的固定版本须从实例取得.
     void AssetPanel::Details(const WorkspaceState &state, WorkspaceFrame &frame)
     {
@@ -498,96 +547,159 @@ namespace Physara::Editor::Detail
         }
         // 切换选择不会改投已受理的刷新. 候选的路径, 源 scene 和编号始终从同一份状态取出.
         const auto &status = browser.Status();
-        if (status.phase != ModelChangePhase::Idle && status.target)
+        if (status.phase == ModelChangePhase::Idle || !status.target || status.document != state.scene->Id())
         {
-            ImGui::PushID(std::to_string(status.candidate).c_str());
-            ImGui::SeparatorText("Model refresh");
-            ImGui::Text("Candidate #%llu", static_cast<unsigned long long>(status.candidate));
-            ImGui::PushTextWrapPos(0.f);
-            ImGui::TextUnformatted(PanelUi::Display(DisplayPath(status.target->path)).c_str());
-            ImGui::PopTextWrapPos();
-            if (status.target->scene)
+            return;
+        }
+        using enum ModelChangePhase;
+        ImGui::PushID(std::to_string(status.candidate).c_str());
+        ImGui::SeparatorText("Model refresh");
+        ImGui::TextWrapped("%s", PanelUi::Display(DisplayPath(status.target->path)).c_str());
+        const bool pending = browser.CanCancel(state.scene->Id(), status.candidate);
+        // 目录筛选只限制新的准备和确认. 用户仍可按原候选号保留旧组, 无需重新选择该文件.
+        const bool located = m_View.Visible(*status.target) != nullptr;
+        const auto review = browser.Review(*state.scene);
+        const auto *replacement = browser.ReplacementPlan();
+        {
+            // 固定预览行数. 加载, 准备和复查时报告长度变化不能移动当前操作.
+            PanelUi::Report report("Candidate", 5, DetailSlot("##candidate"));
+            ImGui::TextUnformatted(status.phase == Applied && status.replacement ?
+                                   "Rebuilt in scene" : AdoptionPhase(status.phase));
+            if (const auto &diff = status.comparison)
             {
-                ImGui::Text("Source scene %u", *status.target->scene);
+                const auto from = SourcePrefix(diff->previous);
+                const auto to = SourcePrefix(diff->next);
+                if (diff->difference == Asset::ModelDifference::Formatting)
+                {
+                    ImGui::TextUnformatted("JSON formatting only");
+                }
+                else if (!diff->color && !diff->geometry && !diff->images && !diff->dependencies)
+                {
+                    ImGui::TextUnformatted(diff->difference == Asset::ModelDifference::Unproven ?
+                        "Source mapping unproven." : "Source bytes changed.");
+                }
+                else
+                {
+                    ImGui::TextWrapped("%s%s%s%s%s",
+                        diff->difference == Asset::ModelDifference::Unproven ? "Mapping unproven. " : "",
+                        diff->color ? "Base color. " : "", diff->geometry ? "Geometry. " : "",
+                        diff->images ? "Image data. " : "", diff->dependencies ? "Dependencies. " : "");
+                }
+                ImGui::Text("Scene %u  %s -> %s", diff->scene, from.data(), to.data());
+                if (from == to)
+                {
+                    // 短摘要可能相同. 仅在这种情况下补充两端首个不同的字节, 身份仍用全量摘要.
+                    const auto first = std::ranges::mismatch(diff->previous, diff->next).in1;
+                    if (first != diff->previous.end())
+                    {
+                        const auto i = static_cast<std::size_t>(first - diff->previous.begin());
+                        ImGui::Text("Byte %zu: %02x -> %02x", i, unsigned(*first), unsigned(diff->next[i]));
+                    }
+                }
+                ImGui::Text("%zu roots / %zu overrides", diff->instances, diff->overrides);
+                if (status.phase == Applied && status.replacement)
+                {
+                    ImGui::Text("Removed by rebuild: %zu overrides", status.removedOverrides);
+                }
+                if (pending)
+                {
+                    ImGui::TextUnformatted(status.phase == Conflict ?
+                        (diff->conflict == Scene::ModelConflict::Override ? "Override invalid." : "Review before rebuilding.") :
+                        status.replacement ? "Rebuild removes listed edits." : "Adopt keeps valid overrides.");
+                    ImGui::TextUnformatted("Save the scene after applying to record the new source.");
+                }
+                else if (status.phase == Applied)
+                {
+                    ImGui::TextUnformatted("Save the scene to record the new source. Files are checked again on save.");
+                }
+                if (status.replacement && !diff->reason.View().empty())
+                {
+                    ImGui::TextWrapped("%s", diff->reason.View().data());
+                }
+            }
+            if (!status.detail.View().empty())
+            {
+                ImGui::TextWrapped("%s", status.detail.View().data());
+            }
+            if (status.resolvedScene)
+            {
+                ImGui::Text("Source scene %u", *status.resolvedScene);
+            }
+            else if (status.target->scene)
+            {
+                ImGui::Text("Requested scene %u", *status.target->scene);
             }
             else
             {
-                ImGui::TextDisabled("Default source scene");
+                ImGui::TextUnformatted("Default source scene");
             }
-            {
-                PanelUi::Report report("Candidate", 2, DetailSlot("##candidate"));
-                ImGui::TextUnformatted(AdoptionPhase(status.phase));
-                if (status.revision.value)
-                {
-                    ImGui::Text("Candidate CPU revision %llu", static_cast<unsigned long long>(status.revision.value));
-                }
-                ImGui::TextWrapped("%s", status.detail.View().data());
-            }
-            const bool located = m_View.Visible(*status.target) != nullptr;
-            if (!located)
+            ImGui::Text("Candidate #%llu / CPU %llu", static_cast<unsigned long long>(status.candidate),
+                        static_cast<unsigned long long>(status.revision.value));
+        }
+
+        if (!located || status.phase == Kept)
+        {
+            if (!located && pending)
             {
                 ImGui::TextWrapped("Locate the source to review or apply this candidate.");
-                if (ImGui::Button("Show source") && state.allowActions)
-                {
-                    m_View.Locate(*status.target);
-                }
             }
-            // 确认动作绑定当前候选序号. 重新实例化时额外展示删除闭包及每条记录的覆盖数量.
-            const auto *replacement = located ? browser.ReplacementPlan() : nullptr;
-            if (replacement)
+            if (ImGui::Button("Show source") && state.allowActions)
             {
-                ImGui::Text("Replace %zu entities with %zu new entities",
-                            replacement->before.size(), replacement->after.size());
-                if (ImGui::TreeNode("Affected entities"))
+                auto source = *status.target;
+                if (status.phase == Kept && status.resolvedScene)
                 {
-                    if (ImGui::IsItemToggledOpen())
-                    {
-                        ImGui::SetNextWindowScroll({0.f, 0.f});
-                    }
-                    if (ImGui::BeginChild(DetailSlot("##affected"), {0, 120}, ImGuiChildFlags_Borders))
-                    {
-                        ImGuiListClipper clipper;
-                        clipper.Begin(int(replacement->before.size()));
-                        while (clipper.Step())
-                        {
-                            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
-                            {
-                                const auto &entry = replacement->before[std::size_t(i)];
-                                ImGui::Text("%s [%s], %zu overrides", entry.properties.name.c_str(), entry.id.c_str(),
-                                            entry.overrides.size());
-                            }
-                        }
-                    }
-                    ImGui::EndChild();
-                    ImGui::TreePop();
+                    // 还原这次实际比较的源 scene. 旧列表的主文件摘要只属于当时的列表选择.
+                    source.scene = status.resolvedScene;
+                    source.inspected.reset();
                 }
+                m_View.Locate(source);
+                frame.locate = std::move(source);
             }
+        }
+        if (status.phase == Kept)
+        {
+            // 决定已结束, 浏览器不再持有候选. 保留恢复说明, 不把上次观察当成本次保存许可.
+            ImGui::TextWrapped("%s", status.detail.View().data());
+            ImGui::TextWrapped("Restore matching files, or use Refresh source and review the new version.");
+        }
+        if (pending)
+        {
             ImGui::BeginDisabled(!allowEdits);
-            const bool pending = browser.CanCancel(state.scene->Id(), status.candidate);
-            // 结束后仍能查看最近回执. 只有在途候选保留处置入口, 其中准备和确认还要求能定位原来源.
-            if (located && pending)
+            if (located)
             {
-                // 为候选处置保留一整行. 就绪和复查只改变可用性, 不能占用上一帧的取消位置或改变滚动范围.
-                // 冲突时只请求生成替换计划. 确认针对准备完成的候选号, 交给会话复查磁盘后才可能写入历史.
-                const bool conflict = status.phase == ModelChangePhase::Conflict;
-                const bool ready = status.phase == ModelChangePhase::Ready;
-                const char *label = conflict ? "Prepare reinstantiation" :
-                                    replacement ? "Confirm reinstantiation" : "Adopt candidate";
-                ImGui::BeginDisabled(!conflict && !ready);
-                if (ImGui::Button(label))
-                {
-                    intent(conflict ? AssetBrowserAction::PlanReplacement : AssetBrowserAction::Confirm,
-                           {}, status.candidate);
-                }
-                ImGui::EndDisabled();
+                // 冲突动作只请求生成删除闭包. 有效计划取得驻留资格后, 确认才会发起源文件复查.
+                const bool ready = allowEdits && review && (status.phase == Conflict || status.phase == Ready);
+                DrawDecision(state, frame, ready, replacement != nullptr);
             }
-            // 放弃只绑定上方列出的在途候选. 来源暂不可见仍可退出, 不卸载已发布的共享版本.
-            if (pending && ImGui::Button("Keep current version"))
+            // 保留可跨越同一候选的加载与准备, 不借用确认的回执, 也不接受前一候选的按下.
+            const auto keep = ImGui::GetID("Keep current version");
+            if (keep != m_KeepId)
+            {
+                m_KeepId = keep;
+                m_KeepInput = {};
+            }
+            ImGui::BeginDisabled(m_KeepInput.PreviousActivation(state.queuedAtSwap, state.activationInput));
+            if (m_KeepInput.Button("Keep current version"))
             {
                 intent(AssetBrowserAction::Cancel, {}, status.candidate);
             }
             ImGui::EndDisabled();
-            ImGui::PopID();
+            ImGui::EndDisabled();
+            if (located && review)
+            {
+                if (replacement)
+                {
+                    ImGui::TextWrapped("Replace %zu entities with %zu new entities. Root placement retained.",
+                                       replacement->before.size(), replacement->after.size());
+                    if (state.view && browser.RetiringCamera(*state.scene, *state.view))
+                    {
+                        const auto &id = *state.view->DocumentRequests().cameraEntityId;
+                        ImGui::TextWrapped("Active camera %s will switch to navigation.", PanelUi::Display(id).c_str());
+                    }
+                }
+                DrawImpact(state, *review, replacement != nullptr);
+            }
         }
+        ImGui::PopID();
     }
 }

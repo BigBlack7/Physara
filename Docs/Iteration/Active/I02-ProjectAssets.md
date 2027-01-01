@@ -52,7 +52,7 @@
 <a id="i02-d02"></a>
 ## I02-D02 · 刷新模型、保存场景和导出 PNG / EXR
 
-**2026-12-31 · A 建议[开发 M 档](../AgentModels.md#development-tier)（GPT-6.3 Astra，`xhigh`）。** 保存中的编辑、撤销重做、关闭与切项目都要依据同一份已保存内容判断是否放行。刷新采用还要保护实体身份与材质覆盖，阴影和导出需跨后端核对重开后的作品与画面。[前置已满足](../../../openspec/changes/archive/2026-12-31-place-project-models-and-assign-assets/tasks.md#d01-acceptance)。[T01](#i02-d02-t01) 和 [T02](#i02-d02-t02) 已归档，[T03](#i02-d02-t03) 可调度。
+**2026-12-31 · A 建议[开发 M 档](../AgentModels.md#development-tier)（GPT-6.3 Astra，`xhigh`）。** 保存中的编辑、撤销重做、关闭与切项目都要依据同一份已保存内容判断是否放行。刷新采用还要保护实体身份与材质覆盖，阴影和导出需跨后端核对重开后的作品与画面。[前置已满足](../../../openspec/changes/archive/2026-12-31-place-project-models-and-assign-assets/tasks.md#d01-acceptance)。[T01](#i02-d02-t01)、[T02](#i02-d02-t02) 和 [T03](#i02-d02-t03) 已归档，[T04](#i02-d02-t04) 可调度。
 
 **问题与方案**　漏写后缀会让弹窗消失，撤销回保存点仍被提示丢失修改。改四个空格也可能触发重建，保留当前版本又未说明保存限制。接触阴影能保存，依赖的普通阴影却会复位。把保存、版本采用、重开和导出连成一条有明确结果的工作流。
 
@@ -64,7 +64,7 @@
 |---|---|---|---|
 | <a id="i02-d02-t01"></a>I02-D02-T01 | 新建、打开、保存、另存、关闭和切项目共享未保存处理。首次保存选目录填名称，补全一次 `.scene.json`。Enter 确认，覆盖须确认，失败可在原位置修正草稿 | I02-D01 | 已归档 · [unify-scene-save-workflow](../../../openspec/changes/archive/2026-12-31-unify-scene-save-workflow/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2026-12-31-unify-scene-save-workflow/review-signed.md#b7-acceptance) |
 | <a id="i02-d02-t02"></a>I02-D02-T02 | 以已成功保存的持久化内容识别保存点。撤销、重做、历史分支、保存中继续修改和取消关闭均不漏报或误放行 | I02-D02-T01 | 已归档 · [track-scene-savepoints-by-content](../../../openspec/changes/archive/2027-01-01-track-scene-savepoints-by-content/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2027-01-01-track-scene-savepoints-by-content/review-signed.md#b2-signoff) |
-| <a id="i02-d02-t03"></a>I02-D02-T03 | 刷新能区分纯排版、可证明映射不变的材质或几何变更、结构歧义。显示新旧差异、覆盖影响和保存后果。采用、保留或确认重建都有明确结果 | I02-D02-T02 | 待启动 |
+| <a id="i02-d02-t03"></a>I02-D02-T03 | 刷新能区分纯排版、可证明映射不变的材质或几何变更、结构歧义。显示新旧差异、覆盖影响和保存后果。采用、保留或确认重建都有明确结果 | I02-D02-T02 | 已归档 · [classify-model-refresh-and-preserve-overrides](../../../openspec/changes/archive/2027-01-01-classify-model-refresh-and-preserve-overrides/tasks.md#archive-result) · [签收](../../../openspec/changes/archive/2027-01-01-classify-model-refresh-and-preserve-overrides/review-signed.md#b5-signoff) |
 | <a id="i02-d02-t04"></a>I02-D02-T04 | 普通阴影与依赖它的接触阴影一起保存并重开。界面列明随作品保存与仅本次查看的选项，打开旧文件保留原缺省。核对实际投影与退路 | I02-D02-T03 | 待启动 |
 | <a id="i02-d02-t05"></a>I02-D02-T05 | 截图前能辨认内容、尺寸、格式和输出位置。窗口截图避开触发菜单，完成可定位文件。失败、取消及目标失效有回执 | I02-D02-T04 | 待启动 |
 

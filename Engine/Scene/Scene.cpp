@@ -536,7 +536,7 @@ namespace Physara::Scene
             GatherRemoval({&Target(command.entity)});
         }
 
-        /// @brief 同源根和仍存活的 SourceRef 一并进入事务, 包括移动到其他父级的源节点.
+        // 换绑按来源反向索引收集成员, 重挂不会漏项, 已删除的节点也不会从新版重新创建.
         void AdoptModel(const Asset::ModelVersion &candidate, std::span<const SceneNode *const> roots)
         {
             m_Change.modelRebind = true;
@@ -547,10 +547,7 @@ namespace Physara::Scene
                 {
                     continue;
                 }
-                if (!current->descriptionFingerprint || current->descriptionFingerprint != candidate->descriptionFingerprint)
-                {
-                    Reject(root->record.id, "modelInstance", "Source mapping cannot be proven. Reinstantiate this model group");
-                }
+                // 成员前后记录即使相同也要列入, 使预检重解源引用, 重放能核对各自的覆盖.
                 auto after = root->record;
                 after.model = candidate;
                 Replace(*root, std::move(after));
@@ -562,7 +559,7 @@ namespace Physara::Scene
             }
         }
 
-        /// @brief 用现有删除闭包和实例化规则生成完整替换. 型号组内的根父级可映射到新根.
+        // 为整组先分配新根 ID, 再转换组内父引用. 删除闭包中的非根父级没有替代项, 必须拒绝.
         void ReinstantiateModel(const Asset::ModelVersion &candidate, const std::vector<const SceneNode *> &roots)
         {
             GatherRemoval(roots);
@@ -598,7 +595,7 @@ namespace Physara::Scene
             }
         }
 
-        /// @brief 固定同一文档的完整来源组, 只在身份与存储变更时产生新历史.
+        // 按路径和已解析的源 scene 归组. 多个加载登记可指向同一持久版本, 此时无需换绑.
         void Prepare(const ReplaceModelGroup &command)
         {
             const auto &model = command.candidate;
@@ -766,14 +763,18 @@ namespace Physara::Scene
         return planned;
     }
 
-    Scene::EditResult Scene::Plan(const Command &command) const
+    Scene::EditResult Scene::Plan(const Command &command, ModelConflict *conflict) const
     {
+        if (conflict)
+        {
+            *conflict = ModelConflict::None;
+        }
         try
         {
             auto result = CommandPlan(*m_State).Build(command);
             if (std::holds_alternative<ReplaceModelGroup>(command))
             {
-                if (const auto error = m_State->Validate(result))
+                if (const auto error = m_State->Validate(result, conflict))
                 {
                     return *error;
                 }

@@ -24,7 +24,7 @@ namespace Physara::Asset
         return {match, text};
     }
 
-    /// @brief 以旧快照长度为读取上界, 变长可直接判为 Changed, 其它完整输入用摘要比较.
+    // 以旧快照长度限制本次读取. 变长即可判为 Changed, 其余读取错误不能证明内容已变.
     static SourceVerification VerifyFile(const Core::ProjectRoot &root, const std::filesystem::path &source,
                                          Core::Sha256Digest fingerprint, std::size_t limit,
                                          std::span<const std::wstring_view> allowed, std::stop_token stop)
@@ -37,9 +37,12 @@ namespace Physara::Asset
         const auto read = Core::ReadResourceFile(root, std::get<Core::ResourcePath>(path), limit, stop);
         if (const auto *error = std::get_if<Core::ResourceFailure>(&read))
         {
-            const auto match = error->reason == Core::ResourceError::ByteLimit ? SourceMatch::Changed :
-                SourceMatch::Unavailable;
-            return Failure(source, match, error->description.View());
+            if (error->reason == Core::ResourceError::ByteLimit)
+            {
+                // 此处的上限是固定快照本身的长度. 用户需要核对新版, 不是调整导入额度.
+                return Failure(source, SourceMatch::Changed, "Source is larger than the fixed version");
+            }
+            return Failure(source, SourceMatch::Unavailable, error->description.View());
         }
         if (std::get<Core::ResourceBytes>(read).fingerprint != fingerprint)
         {
@@ -54,6 +57,7 @@ namespace Physara::Asset
         {
             return Failure(model.source, SourceMatch::Unavailable, "Model source evidence is missing");
         }
+        // 依次复读主文件和实际依赖, 返回首个不匹配项. 成功也不锁定之后的磁盘内容.
         constexpr std::array<std::wstring_view, 1> Allowed{L"Models"};
         for (const auto &file : model.inputFiles)
         {

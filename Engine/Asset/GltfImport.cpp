@@ -5,12 +5,11 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
-#include <cstring>
 #include <span>
 #include <utility>
 
 #include "GltfGeometry.hpp"
+#include "GltfRefresh.hpp"
 #include "GltfScene.hpp"
 
 namespace Physara::Asset
@@ -191,28 +190,6 @@ namespace Physara::Asset::Gltf
         ModelRecord record;
     };
 
-    /// @brief 使用已通过 Document::Parse 的源快照. GLB 首块是已验证长度的 JSON.
-    static Core::Sha256Digest DescriptionFingerprint(const Core::ResourceBytes &source)
-    {
-        constexpr std::array magic{std::byte{'g'}, std::byte{'l'}, std::byte{'T'}, std::byte{'F'}};
-        const std::span bytes(source.bytes);
-        if (bytes.size() < magic.size() || !std::ranges::equal(bytes.first(magic.size()), magic))
-        {
-            return source.fingerprint;
-        }
-        constexpr std::size_t GlbHeaderBytes = 12;
-        constexpr std::size_t ChunkHeaderBytes = 8;
-        static_assert(std::endian::native == std::endian::little);
-        std::uint32_t jsonBytes{};
-        std::memcpy(&jsonBytes, bytes.data() + GlbHeaderBytes, sizeof(jsonBytes));
-        const auto hash = Core::ComputeSha256(bytes.subspan(GlbHeaderBytes + ChunkHeaderBytes, jsonBytes));
-        if (const auto *fingerprint = std::get_if<Core::Sha256Digest>(&hash))
-        {
-            return *fingerprint;
-        }
-        Reject(AssetError::HashFailed, "/", "Cannot compute model description fingerprint");
-    }
-
     std::shared_ptr<ModelRecord>
     DecodeModel(const Core::ResourceBytes &source, const Core::ProjectRoot &root,
                 ModelImportOptions options, const ImportLimits &limits,
@@ -252,10 +229,10 @@ namespace Physara::Asset::Gltf
 
         // 完整构建后才交还候选. 任一步抛出时先销毁局部记录, 再退还已取得的几何/像素额度.
         // 依赖已在 Fingerprint 前全部固定, 文档核对信息与内容版本使用同一批真实字节.
-        // 描述摘要用于判断映射, 与覆盖主文件和外部依赖的持久化源指纹分别记录.
-        record.descriptionFingerprint = DescriptionFingerprint(source);
         mesh.Build(limits.modelGeometryBytes, *geometry, storage->reservation.bytes);
         tables.DecodeImages(limits, pixels, stop);
+        // 此时原文与解析表仍存活. 只把自持摘要带出作业, 后续刷新即使覆盖了文件也能比较旧端.
+        CollectRefreshEvidence(record, source, json, limits.modelParseBytes, stop);
         // 固定源报告读取原图的通道信息. 解码后的像素统一为 RGBA, 仅凭输出格式无法判断源图是否含 A.
         ReportSelectedSupport(record);
         CheckStop(stop);

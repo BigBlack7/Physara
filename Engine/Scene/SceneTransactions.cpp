@@ -36,7 +36,7 @@ namespace Physara::Scene
         }
 
         /// @brief 在临时存储完成引用, 层级, 世界数据和版号预检, 失败不改写活动记录.
-        void Prepare(const Change &change)
+        void Prepare(const Change &change, ModelConflict *conflict = nullptr)
         {
             CheckStop();
             if (change.environment)
@@ -72,7 +72,7 @@ namespace Physara::Scene
                 CheckStop();
                 if (entry.after)
                 {
-                    Resolve(entry);
+                    Resolve(entry, conflict);
                 }
                 Classify(entry);
                 PlanLinks(entry);
@@ -353,7 +353,7 @@ namespace Physara::Scene
             return found == table->second.end() ? nullptr : found->second;
         }
 
-        /// @brief 来源一致的模型描述也须保留解码后的实际网格和材质槽关联.
+        // 已经按源节点号定位. 两版紧凑下标各自解引用, 再核对原网格, Primitive 和材质的源编号.
         static void ValidateReboundNode(const SceneNode &node, const Asset::ModelRecord &replacement,
                                          const Asset::ModelNode &next)
         {
@@ -386,13 +386,12 @@ namespace Physara::Scene
             }
         }
 
-        /// @brief 仅显式换绑和已有换绑记录可以交换实例根, 反向索引中的子记录也必须参与.
+        // 普通采用及其反向重放都需确认两端关联, 根的全部存活来源必须参与本次重解.
         void ValidateReboundRoot(const SceneNode &node, const EntityRecord &next) const
         {
             const auto &previous = node.record.model;
-            if (!m_ModelRebind || !previous || !next.model || !Asset::SameModelSource(*previous, *next.model) ||
-                !previous->descriptionFingerprint ||
-                previous->descriptionFingerprint != next.model->descriptionFingerprint ||
+            if (!m_ModelRebind || !previous || !next.model ||
+                Asset::CompareModelSources(*previous, *next.model) == Asset::ModelDifference::Unproven ||
                 std::ranges::any_of(node.sourceNodes, [this](const SceneNode *source)
                 {
                     const auto *entry = Proposed(source);
@@ -404,7 +403,7 @@ namespace Physara::Scene
         }
 
         /// @brief 按事务终态解析父级和固定来源, 已存在实体不允许隐式换绑模型版本.
-        void Resolve(Entry &entry)
+        void Resolve(Entry &entry, ModelConflict *conflict)
         {
             const auto &next = *entry.after;
             const auto *prev = entry.created ? nullptr : &entry.node->record;
@@ -415,6 +414,13 @@ namespace Physara::Scene
                 {
                     Reject(next.id, "parent", "Missing parent");
                 }
+            }
+            // 只有普通换绑的关联或覆盖失败允许另行准备重建. 在离开对应检查时清除标记,
+            // 以免后续层级, 世界范围或版本错误也被当作可以重建的冲突.
+            const bool reviewing = m_ModelRebind && conflict;
+            if (reviewing)
+            {
+                *conflict = ModelConflict::Mapping;
             }
             if (prev && next.source != prev->source)
             {
@@ -452,7 +458,17 @@ namespace Physara::Scene
             ValidateProperties(next, prev, entry.source);
             if (!prev || rebound || next.overrides != prev->overrides)
             {
-                ValidateOverrides(entry, next);
+                if (reviewing)
+                {
+                    *conflict = ModelConflict::Override;
+                }
+                // 非空指针还标识换绑. 提交和重放可忽略冲突分类, 仍须复查两端几何的法线框架.
+                ModelConflict ignored{};
+                ValidateOverrides(entry, next, rebound ? (conflict ? conflict : &ignored) : nullptr);
+            }
+            if (reviewing)
+            {
+                *conflict = ModelConflict::None;
             }
         }
 
@@ -539,9 +555,17 @@ namespace Physara::Scene
             }
         }
 
-        /// @brief 检查覆盖的源槽顺序与有效采样语义, 不重新解码已发布的模型或图像.
-        void ValidateOverrides(const Entry &entry, const EntityRecord &next) const
+        // 用固定模型复查覆盖. 活动节点仍指向提交前的根, Record(entry.instance) 则读取拟提交的根.
+        void ValidateOverrides(const Entry &entry, const EntityRecord &next, ModelConflict *rebind) const
         {
+            // 可读取的 v1 可能在普通法线槽上只验证过 UV 是否存在. 先证明换绑能按原记录撤销,
+            // 不依赖正向提交后的历史尝试, 也不把更严格的换绑条件施加给旧文档的打开或普通编辑.
+            if (rebind && !entry.node->record.overrides.empty())
+            {
+                const auto &old = *entry.node->instance->record.model;
+                const auto &mesh = old.meshes[*entry.node->sourceNode->mesh];
+                CheckSlots(entry.node->record, old, mesh, {}, rebind, true);
+            }
             if (next.overrides.empty())
             {
                 return;
@@ -549,27 +573,37 @@ namespace Physara::Scene
             const auto &model = Record(entry.instance).model;
             const auto &mesh = model->meshes[*entry.source->mesh];
             std::span<const PrimitiveOverride> previous;
-            // 文档候选与新实体没有已确认的覆盖. 仅借用同一不可变来源下的活动记录.
+            // 即使覆盖值未变, 换版也可能改变有效 UV 或切线. 仅相同固定来源能复用旧校验.
             if (!entry.created && entry.node->instance == entry.instance && entry.node->sourceNode == entry.source &&
                 entry.instance->record.model == model)
             {
                 previous = entry.node->record.overrides;
             }
+            CheckSlots(next, *model, mesh, previous, rebind, false);
+        }
+
+        // 换绑时两端均传空 previous, 避免跨几何复用旧证明. restoring 只补充撤销方向, 不改变失败分类.
+        static void CheckSlots(const EntityRecord &record, const Asset::ModelRecord &model,
+                               const Asset::ModelMesh &mesh, std::span<const PrimitiveOverride> previous,
+                               ModelConflict *rebind, bool restoring)
+        {
             std::optional<std::uint32_t> last;
-            for (const auto &value : next.overrides)
+            for (const auto &value : record.overrides)
             {
                 const auto *primitive = FindPrimitive(mesh, value.primitiveSlot);
                 if (!primitive || (last && value.primitiveSlot <= *last))
                 {
-                    RejectPrimitiveOverride(next.id, value.primitiveSlot, "Invalid or repeated Primitive slot");
+                    RejectPrimitiveOverride(record.id, value.primitiveSlot, "Invalid or repeated Primitive slot");
                 }
                 const auto old = std::ranges::lower_bound(previous, value.primitiveSlot, {},
                                                           &PrimitiveOverride::primitiveSlot);
                 const auto *confirmed = old != previous.end() && old->primitiveSlot == value.primitiveSlot ?
                     &*old : nullptr;
-                if (auto error = ValidateOverride(*model, *primitive, value, confirmed))
+                if (auto error = ValidateOverride(model, *primitive, value, confirmed, rebind))
                 {
-                    RejectPrimitiveOverride(next.id, value.primitiveSlot, error->View());
+                    Core::BoundedText reason(restoring ? "Cannot restore the current version on undo. " : "");
+                    reason.Append(error->View());
+                    RejectPrimitiveOverride(record.id, value.primitiveSlot, reason.View());
                 }
                 last = value.primitiveSlot;
             }
@@ -653,6 +687,7 @@ namespace Physara::Scene
             const bool meshLayoutChanged = a.castsShadow.has_value() != b.castsShadow.has_value();
             const bool lightLayoutChanged = a.light.has_value() != b.light.has_value();
             const bool rebound = before->model != after->model;
+            // 只改排版也会更换固定记录. 提取槽须按新结构代重新固定来源和解析覆盖.
             m_StructureChanged |= meshLayoutChanged || lightLayoutChanged || rebound;
             m_RenderChanged |= meshLayoutChanged || lightLayoutChanged || rebound;
             entry.newObject = meshLayoutChanged && b.castsShadow.has_value();
@@ -1149,12 +1184,12 @@ namespace Physara::Scene
     }
 
     // 只运行提交的准备阶段. 离开作用域即释放临时槽, 真正提交仍须对当时的活动状态重新校验.
-    std::optional<Core::BoundedText> SceneState::Validate(const Change &change)
+    std::optional<Core::BoundedText> SceneState::Validate(const Change &change, ModelConflict *conflict)
     {
         try
         {
             StagedChange pending(*this, {});
-            pending.Prepare(change);
+            pending.Prepare(change, conflict);
             return std::nullopt;
         }
         catch (const Core::BoundedText &error)

@@ -1,7 +1,7 @@
 #include "GltfScene.hpp"
 
 /// @file
-/// @brief 保留所选 scene 的层级、初始局部姿态和支持报告.
+/// @brief 记录文件默认项, 解析所选 scene 的层级, 初始局部姿态和支持报告.
 
 #include <algorithm>
 #include <array>
@@ -149,7 +149,7 @@ namespace Physara::Asset::Gltf
         return out;
     }
 
-    /// @brief 先解析所选根, 按源顺序迭代遍历. 任何二次到达均构成环或多父.
+    // 先确定实际导入的 scene, 再按源顺序迭代遍历所选根. 同一节点二次到达即为环或多父.
     void SelectScene(const Json &root, ModelImportOptions options, std::stop_token stop, ModelRecord &record)
     {
         ReadExtensionDeclarations(root, record);
@@ -158,15 +158,41 @@ namespace Physara::Asset::Gltf
         if (options.scene)
         {
             record.sourceScene = *options.scene;
+            // 显式编号决定导入范围. 另从同一快照读取默认项, 供刷新时核对同文件的其它实例.
+            // 默认项解析失败只留下空证据. 显式编号仍须能索引 scenes, 整个文档仍须通过解码器校验.
+            if (defaultScene)
+            {
+                try
+                {
+                    const auto index = defaultScene.Index();
+                    if (index < scenes.Size())
+                    {
+                        record.defaultScene = index;
+                    }
+                }
+                catch (const ImportFailure &)
+                {
+                    record.defaultScene.reset();
+                }
+            }
+            else if (scenes.Size() == 1)
+            {
+                record.defaultScene = 0;
+            }
         }
         else if (defaultScene)
         {
             record.sourceScene = defaultScene.Index();
+            record.defaultScene = record.sourceScene;
         }
         else if (scenes.Size() != 1)
         {
             scenes.Error(scenes.Size() == 0 ? "No scene is declared" : "Select a scene explicitly",
                          AssetError::UnsupportedModel);
+        }
+        else
+        {
+            record.defaultScene = 0;
         }
         const auto nodes = root.Field("nodes");
         const auto roots = scenes.At(record.sourceScene).Field("nodes");
