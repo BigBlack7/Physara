@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <Core/Error.hpp>
 
@@ -16,6 +17,36 @@
 
 namespace Physara::Editor::Detail::PanelUi
 {
+    /// @brief 同帧的主键和导航确认可以来自不同文档, 分别决定是否拦截.
+    struct RetiredPress
+    {
+        bool mouse{}, navigation{};
+    };
+
+    /// @brief 跟踪控件失去编辑资格时已排队的输入, 包括交接后才由 GLFW 派发的按下.
+    /// @note 在同一 ImGui 上下文中使用. 只记录时间与序号, 不改动共享输入.
+    class RetiredActivations final
+    {
+    public:
+        /// @brief 在旧目标退役时调用, 包括本轮 GLFW 轮询之后, ImGui 布局之前的文档切换.
+        /// @param targetChanged 文档或页面交接时同时采样消息时间, 发布序号与等待次数.
+        /// 只读布局传入 false 时更新 ImGui 前缀, 保留最近一次交接的原生边界.
+        void CaptureQueue(bool targetChanged = false) noexcept;
+        /// @brief 在 NewFrame 后, 绘制共用此记录的控件前调用一次. 未消费的旧事件留待后续帧核对.
+        /// @param input 本轮新派发的原生按下仅在调用期间借用. 历史积压由本实例保留序号.
+        /// @return 本帧应隔离的主键和导航确认. 同帧有新导航确认时允许目标响应一次.
+        [[nodiscard]] RetiredPress Pressed(const ActivationInput &input);
+
+    private:
+        /// @brief 退役时已排入 ImGui 的前缀.
+        /// @note 仅保存序号. 窗口已收到但 GLFW 尚未派发的按下没有对应序号.
+        std::uint32_t m_First{}, m_Count{};
+        ActivationTime m_Pending; ///< 最近一次目标交接采到的时间下界, 独立于 ImGui 队列的消费进度.
+        std::uint64_t m_PublishedAtChange{}; ///< 与时间下界同时采样. 更晚的发布只影响新回调的判定.
+        std::uint64_t m_WaitsAtChange{}; ///< 同次采样的等待完成数, 不按布局帧数或按下次数推断.
+        std::vector<std::uint32_t> m_Late; ///< 晚到且仍待 ImGui 消费的旧按下. 不跨帧借用事件存储.
+    };
+
     /// @brief 按连续可用的目标记录输入分界, 同时核对当时积压的事件和后来派发的原生按下.
     /// @note 由面板在换目标时重置. 实例不保存按钮标签或 ImGui ID, 也不跨帧借用输入列表.
     class ActivationBoundary final

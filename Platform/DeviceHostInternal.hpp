@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <source_location>
 #include <thread>
 
@@ -133,6 +134,7 @@ namespace Physara::Platform::Detail
         bool ready = false;
         bool stopped = false;
         InputState input;
+        std::uint64_t completedWaits{}; ///< 本宿主成功结束的原生等待次数. 不随输入 bank 切换而重置.
         std::optional<HostError> inputFailure; ///< 操作入口锁存的终止错误, 来源也可能是呈现或设置.
         bool inputCallbacksInstalled = false;
         bool inputAccepting = false;
@@ -225,6 +227,8 @@ namespace Physara::Platform::Detail
     /// @brief 分发原生事件并在安全边界补查事实与解除捕获, 不发布 bank.
     [[nodiscard]] std::optional<HostError> PollNativeInput(DeviceHostState &state);
     /// @brief 校验有限正秒后等待事件, 使用与 poll 相同的事实和故障收尾.
+    /// @note 派发和收尾都成功才推进等待计数. 等待只累积输入, 不切换 bank 或推进发布序号.
+    /// 计数耗尽时按输入故障终止本宿主的发布, 已借出的事件仍遵守原借用期.
     [[nodiscard]] std::optional<HostError> WaitNativeInput(DeviceHostState &state, double timeoutSeconds);
     /// @brief 先整批预检再顺序执行平台请求, 运行期失败保留已生效的前缀.
     [[nodiscard]] std::optional<HostError> ApplyNativeRequests(DeviceHostState &state,

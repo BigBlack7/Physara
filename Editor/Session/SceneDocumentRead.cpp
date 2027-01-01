@@ -12,6 +12,7 @@
 #include <initializer_list>
 #include <limits>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -56,9 +57,37 @@ namespace Physara::Editor::Detail
     static constexpr std::string_view ScatterRadianceField = "scatterRadiance";
     static constexpr std::array<std::string_view, 5> HeightFogFields{
         "baseHeightMeters", "densityPerMeter", "heightFalloffPerMeter", "maxDistanceMeters", ScatterRadianceField};
+    static constexpr std::string_view ShadowsPath = "/mainView/requested/shadows";
     static constexpr std::string_view BloomPath = "/mainView/requested/bloom";
     static constexpr std::string_view ColorGradingPath = "/mainView/requested/colorGrading";
     static constexpr std::string_view NumberRangeReason = "Number exceeds the field representation";
+
+    /// @brief 仅在报错时截取外来键名. 限制转义前的字节数, 为字段路径, 固定拒因和文件名留出空间.
+    /// @pre 键来自已解码的 JSON 字符串, 或保留完整 UTF-8 码点的有界副本.
+    /// @note 不同键可以有相同的显示前缀. 白名单与重复键检查均使用完整原键.
+    static std::string DiagnosticKey(std::string_view key)
+    {
+        constexpr std::size_t MaxKeyBytes = 128;
+        const bool shortened = key.size() > MaxKeyBytes;
+        if (shortened)
+        {
+            // 检查第一个将被舍弃的字节. 若它是续字节, 则整个跨界码点都要舍弃.
+            auto length = MaxKeyBytes;
+            while (length && (static_cast<unsigned char>(key[length]) & 0xC0u) == 0x80u)
+            {
+                --length;
+            }
+            key = key.substr(0, length);
+        }
+        // 保留原字段路径写法, 用 JSON 转义内嵌零字节及换行, 防止详情与复制文本在键名处中断.
+        const auto quoted = Json(key).dump();
+        auto preview = quoted.substr(1, quoted.size() - 2);
+        if (shortened)
+        {
+            preview += "...[truncated]";
+        }
+        return preview;
+    }
 
     /// @brief 建树事件跟踪下一个需要保留词法精度或错误位置的数值字段.
     /// 浮点词法转换发生在值事件之前, 数值上溢时仍能用此位置报告字段.
@@ -127,7 +156,11 @@ namespace Physara::Editor::Detail
                     m_ViewOptionPath = {};
                     if (m_ViewRequested)
                     {
-                        if (name == "bloom")
+                        if (name == "shadows")
+                        {
+                            m_ViewOptionPath = ShadowsPath;
+                        }
+                        else if (name == "bloom")
                         {
                             m_ViewOptionPath = BloomPath;
                         }
@@ -158,11 +191,12 @@ namespace Physara::Editor::Detail
         /// @brief 当前字段需要辨别零与下溢为零的非零原文时返回 true, 供 SAX 在 DOM 丢弃词法信息前使用.
         [[nodiscard]] bool CheckUnderflow() const noexcept
         {
+            // 分割权重和过渡比例允许零. 保留词法检查, 避免把非零下溢误当成线性分割或硬切换.
             const auto &field = ViewOptionField();
             const auto name = field ? field->View() : std::string_view{};
             return m_NonnegativeFloatField || !m_FogField.empty() ||
                 (m_ViewOptionPath == BloomPath && (name == "threshold" || name == "intensity")) ||
-                (m_ViewOptionPath == ColorGradingPath && field.has_value());
+                ((m_ViewOptionPath == ShadowsPath || m_ViewOptionPath == ColorGradingPath) && field.has_value());
         }
         [[nodiscard]] std::string_view FogField() const noexcept { return m_FogField; }
         [[nodiscard]] std::string_view ViewOptionPath() const noexcept { return m_ViewOptionPath; }
@@ -217,7 +251,7 @@ namespace Physara::Editor::Detail
                 if (const auto &field = m_Number.ViewOptionField())
                 {
                     reason.Append("/");
-                    reason.Append(field->View());
+                    reason.Append(DiagnosticKey(field->View()));
                 }
                 reason.Append(": ");
                 reason.Append(NumberRangeReason);
@@ -274,7 +308,7 @@ namespace Physara::Editor::Detail
             {
                 if (std::ranges::find(keys, item.key()) == keys.end())
                 {
-                    Field(item.value(), m_Path + "/" + item.key()).Error("Unknown v1 field");
+                    Field(item.value(), m_Path + "/" + DiagnosticKey(item.key())).Error("Unknown v1 field");
                 }
             }
         }
@@ -886,6 +920,28 @@ namespace Physara::Editor::Detail
                 .threshold = thresholdValue, .intensity = intensityValue};
     }
 
+    /// @brief 对象存在时完整读取普通阴影请求, 关闭也不能跳过. 档位和比例范围由 View 统一校验.
+    static Renderer::ShadowSettings ReadShadows(const Field &field)
+    {
+        field.Object({"enabled", "filter", "edge", "shadowDistanceMeters", "directionalCascades", "splitLambda",
+                      "transitionFraction", "byteBudget"});
+        const auto filter = field.Required("filter");
+        const auto value = std::ranges::find(DocumentShadowFilters, filter.Text());
+        if (value == DocumentShadowFilters.end())
+        {
+            filter.Error("Expected hard or pcf");
+        }
+        // v1 预算以字节为单位, 所有合法档位均在 Index 校验的无符号 32 位范围内.
+        return {.enabled = field.Required("enabled").Flag(),
+                .edge = field.Required("edge").Index(),
+                .shadowDistanceMeters = field.Required("shadowDistanceMeters").Number(),
+                .directionalCascades = field.Required("directionalCascades").Index(),
+                .splitLambda = field.Required("splitLambda").Number(),
+                .transitionFraction = field.Required("transitionFraction").Number(),
+                .filter = static_cast<Renderer::ShadowFilter>(value - DocumentShadowFilters.begin()),
+                .byteBudget = field.Required("byteBudget").Index()};
+    }
+
     /// @brief 解码完整 SDR 调色请求, 领域值域使用 View 的同一校验.
     static Renderer::ColorGradingSettings ReadColorGrading(const Field &field)
     {
@@ -910,8 +966,8 @@ namespace Physara::Editor::Detail
         pose.Object({"translation", "rotation"});
         const auto requested = field.Required("requested");
         requested.Object({"renderScale", "physicalCamera", "antiAliasing", "opaquePath", "dispersionQuality",
-                          "ambientOcclusion", "contactShadows", "screenSpaceReflections", "heightFog", "depthOfField",
-                          "bloom", "colorGrading"});
+                          "ambientOcclusion", "shadows", "contactShadows", "screenSpaceReflections", "heightFog",
+                          "depthOfField", "bloom", "colorGrading"});
         // 在窄化前核对原数值范围, 防止端点附近的非法值舍入成合法比例.
         const auto scale = requested.Required("renderScale");
         const auto renderScale = scale.Number();
@@ -980,6 +1036,11 @@ namespace Physara::Editor::Detail
         if (const auto ao = requested.Optional("ambientOcclusion"))
         {
             view.ambientOcclusion = ReadAmbientOcclusion(*ao);
+        }
+        // view 从缺省构造, 旧 v1 不继承当前视口的阴影配置. 平级的接触档位按自身字段恢复.
+        if (const auto shadows = requested.Optional("shadows"))
+        {
+            view.shadows = ReadShadows(*shadows);
         }
         if (const auto contact = requested.Optional("contactShadows"))
         {
@@ -1080,7 +1141,7 @@ namespace Physara::Editor::Detail
                                                    {rotation, intensity, lighting, sky}};
     }
 
-    /// @brief 在资产准入之前检查文档自己的 ID、引用及环. GPU/Asset 状态无需参与这些判断.
+    /// @brief 在资产准入之前检查文档自己的 ID, 引用及环. GPU/Asset 状态无需参与这些判断.
     static void ValidateLinks(const ParsedSceneDocument &doc, const Field &entities, const Field &view)
     {
         const auto count = doc.entities.size();
@@ -1186,7 +1247,12 @@ namespace Physara::Editor::Detail
                 if (!keys.back().insert(key).second)
                 {
                     Core::BoundedText error("Repeated JSON object key: ");
-                    error.Append(key);
+                    if (!number.ViewOptionPath().empty())
+                    {
+                        error.Append(number.ViewOptionPath());
+                        error.Append("/");
+                    }
+                    error.Append(DiagnosticKey(key));
                     throw error;
                 }
             }

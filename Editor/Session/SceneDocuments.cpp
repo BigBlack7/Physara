@@ -340,24 +340,18 @@ namespace Physara::Editor::Detail
         {
             // 内容记录和 View 都可能准备失败. 先完成分配, 发布时只接管这一份候选的内容.
             auto initial = std::make_unique<SceneSavepoint>(*candidate.scene, candidate.view);
-            auto result = main.PrepareDocumentUpdate(view, std::move(candidate.view));
+            // 只有 Open 带目标路径. 切项目也要退出诊断, 两者都不能在预检与发布之间再消耗一次阴影请求代.
+            const bool resetPreview = next.has_value() || changeProject;
+            auto result = main.PrepareDocumentUpdate(view, std::move(candidate.view), false, resetPreview);
             if (const auto *error = std::get_if<Core::BoundedText>(&result))
             {
                 throw *error;
             }
-            // 只有成功 Open 携带路径. 在文档预检之后切换会话预览, 此后发布步骤均不再失败.
-            // New / Close 保留原行为. 固定采样已在发出 Open 前选好同一模式.
-            if (next || changeProject)
+            // 基础预览独立于文档和阴影版本. 切项目恢复启动模式, New 和 Close 沿用原预览及诊断选择.
+            if (resetPreview)
             {
-                if (auto error = main.RequestPhysicalLighting(view))
-                {
-                    throw *error;
-                }
-                // 新项目从空场景的启动预览开始, 不继承旧文档的受光模式或阴影诊断.
-                if (changeProject)
-                {
-                    main.RequestPreview(Renderer::PreviewMode::BaseColor);
-                }
+                main.RequestPreview(changeProject ? Renderer::PreviewMode::BaseColor :
+                                                    Renderer::PreviewMode::PhysicalLighting);
             }
             main.PublishDocumentUpdate(std::get<Renderer::ViewDocumentUpdate>(std::move(result)));
             scene = std::move(candidate.scene);

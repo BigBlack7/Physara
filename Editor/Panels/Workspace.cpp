@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -152,22 +153,29 @@ namespace Physara::Editor::Detail
         return ImGui::Combo(PanelUi::Field(label).c_str(), &index, options, static_cast<int>(Count));
     }
 
-    /// @brief 在当前请求的副本上编辑过滤和预算等字段. 调用者在帧边界一次提交, 保留未显示的级联和距离设置.
-    static void EditShadowSettings(Renderer::ShadowSettings &settings)
+    /// @brief 仅记录用户确认的普通阴影字段. 距离与级联参数只读, 取自 View 请求.
+    /// @pre DrawProperties 已压入本次布局的场景和 View 身份. 控件按已校验的请求档位定位选项.
+    static void EditShadowSettings(const Renderer::View &view, Scene::SceneId scene, WorkspaceFrame &frame)
     {
+        const auto settings = view.RequestedShadows();
+        ShadowSettingsIntent edit{scene, view.Id()};
+        bool enabled = settings.enabled;
+        if (ImGui::Checkbox("Shadows", &enabled))
+        {
+            edit.enabled = enabled;
+        }
         const char *filters[] = {"Hard", "PCF 3x3"};
         int filter = settings.filter == Renderer::ShadowFilter::Hard ? 0 : 1;
-        ImGui::Checkbox("Shadows", &settings.enabled);
         if (Choice("Shadow filter", filter, filters))
         {
-            settings.filter = filter == 0 ? Renderer::ShadowFilter::Hard : Renderer::ShadowFilter::Pcf;
+            edit.filter = filter == 0 ? Renderer::ShadowFilter::Hard : Renderer::ShadowFilter::Pcf;
         }
         constexpr std::array<std::uint32_t, 3> Edges{1024, 512, 256};
         const char *edgeNames[] = {"1024 texels", "512 texels", "256 texels"};
         int edge = static_cast<int>(std::ranges::find(Edges, settings.edge) - Edges.begin());
         if (Choice("Shadow resolution", edge, edgeNames))
         {
-            settings.edge = Edges[edge];
+            edit.edge = Edges[edge];
         }
         constexpr std::uint64_t MiB = 1024 * 1024;
         constexpr std::array Budgets{4 * MiB, 8 * MiB, 16 * MiB, 32 * MiB};
@@ -175,8 +183,17 @@ namespace Physara::Editor::Detail
         int budget = static_cast<int>(std::ranges::find(Budgets, settings.byteBudget) - Budgets.begin());
         if (Choice("Shadow budget per view", budget, budgetNames))
         {
-            settings.byteBudget = Budgets[budget];
+            edit.byteBudget = Budgets[budget];
         }
+        // 判定是否有字段提交. 取消勾选和切回 Hard 也有值, 都要交给会话处理.
+        if (edit.enabled || edit.filter || edit.edge || edit.byteBudget)
+        {
+            frame.shadowSettings = edit;
+        }
+        ImGui::TextWrapped("From scene (read only) / %.6g m distance / %u cascades / "
+                           "%.6g perspective split weight / %.6g transition fraction",
+                           settings.shadowDistanceMeters, settings.directionalCascades,
+                           settings.splitLambda, settings.transitionFraction);
     }
 
     const char *ShadowFilterName(Renderer::ShadowFilter filter) noexcept
@@ -342,16 +359,11 @@ namespace Physara::Editor::Detail
             entity->record.properties.light->type == local->kind ? ShadowLightLabel(entity->record, local->kind) :
             "Selected light unavailable") : (cascades ? "Directional CSM" : "Off");
 
-        const auto requested = view.RequestedShadows();
-        auto shadows = requested;
-        ImGui::BeginDisabled(!allowEdits || !state.scene);
-        ImGui::TextWrapped("Ordinary shadows - this session only");
-        EditShadowSettings(shadows);
-        if (shadows != requested)
-        {
-            frame.shadowSettings = ShadowSettingsIntent{view.Id(), shadows};
-        }
         const auto document = state.scene ? state.scene->Id() : Scene::SceneId{};
+        ImGui::BeginDisabled(!allowEdits || !state.scene);
+        ImGui::TextWrapped("Ordinary shadows - saved with the scene");
+        EditShadowSettings(view, document, frame);
+        ImGui::TextWrapped("Preview and shadow diagnostics - this session only");
         PushTarget(document.index, document.generation);
         if (ImGui::BeginCombo(PanelUi::Field("Shadow diagnostic").c_str(), nullptr))
         {
@@ -2027,6 +2039,52 @@ namespace Physara::Editor::Detail
         }
     }
 
+    /// @brief 只在阴影控件命中期间隔离旧按下. 不移除事件, 不占用其它控件的输入.
+    /// @note 借用当前帧的 ImGui 上下文. 离开作用域时只恢复临时覆盖的来源, 保留另一来源的正常交互.
+    class ShadowActivationScope final
+    {
+    public:
+        explicit ShadowActivationScope(PanelUi::RetiredPress blocked) noexcept
+            : m_Context(*ImGui::GetCurrentContext())
+        {
+            if (blocked.mouse)
+            {
+                // Checkbox 和 Combo 按主键所有权判断能否开始点击. 临时占用只影响这组控件.
+                m_Mouse = *ImGui::GetKeyOwnerData(&m_Context, ImGuiKey_MouseLeft);
+                ImGui::SetKeyOwner(ImGuiKey_MouseLeft, ImGuiKeyOwner_Any, ImGuiInputFlags_LockThisFrame);
+            }
+            if (blocked.navigation && m_Context.NavActivatePressedId)
+            {
+                // NewFrame 已把确认键转成交互目标. 此时锁键已太晚, 须同时隔离按钮激活和来源判断.
+                m_Activation = std::exchange(m_Context.NavActivateId, 0);
+                m_Pressed = std::exchange(m_Context.NavActivatePressedId, 0);
+                m_Down = std::exchange(m_Context.NavActivateDownId, 0);
+            }
+        }
+
+        ~ShadowActivationScope()
+        {
+            if (m_Mouse)
+            {
+                *ImGui::GetKeyOwnerData(&m_Context, ImGuiKey_MouseLeft) = *m_Mouse;
+            }
+            if (m_Pressed)
+            {
+                m_Context.NavActivateId = m_Activation;
+                m_Context.NavActivatePressedId = m_Pressed;
+                m_Context.NavActivateDownId = m_Down;
+            }
+        }
+
+        ShadowActivationScope(const ShadowActivationScope &) = delete;
+        ShadowActivationScope &operator=(const ShadowActivationScope &) = delete;
+
+    private:
+        ImGuiContext &m_Context;
+        std::optional<ImGuiKeyOwnerData> m_Mouse;
+        ImGuiID m_Activation{}, m_Pressed{}, m_Down{};
+    };
+
     // 同一页只有一组可写控件. 预览和视口工具共用请求, 跨页按钮只交出工作区定位意图.
     void Workspace::DrawRenderGroup(Property group, const WorkspaceState &state, bool editable,
                                      WorkspaceFrame &frame, const std::optional<Renderer::ViewportRequest> &request)
@@ -2045,8 +2103,14 @@ namespace Physara::Editor::Detail
         }
         else if (group == Property::Shadows)
         {
-            DrawViewShadows(state, view.AcceptedScenePreview(), editable, frame);
-            DrawContactShadows(view, state.scene, editable, frame);
+            {
+                // ImGui 分帧后可在同一轮交付旧导航键和新点击. 两组控件共用一次来源判断,
+                // 在逐灯查看前归还临时覆盖的主键所有权及导航目标.
+                const ShadowActivationScope scope(editable ? m_ShadowInput.Pressed(state.activationInput) :
+                                                             PanelUi::RetiredPress{});
+                DrawViewShadows(state, view.AcceptedScenePreview(), editable, frame);
+                DrawContactShadows(view, state.scene, editable, frame);
+            }
             DrawShadowInspection(state, request, frame, m_LightPage);
         }
         else if (group == Property::Screen)
@@ -2086,6 +2150,7 @@ namespace Physara::Editor::Detail
     {
         ++m_Inspector.activation;
         ++m_Settings.activation;
+        m_ShadowInput.CaptureQueue(true);
         m_Object.Cancel();
     }
 
@@ -2354,6 +2419,12 @@ namespace Physara::Editor::Detail
             m_Object.Cancel();
         }
         draw(settingsWindow, m_Settings);
+        // 页签切换在下一轮布局生效. 旧页或只读状态积压的按下没有阴影编辑资格.
+        if (m_Settings.current != Property::Shadows || m_Settings.lastFrame != ImGui::GetFrameCount() ||
+            !m_Settings.editable || m_Destination == Property::Shadows)
+        {
+            m_ShadowInput.CaptureQueue(m_Destination == Property::Shadows);
+        }
         // 诊断选择与对象页使用相同的布局和源槽, 避免先画诊断时误认上轮灯光计划.
         if (graphWindow)
         {

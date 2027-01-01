@@ -251,9 +251,9 @@ namespace Physara::Runtime
         std::vector<SourceAsset> m_Assets;
         Scene::Revisions m_SceneVersions{};
         Renderer::ViewId m_View;
-        Renderer::ViewDocumentRequests m_ViewRequests;
-        Renderer::ShadowSettings m_ShadowRequest;
+        Renderer::ViewDocumentRequests m_ViewRequests; ///< Open 发布的请求, 含普通阴影. 实际用量见各笔样本.
         std::optional<Scene::SceneEnvironment> m_RequestedEnvironment;
+        // 仅切换阴影诊断也能改变着色分支, 文档版本无法替代 m_ShadowRevision.
         std::uint64_t m_CameraRevision{}, m_CutRevision{}, m_ShadowRevision{};
         std::vector<Scene::EntityHandle> m_VisibleLights;
         std::string m_UiShader, m_FixedOverlayShader;

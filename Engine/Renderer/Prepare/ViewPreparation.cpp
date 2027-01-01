@@ -462,12 +462,14 @@ namespace Physara::Renderer
         return "Unknown";
     }
 
+    // 无法准备画幅或相机时也按当前请求结算. 本槽撤下计划, View 放弃深度复用,
+    // 摘要仍带本次请求代, 请求边长和过滤方式. 其它槽持有的计划继续服务原帧.
     ShadowPlanStatistics ViewWork::UnavailableShadows(const Scene::Scene &scene, const View &view,
                                                       const ShadowPlanningLimits &limits) noexcept
     {
         m_Shadows.reset();
         view.m_ShadowDepth.reset();
-        return view.m_ShadowPlan.Unavailable(scene.Id(), scene.Versions(), view.m_ShadowSettings,
+        return view.m_ShadowPlan.Unavailable(scene.Id(), scene.Versions(), view.RequestedShadows(),
                                              view.m_ShadowRequestRevision, limits).statistics;
     }
 

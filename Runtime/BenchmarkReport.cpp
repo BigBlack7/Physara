@@ -100,10 +100,12 @@ namespace Physara::Runtime
                 {"saturation", value.saturation}};
     }
 
-    /// @brief 报告请求的全部文档画质字段及普通画面使用的会话阴影设置.
-    static Json RequestedView(const Renderer::ViewDocumentRequests &value, const Renderer::ShadowSettings &shadow)
+    /// @brief 按采样报告的字段和单位记录打开文档时的画质请求.
+    /// 普通阴影始终列出八项, 即使 v1 文件省略了整组. filter 用枚举序号, budgetBytes 用字节.
+    static Json RequestedView(const Renderer::ViewDocumentRequests &value)
     {
         const auto &lens = value.physicalCamera;
+        const auto &shadow = value.shadows;
         return {{"camera", Nullable(value.cameraEntityId)}, {"renderScale", value.renderScale},
             {"cameraPose", {{"translationMeters", value.cameraPose.translation}, {"rotation", value.cameraPose.rotation}}},
             {"physicalCamera", {{"fNumber", lens.fNumber}, {"shutterSeconds", lens.shutterSeconds}, {"iso", lens.iso},
@@ -148,6 +150,7 @@ namespace Physara::Runtime
     }
 
     /// @brief 按本次接受的影图记录层数及其生产和复用. 缺席与已有影图但本次零重画分开表示.
+    /// layers 和 logicalBytes 按紧排后的物理数组统计, 与 CPU 计划中含空位的逻辑跨度分开.
     static Json Shadows(const std::optional<Renderer::RenderedShadows> &value)
     {
         return value ? Json{{"filter", value->filter}, {"edge", value->edge}, {"groups", value->groups},
@@ -499,7 +502,7 @@ namespace Physara::Runtime
                 {"actualVisible", m_Host ? Json(m_Host->visible) : Json(nullptr)},
                 {"requestedSwapInterval", m_Options.vsync ? 1 : 0}, {"fixed", m_Window ? Window(*m_Window) : Json(nullptr)},
                 {"lastObserved", m_ObservedWindow ? Window(*m_ObservedWindow) : Json(nullptr)}}},
-            {"view", {{"requested", m_Document ? RequestedView(m_ViewRequests, m_ShadowRequest) : Json(nullptr)},
+            {"view", {{"requested", m_Document ? RequestedView(m_ViewRequests) : Json(nullptr)},
                 {"fixed", m_Work ? work(*m_Work) : Json(nullptr)},
                 {"lastObserved", std::move(lastObserved)}}},
             {"adapterMemory", m_AdapterMemory ? Json{

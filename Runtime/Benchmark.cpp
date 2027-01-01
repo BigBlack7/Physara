@@ -101,7 +101,6 @@ namespace Physara::Runtime
         m_CameraRevision = view.CameraRevision();
         m_CutRevision = view.CameraCutRevision();
         m_ShadowRevision = view.ShadowRequestRevision();
-        m_ShadowRequest = view.RequestedShadows();
         m_RequestedEnvironment = scene.Environment();
         m_UiShader.assign(uiShader);
         m_Samples.reserve(m_Options.samples);
@@ -237,7 +236,8 @@ namespace Physara::Runtime
     /// @brief 解释请求与实际画质的第一个差异. 第二项标识合法的冷准备或时域初始化.
     /// @return 原因可能借自路径准备报告或当前颜色的效果回执, 调用方须在这些记录更新前复制.
     static std::pair<std::string_view, bool> CheckQuality(const Renderer::ViewDocumentRequests &request,
-        const BenchmarkQuality &quality, const Renderer::OpaquePathSettings &path,
+        const BenchmarkQuality &quality, const std::optional<Renderer::RenderedShadows> &shadows,
+        const Renderer::OpaquePathSettings &path,
         const std::optional<Scene::HeightFogMedium> &fog, const Renderer::EffectShaderFailures &failures)
     {
         using namespace Renderer;
@@ -265,6 +265,16 @@ namespace Physara::Runtime
             return {detail(failures.ambientOcclusion, "Requested ambient occlusion did not reach the accepted frame"),
                 quality.aoReason == AmbientOcclusionReason::ShaderPending ||
                 quality.aoReason == AmbientOcclusionReason::UploadPending};
+        }
+        // 部分灯组被裁剪时仍核对其余受光实际查询的影图. 只有完全未查询时才跳过边长和过滤检查.
+        // 两项失配都直接拒绝本次采样. 后续 ShadowQuality 只比较帧间稳定性, 无法发现首帧已经降档.
+        if (shadows && shadows->edge != request.shadows.edge)
+        {
+            return {"Accepted shadow map edge differs from the requested shadow resolution", false};
+        }
+        if (shadows && shadows->filter != request.shadows.filter)
+        {
+            return {"Accepted shadow filter differs from the benchmark request", false};
         }
         if (request.contactShadows != ContactShadowQuality::Off &&
             (!quality.contact || quality.contact->quality != request.contactShadows))
@@ -336,7 +346,8 @@ namespace Physara::Runtime
         });
     }
 
-    /// @brief 捕获阴影质量及布局, 将各帧复用和重画的成本留在各自样本中.
+    /// @brief 比较两次交换实际使用的影图规模和过滤方式. 各帧复用和重画的成本留在各自样本中.
+    /// @note 比较基准取自首笔入选的交换. 后续各帧相同只能证明实得配置稳定.
     static auto ShadowQuality(const std::optional<Renderer::RenderedShadows> &shadows) noexcept
     {
         return shadows ? std::tuple{true, shadows->edge, shadows->groups, shadows->layers,
@@ -434,7 +445,7 @@ namespace Physara::Runtime
         observed.camera.renderClipFromView = observed.camera.stableClipFromView;
         observed.camera.viewFromRenderClip = observed.camera.viewFromStableClip;
 
-        const auto [qualityIssue, pending] = CheckQuality(m_ViewRequests, observed.quality,
+        const auto [qualityIssue, pending] = CheckQuality(m_ViewRequests, observed.quality, observed.shadows,
             view.OpaqueSettings(scene.Id()), scene.HeightFog(), rendered.shaderFailures);
         // 同代可继续补备程序. 只有 UI 实际采样的叠加色才有本帧叠加程序身份.
         const auto overlayShader = overlayPresented ?

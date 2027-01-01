@@ -163,6 +163,8 @@ foreach ($backend in 'opengl', 'vulkan') {
 
 采样使用内存中的默认停靠分区，隔离个人布局和编辑输入，仍绘制编辑器与视口叠加。先用短程采样核对 `window.fixed` 和 `view.fixed`。在上述参考场景、1280 × 720 客户区、100% 缩放下，按 16 像素基准字号、视口工具栏和两行图例测得的显示与渲染画布均为 602 × 556，有效矩形为 `[0,52,602,451]`，叠加已合成，12 个可见 Primitive、3 盏灯。复测以本次报告的 `display`、`render`、`editorOverlayPresented`、`quality` 及工作量为准。窗口尺寸相同仍可能对应不同负载。
 
+普通阴影按当前正常受光实际查询的影图核对边长和过滤。编辑器允许在容量不足时降低边长并保留请求。固定采样遇到这种差异会在预热前失败，可对照 `view.requested.shadows`、`view.lastObserved.shadows` 和 `reason`。灯组按覆盖和预算独立准入，未查询影图时没有可比较的边长。
+
 [如何选对照](Architecture/Lifetime.md#benchmark) · [OpenGL 基准与配方](Performance/OpenGLQualityCostBaseline.md#replay) · [双端实测条件](../openspec/changes/archive/2026-12-14-measure-and-deliver-vulkan-runtime/tasks.md#a2-cost)
 
 <a id="timings"></a>

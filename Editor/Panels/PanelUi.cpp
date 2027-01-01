@@ -37,6 +37,80 @@ namespace Physara::Editor::Detail::PanelUi
         return false;
     }
 
+    void RetiredActivations::CaptureQueue(bool targetChanged) noexcept
+    {
+        if (targetChanged)
+        {
+            m_Pending = PendingActivationTime(m_PublishedAtChange, m_WaitsAtChange);
+        }
+        // 未消费的迟到按下已被本次采样的整段队列覆盖.
+        m_Late.clear();
+        const auto &queue = ImGui::GetCurrentContext()->InputEventsQueue;
+        // 视口可能在派发前移除主键事件. 用原事件序号而非队列下标, 无符号差也覆盖队列跨零的情况.
+        m_First = queue.empty() ? 0 : queue.front().EventId;
+        m_Count = queue.empty() ? 0 : queue.back().EventId - m_First + 1;
+    }
+
+    RetiredPress RetiredActivations::Pressed(const ActivationInput &input)
+    {
+        const auto &context = *ImGui::GetCurrentContext();
+        const auto &events = context.InputEventsTrail;
+        const auto &queue = context.InputEventsQueue;
+        // 新派发的记录只借到本轮. 即使 NewFrame 尚未消费这次按下, 也须先记住落在旧侧的序号.
+        for (const auto &press : input.presses)
+        {
+            // 交接后一次等待即可派发完旧消息, 即使下一次轮询把等待内外的按下一起发布.
+            // 回调时任一计数前进即可区分同刻度的新按下. 已在旧前缀中的事件始终按原序号隔离.
+            if (press.publishedSequence <= m_PublishedAtChange && press.completedWaits <= m_WaitsAtChange &&
+                press.tick < (press.mouse ? m_Pending.mouse : m_Pending.keyboard) &&
+                press.eventId - m_First >= m_Count)
+            {
+                m_Late.push_back(press.eventId);
+            }
+        }
+        RetiredPress blocked;
+        if (!m_Count && m_Late.empty())
+        {
+            return blocked;
+        }
+        // 迟到的旧按下可能排在新输入之后. 逐个检查本帧消费的事件, 避免把两者之间的输入一并拦截.
+        const auto retired = [&](std::uint32_t id)
+        {
+            return id - m_First < m_Count || std::ranges::find(m_Late, id) != m_Late.end();
+        };
+        const auto gamepad = context.IO.ConfigNavSwapGamepadButtons ? ImGuiKey_GamepadFaceRight :
+                                                                      ImGuiKey_GamepadFaceDown;
+        bool freshNavigation = false;
+        for (const auto &event : events)
+        {
+            if (event.Type == ImGuiInputEventType_MouseButton && event.MouseButton.Down &&
+                event.MouseButton.Button == ImGuiMouseButton_Left)
+            {
+                blocked.mouse = retired(event.EventId);
+            }
+            if (event.Type == ImGuiInputEventType_Key && event.Key.Down &&
+                (event.Key.Key == ImGuiKey_Space || event.Key.Key == ImGuiKey_Enter ||
+                 event.Key.Key == ImGuiKey_KeypadEnter || event.Key.Key == gamepad))
+            {
+                const bool old = retired(event.EventId);
+                blocked.navigation |= old;
+                freshNavigation |= !old;
+            }
+        }
+        // ImGui 将空格和回车归并到同一导航目标. 同时收到有效确认时, 目标仍可激活一次.
+        blocked.navigation = blocked.navigation && !freshNavigation;
+        if (queue.empty() || queue.front().EventId - m_First >= m_Count)
+        {
+            m_Count = 0;
+        }
+        // 用剩余队列的首尾序号判断是否还需追踪. 无符号差允许序号回绕, 中间移除事件留下的空缺不影响范围.
+        std::erase_if(m_Late, [&](std::uint32_t id)
+        {
+            return queue.empty() || id - queue.front().EventId > queue.back().EventId - queue.front().EventId;
+        });
+        return blocked;
+    }
+
     // NewFrame 可能把同批按下和松开分到多轮. InputEventsTrail 是已消费的部分,
     // InputEventsQueue 是剩余部分. 按全部事件扣减旧前缀, 只用其中的激活按下阻止当前决定.
     bool ActivationBoundary::PreviousActivation(std::optional<int> queuedAtSwap, const ActivationInput &input,

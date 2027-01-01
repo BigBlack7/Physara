@@ -292,6 +292,7 @@ namespace Physara::Editor::Detail
         {
             return Core::BoundedText("Editor GLFW input adapter initialization failed");
         }
+        m_Host = &host;
         m_Window = window;
         m_Interactive = interactive;
         if (!m_Interactive)
@@ -341,6 +342,45 @@ namespace Physara::Editor::Detail
         return std::nullopt;
     }
 
+    Platform::Detail::GlfwAccess::InputBoundary GlfwPlatform::CurrentInputBoundary() const noexcept
+    {
+        // 接入时保存的 m_InputBoundary 用于排除旧会话事件. 此处另读当前值, 保留接入时的分界.
+        Platform::Detail::GlfwAccess::InputBoundary boundary;
+        [[maybe_unused]] const auto *window = Platform::Detail::GlfwAccess::Borrow(*m_Host, &boundary);
+        assert(window == m_Window);
+        return boundary;
+    }
+
+    ActivationTime PendingActivationTime(std::uint64_t &publishedSequence, std::uint64_t &completedWaits) noexcept
+    {
+        // 只有交互会话安装输入回调. 固定布局不接收原生按下, 也不借用别的窗口的排队状态.
+        const auto *platform = static_cast<const GlfwPlatform *>(ImGui::GetIO().UserData);
+        if (!platform)
+        {
+            publishedSequence = completedWaits = 0;
+            return {};
+        }
+        const auto boundary = platform->CurrentInputBoundary();
+        publishedSequence = boundary.publishedSequence;
+        completedWaits = boundary.completedWaits;
+        // 键盘和鼠标独立交接. 无关的投递消息也会置 QS_POSTMESSAGE, 不能据此拒绝同刻度的新点击.
+        constexpr auto posted = QS_POSTMESSAGE | QS_ALLPOSTMESSAGE;
+        const auto tick = GetTickCount64();
+        const auto pending = HIWORD(GetQueueStatus(QS_KEY | QS_MOUSEBUTTON | posted));
+        const auto waiting = [pending](UINT message)
+        {
+            // 仅查看指定类别的投递消息. 不取走事件, 不请求分派同步发送的窗口消息.
+            MSG item{};
+            return (pending & posted) && PeekMessageW(&item, nullptr, message, message,
+                                                      PM_NOREMOVE | PM_NOYIELD | PM_QS_POSTMESSAGE);
+        };
+        const bool key = (pending & QS_KEY) || waiting(WM_KEYDOWN) || waiting(WM_SYSKEYDOWN);
+        const bool mouse = (pending & QS_MOUSEBUTTON) || waiting(WM_LBUTTONDOWN) || waiting(WM_LBUTTONDBLCLK);
+        // GetQueueStatus 给出类别, 不提供积压消息的数量与先后. 有积压时将整个交接刻度划入旧侧.
+        // 已派发到 ImGui 的按下另按事件序号识别, 即使这里采到空队列也要保留其归属.
+        return {key ? tick + 1 : 0, mouse ? tick + 1 : 0};
+    }
+
     // 消息时间和系统计数同用启动后的毫秒数. 取高字中的待派发类别, 用于区分同一刻度内的输入.
     // 不在呈现回执中泵消息, 宿主的下一批输入仍由原轮询或等待收集.
     void GlfwPlatform::ObserveUiSwap(bool firstDecision) noexcept
@@ -375,7 +415,11 @@ namespace Physara::Editor::Detail
         }
         const auto now = GetTickCount64();
         const auto age = static_cast<std::uint32_t>(now) - messageTime;
-        m_Received.push_back({age <= now ? now - age : 0, queued, mouse});
+        // 官方回调先同步修饰键, 最后提交本次按下. 若只更新了修饰键, 仍保留原有排队位置给交换回执.
+        // 两个计数都按回调时刻保存. 布局前等待可能已经结束, 多次派发的按下也可能只借给同一轮布局.
+        const auto boundary = CurrentInputBoundary();
+        m_Received.push_back({age <= now ? now - age : 0, queued, mouse, m_Context->InputEventsQueue.back().EventId,
+                              boundary.publishedSequence, boundary.completedWaits});
     }
 
     std::optional<int> GlfwPlatform::TakeQueuedAtSwap() noexcept

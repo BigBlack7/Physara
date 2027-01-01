@@ -267,8 +267,8 @@ namespace Physara::Platform::Detail
         }
         if (inputBoundary)
         {
-            // owner 线程在同一借用点读取两个 bank 边界, 宿主发布和累积状态保持原样.
-            *inputBoundary = {state.input.PublishedSequence(), state.input.PendingEventCount()};
+            // 回调也会在宿主操作内借用. 由 owner 线程一次读取发布与等待进度, 不消费待发布的事件.
+            *inputBoundary = {state.input.PublishedSequence(), state.input.PendingEventCount(), state.completedWaits};
         }
         return state.window;
     }

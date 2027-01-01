@@ -43,9 +43,10 @@ namespace Physara::Renderer
         return 1.0 - 2.0 * ShadowGuardTexels / edge;
     }
 
-    /// @brief 每 View 的会话请求. edge 以 texel 计, 可取 1024, 512 或 256.
+    /// @brief 每 View 的普通阴影请求, 主 View 随场景保存. edge 以 texel 计, 可取 1024, 512 或 256.
     /// shadowDistanceMeters 限制方向光接收段和局部灯的阴影半径. 方向光按近到远申请 1 到 4 层.
     /// splitLambda 只影响透视分段. 直接光继续使用源灯的 range.
+    /// @note 这些初值也是旧 v1 省略整组时的取值. 关闭只停止规划, 不重置其它字段.
     struct ShadowSettings
     {
         bool enabled = false;
@@ -55,7 +56,7 @@ namespace Physara::Renderer
         double splitLambda = 0.5; ///< 透视分段的对数权重, 从线性 0 到对数 1.
         double transitionFraction = 0.05; ///< 过渡半宽占相邻较短段的比例.
         ShadowFilter filter = ShadowFilter::Hard;
-        std::uint64_t byteBudget = MaxShadowBytes; ///< 请求的每 View D32 逻辑字节上限.
+        std::uint64_t byteBudget = MaxShadowBytes; ///< 每 View 的 D32 逻辑字节上限, 按含空位的层跨度计费.
         bool operator==(const ShadowSettings &) const = default;
     };
 

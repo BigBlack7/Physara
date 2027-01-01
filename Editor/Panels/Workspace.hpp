@@ -108,11 +108,15 @@ namespace Physara::Editor::Detail
         double value;
     };
 
-    /// @brief Renderer 面板对特定 View 的完整阴影会话请求, 由 Session 在帧边界校验.
+    /// @brief 保存控件确认时的文档目标和改动字段. 会话合入最新请求, 避免覆盖同批历史重放的其它设置.
     struct ShadowSettingsIntent
     {
+        Scene::SceneId scene;
         Renderer::ViewId view;
-        Renderer::ShadowSettings settings;
+        std::optional<bool> enabled; ///< 空值沿用当前开关, 显式 false 提交关闭并保留其它参数.
+        std::optional<Renderer::ShadowFilter> filter;
+        std::optional<std::uint32_t> edge; ///< 请求的单层边长, 单位为 texel.
+        std::optional<std::uint64_t> byteBudget; ///< 控件按 MiB 显示, 交给 View 时使用字节.
     };
 
     /// @brief 封存 UI 后按 View 和灯身份提交这一诊断选择.
@@ -335,7 +339,7 @@ namespace Physara::Editor::Detail
         void CancelHierarchyInput() noexcept { m_ScenePanels.CancelHierarchyInput(); }
         [[nodiscard]] bool AimingModel() const noexcept { return m_Use.Aiming(); }
         void CancelAssetUse() noexcept { m_Use.Cancel(); }
-        /// @brief 文档冻结或替换时立即让两窗的活动输入换代, 即使下次布局前已恢复可写.
+        /// @brief 文档冻结, 恢复或替换时让两窗的活动输入换代, 并记录阴影页的原生消息和 ImGui 输入边界.
         void CancelPropertyInput() noexcept;
         /// @brief 同时撤销两处目录视图的按下和双击记录, 同项目内的导航状态仍保留.
         void InterruptBrowser() noexcept
@@ -428,6 +432,7 @@ namespace Physara::Editor::Detail
             bool scrollToStart{}; ///< 停靠标签可能隔轮才可见, 定位只在首次真正显示时消费.
         };
         PropertyWindow m_Inspector{Property::Object}, m_Settings{Property::Exposure};
+        PanelUi::RetiredActivations m_ShadowInput; ///< 普通阴影, 诊断选择和接触阴影共用. 已激活的输入由正文 ID 隔离.
         WorldInput m_World;
         std::optional<Scene::EntityHandle> m_ShotSource;
         std::optional<Property> m_Destination;

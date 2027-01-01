@@ -256,7 +256,7 @@ namespace Physara::Editor::Detail
                                     const std::optional<Scene::HeightFogMedium> &heightFog)
     {
         std::string output = "{\"version\":1,\"entities\":[";
-        std::size_t remaining = DocumentNodeLimit - 3; // 顶层对象、version 及 entities 数组.
+        std::size_t remaining = DocumentNodeLimit - 3; // 顶层对象, version 及 entities 数组.
         const auto append = [&output](std::string_view piece)
         {
             if (piece.size() > DocumentByteLimit - output.size())
@@ -320,6 +320,17 @@ namespace Physara::Editor::Detail
                 {"enabled", ao.enabled}, {"quality", DocumentAoQualities[std::size_t(ao.quality)]},
                 {"radiusMeters", ao.radiusMeters}, {"biasMeters", ao.biasMeters}, {"intensity", ao.intensity}};
         }
+        // 只有全部等于旧 v1 缺省时才省略. 即使未开启或设备已降档, 也要写出用户选择的完整参数.
+        const auto &shadows = view.shadows;
+        if (shadows != Renderer::ShadowSettings{})
+        {
+            mainView["requested"]["shadows"] = Json{
+                {"enabled", shadows.enabled}, {"filter", DocumentShadowFilters[std::size_t(shadows.filter)]},
+                {"edge", shadows.edge}, {"shadowDistanceMeters", shadows.shadowDistanceMeters},
+                {"directionalCascades", shadows.directionalCascades}, {"splitLambda", shadows.splitLambda},
+                {"transitionFraction", shadows.transitionFraction}, {"byteBudget", shadows.byteBudget}};
+        }
+        // 接触档位只按自身的 Off 缺省省略. 当前没有主光组时也要保留将来可用的追踪请求.
         if (view.contactShadows != Renderer::ContactShadowQuality::Off)
         {
             mainView["requested"]["contactShadows"] = DocumentContactShadowQualities[std::size_t(view.contactShadows)];

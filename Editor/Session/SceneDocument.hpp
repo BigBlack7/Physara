@@ -24,6 +24,9 @@ namespace Physara::Editor::Detail
     /// @brief v1 序列化值按当前 AmbientOcclusionQuality 的连续枚举索引.
     inline constexpr std::array<std::string_view, 3> DocumentAoQualities{"low", "medium", "high"};
     static_assert(DocumentAoQualities.size() == std::size_t(Renderer::AmbientOcclusionQuality::High) + 1);
+    /// @brief v1 普通阴影过滤枚举. 文件中的稳定名称独立于面板标签.
+    inline constexpr std::array<std::string_view, 2> DocumentShadowFilters{"hard", "pcf"};
+    static_assert(DocumentShadowFilters.size() == std::size_t(Renderer::ShadowFilter::Pcf) + 1);
     /// @brief v1 接触阴影字段的稳定值. Off 写入时省略, 读取仍接受显式 off.
     inline constexpr std::array<std::string_view, 3> DocumentContactShadowQualities{"off", "low", "high"};
     static_assert(DocumentContactShadowQualities.size() == std::size_t(Renderer::ContactShadowQuality::High) + 1);
@@ -90,10 +93,11 @@ namespace Physara::Editor::Detail
         std::optional<Scene::HeightFogMedium> heightFog;
     };
 
-    /// @brief 冷路径验证文件预算、类型、ID 和层级. 失败抛出自持的有界错误, 分配错误可传播.
+    /// @brief 冷路径验证文件预算, 类型, ID 和层级. 失败抛出自持的有界错误, 分配错误可传播.
     /// @param bytes 借用文件作业读取的同一份快照, 解码期间不再按路径打开文件.
     [[nodiscard]] ParsedSceneDocument DecodeSceneDocument(std::span<const std::byte> bytes, std::stop_token stop);
     /// @brief 从 Scene/View 的自持值写出 v1. 超预算或无法编码时抛出自持的有界错误.
+    /// @pre entities 和 view 来自同一次保存快照. View 已校验枚举和数值, 编码时可直接索引名称表.
     /// @param environment 随保存快照持有的环境. 存在时写入源路径和创作值, 重开时解析届时的源.
     /// @param heightFog 同次保存捕获的场景介质. 有值时单独写出全部字段, 包括零消光和零高度衰减.
     [[nodiscard]] std::string EncodeSceneDocument(std::span<const Scene::EntityRecord> entities,

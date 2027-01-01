@@ -275,7 +275,13 @@ namespace Physara::Editor
         void ObserveDocumentReplacement(Scene::SceneId previous, bool wasFrozen) noexcept
         {
             const bool installed = documents->Active().Id() != previous;
-            const bool enteringFreeze = !wasFrozen && documents->Frozen();
+            const bool frozen = documents->Frozen();
+            const bool enteringFreeze = !wasFrozen && frozen;
+            // 失败或取消也能恢复同一文档. 当前轮询可能已排入冻结期的按下, 必须在首次可写布局前隔离.
+            if (installed || wasFrozen != frozen)
+            {
+                workspace.CancelPropertyInput();
+            }
             if (installed)
             {
                 // 主 View 在文档之间复用. 新文档尚无窗口回执, 历史中的路径与首错仍归原 Scene.
@@ -307,7 +313,6 @@ namespace Physara::Editor
                 RetirePickImage();
                 workspace.CancelHierarchyInput();
                 workspace.InterruptBrowser();
-                workspace.CancelPropertyInput();
                 assetBrowser.Cancel();
                 physicalEdits.Reset();
                 navigation.Reset();
@@ -820,8 +825,18 @@ namespace Physara::Editor
 
     std::optional<Core::BoundedText> EditorSession::CancelSceneFile(std::uint64_t operation) noexcept
     {
-        return m_State->documents ? m_State->documents->Cancel(operation) :
-            std::optional(Core::BoundedText("No scene document is attached"));
+        auto &state = *m_State;
+        if (!state.documents)
+        {
+            return Core::BoundedText("No scene document is attached");
+        }
+        // 等资产时取消会直接释放文件槽. 有在途作业时转入 Cancelling 也会解除冻结.
+        // 两条路径都要在此比较取消前后的资格, 下一次 AdvanceSceneDocument 已看不到这次变化.
+        const auto before = state.documents->Active().Id();
+        const bool wasFrozen = state.documents->Frozen();
+        auto result = state.documents->Cancel(operation);
+        state.ObserveDocumentReplacement(before, wasFrozen);
+        return result;
     }
 
     std::optional<Core::BoundedText> EditorSession::RequestModelImport(Asset::AssetManager &assets,
@@ -1523,10 +1538,18 @@ namespace Physara::Editor
             }
             if (view && workspace.shadowSettings && !frozen && !discard)
             {
-                const auto &request = *workspace.shadowSettings;
-                if (auto error = view->RequestShadows(request.view, request.settings))
+                const auto &edit = *workspace.shadowSettings;
+                if (edit.view == view->Id())
                 {
-                    state.editError = std::move(error);
+                    // 前面的手势或重放可能已更新文档. 只合入本次确认的字段, 用原 Scene 身份交给历史事务.
+                    // 诊断选择在下方单独处理, 不随普通阴影的撤销或重做改变.
+                    auto requests = view->DocumentRequests();
+                    auto &shadows = requests.shadows;
+                    shadows.enabled = edit.enabled.value_or(shadows.enabled);
+                    shadows.filter = edit.filter.value_or(shadows.filter);
+                    shadows.edge = edit.edge.value_or(shadows.edge);
+                    shadows.byteBudget = edit.byteBudget.value_or(shadows.byteBudget);
+                    state.editError = EditMainView(edit.scene, *view, std::move(requests));
                 }
             }
             if (view && scene && workspace.shadowDiagnostic && !workspace.returnToLighting && !frozen && !discard)

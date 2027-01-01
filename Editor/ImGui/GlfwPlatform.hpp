@@ -33,6 +33,11 @@ namespace Physara::Editor::Detail
         /// @return 成功返回空值. 失败返回有界正文, 已取得的 UI 资源由适配析构释放.
         [[nodiscard]] std::optional<Core::BoundedText> Attach(Platform::DeviceHost &host, bool interactive);
         [[nodiscard]] bool Interactive() const noexcept { return m_Interactive; }
+        /// @brief 在同一借用点取得宿主发布序号, 待发布事件数与等待完成次数.
+        /// @pre 已接入交互窗口, 在宿主 owner 线程调用.
+        /// @note 可在 GLFW 回调内查询. 只读当前宿主的计数, 不取得事件列表或改变其借用期.
+        /// @return 回调期间读到的是本次派发开始前就已完成的发布和等待, 待发布事件数则已包含宿主收到的事件.
+        [[nodiscard]] Platform::Detail::GlfwAccess::InputBoundary CurrentInputBoundary() const noexcept;
         /// @brief 记录含当前 UI 的窗口交换. 只在宿主交换成功后, 下一次轮询前调用.
         /// @param firstDecision 本轮仍有目标等待确认资格. 同一窗口只等待一次, 后续交换可能继续请求.
         /// @note 等待失败时只保留安全返回的输入边界. 后续是否等待由该次布局重新决定. 固定会话不记录交互回执.
@@ -68,6 +73,7 @@ namespace Physara::Editor::Detail
         /// @brief 官方回调已入队后核对原始按下时刻. 不用派发或 ImGui 消费时刻代替消息时刻.
         void ObservePress(std::uint32_t messageTime, int before, bool mouse) noexcept;
 
+        Platform::DeviceHost *m_Host = nullptr; ///< 与窗口同寿命借用, 只读输入发布边界.
         GLFWwindow *m_Window = nullptr; ///< 借用自宿主, 仅在输入适配寿命内使用.
         ImGuiContext *m_Context = nullptr;
         std::filesystem::path m_WorkspacePath;

@@ -11,6 +11,8 @@
 #include <span>
 #include <variant>
 
+#include <Core/Identity.hpp>
+
 namespace Physara::Platform::Detail
 {
     // 显式映射原生离散键码, 未列出的条目保留 Unknown, 不把两套枚举数值强转等同.
@@ -553,7 +555,19 @@ namespace Physara::Platform::Detail
         }
         BeginNativeOperation(state);
         glfwWaitEventsTimeout(timeoutSeconds);
-        return FinishEvents(state);
+        if (auto error = FinishEvents(state))
+        {
+            return error;
+        }
+        // Win32 等待返回前已派发窗口消息. 即使本次没有输入也要记录这次派发结束.
+        // 回调只看到此前完成的等待次数. 等待内与返回后的输入仍由下一次轮询一起发布.
+        if (!Core::AdvanceGeneration(state.completedWaits))
+        {
+            // 窗口消息已经派发. 锁存首错并拒绝后续发布, 避免用旧计数交付本次输入.
+            state.input.Fail(InputFaultReason::CounterExhausted);
+            return TakeInputFault(state);
+        }
+        return std::nullopt;
     }
 
     std::optional<HostError> ApplyNativeRequests(DeviceHostState &state, std::span<const HostRequest> requests)

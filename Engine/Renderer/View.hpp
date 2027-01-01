@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief 每个 View 持有相机, 不透明路径, 比例, AA, 调色, 会话预览和阴影请求, 以及最近接受的显示色.
+/// @brief 每个 View 持有相机, 不透明路径, 比例, AA, 调色, 阴影请求和会话预览, 以及最近接受的显示色.
 /// 主视口按编辑器布局请求像素, 附加离屏 View 由调用方提供布局. Runtime 按各自的图出口确认颜色.
 /// Prepare 取得当前镜头和曝光, 匹配场景颜色获接受时才同时确认渲染相机与曝光.
 
@@ -197,7 +197,8 @@ namespace Physara::Renderer
         return path == OpaquePath::ForwardPlus || path == OpaquePath::Deferred;
     }
 
-    /// @brief 持久化主 View 请求. 相机引用由会话根据候选 Scene 解释.
+    /// @brief 各 View 独立持有的请求值. 只有主 View 进入文档, 相机引用由会话根据候选 Scene 解释.
+    /// 保存点和历史比较整份请求. 普通阴影和接触档位互不改写, 设备降档与诊断选择留在运行期.
     struct ViewDocumentRequests
     {
         Scene::Pose cameraPose;
@@ -208,6 +209,7 @@ namespace Physara::Renderer
         OpaquePath opaquePath = OpaquePath::Forward;
         DispersionQuality dispersionQuality = DispersionQuality::Rgb;
         AmbientOcclusionSettings ambientOcclusion;
+        ShadowSettings shadows;
         ContactShadowQuality contactShadows = ContactShadowQuality::Off;
         ReflectionQuality screenSpaceReflections = ReflectionQuality::Off;
         HeightFogQuality heightFog = HeightFogQuality::Off;
@@ -226,7 +228,7 @@ namespace Physara::Renderer
         CameraExposure exposure;
     };
 
-    /// @brief 已校验的 View 文档更新. 只可由创建它的 View 在同一请求代发布.
+    /// @brief 已校验的 View 文档更新. 两个版本记录预检时的文档和阴影请求, 只供原 View 一次发布.
     class ViewDocumentUpdate final
     {
     public:
@@ -235,15 +237,18 @@ namespace Physara::Renderer
 
     private:
         friend class View;
-        ViewDocumentUpdate(ViewId view, std::uint64_t revision, ViewDocumentRequests value,
-                           PhysicalCameraEvaluation physical, bool cameraChanged, bool cameraCut) noexcept;
+        ViewDocumentUpdate(ViewId view, std::uint64_t revision, std::uint64_t shadowRevision,
+                           ViewDocumentRequests value, PhysicalCameraEvaluation physical,
+                           bool cameraChanged, bool cameraCut, bool clearDiagnostic) noexcept;
 
         ViewId m_View;
         std::uint64_t m_Revision;
+        std::uint64_t m_ShadowRevision;
         ViewDocumentRequests m_Value;
         PhysicalCameraEvaluation m_Physical;
         bool m_CameraChanged;
         bool m_CameraCut;
+        bool m_ClearDiagnostic;
     };
 
     /// @brief 离屏目标的物理像素宽高. Editor 从本帧布局请求生成有效范围.
@@ -837,7 +842,7 @@ namespace Physara::Renderer
         ViewExtent outputExtent; ///< 此次场景输出的显示像素尺寸, 随场景历史保留.
         std::uint64_t shaderGeneration{}; ///< 正常图实际使用的冻结代, 随颜色提交确认.
         std::uint32_t directionalCascades{}; ///< 级联诊断的实际级数.
-        std::uint64_t shadowRequestRevision{}; ///< 场景色所对应的会话阴影请求代, 含诊断退回常规预览的情形.
+        std::uint64_t shadowRequestRevision{}; ///< 场景色所对应的阴影请求代, 含诊断退回常规预览的情形.
         std::optional<LocalShadowSelection> localShadow; ///< 局部诊断实际查询的灯与灯型.
         std::uint64_t submission{}; ///< 接受该颜色的正常提交票据.
         std::optional<RenderedShadows> shadows;
@@ -1119,7 +1124,8 @@ namespace Physara::Renderer
         /// @pre mode 为已声明的枚举值. 修改只进入待确认状态, 上一接受画面的模式随其颜色代保留.
         void RequestPreview(PreviewMode mode) noexcept;
 
-        /// @brief 主视口打开场景或显式返回受光时使用. 退出阴影诊断失败时保留原基础预览.
+        /// @brief 显式返回物理受光. 退出阴影诊断失败时保留原基础预览.
+        /// 打开场景由 PrepareDocumentUpdate 一并预检诊断退出, 安装时不单独调用此入口.
         [[nodiscard]] std::optional<Core::BoundedText> RequestPhysicalLighting(ViewId view) noexcept;
 
         /// @brief 在 owner 线程为后续帧提交不透明策略. 使用与文档事务相同的值域和请求代.
@@ -1142,14 +1148,15 @@ namespace Physara::Renderer
         /// @brief 输入仍匹配时恢复本候选的拒绝原因并返回 false. 首次受光和已有路径切换共用此检查.
         [[nodiscard]] bool CanSwitchOpaquePath(const PreparedView &prepared, std::uint64_t shaderGeneration) noexcept;
 
-        /// @brief 按值读取本 View 的会话请求. 实际准入的质量与层数见当轮 PreparedView::shadowStatistics.
-        [[nodiscard]] ShadowSettings RequestedShadows() const noexcept { return m_ShadowSettings; }
-        /// @brief 在帧边界接收会话阴影请求. 距离为有限正米数, 边长为支持档位, 级数为 1 到 4.
+        /// @brief 按值读取本 View 的普通阴影请求. 实际准入的质量与层数见当轮 PreparedView::shadowStatistics.
+        [[nodiscard]] ShadowSettings RequestedShadows() const noexcept { return m_Document.shadows; }
+        /// @brief 在帧边界接收普通阴影请求. 距离为有限正米数, 边长为支持档位, 级数为 1 到 4.
         /// splitLambda 和 transitionFraction 分别接受 [0,1] 和 [0,0.25]. 过滤可选 Hard 或 PCF, 预算为 4/8/16/32 MiB.
         /// @return 成功返回空, 相同设置沿用原请求代. 身份过期, 参数无效或版号耗尽时返回原因并保留原请求.
-        /// @note 新请求在下次 CPU 准备生效. 文档编辑代和已接受颜色按各自合同发布.
+        /// @note 净变化推进文档代和阴影请求代. 编辑器通过主 View 事务记录历史, 实际颜色由后续提交确认.
         [[nodiscard]] std::optional<Core::BoundedText> RequestShadows(ViewId view, ShadowSettings settings) noexcept;
         [[nodiscard]] const ShadowDiagnostic &RequestedShadowDiagnostic() const noexcept { return m_ShadowDiagnostic; }
+        /// @brief 普通设置和会话诊断共用的请求代. 接触档位单独随文档代更新, 深度内容代见 ShadowRegion.
         [[nodiscard]] std::uint64_t ShadowRequestRevision() const noexcept { return m_ShadowRequestRevision; }
         [[nodiscard]] bool CascadePreviewRequested() const noexcept
         {
@@ -1162,6 +1169,7 @@ namespace Physara::Renderer
         [[nodiscard]] std::optional<Core::BoundedText> RequestShadowDiagnostic(
             ViewId view, const Scene::Scene &scene, ShadowDiagnostic diagnostic) noexcept;
         /// @brief 在本路受光或诊断颜色发布后接收新生产的数组. 颜色, 请求代和深度出口须对应同一接受票据.
+        /// @note 关闭或回执失配时丢弃传入引用, 不重新授予旧数组复用资格.
         void AcceptShadowDepth(ShadowDepthSet depth, std::uint64_t ticket) noexcept;
 
         /// @brief 无副作用地校验字段及派生 FOV/曝光, 失败返回可定位原因.
@@ -1170,12 +1178,14 @@ namespace Physara::Renderer
             ValidateDocumentRequests(const ViewDocumentRequests &requests) noexcept;
         /// @brief 预检全部请求和版号, 允许调用者与 Scene 事务一起发布.
         /// @param cameraCut 离散取景和重放传 true. 只在有效相机发生变化时一同推进跳转代.
+        /// @param exitShadowDiagnostic 打开场景或切换项目时同时退出阴影诊断, 与普通阴影变化合用一次版本更新.
         /// @note 返回值拥有候选请求及已求值曝光, 失败保留原请求和渲染记录.
         /// 准备本身不改写 owner; 有效输出仍由图形提交确认.
         [[nodiscard]] std::variant<ViewDocumentUpdate, Core::BoundedText>
-            PrepareDocumentUpdate(ViewId view, ViewDocumentRequests requests, bool cameraCut = false) const noexcept;
+            PrepareDocumentUpdate(ViewId view, ViewDocumentRequests requests, bool cameraCut = false,
+                                  bool exitShadowDiagnostic = false) const noexcept;
         /// @brief 在同一 owner 线程发布已预检的文档请求. 已采纳的显示资源仍由原提交保有.
-        /// @pre 候选来自此 View. 自预检起不得改写持久请求或另行推进相机代.
+        /// @pre 候选来自此 View. 自预检起不得改写持久请求或另行推进相机代和阴影请求代.
         void PublishDocumentUpdate(ViewDocumentUpdate &&update) noexcept;
         /// @brief 取得最后接受颜色的拥有型只读快照, 缺失时仍明确表示安全 UI 输入.
         /// @note 不产生新代或上传, 不改变请求及有效设置. 旧图的 GraphId 不进入快照.
@@ -1279,6 +1289,8 @@ namespace Physara::Renderer
         /// @brief 仅核对已接受记录的输入身份. 当前画面是否就绪由调用方另行判断.
         [[nodiscard]] const RenderedScene *MatchingScenePreview(const Scene::Scene &scene) const noexcept;
         void ApplyRenderScale(float scale) noexcept;
+        /// @brief 已预检版本后一次发布普通阴影与诊断的净变化. 是否推进文档代由外层事务决定.
+        void ApplyShadowChange(const ShadowSettings &settings, bool clearDiagnostic) noexcept;
         void OpaquePathChanged() noexcept;
         [[nodiscard]] std::optional<Core::BoundedText> SetShadowDiagnostic(ViewId view,
             ShadowDiagnostic diagnostic) noexcept;
@@ -1328,7 +1340,6 @@ namespace Physara::Renderer
         [[nodiscard]] const AcceptedOpaquePlan *FindAcceptedOpaquePlan(Scene::SceneId scene) const noexcept;
         std::optional<AcceptedOpaquePlan> m_AcceptedOpaquePlan;
         PreviewMode m_Preview = PreviewMode::BaseColor;
-        ShadowSettings m_ShadowSettings;
         std::uint64_t m_ShadowRequestRevision{};
         ShadowDiagnostic m_ShadowDiagnostic;
         mutable ShadowPlanCache m_ShadowPlan; ///< 只由 owner 线程的 ViewWork 更新派生结果.

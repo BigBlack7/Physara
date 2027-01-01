@@ -147,6 +147,8 @@ UI 可以在暂时没有可用帧槽时继续处理操作。可绘制轮次先�
 
 [SceneDocuments](../../Editor/Session/SceneDocuments.cpp) 串行协调文件操作。JSON 只在[读取](../../Editor/Session/SceneDocumentRead.cpp)和[写出](../../Editor/Session/SceneDocumentWrite.cpp)等文件边界解释，Scene 和 View 使用类型化记录。
 
+主 View 的[普通阴影](../../Engine/Renderer/Lighting/ShadowPlan.hpp)和接触档位是独立的创作请求。即使暂时关闭或资源受限，也保留请求的质量和逻辑预算。设备上限、[当轮分配和受光回执](Lifetime.md#diagnostics)留在运行期。普通阴影变化同时更新文档与阴影请求版本，诊断选择只更新阴影请求版本。打开时恢复设置和退出诊断共同预检并一次发布。
+
 [保存点](../../Editor/Session/SceneSavepoint.hpp)回答当前内容是否还有未保存的修改。每份文档从安装时的 Scene 和主 View 请求开始比较，保存成功后改用捕获的内容。实体按稳定 ID 对齐，保留稀疏覆盖与继承的区别。模型比较源路径、所选 scene 和源版本，外置图像与环境只比较写入的引用和设置。保存点不持有资产，也不读取磁盘。Scene 文档版本未变时可复用同一保存点下的比较结果，主 View 请求单独核对。
 
 即使固定组与保存点相同，写出捕获内容前仍要按实际来源及依赖[核对字节](../../Engine/Asset/SourceVerification.cpp)。保留旧版的说明只反映最近一次刷新，不能代替下一次核验。恢复原来源后可重试。新组写入时只保存真实引用和创作值。

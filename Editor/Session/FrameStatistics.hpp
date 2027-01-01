@@ -240,9 +240,9 @@ namespace Physara::Editor
     struct ViewShadowStatistics
     {
         Renderer::ViewId view;
-        std::uint64_t layoutRevision; ///< 本次像素布局的请求代. 阴影设置的会话请求代另见 plan.requestRevision.
+        std::uint64_t layoutRevision; ///< 本次像素布局的请求代. 普通阴影与诊断的请求代另见 plan.requestRevision.
         std::uint64_t sceneCameraRevision; ///< 场景相机可独立于光源及几何内容换代.
-        std::uint64_t documentRevision; ///< 所属 View 的文档代, 包含导航相机与相机引用.
+        std::uint64_t documentRevision; ///< 包含导航相机, 相机引用及两种阴影请求. 仅切诊断不推进此代.
         Renderer::ViewSettingReason viewReason;
         Renderer::ShadowPlanStatistics plan;
     };

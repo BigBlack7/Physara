@@ -16,7 +16,7 @@
 /// @file
 /// @brief 准备视口候选和测试图. 主路经 UI 采样, 离屏路经显式导出, 均以匹配的正常提交发布显示色.
 /// 持久请求先校验并求值镜头/曝光, 再一起发布; 准备和确认输出是之后的独立边界.
-/// 文档, 几何相机和比例各有请求代, 不能用布局或矩阵未变来认定曝光候选仍有效.
+/// 文档, 几何相机, 比例和阴影各有请求代. 同一画幅也可能换了曝光, 阴影质量或诊断目标.
 
 namespace Physara::Renderer
 {
@@ -146,6 +146,42 @@ namespace Physara::Renderer
         return {};
     }
 
+    /// @brief 校验普通阴影的创作值. 关闭时仍会保存全部非缺省参数, 设备与当前接收范围留给规划器判断.
+    static std::optional<Core::BoundedText> ValidateShadowSettings(const ShadowSettings &settings) noexcept
+    {
+        if (settings.filter != ShadowFilter::Hard && settings.filter != ShadowFilter::Pcf)
+        {
+            return Core::BoundedText("Invalid mainView.requested.shadows.filter");
+        }
+        if (settings.edge != MaxShadowEdge && settings.edge != 512 && settings.edge != 256)
+        {
+            return Core::BoundedText("mainView.requested.shadows.edge requires 256, 512 or 1024 texels");
+        }
+        if (!std::isfinite(settings.shadowDistanceMeters) || settings.shadowDistanceMeters <= 0)
+        {
+            return Core::BoundedText("mainView.requested.shadows.shadowDistanceMeters must be finite and positive");
+        }
+        if (settings.directionalCascades < 1 || settings.directionalCascades > MaxDirectionalCascades)
+        {
+            return Core::BoundedText("mainView.requested.shadows.directionalCascades requires [1, 4]");
+        }
+        if (!(settings.splitLambda >= 0 && settings.splitLambda <= 1))
+        {
+            return Core::BoundedText("mainView.requested.shadows.splitLambda requires [0, 1]");
+        }
+        if (!(settings.transitionFraction >= 0 && settings.transitionFraction <= 0.25))
+        {
+            return Core::BoundedText("mainView.requested.shadows.transitionFraction requires [0, 0.25]");
+        }
+        constexpr std::uint64_t MiB = 1024 * 1024;
+        if (settings.byteBudget != 4 * MiB && settings.byteBudget != 8 * MiB &&
+            settings.byteBudget != 16 * MiB && settings.byteBudget != MaxShadowBytes)
+        {
+            return Core::BoundedText("mainView.requested.shadows.byteBudget requires 4, 8, 16 or 32 MiB in bytes");
+        }
+        return std::nullopt;
+    }
+
     /// @brief 校验 View 的持久请求, 包括米制 bias 与半径的联合范围. 组合方核对 Scene 的具体相机引用.
     static std::optional<Core::BoundedText> ValidateDocumentFields(const ViewDocumentRequests &requests) noexcept
     {
@@ -164,6 +200,10 @@ namespace Physara::Renderer
         if (requests.dispersionQuality > DispersionQuality::Rgb)
         {
             return Core::BoundedText("Invalid mainView.requested.dispersionQuality");
+        }
+        if (auto error = ValidateShadowSettings(requests.shadows))
+        {
+            return error;
         }
         if (requests.contactShadows > ContactShadowQuality::High)
         {
@@ -562,42 +602,40 @@ namespace Physara::Renderer
         {
             return Core::BoundedText("Shadow planning requires the active View identity");
         }
-        if (!std::isfinite(settings.shadowDistanceMeters) || settings.shadowDistanceMeters <= 0 ||
-            (settings.edge != MaxShadowEdge && settings.edge != 512 && settings.edge != 256))
+        if (auto error = ValidateShadowSettings(settings))
         {
-            return Core::BoundedText("Shadow planning requires a finite positive distance and a supported edge");
+            return error;
         }
-        if (settings.directionalCascades < 1 || settings.directionalCascades > MaxDirectionalCascades)
+        // 直接请求只更新固定大小的值, 无需复制可能分配的相机 ID.
+        if (settings != m_Document.shadows)
         {
-            return Core::BoundedText("Directional shadow cascade count must be in [1,4]");
-        }
-        if (!(settings.splitLambda >= 0 && settings.splitLambda <= 1) ||
-            !(settings.transitionFraction >= 0 && settings.transitionFraction <= 0.25))
-        {
-            return Core::BoundedText("Cascade split weight and transition must be finite and in [0,1] and [0,0.25]");
-        }
-        constexpr std::uint64_t MiB = 1024 * 1024;
-        if ((settings.filter != ShadowFilter::Hard && settings.filter != ShadowFilter::Pcf) ||
-            (settings.byteBudget != 4 * MiB && settings.byteBudget != 8 * MiB &&
-             settings.byteBudget != 16 * MiB && settings.byteBudget != MaxShadowBytes))
-        {
-            return Core::BoundedText("Shadow filtering or logical budget is outside the supported choices");
-        }
-        if (settings != m_ShadowSettings)
-        {
-            // 先为新值取得会话请求代. 阴影设置只由下一次 View 准备消费, 保存和撤销使用独立的文档代.
-            if (!Core::AdvanceGeneration(m_ShadowRequestRevision))
+            constexpr auto Max = std::numeric_limits<std::uint64_t>::max();
+            if (m_DocumentRevision == Max || m_ShadowRequestRevision == Max)
             {
-                return Core::BoundedText("Shadow request revision exhausted");
+                return Core::BoundedText("View or shadow request revision exhausted");
             }
-            m_ShadowSettings = settings;
-            m_OpaquePreparationReported = false;
-            if (!settings.enabled)
-            {
-                m_ShadowDepth.reset();
-            }
+            ++m_DocumentRevision;
+            ApplyShadowChange(settings, false);
         }
         return std::nullopt;
+    }
+
+    void View::ApplyShadowChange(const ShadowSettings &settings, bool clearDiagnostic) noexcept
+    {
+        // 普通设置和诊断共同决定下一次着色分支. 同次安装只发布一个终态, 已接受颜色保留原代.
+        ++m_ShadowRequestRevision;
+        m_OpaquePreparationReported = false;
+        if (clearDiagnostic)
+        {
+            m_ShadowDiagnostic = {};
+        }
+        if (!settings.enabled)
+        {
+            // 这里只撤下 View 的复用引用. 在途读取由原提交保活, 其它配置变化留给准备阶段逐层匹配.
+            m_ShadowDepth.reset();
+        }
+        m_Document.shadows = settings;
+        m_Reason = ViewSettingReason::SubmissionPending;
     }
 
     std::optional<Core::BoundedText> View::RequestCascadePreview(ViewId view, bool enabled) noexcept
@@ -665,7 +703,7 @@ namespace Physara::Renderer
     {
         // 调用方已发布本 View 的受光或诊断颜色. 数组出口与实际消费对应同一次正常接受.
         const auto *scene = AcceptedScenePreview();
-        if (!m_ShadowSettings.enabled || !scene || depth.view != m_Id || scene->scene != depth.scene ||
+        if (!m_Document.shadows.enabled || !scene || depth.view != m_Id || scene->scene != depth.scene ||
             scene->submission != ticket || scene->shadowRequestRevision != m_ShadowRequestRevision ||
             !scene->shadows || scene->shadows->layers != depth.count || scene->shadows->edge != depth.edge ||
             depth.retained.Usage() != ExportUsage::ShaderRead || !depth.retained.Accepted(ticket))
@@ -694,11 +732,12 @@ namespace Physara::Renderer
         return std::nullopt;
     }
 
-    ViewDocumentUpdate::ViewDocumentUpdate(ViewId view, std::uint64_t revision,
+    ViewDocumentUpdate::ViewDocumentUpdate(ViewId view, std::uint64_t revision, std::uint64_t shadowRevision,
                                            ViewDocumentRequests value, PhysicalCameraEvaluation physical,
-                                           bool cameraChanged, bool cameraCut) noexcept
-        : m_View(view), m_Revision(revision), m_Value(std::move(value)), m_Physical(physical),
-          m_CameraChanged(cameraChanged), m_CameraCut(cameraCut)
+                                           bool cameraChanged, bool cameraCut, bool clearDiagnostic) noexcept
+        : m_View(view), m_Revision(revision), m_ShadowRevision(shadowRevision), m_Value(std::move(value)),
+          m_Physical(physical), m_CameraChanged(cameraChanged), m_CameraCut(cameraCut),
+          m_ClearDiagnostic(clearDiagnostic)
     {
     }
 
@@ -717,7 +756,8 @@ namespace Physara::Renderer
     }
 
     std::variant<ViewDocumentUpdate, Core::BoundedText>
-    View::PrepareDocumentUpdate(ViewId view, ViewDocumentRequests requests, bool cameraCut) const noexcept
+    View::PrepareDocumentUpdate(ViewId view, ViewDocumentRequests requests, bool cameraCut,
+                                bool exitShadowDiagnostic) const noexcept
     {
         if (view != m_Id)
         {
@@ -753,14 +793,30 @@ namespace Physara::Renderer
         {
             return Core::BoundedText("View document revision exhausted");
         }
-        return ViewDocumentUpdate(m_Id, m_DocumentRevision, std::move(requests), physical, cameraChanged, cameraCut);
+        // 打开场景时普通设置与诊断一起切换. 即使两项都有变化, 也只有一个新状态需要发布.
+        const bool clearDiagnostic =
+            exitShadowDiagnostic && !std::holds_alternative<std::monostate>(m_ShadowDiagnostic);
+        if ((clearDiagnostic || requests.shadows != m_Document.shadows) && m_ShadowRequestRevision == Max)
+        {
+            return Core::BoundedText("Shadow request revision exhausted");
+        }
+        return ViewDocumentUpdate(m_Id, m_DocumentRevision, m_ShadowRequestRevision, std::move(requests),
+                                  physical, cameraChanged, cameraCut, clearDiagnostic);
     }
 
     void View::PublishDocumentUpdate(ViewDocumentUpdate &&update) noexcept
     {
         // 同一 owner 线程在预检后发布已拥有的值, 这里不再做可失败的物理求值或分配.
-        assert(update.m_View == m_Id && update.m_Revision == m_DocumentRevision);
-        if (m_Document != update.m_Value)
+        assert(update.m_View == m_Id && update.m_Revision == m_DocumentRevision &&
+               update.m_ShadowRevision == m_ShadowRequestRevision);
+        // ApplyShadowChange 会先写入普通设置, 须在此之前判定文档净变化, 避免漏掉只改阴影的一笔.
+        // 同值重开也可能退出旧诊断, 此时只推进阴影请求代.
+        const bool documentChanged = m_Document != update.m_Value;
+        if (m_Document.shadows != update.m_Value.shadows || update.m_ClearDiagnostic)
+        {
+            ApplyShadowChange(update.m_Value.shadows, update.m_ClearDiagnostic);
+        }
+        if (documentChanged)
         {
             ++m_DocumentRevision;
             // 即使路径枚举不变, 新画质或相机也可能改变本路需要的程序. 旧准备报告只属于原请求.
