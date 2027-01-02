@@ -28,4 +28,4 @@
 
 本 change 独立承接 T04，覆盖[试用 12 和试用 17 中的解释与指南](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)。在 OpenGL、Vulkan 可见工作区用[参考场景](../../../../Assets/Scenes/ForwardReference.scene.json)联查改照度、改曝光、仅关天空及撤销重做，对照三灯在 32 MiB 下从 1024 到 PCF 512 的实际分配和画面。
 
-涉及[工作区](../../../../Editor/Panels/Workspace.cpp)、[会话](../../../../Editor/Session/EditorSession.cpp)、[帧统计](../../../../Runtime/FrameStatistics.cpp)和[随包指南](../../../../Runtime/Runtime.md#view)。沿用现有 Scene、View、图与设备合同，无新增依赖、文档格式或布局迁移。普通阴影仍为会话设置，跨会话保存归 [I02-D02-T04](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t04)。不合入 [T05](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t05) 的图形诊断、I02 资产操作、I03 日光世界与效果容量改造。
+涉及[工作区](../../../../Editor/Panels/Workspace.cpp)、[会话](../../../../Editor/Session/EditorSession.cpp)、[帧统计](../../../../Runtime/FrameStatistics.cpp)和[随包指南](../../../../Runtime/Runtime.md#view)。沿用现有 Scene、View、图与设备合同，无新增依赖、文档格式或布局迁移。普通阴影仍为会话设置，跨会话保存归 [I02-D02-T04](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t04)。不合入 [T05](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d02-t05) 的图形诊断、I02 资产操作、I03 日光世界与效果容量改造。

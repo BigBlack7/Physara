@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-30 · **B3 已签收代码正确性和注释可读性**。CR-001 至 CR-005 全部复核通过，无撤回。请维护者调度 A 核对[签收输入与范围](#b3-result)，再做最终验证、同步与归档 |
-| 完整任务编号、change 与审查边界 | [I02-D01-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t02) · [browse-project-assets-and-open-scenes](proposal.md) · [设计](design.md) · [三份增量](specs/) · [任务与验收](tasks.md#a-checks)。[T01 已归档](../2026-12-29-select-and-switch-project-roots/tasks.md#archive-result)。本次覆盖目录、浏览、场景打开和防误操作 |
+| 完整任务编号、change 与审查边界 | [I02-D01-T02](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t02) · [browse-project-assets-and-open-scenes](proposal.md) · [设计](design.md) · [三份增量](specs/) · [任务与验收](tasks.md#a-checks)。[T01 已归档](../2026-12-29-select-and-switch-project-roots/tasks.md#archive-result)。本次覆盖目录、浏览、场景打开和防误操作 |
 | A / B 会话及候选版本 | 原 A 会话，[A3 / r4](../../../../build/I02-D01-T02/A3/candidate.json)，开发建议 M，实际配置待确认。基准 `v2.0@8fbbb5ea3f0264301faf1f8c965a5091e3ded8f9`，暂存 0、未暂存 30、未跟踪 9。对照 [B2 交回原件](../../../../build/I02-D01-T02/A3/before/)和 [A3 交审原件](../../../../build/I02-D01-T02/A3/original/)，各 39 份 |
 | A 建议的审查档位 | 复核建议 [X · GPT-6.3 Astra · max](../../../../Docs/Iteration/AgentModels.md#review-tier)。取消与确认的交错可能让 14 个实体被 24 个替换。需从鼠标按下前后追到源复查、提交与退出通知，同时确认弹窗复用不会恢复旧目标 |
 | B 实际审查配置 | B1、B2、B3 为同一独立 Codex 会话。实际档位、具体模型与推理级别均待确认。X 为 A 的建议 |
@@ -50,7 +50,7 @@ python -X utf8 -B build/I02-D01-T02/A3/audit.py
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-30 · **B2 复核未通过，退回 A 整改**。通过 [CR-001](#cr-001)、[CR-002](#cr-002)、[CR-005](#cr-005)。[CR-004](#cr-004) 就绪时可能误确认重新实例化，P1。[CR-003](#cr-003) 反复展开同一详情仍累积窗口，P2。请维护者调度 A 沿原编号整改、自检并交回，双项未签收 |
-| 完整任务编号、change 与审查边界 | [I02-D01-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t02) · [browse-project-assets-and-open-scenes](proposal.md) · [设计](design.md) · [三份增量](specs/) · [任务与验收](tasks.md#a-checks)。[T01 已归档](../2026-12-29-select-and-switch-project-roots/tasks.md#archive-result)。本次覆盖目录、浏览、场景打开和防误操作 |
+| 完整任务编号、change 与审查边界 | [I02-D01-T02](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t02) · [browse-project-assets-and-open-scenes](proposal.md) · [设计](design.md) · [三份增量](specs/) · [任务与验收](tasks.md#a-checks)。[T01 已归档](../2026-12-29-select-and-switch-project-roots/tasks.md#archive-result)。本次覆盖目录、浏览、场景打开和防误操作 |
 | A / B 会话及候选版本 | 原 A 会话，候选 [A2 / r3](../../../../build/I02-D01-T02/A2/candidate.json)，开发建议 M，实际配置待确认。基准 `v2.0@8fbbb5ea3f0264301faf1f8c965a5091e3ded8f9`，暂存 0、未暂存 30、未跟踪 9。对照 [B1 交回的 34 份原件](../../../../build/I02-D01-T02/A2/before/) 与 [A2 的 39 份原件](../../../../build/I02-D01-T02/A2/original/) |
 | A 建议的审查档位 | 复核建议沿用 [X · GPT-6.3 Astra · max](../../../../Docs/Iteration/AgentModels.md#review-tier)。两条误开可能绕过取消，需联合核对输入归属、文档替换、保存后继续和最近记录。固定窗口身份后还须排除过期释放，核对部分目录中原候选退出及共享版本 |
 | B 实际审查配置 | B1、B2 为同一独立 Codex 会话。B2 实际档位、具体模型及推理级别待确认。X 为 A 的建议 |
@@ -92,7 +92,7 @@ python -X utf8 -B build/I02-D01-T02/A2/audit.py
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-29 · **B1 首审未通过**。CR-001 至 CR-005 待整改，P1 三项、P2 两项。待维护者调度 A 整改并自检，尚未复核或签收 |
-| 完整任务编号、change 与审查边界 | [I02-D01-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t02) · [browse-project-assets-and-open-scenes](proposal.md) · [设计](design.md) · [三份增量](specs/) · [任务与验收](tasks.md#a-checks)。[T01 已归档](../2026-12-29-select-and-switch-project-roots/tasks.md#archive-result)。本次覆盖目录、浏览、场景打开和防误操作 |
+| 完整任务编号、change 与审查边界 | [I02-D01-T02](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t02) · [browse-project-assets-and-open-scenes](proposal.md) · [设计](design.md) · [三份增量](specs/) · [任务与验收](tasks.md#a-checks)。[T01 已归档](../2026-12-29-select-and-switch-project-roots/tasks.md#archive-result)。本次覆盖目录、浏览、场景打开和防误操作 |
 | A / B 会话及候选版本 | A 开发会话，候选 A1，最终实跑版本 r2。开发建议 M，实际配置待确认。B1 独立首审同一候选，基准 `v2.0@8fbbb5ea3f0264301faf1f8c965a5091e3ded8f9`，暂存 0、未暂存 25、未跟踪 9。见[A1 清单](../../../../build/I02-D01-T02/candidate.json)与[B1 核对](#b1) |
 | A 建议的审查档位 | [X · GPT-6.3 Astra · max](../../../../Docs/Iteration/AgentModels.md#review-tier)。同一目录同时影响打开、原根保存、模型实例化和候选采用，需组合重放换根、部分刷新、失效手势与在途资源。仅检查界面可见性不能排除误写和旧内容回流 |
 | B 实际审查配置 | B1 独立 Codex 会话。首审实际档位、具体模型与推理级别均待确认。复核尚未进行 |

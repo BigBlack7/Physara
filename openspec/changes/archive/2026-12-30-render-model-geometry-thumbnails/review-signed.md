@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-30 · **[B4 已签收](#b4-signoff)**。[A4/r8](#a4) 经复核及 B4 补注，CR-001 至 CR-005 全部关闭，7.1 完成。下一责任人为 A，待核对签收输入、最终验证、同步与归档 |
-| 完整任务编号、change 与审查边界 | [I02-D01-T04](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t04) · [render-model-geometry-thumbnails](proposal.md) · [增量](specs/editor-asset-browser/spec.md) · [设计](design.md) · [任务与实测](tasks.md#a1-checks)。仅已就绪模型的源几何卡片、卸载资格与 UI 交付，保留 T03 图像和 EXR。T05 拖放与 I03 原版大模型整图另行调度 |
+| 完整任务编号、change 与审查边界 | [I02-D01-T04](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t04) · [render-model-geometry-thumbnails](proposal.md) · [增量](specs/editor-asset-browser/spec.md) · [设计](design.md) · [任务与实测](tasks.md#a1-checks)。仅已就绪模型的源几何卡片、卸载资格与 UI 交付，保留 T03 图像和 EXR。T05 拖放与 I03 原版大模型整图另行调度 |
 | A / B 会话及候选版本 | Agent-A · [A4/r8](#a4)，前次 [A3/r6](#a3)、[A2/r4](#a2)、[A1/r3](#a1)。基准 `v2.0@5c4eb80107d01b039aa49853879e0b81ab978c7c`。开发建议 M，实际调度待确认。Agent-B · [B1](#b1) 首审、[B2](#b2)、[B3](#b3)、[B4](#b4) 复核。B1 暂存 0、未暂存 19、未跟踪 7。A2 与 B2 均为暂存 0、未暂存 24、未跟踪 7。A3、B3、A4 与 B4 均为暂存 0、未暂存 26、未跟踪 7 |
 | A 建议的审查档位 | 建议 [X · GPT-6.3 Astra · max](../../../../Docs/Iteration/AgentModels.md#review-tier)。P1 可由一行悬停提示引发。需组合核对 ImGui 排字、同帧整图准入、原生回执和已驻留身份，尤其是首显、截短、受限与恢复 |
 | B 实际审查配置 | B1 至 B4 · Codex 独立会话。实际调度档位、具体模型、推理级别均待确认。B2 至 B4 使用 Windows x64、VS 2022、Release /MT、原生 OpenGL 与 Vulkan。B4 的测试与复用边界见[本轮复核](#b4) |

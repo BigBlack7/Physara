@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-31，B2 已复核 [A2](#a2)。CR-001 至 CR-008 全部关闭，代码正确性和注释可读性[分别签收](#b2-signoff)。下一步由维护者调度 A 核对 [B2 输入](#b2)并执行 9.1 至 9.3。未归档。 |
-| 完整任务编号、change 与审查边界 | [I02-D01-T05](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t05) · [place-project-models-and-assign-assets](proposal.md) · [设计](design.md) · [七份增量与分工](tasks.md)。从项目目录、手势、放置到新根选择、图像指派、撤销与实际出图，含新增 Shader 及构建安装。 |
+| 完整任务编号、change 与审查边界 | [I02-D01-T05](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t05) · [place-project-models-and-assign-assets](proposal.md) · [设计](design.md) · [七份增量与分工](tasks.md)。从项目目录、手势、放置到新根选择、图像指派、撤销与实际出图，含新增 Shader 及构建安装。 |
 | A / B 会话及候选版本 | A 技术主管，实际模型和推理级别待确认。B 测试总监，独立首审会话。A1 基准 `v2.0@dcc89d60bf11de4ff61ca9c71225d11cedcdec25`，索引无差异。[逐文件清单](../../../../build/I02-D01-T05/candidate.json)与[核对方法](#a1-inputs)。[B1 记录](#b1)单列注释差异。整改候选为 [A2](../../../../build/I02-D01-T05/A2/candidate.json)，[相对 B1 的差异](../../../../build/I02-D01-T05/A2/from-B1.patch)含本轮整改和交接。最终版本见 [B2 签收清单](../../../../build/I02-D01-T05/B2/signed-inputs.json)。 |
 | A 建议的审查档位 | [X · GPT-6.3 Astra · max](../../../../Docs/Iteration/AgentModels.md#review-tier)。A2 复核仍建议 X。两个 P1 关系到未授权编辑和整组实例替换。还需联查主键事件分批、异步准入、双窗口共用 GPU 上传和两端深度判定，错误可能在旧版本仍能显示时静默改写文档。 |
 | B 实际审查配置 | B1 为独立 Codex 会话。B2 由维护者在本会话调度 Agent-B 独立复核，Codex（GPT-6 系列）。实际档位、具体模型修订与推理级别待确认。上列 X 为 A 的建议。 |

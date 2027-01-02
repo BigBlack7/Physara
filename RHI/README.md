@@ -133,6 +133,7 @@ Vulkan 1.3 基础路径使用同族的单 Graphics 队列，启用时间线信�
 
 ### 公共接口与通用层
 
+- [StagingRowPitch](Common/Utils.cpp) 供两端创建 staging 及调用方事前核算容量。宽度以本级像素计，返回值包含行尾填充。整块按实际行数累加，格式支持、映射资格和实际返回的步长仍由设备确认。
 - 保留原始头版本、原有枚举值和数据布局，追加 OpenGL 设备类型。直接包含必需的标准头。绑定比较与哈希覆盖 `arrayElement`、活动载荷及 `trackLiveness`，忽略未激活 union 成员和填充。指针借用与引用转移遵循 [Resource.hpp](Resource.hpp)。
 - `StaticVector` 的初始化列表构造先初始化底层数组，以免整体交换读取未初始化槽。固定容量、索引和元素操作的前提不变。外部值在进入窄字段前验证，描述字段先初始化再使用。[头文件差异](../openspec/changes/archive/2026-10-25-establish-rhi-public-contract/design.md)
 - [Common](Common/) 使用剩余容量计算区间，保持整段哨兵和裁剪语义。位集分配先查可表示性，矩阵与索引计算先查溢出。状态跟踪保留待定的永久转换，错误录制不发布元数据，重置放弃记录。[通用层设计](../openspec/changes/archive/2026-10-26-establish-rhi-common-validation/design.md)

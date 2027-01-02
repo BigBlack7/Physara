@@ -26,9 +26,9 @@
 
 #include <algorithm>
 #include <limits>
-#include <numeric>
 
 #include "../Common/Transfer.hpp"
+#include "../Utils.hpp"
 
 namespace Physara::RHI::Vulkan
 {
@@ -102,8 +102,6 @@ namespace Physara::RHI::Vulkan
                 throw *error;
             }
             const auto texel = GetFormatInfo(desc.format).bytesPerBlock;
-            // 行起点和下一切片起点同时满足 64 字节及整纹素对齐, 包括 12 字节的 RGB32.
-            const auto alignment = std::lcm<size_t, size_t>(64, texel);
             const auto limit = (std::min)(adapter.maxBufferSize, adapter.maxAllocationSize);
             auto candidate = std::make_unique<Staging>(desc);
             BufferDesc buffer;
@@ -112,10 +110,10 @@ namespace Physara::RHI::Vulkan
             {
                 for (uint32_t m = 0; m < desc.mipLevels; ++m)
                 {
-                    auto row = size_t(Transfer::MipSize(desc.width, m)) * texel;
-                    auto pitch = (row + alignment - 1) / alignment * alignment;
+                    const auto width = Transfer::MipSize(desc.width, m);
+                    const auto pitch = Utils::StagingRowPitch(GraphicsAPI::VULKAN, desc.format, width);
                     auto height = Transfer::MipSize(desc.height, m);
-                    // 先按剩余预算检查乘积, 再更新总字节数. 原生行长字段与 CPU 的行距单位不同.
+                    // 行距按纹素数核对原生行长上限, 按字节数核对缓冲余量. 最后一行的填充也计入下一切片的偏移.
                     Require(pitch && pitch / texel <= UINT32_MAX && height <= (limit - buffer.byteSize) / pitch,
                             "staging footprint exceeds limits");
                     candidate->cells.push_back({buffer.byteSize, pitch});

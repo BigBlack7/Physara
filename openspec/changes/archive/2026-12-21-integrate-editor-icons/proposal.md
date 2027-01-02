@@ -29,4 +29,4 @@
 
 涉及 Runtime 装配、Platform 窗口适配、Editor 会话与面板、既有 UI 纹理路径、构建安装及通知。沿用固定依赖、图形接口、文档格式、拾取和撤销语义。
 
-只给现有入口加图文提示。[T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t04)负责动作与反馈统一。[I02-D01-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01)负责项目切换，文件夹和场景卡片随 [I02-D01-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t02) 验收。保留现有缩略图算法及视口内灯光、相机与手柄的绘制和拾取。
+只给现有入口加图文提示。[T04](../../../../Docs/Iteration/History/I01-EditorWorkspace.md#i01-d01-t04)负责动作与反馈统一。[I02-D01-T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t01)负责项目切换，文件夹和场景卡片随 [I02-D01-T02](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t02) 验收。保留现有缩略图算法及视口内灯光、相机与手柄的绘制和拾取。

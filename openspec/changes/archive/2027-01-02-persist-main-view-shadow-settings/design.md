@@ -2,7 +2,7 @@
 
 ## Context
 
-[提案](proposal.md)对应 [I02-D02-T04](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t04)。当前 [View](../../../../Engine/Renderer/View.hpp) 将 `contactShadows` 放在 `ViewDocumentRequests`，另在 `m_ShadowSettings` 持有普通阴影。[编辑会话](../../../../Editor/Session/EditorSession.cpp)对前者调用 `EditMainView`，后者直接调用 `RequestShadows`。因此后者既未进入文件快照，也未进入历史和内容基线。[View 准备](../../../specs/view-preparation/spec.md)和[编辑器诊断](../../../specs/editor-diagnostics/spec.md)两条旧要求明确写有会话限制，本次按已确认计划修订。其余投影、接触、版本和文件安全合同继续适用。
+[提案](proposal.md)对应 [I02-D02-T04](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t04)。当前 [View](../../../../Engine/Renderer/View.hpp) 将 `contactShadows` 放在 `ViewDocumentRequests`，另在 `m_ShadowSettings` 持有普通阴影。[编辑会话](../../../../Editor/Session/EditorSession.cpp)对前者调用 `EditMainView`，后者直接调用 `RequestShadows`。因此后者既未进入文件快照，也未进入历史和内容基线。[View 准备](../../../specs/view-preparation/spec.md)和[编辑器诊断](../../../specs/editor-diagnostics/spec.md)两条旧要求明确写有会话限制，本次按已确认计划修订。其余投影、接触、版本和文件安全合同继续适用。
 
 ## Goals / Non-Goals
 

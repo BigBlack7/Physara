@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -1161,67 +1162,307 @@ namespace Physara::Editor::Detail
         }
     }
 
-    // 三种来源保留独立资格. 进度和按身份取消由菜单和常驻详情共用.
+    // 先核对菜单对应的窗口或主视口目标, 再分别延续焦点与命中范围的起始时间, 用于筛除迟到的原生按下.
+    void Workspace::CaptureLayout::PresentedAfter(const CaptureLayout &prior, ActivationTime swap) noexcept
+    {
+        for (auto &item : buttons)
+        {
+            item.since = swap;
+            if (item.choice && (item.source == ScreenshotSource::FrameOutput ?
+                targets.window != prior.targets.window : targets.view != prior.targets.view))
+            {
+                continue;
+            }
+            const auto old = std::ranges::find_if(prior.buttons, [&](const auto &button)
+            {
+                return item.Matches(button);
+            });
+            if (old != prior.buttons.end())
+            {
+                if (old->focused && item.focused)
+                {
+                    item.since.keyboard = old->since.keyboard;
+                }
+                if (old->left == item.left && old->top == item.top &&
+                    old->right == item.right && old->bottom == item.bottom)
+                {
+                    item.since.mouse = old->since.mouse;
+                }
+            }
+        }
+    }
+
+    // 新按下按最近一次交换选定目标. 原生消息若早于该控件可用, 菜单只交空目标取得重选回执.
+    Workspace::CapturePress Workspace::CaptureLayout::Hit(std::uint32_t event, bool mouse, float x, float y,
+                                                         const ActivationInput &input) const noexcept
+    {
+        const auto hit = std::ranges::find_if(buttons, [&](const CaptureButton &item)
+        {
+            return mouse ? x >= item.left && x < item.right && y >= item.top && y < item.bottom : item.focused;
+        });
+        if (hit == buttons.end())
+        {
+            return {};
+        }
+        const auto source = std::ranges::find(input.presses, event, &NativePress::eventId);
+        if (source != input.presses.end() && source->tick < (mouse ? hit->since.mouse : hit->since.keyboard))
+        {
+            return hit->choice ? CapturePress{event, *hit, {}} : CapturePress{};
+        }
+        return {event, *hit, targets};
+    }
+
+    // 入口消失即终止旧手势. 菜单换目标后仍须由原选择报告失配, 所以只在这里判断菜单是否还在.
+    bool Workspace::CaptureLayout::Retains(const CapturePress &press) const noexcept
+    {
+        if (press.button.choice)
+        {
+            return press.button.window == menu;
+        }
+        return press.button.id && std::ranges::any_of(buttons, [&](const auto &item)
+        {
+            return press.button.Matches(item);
+        });
+    }
+
+    // GLFW 已派发的一批输入可能跨多次 NewFrame. 第一次看到按下时查最近一次交换的可见控件.
+    // queuedAtSwap 有值且为零也表示已交换. 缺回执时沿用上次可见的命中范围和滚动基准, 丢弃未交换的候选布局.
+    void Workspace::BeginCaptureInput(const WorkspaceState &state)
+    {
+        const auto &context = *ImGui::GetCurrentContext();
+        const auto &queue = context.InputEventsQueue;
+        m_CaptureKey = {};
+        if (state.queuedAtSwap || !state.allowActions || !state.screenshots)
+        {
+            m_CaptureScrollInput = false; // 新回执或输入中断结束本段滚动记录. 未交换期间要记住此前的主动滚动.
+        }
+        if (!state.allowActions || !state.screenshots)
+        {
+            m_CaptureDrawn = {};
+            m_CaptureShown = {};
+            m_CaptureMouse = {};
+            m_QueuedCapture.clear();
+            m_CaptureCount = 0;
+            return;
+        }
+        if (state.queuedAtSwap)
+        {
+            m_CaptureDrawn.PresentedAfter(m_CaptureShown, state.activationInput.swap);
+            std::swap(m_CaptureShown, m_CaptureDrawn);
+        }
+        m_CaptureDrawn.buttons.clear();
+        m_CaptureDrawn.rows.clear();
+        m_CaptureDrawn.list = m_CaptureDrawn.menu = 0;
+        if ((!context.IO.MouseDown[0] && !context.IO.MouseReleased[0]) || !m_CaptureShown.Retains(m_CaptureMouse))
+        {
+            m_CaptureMouse = {};
+        }
+        std::erase_if(m_QueuedCapture, [&](const auto &press) { return !m_CaptureShown.Retains(press); });
+
+        // 已消费的主键使用 ImGui 本轮命中坐标. 余下部分按队列中的移动顺序推到每次按下,
+        // 不使用整批最后的位置. 事件序号的无符号差允许绕回和主键隔离留下的空洞.
+        auto point = context.IO.MousePos;
+        const auto gamepad = context.IO.ConfigNavSwapGamepadButtons ? ImGuiKey_GamepadFaceRight :
+                                                                      ImGuiKey_GamepadFaceDown;
+        const auto bind = [&](const ImGuiInputEvent &event, bool pending)
+        {
+            const bool mouse = event.Type == ImGuiInputEventType_MouseButton &&
+                event.MouseButton.Button == ImGuiMouseButton_Left && event.MouseButton.Down;
+            if (!mouse && !(event.Type == ImGuiInputEventType_Key && event.Key.Down &&
+                (event.Key.Key == ImGuiKey_Enter || event.Key.Key == ImGuiKey_KeypadEnter ||
+                 event.Key.Key == ImGuiKey_Space || event.Key.Key == gamepad)))
+            {
+                return;
+            }
+            auto &active = mouse ? m_CaptureMouse : m_CaptureKey;
+            if (event.EventId - m_CaptureFirst < m_CaptureCount)
+            {
+                if (!pending)
+                {
+                    const auto old = std::ranges::find(m_QueuedCapture, event.EventId, &CapturePress::event);
+                    active = old == m_QueuedCapture.end() ? CapturePress{} : *old;
+                }
+                return;
+            }
+            const auto press = m_CaptureShown.Hit(event.EventId, mouse, point.x, point.y, state.activationInput);
+            if (!pending)
+            {
+                active = press;
+            }
+            else if (press.button.id)
+            {
+                m_QueuedCapture.push_back(press);
+            }
+        };
+        // 即使没有可操作项也要推进排队范围, 已在空白处按下的事件不能转投给稍后出现的按钮.
+        if (!m_CaptureShown.buttons.empty() || !m_QueuedCapture.empty())
+        {
+            for (const auto &event : context.InputEventsTrail)
+            {
+                bind(event, false);
+            }
+            for (const auto &event : queue)
+            {
+                if (event.Type == ImGuiInputEventType_MousePos)
+                {
+                    point = {event.MousePos.PosX, event.MousePos.PosY};
+                }
+                bind(event, true);
+            }
+        }
+        m_CaptureFirst = queue.empty() ? 0 : queue.front().EventId;
+        m_CaptureCount = queue.empty() ? 0 : queue.back().EventId - m_CaptureFirst + 1;
+        std::erase_if(m_QueuedCapture, [&](const CapturePress &press)
+        {
+            return press.event - m_CaptureFirst >= m_CaptureCount;
+        });
+    }
+
+    // 本轮先为下次交换登记裁剪后的按钮. 本轮动作须获 ImGui 激活, 再按输入方式核对原控件及完整请求号.
+    const Workspace::CapturePress *Workspace::CaptureActivation(bool pressed, const ScreenshotActivity &entry,
+                                                                bool choice)
+    {
+        const auto *window = ImGui::GetCurrentWindow();
+        const auto &context = *ImGui::GetCurrentContext();
+        CaptureButton item{ImGui::GetItemID(), window->ID, entry.id, entry.source, choice, ImGui::IsItemFocused()};
+        if (window->Hidden || (context.LastItemData.ItemFlags & ImGuiItemFlags_Disabled))
+        {
+            return nullptr;
+        }
+        auto rect = context.LastItemData.Rect;
+        rect.ClipWith(window->ClipRect);
+        if (!rect.IsInverted() && ImGui::IsItemVisible())
+        {
+            item.left = rect.Min.x;
+            item.top = rect.Min.y;
+            item.right = rect.Max.x;
+            item.bottom = rect.Max.y;
+            m_CaptureDrawn.buttons.push_back(item);
+        }
+        const auto &press = context.NavActivatePressedId == item.id ? m_CaptureKey : m_CaptureMouse;
+        return pressed && item.Matches(press.button) ? &press : nullptr;
+    }
+
+    // 菜单绘制早于停靠布局. 用最近一轮按需测得的值提供选择, 最终受理仍核对本轮目标.
     void Workspace::DrawScreenshots(const WorkspaceState &state, WorkspaceFrame &frame)
     {
         if (!state.screenshots || !ImGui::BeginMenu("Capture Screenshot"))
         {
             return;
         }
-        const auto &snapshot = *state.screenshots;
-        const float limit = std::min(38.f * ImGui::GetFontSize(), ImGui::GetMainViewport()->Size.x * 0.8f);
-        const float height = std::min(16.f * ImGui::GetFontSize(), ImGui::GetMainViewport()->Size.y * 0.6f);
-        ImGui::PushTextWrapPos(0.f);
-        const bool hasView = state.scene && state.view && state.edits.viewportVisible &&
-                             Renderer::IsLitPreview(state.view->Preview());
-        // 已显示的诊断只用于提示. 本次图可能因灯或场景变化恢复普通受光, 最终资格由实际生产者给出.
-        const auto *shown = hasView ? state.view->CurrentScenePreview(*state.scene) : nullptr;
-        // 菜单读取本轮布局前的状态快照. 点击只产生来源意图, Runtime 在编辑生效后分配请求身份.
-        const bool canCapture = state.allowActions && !snapshot.full;
-        const auto scene = state.scene ? state.scene->Id() : Scene::SceneId{};
-        PushTarget(scene.index, scene.generation);
-        if (ImGui::MenuItem("SceneHDR (.exr)", nullptr, false, canCapture && hasView))
+        frame.screenshots.measure = true;
+        m_CaptureDrawn.menu = ImGui::GetCurrentWindow()->ID;
+        const auto &shots = *state.screenshots;
+        const auto *targets = shots.measured && state.window &&
+            shots.measured->window.window == state.window->window &&
+            shots.measured->window.metricsRevision == state.metricsRevision ? &*shots.measured : nullptr;
+        const bool hasView = targets && targets->view && state.scene && state.view && state.edits.viewportVisible &&
+            targets->view->scene == state.scene->Id() && targets->view->view == state.view->Id() &&
+            Renderer::IsLitPreview(state.view->Preview());
+        const bool ready = state.allowActions && !shots.full && !shots.directory.empty() && targets;
+        const float em = ImGui::GetFontSize();
+        const auto screen = ImGui::GetMainViewport()->Size;
+        const float width = std::min(32.f * em, screen.x * 0.82f);
+        if (targets)
         {
-            frame.screenshots.capture = ScreenshotSource::SceneHdr;
+            m_CaptureDrawn.targets = *targets;
         }
-        if (ImGui::MenuItem("ViewOutput (.png)", nullptr, false, canCapture && hasView))
+
+        // MenuItem 可在释放时激活. 鼠标与键盘都取原输入对应的同源展示值.
+        const auto choice = [&](const char *title, ScreenshotSource source, Renderer::ViewExtent size)
         {
-            frame.screenshots.capture = ScreenshotSource::ViewOutput;
-        }
-        ImGui::PopID();
-        if (ImGui::MenuItem("FrameOutput with UI (.png)", nullptr, false, canCapture && state.window))
+            const bool known = size.width && size.height;
+            const bool enabled = ready && known;
+            char pixels[48]{};
+            if (known)
+            {
+                std::snprintf(pixels, sizeof(pixels), "%u x %u px", size.width, size.height);
+            }
+            const bool pressed = ImGui::MenuItem(title, known ? pixels : "--", false, enabled);
+            if (!enabled)
+            {
+                // 重新测量的这一轮可能恰好消费旧确认. Disabled 不会返回 pressed, 仍给原操作
+                // 一次明确拒因. 空展示值不可能通过 Runtime 对有效窗口或主路布局的复核.
+                const auto &context = *ImGui::GetCurrentContext();
+                const auto id = ImGui::GetItemID();
+                const bool key = context.NavActivatePressedId == id && m_CaptureKey.button.id == id;
+                const bool release = context.IO.MouseReleased[ImGuiMouseButton_Left] &&
+                    m_CaptureMouse.button.id == id &&
+                    ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_NoNavOverride);
+                if (state.allowActions && (key || release))
+                {
+                    frame.screenshots.capture = ScreenshotSelection{source, {}};
+                }
+                BlockDisabledFilePress();
+                return;
+            }
+            if (const auto *press = CaptureActivation(pressed, {0, source}, true))
+            {
+                frame.screenshots.capture = ScreenshotSelection{source, press->targets};
+            }
+        };
+        choice("SceneHDR (.exr)", ScreenshotSource::SceneHdr,
+               hasView ? targets->view->layouts.render.rect.extent : Renderer::ViewExtent{});
+        choice("ViewOutput (.png)", ScreenshotSource::ViewOutput,
+               hasView ? targets->view->layouts.display.outputExtent : Renderer::ViewExtent{});
+        choice("FrameOutput with UI (.png)", ScreenshotSource::FrameOutput,
+               targets ? Renderer::ViewExtent{targets->window.extent.width, targets->window.extent.height} :
+                         Renderer::ViewExtent{});
+
+        // 说明与历史分别限高, 长目录不会挤动选项. 布局有尺寸时仍须区分测试图和实际阴影诊断.
+        if (ImGui::BeginChild("Capture output", {width, std::min(13.5f * em, screen.y * 0.36f)}, 0,
+                              ImGuiWindowFlags_AlwaysVerticalScrollbar))
         {
-            frame.screenshots.capture = ScreenshotSource::FrameOutput;
+            ImGui::PushTextWrapPos(0.f);
+            if (!targets)
+            {
+                ImGui::TextDisabled("Measuring output sizes...");
+            }
+            else if (!hasView)
+            {
+                ImGui::TextDisabled("SceneHDR and ViewOutput need a visible lighting viewport and valid layout.");
+            }
+            else if (const auto *shown = state.view->CurrentScenePreview(*state.scene);
+                     shown && (shown->directionalCascades || shown->localShadow))
+            {
+                ImGui::TextDisabled("Showing a shadow diagnostic. View captures require lighting.");
+            }
+            else if (state.view->HasAcceptedTestPattern() &&
+                     state.view->Settings().reason == Renderer::ViewSettingReason::None)
+            {
+                ImGui::TextDisabled("Showing a test pattern. View captures require lighting.");
+            }
+            if (shots.full)
+            {
+                ImGui::TextDisabled("Screenshot queue is full.");
+            }
+            ImGui::SeparatorText("Estimated output");
+            ImGui::TextDisabled("SceneHDR: linear RGB, no padding. Sky and transparency, pre-exposure removed. "
+                                "Before fog and post-processing.");
+            ImGui::TextDisabled("ViewOutput: clean sRGB with padding, display effects, AA and scaling. No UI or overlays.");
+            ImGui::TextDisabled("FrameOutput: sRGB window with overlays and UI after the File menu closes.");
+            ImGui::SeparatorText("Output folder");
+            if (shots.directory.empty())
+            {
+                ImGui::TextUnformatted("Local screenshot folder unavailable.");
+            }
+            else
+            {
+                ImGui::TextUnformatted(PanelUi::Display(shots.directory).c_str());
+            }
+            ImGui::PopTextWrapPos();
         }
-        // 操作始终留在固定位置. 队列与记录独立滚动, 拒因不会挤走仍可取消的槽.
-        if (ImGui::BeginChild("Capture history", {limit, height}, 0, ImGuiWindowFlags_AlwaysVerticalScrollbar))
+        ImGui::EndChild();
+        PrepareCaptureScroll(state, "Capture history");
+        if (ImGui::BeginChild("Capture history", {width, std::min(12.f * em, screen.y * 0.31f)}, 0,
+                              ImGuiWindowFlags_AlwaysVerticalScrollbar))
         {
             ImGui::PushTextWrapPos(0.f);
             DrawCaptureFeedback(state, frame);
             ImGui::PopTextWrapPos();
         }
         ImGui::EndChild();
-        if (!hasView)
-        {
-            ImGui::TextDisabled("SceneHDR and ViewOutput require a visible lighting viewport.");
-        }
-        else if (shown && (shown->directionalCascades || shown->localShadow))
-        {
-            ImGui::TextDisabled("The viewport is showing a shadow diagnostic.");
-        }
-        else if (state.view->HasAcceptedTestPattern() && state.view->Settings().reason == Renderer::ViewSettingReason::None)
-        {
-            ImGui::TextDisabled("The viewport is showing a test pattern.");
-        }
-        else if (snapshot.full)
-        {
-            ImGui::TextDisabled("Screenshot queue is full.");
-        }
-        else
-        {
-            ImGui::TextDisabled("Three capture slots");
-        }
-        ImGui::PopTextWrapPos();
+        ImGui::TextDisabled("Results and files: Details > Capture");
         ImGui::EndMenu();
     }
 
@@ -1287,6 +1528,8 @@ namespace Physara::Editor::Detail
                 ImGui::PopID();
                 if (file)
                 {
+                    // File 的绘制命令可能已入列. 退出子菜单或点击关闭都不能撤回本批遮挡标记.
+                    frame.screenshots.fileMenu = true;
                     DrawScreenshots(state, frame);
                 }
                 ImGui::EndMenu();
@@ -1904,6 +2147,7 @@ namespace Physara::Editor::Detail
     // 文件状态与本轮诊断取自同一份只读快照.
     void Workspace::DrawMenus(const WorkspaceState &state, WorkspaceFrame &frame)
     {
+        BeginCaptureInput(state);
         if (ImGui::BeginMainMenuBar())
         {
             DrawActions(state, frame);

@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | 2026-12-30 · [B3](#b3) 复核 A3/r3 通过，关闭 [CR-004](#cr-004)。CR-001 至 CR-006 全部通过，7.1 和[双项签收](#b3-signoff)完成。交维护者调度 A 核对签收输入并执行 8.1–8.3 |
-| 完整任务编号、change 与审查边界 | [I02-D01-T03](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t03) · [preview-project-textures-and-exr](proposal.md) · [规格](specs/) · [设计](design.md) · [任务](tasks.md)。仅项目纹理与 EXR，保留已加载模型材质参考。T04 几何与 T05 指派不在本轮 |
+| 完整任务编号、change 与审查边界 | [I02-D01-T03](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t03) · [preview-project-textures-and-exr](proposal.md) · [规格](specs/) · [设计](design.md) · [任务](tasks.md)。仅项目纹理与 EXR，保留已加载模型材质参考。T04 几何与 T05 指派不在本轮 |
 | A / B 会话及候选版本 | 原 A 会话，[A3 / r3](#a3)，开发建议 M，实际配置待确认。基准 `v2.0@92ecbb6e1d5832e004218863c06b8fbe1ac3e30b`。暂存 0、未暂存 26、未跟踪 9。上一候选 [A2 / r2](#a2) |
 | A 建议的审查档位 | [Y · GPT-6.3 Astra · xhigh](../../../../Docs/Iteration/AgentModels.md#review-tier)。上轮 X 涉及设备退休和显式卸载。本次只调整提示的取值和绘制时机，需分项核对卡片、大图的最终名额、借用期及共用悬停控件，上传和提交协议保持原样 |
 | B 实际审查配置 | B1、B2、B3 同一独立 Codex 会话。实际档位、具体模型和推理级别均待确认。Windows x64，VS 2022 MSVC Release，静态 CRT，默认 OpenGL 与显式 Vulkan，正式窗口 1280 × 720、96 DPI |
@@ -49,7 +49,7 @@ openspec validate --all --strict
 <a id="b2"></a>
 ### B2 · 2026-12-30 复核 A2/r2，退回 CR-004
 
-**范围与版本**　核对 [I02-D01-T03](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t03)、前置 T02、[活动 change](tasks.md) 与上表基准。写入前在仓库根跑 [A2 两项核对](#a2-checks)。清单 SHA-256 为 `c3205316d792dc3b1a8b59adc54ffe78fa48a83d020cf890f4dd9cb0dda7b945`，19 项输入键和两份程序摘要与 [A2 交接](#a2)相符。暂存 0、未暂存 23、未跟踪 9。逐份比较 B1、A2 原件和工作区，重新计算的产品差异与 delta.diff 一致。[变化清单](../../../../build/I02-D01-T03/B2/prepare.log)只有五份产品文件和三份文档。A2 修正链接的行号按 [A2 原件](../../../../build/I02-D01-T03/A2/original/)理解。
+**范围与版本**　核对 [I02-D01-T03](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t03)、前置 T02、[活动 change](tasks.md) 与上表基准。写入前在仓库根跑 [A2 两项核对](#a2-checks)。清单 SHA-256 为 `c3205316d792dc3b1a8b59adc54ffe78fa48a83d020cf890f4dd9cb0dda7b945`，19 项输入键和两份程序摘要与 [A2 交接](#a2)相符。暂存 0、未暂存 23、未跟踪 9。逐份比较 B1、A2 原件和工作区，重新计算的产品差异与 delta.diff 一致。[变化清单](../../../../build/I02-D01-T03/B2/prepare.log)只有五份产品文件和三份文档。A2 修正链接的行号按 [A2 原件](../../../../build/I02-D01-T03/A2/original/)理解。
 
 - **独立重放**　[B2 准备脚本](../../../../build/I02-D01-T03/B2/prepare.py)核对冻结输入后从 B1 驱动生成隔离副本，用 [compile.ps1](../../../../build/I02-D01-T03/B2/compile.ps1) 链接 A2/q 正式库。重放 `review.exe history`、`grid.exe`、`review.exe fail` 和补充的 `boundary.exe`，后两者附加 `vk` 切换设备。另从 B2 工作目录复跑 A2 的 `unload.exe` 及 `budget.exe` 六组压力，独立输出。`boundary.exe` 使用真实宿主，直接检查布局交接和作业状态。实际提交由压力驱动核对。
 - **正式窗口**　使用[窗口驱动](../../../../build/I02-D01-T03/B2/native.py)启动搬移的 r2，独立设置和工作目录。[默认 GL](../../../../build/I02-D01-T03/B2/gl/actions.json) 与[显式 VK](../../../../build/I02-D01-T03/B2/vk/actions.json) 各 25 次截取，另在 GL 浮动 Assets 检查 [35 项网格](../../../../build/I02-D01-T03/B2/overflow/actions.json) 5 次，均正常退出。两端中灰 Color 128、Data 188，透明处数据可见，Esc 退出后正常加载、卸载、目录刷新仍保留恢复提示。
@@ -111,7 +111,7 @@ openspec validate --all --strict
 <a id="b1"></a>
 ### B1 · 2026-12-30 独立首审
 
-**候选**　前置 [T02 已归档](../2026-12-30-browse-project-assets-and-open-scenes/tasks.md#archive-result)。按[计划](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t03)、[试用 23](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)、三份主规格及本 change 增量审查 A1/r1。写入前核对上表 HEAD、分支和全部 32 份差异输入。运行 [A1 两项脚本](#a1-checks)，原件、19 项产品与构建输入键、两份 exe、26 库、10 个 Runtime 对象、439 个安装文件、264 项证据均按字节匹配。清单 SHA-256 为 `ef930648126367f1144ee013ef6796b8f45c80f5a116a7c55014ed6e77b9ac10`。清单内 change 名有误，见 [CR-006](#cr-006)。已按任务入口与实际路径独立定位本轮，保留 A1 原件。
+**候选**　前置 [T02 已归档](../2026-12-30-browse-project-assets-and-open-scenes/tasks.md#archive-result)。按[计划](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t03)、[试用 23](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)、三份主规格及本 change 增量审查 A1/r1。写入前核对上表 HEAD、分支和全部 32 份差异输入。运行 [A1 两项脚本](#a1-checks)，原件、19 项产品与构建输入键、两份 exe、26 库、10 个 Runtime 对象、439 个安装文件、264 项证据均按字节匹配。清单 SHA-256 为 `ef930648126367f1144ee013ef6796b8f45c80f5a116a7c55014ed6e77b9ac10`。清单内 change 名有误，见 [CR-006](#cr-006)。已按任务入口与实际路径独立定位本轮，保留 A1 原件。
 
 **正式程序实跑**　用 [B1 驱动](../../../../build/I02-D01-T03/B1/interact.py)从无关目录启动搬移版 r1，各自隔离用户目录。对照[默认 OpenGL](../../../../build/I02-D01-T03/B1/native-gl/actions.json)和[显式 Vulkan](../../../../build/I02-D01-T03/B1/native-vk/actions.json)各 8 张客户区 RGB 及退出码 0。甲项目搜索 Range，Preview 拖动、松开、复位、Esc，再搜索 Pattern，选中、Grid、Preview、切换用途、Esc、Load、Unload、重选并刷新。
 

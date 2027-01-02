@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | **B3 已签收代码正确性和注释可读性** · [双签与版本](#b3-signoff) · [B3 复验](#b3) · [A3 候选](#a3) · [B2 复核](#b2) · [B1 首审](#b1)。CR-001–005 全部关闭，下一责任人为维护者调度的 A，进行最终核对与验证 |
-| 完整任务编号、change 与审查边界 | [I02-D01-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01) · [select-and-switch-project-roots](proposal.md) · [设计](design.md) · [五份增量](specs/) · [任务和检查](tasks.md#a-checks)。仅一个已确认项目的启动、切换、恢复与采样。I01-D02 已通过，T02 及后续工作未启动 |
+| 完整任务编号、change 与审查边界 | [I02-D01-T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t01) · [select-and-switch-project-roots](proposal.md) · [设计](design.md) · [五份增量](specs/) · [任务和检查](tasks.md#a-checks)。仅一个已确认项目的启动、切换、恢复与采样。I01-D02 已通过，T02 及后续工作未启动 |
 | A / B 会话及候选版本 | A 开发会话，2026-12-29，候选 A1，开发建议 M，实际调度待维护者确认。B1 独立首审退回，A 同日交回候选 A2。B2 复核退回 CR-004，A 同日交回候选 A3。分支 `v2.0`，基准 `8b4c04707303edd87dad40219dfbc8d557716164`。无暂存，工作树内容与构建身份见下 |
 | A 建议的审查档位 | A3 建议 [Y · GPT-6.3 Astra · xhigh](../../../../Docs/Iteration/AgentModels.md#review-tier)。仅最近记录实现变化，需独立组合验证容量、目录身份、文件锁和损坏输入，不涉及设备寿命变更。A2 复核建议 [X · GPT-6.3 Astra · max](../../../../Docs/Iteration/AgentModels.md#review-tier)。同址换根误开作品的后果较重，需跨进程验证目录身份、个人记录合并和异步文件回执交错时的输入有效期。A1 首审建议 [X · GPT-6.3 Astra · max](../../../../Docs/Iteration/AgentModels.md#review-tier)。错误根可能覆盖另一份同名作品。保存与切换是两次独立提交，旧 worker、选择、GPU 读回和已发 UI 纹理在不同边界失效。需要同时核实真实目录、文档版本及两后端的提交和完成 |
 | B 实际审查配置 | B1 首审、B2 与 B3 复核由独立的 B 端 Codex 会话执行。实际档位、具体模型和推理级别均待确认。X、X、Y 分别为 A 对这三轮的建议 |
@@ -36,7 +36,7 @@
 
 2026-12-29。**A1 未通过首审。** CR-001 涉及另一物理项目的同名作品，优先处理。CR-002–005 分别涉及失效输入、文件菜单定位、个人记录恢复和复测说明。由 A 沿原编号整改、自检并交回，维护者另行调度 B 复核。
 
-**版本与依据**　前置 [I01-D02 整体验收](../2026-12-29-visualize-and-link-editor-diagnostics/tasks.md#d02-acceptance) 已通过。逐项对照 [T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01)、[设计](design.md)、[装配](../../../../Docs/Architecture/Runtime.md#runtime)、[文档](../../../../Docs/Architecture/Scene.md#asset-persistence)、[在途引用](../../../../Docs/Architecture/Lifetime.md#retirement)、主规格及五份增量。首次写产品前再次运行 `candidate.py`，分支、HEAD、0 暂存、41 未暂存、16 未跟踪、57 份原始字节、两配置 exe、25 项链接输入与检查程序均吻合。A1 清单 SHA-256 为 `b15cd877561cf48e4dcb39a66b3fe5345697d41d59f1e65e1112049b517bc7b1`，原件保留。B 新增的证据在本工作包的 [B1](../../../../build/I02-D01-T01/B1/) 下。位置按补注后文件列出。
+**版本与依据**　前置 [I01-D02 整体验收](../2026-12-29-visualize-and-link-editor-diagnostics/tasks.md#d02-acceptance) 已通过。逐项对照 [T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t01)、[设计](design.md)、[装配](../../../../Docs/Architecture/Runtime.md#runtime)、[文档](../../../../Docs/Architecture/Scene.md#asset-persistence)、[在途引用](../../../../Docs/Architecture/Lifetime.md#retirement)、主规格及五份增量。首次写产品前再次运行 `candidate.py`，分支、HEAD、0 暂存、41 未暂存、16 未跟踪、57 份原始字节、两配置 exe、25 项链接输入与检查程序均吻合。A1 清单 SHA-256 为 `b15cd877561cf48e4dcb39a66b3fe5345697d41d59f1e65e1112049b517bc7b1`，原件保留。B 新增的证据在本工作包的 [B1](../../../../build/I02-D01-T01/B1/) 下。位置按补注后文件列出。
 
 **B 本轮实跑**　Windows x64，MSVC 19.44，Release 静态 CRT。工作目录、用户文件及写入目标使用隔离副本。[编译脚本](../../../../build/I02-D01-T01/B1/link.ps1)按 A1 Release 目标链接。`cpu`、`menu`、`shift` 和 `settings` 分别用同名 cpp 从 B1 运行。菜单检查驱动正式 ImGui 和 Workspace，控制文件完成落在哪次布局之间。真实窗口检查另列。
 
@@ -80,7 +80,7 @@
 <a id="b3"></a>
 ### B3 · 独立复核，已签收
 
-2026-12-29。核对 [I02-D01-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01)、前置和 `select-and-switch-project-roots`。本轮关闭 [CR-004](#cr-004-b2)，未发现新问题。最终版本和双项结论见[签收记录](#b3-signoff)。
+2026-12-29。核对 [I02-D01-T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t01)、前置和 `select-and-switch-project-roots`。本轮关闭 [CR-004](#cr-004-b2)，未发现新问题。最终版本和双项结论见[签收记录](#b3-signoff)。
 
 - **候选与实际差异**　补注前重跑 `A3/inputs.py` 和 `A3/verify.py`。[独立核对](../../../../build/I02-D01-T01/B3/version.py)确认 0 暂存、41 未暂存、16 未跟踪，57 份原件、23 项链接输入、439 份安装文件及 229 项 A3 证据与清单相符。B2 的 113 项证据未变。从 B2 原件重建的差异与 `A3.diff` 一致。仅 RecentProjects.cpp、原 tasks 和本单变化，产品接口与直接消费者未变。A3 清单 SHA-256 为 `b3722e57128841bee9326bc694a7959ec917c53477044f1394a007dab944e113`。
 - **独立实跑**　Windows x64，MSVC 19.44，Release 静态 CRT，RTX 4080 Laptop，1280 × 720、96 DPI。[B3 编译入口](../../../../build/I02-D01-T01/B3/link.ps1)链接 A3 目标库，独立项目、工作目录和用户文件。按 [B3 回执核对](../../../../build/I02-D01-T01/B3/audit.py)复查路径、两级目录身份、场景顺序、原件及结果。窗口与短采样使用 A3 安装程序。复跑应另用隔离副本，保留签收现场。

@@ -135,6 +135,8 @@ cmake --install build/package/product --config Release --prefix build/package/st
 
 从底栏 `Details` 查看文件与主视口的请求、故障和恢复情况，或从顶栏 `Scene status`、`Frame status` 直达。核对原场景和失败目标，复制原因后修正路径，通过原文件对话框重新确认。启动失败查标准错误。
 
+按[截图说明](../Runtime/Runtime.md#capture)在两端从 `File > Capture Screenshot` 分别保存三种输出。用固定宽高比的文件相机，调整渲染比例并打开叠加，对照预计尺寸与解码尺寸。EXR 只取有效渲染矩形，视口 PNG 保留留边，窗口 PNG 可见编辑器内容，原 File 下拉遮挡处恢复正常画面。关菜单后从 `Details > Capture` 取消一笔仍可取消的请求，再定位已保存的作品截图并复制路径。核对实际目录属于当前用户，搬移程序或切项目不改变截图目录。
+
 [模型导入](../Runtime/Runtime.md#import) · [资产格式](../Assets/README.md) · [场景文件与保存](Architecture/Scene.md#asset-persistence) · [窗口失败与关闭](Architecture/Lifetime.md#shutdown)
 
 <a id="runtime-benchmark"></a>

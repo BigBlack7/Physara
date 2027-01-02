@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cmath>
 #include <exception>
+#include <string_view>
 #include <utility>
 
 #include <imgui.h>
@@ -1222,6 +1223,7 @@ namespace Physara::Editor
         // 即使本轮因暂停跳过布局也要取走回执. 各面板只在当前快照中独立核对上一轮的控件.
         snapshot.queuedAtSwap = state.platform.TakeQueuedAtSwap();
         snapshot.escape = escapePressed;
+        snapshot.metricsRevision = input.window.metricsRevision;
         for (const auto &event : events)
         {
             const auto *button = std::get_if<Platform::MouseButtonEvent>(&event);
@@ -1264,6 +1266,28 @@ namespace Physara::Editor
             const bool keyboardBefore = popupBefore || ImGui::IsAnyItemActive() || ImGui::GetIO().WantTextInput ||
                                         ImGui::GetDragDropPayload() != nullptr;
             workspace = state.workspace.Draw(snapshot, state.viewport, input.window);
+            // 新请求和仍待取源的请求都用本批布局的作品名. 封存后文档可能替换, 已发复制不再取名.
+            if (screenshots && document && document->path &&
+                (workspace.screenshots.capture || std::ranges::any_of(screenshots->active, [](const auto &entry)
+                {
+                    return entry.id && entry.phase == ScreenshotPhase::Queued;
+                })))
+            {
+                const std::wstring_view path = document->path->native();
+                auto leaf = path.substr(path.find_last_of(L"\\/") + 1);
+                constexpr std::wstring_view Suffix = L".scene.json";
+                if (leaf.ends_with(Suffix))
+                {
+                    leaf.remove_suffix(Suffix.size());
+                }
+                auto &title = workspace.screenshots.title;
+                auto count = std::min(leaf.size(), title.size() - 1);
+                if (count && leaf[count - 1] >= 0xd800 && leaf[count - 1] <= 0xdbff)
+                {
+                    --count; // 截断落在 UTF-16 代理对中间时退回完整字符边界. 数组末尾保留初始零值.
+                }
+                leaf.copy(title.data(), count);
+            }
             state.firstDecision = workspace.firstDecision;
             claims.blockingPopup = popupBefore || ImGui::IsPopupOpen(nullptr, allPopups);
             // 源行被滚动裁剪后, 拖动中的载荷仍占用输入, 直到释放或取消.
@@ -2013,7 +2037,7 @@ namespace Physara::Editor
         frame.titleRequest = std::move(workspace.title);
         frame.showOverlays = state.showOverlays;
         frame.vsyncRequest = workspace.vsync;
-        // 截图快照的借用到此结束. 宿主用本轮最终文档与视口范围受理来源, 按完整请求号处理取消.
+        // 只交出值. 宿主按最终文档和布局复核选择, 在轮询旧作业前按原编号处理定位与取消.
         frame.screenshots = workspace.screenshots;
         // 普通模式的恢复批次重建指针基线. 相对模式等 Runtime 完成实际归还.
         if (discard && inputAvailable && !frame.hostRequest)

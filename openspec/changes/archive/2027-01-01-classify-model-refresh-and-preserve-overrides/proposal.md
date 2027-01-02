@@ -2,7 +2,7 @@
 
 ## Why
 
-[I02-D02-T03](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t03) 承接已[验收归档的 T02](../2027-01-01-track-scene-savepoints-by-content/tasks.md#archive-result)。现在给 GLB 的 JSON 加几个空格就可能要求重建整组实例，用户也很难在确认前判断会损失哪些覆盖，或在保留旧版后知道为什么保存仍被拒绝。
+[I02-D02-T03](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t03) 承接已[验收归档的 T02](../2027-01-01-track-scene-savepoints-by-content/tasks.md#archive-result)。现在给 GLB 的 JSON 加几个空格就可能要求重建整组实例，用户也很难在确认前判断会损失哪些覆盖，或在保留旧版后知道为什么保存仍被拒绝。
 
 ## What Changes
 
@@ -28,4 +28,4 @@
 
 [导入](../../../../Engine/Asset/GltfImport.cpp)、[场景事务](../../../../Engine/Scene/SceneTransactions.cpp)、[编辑历史](../../../../Editor/Commands/EditHistory.cpp)和[浏览器](../../../../Editor/Session/AssetBrowser.cpp)共同服务于[面板](../../../../Editor/Panels/AssetPanel.cpp)与[文件操作](../../../../Editor/Session/SceneDocuments.cpp)。沿用[候选驻留与正常绘制](../../../../Docs/Architecture/Frame.md#gpu-residency)、[文档提交边界](../../../../Docs/Architecture/Scene.md#asset-persistence)和现有 v1 引用格式，无文件迁移或新增依赖。
 
-仅承接本 T 和[试用 24](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)。在可写副本核对实际操作、帧结果、历史及磁盘。源只读，排除自动换绑、猜测重排映射、逐项合并覆盖、打包旧模型、阴影持久化、导出及 [D02 整体验收](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02)。
+仅承接本 T 和[试用 24](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)。在可写副本核对实际操作、帧结果、历史及磁盘。源只读，排除自动换绑、猜测重排映射、逐项合并覆盖、打包旧模型、阴影持久化、导出及 [D02 整体验收](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02)。

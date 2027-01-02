@@ -2,7 +2,7 @@
 
 ## Why
 
-[I02-D02-T04](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t04) 的前置 [I02-D02-T03](../2027-01-01-classify-model-refresh-and-preserve-overrides/tasks.md#archive-result) 已验收归档。[上次跨进程对照](../2026-12-29-organize-world-shot-and-render-settings/tasks.md#a1)保留了接触阴影 High，普通阴影却回到关闭，用户重开作品还得手动恢复投影和预算。
+[I02-D02-T04](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t04) 的前置 [I02-D02-T03](../2027-01-01-classify-model-refresh-and-preserve-overrides/tasks.md#archive-result) 已验收归档。[上次跨进程对照](../2026-12-29-organize-world-shot-and-render-settings/tasks.md#a1)保留了接触阴影 High，普通阴影却回到关闭，用户重开作品还得手动恢复投影和预算。
 
 ## What Changes
 
@@ -27,4 +27,4 @@
 
 涉及 [View](../../../../Engine/Renderer/View.hpp)、[工作区](../../../../Editor/Panels/Workspace.cpp)、[编辑历史](../../../../Editor/Commands/EditHistory.cpp)和[场景文件事务](../../../../Editor/Session/SceneDocuments.cpp)。检查[帧准备](../../../../Engine/Renderer/Prepare/ViewPreparation.cpp)、[逐灯明细](../../../../Editor/Panels/ShadowInspection.cpp)及[固定采样报告](../../../../Runtime/BenchmarkReport.cpp)对同一请求的消费。
 
-沿用[阴影规划](../../../specs/shadow-planning/spec.md)、[投影与过滤](../../../specs/shadow-rendering/spec.md)、[接触追踪](../../../specs/screen-space-contact-shadows/spec.md)和原有文件保护。无新增依赖、质量档或渲染算法。仅承接本 T，[导出](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t05)、[D02 整体验收](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02)和后续试用串联另行调度。
+沿用[阴影规划](../../../specs/shadow-planning/spec.md)、[投影与过滤](../../../specs/shadow-rendering/spec.md)、[接触追踪](../../../specs/screen-space-contact-shadows/spec.md)和原有文件保护。无新增依赖、质量档或渲染算法。仅承接本 T，[导出](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t05)、[D02 整体验收](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02)和后续试用串联另行调度。

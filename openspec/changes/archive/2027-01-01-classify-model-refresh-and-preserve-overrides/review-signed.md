@@ -11,7 +11,7 @@
 | 上轮 B4 交接 | 2027-01-01 · [B4 复核 A4](#b4) **退回整改**。请维护者调度 A 沿 [CR-003](#cr-003) 处理首次刷新前的默认加载，风险为 P1。[CR-006](#cr-006) 本轮通过，其余六项复验仍通过。无误报撤回，代码和注释均未签收。 |
 | 上轮 B3 交接 | 2027-01-01 · [B3 复核 A3](#b3) **退回整改**。请维护者调度 A 沿 [CR-003](#cr-003)、[CR-006](#cr-006) 处理两项 P2。[CR-005](#cr-005) 本轮通过，其余五项复验仍通过。无误报撤回，代码和注释均未签收。 |
 | 上轮 B2 交接 | 2027-01-01 · [B2 复核](#b2) **退回整改**。请维护者调度 A 继续 [CR-003](#cr-003)、[CR-005](#cr-005) 两项 P1 和 [CR-006](#cr-006) 一项 P2。其余五项复核通过，无误报撤回，代码和注释均未签收。 |
-| 完整任务编号、change 与审查边界 | [I02-D02-T03](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t03) · [classify-model-refresh-and-preserve-overrides](proposal.md) · [设计](design.md) · [任务与自检](tasks.md#a-checks)。仅模型刷新、整组采用或重建、影响展示与来源恢复。未改 v1、保存点、渲染协议，未启动 T04。 |
+| 完整任务编号、change 与审查边界 | [I02-D02-T03](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t03) · [classify-model-refresh-and-preserve-overrides](proposal.md) · [设计](design.md) · [任务与自检](tasks.md#a-checks)。仅模型刷新、整组采用或重建、影响展示与来源恢复。未改 v1、保存点、渲染协议，未启动 T04。 |
 | A / B 会话及候选版本 | Agent-A · A5，`v2.0@8e5ea46073da569911029a1bf8eab8fdf164c07b`，暂存 0，未暂存 22，未跟踪 11。21 个产品及构建输入的 SHA-256 为 `5bb44836d98b0baf8f626eed8b411be448dc49f088b0d60fa5833589c4530781`。Agent-B · B5 签收 A5 加本轮注释的版本，最终摘要见[签收记录](#b5-signoff)。 |
 | 原 A4 候选 | Agent-A · A4，`v2.0@8e5ea46073da569911029a1bf8eab8fdf164c07b`，暂存 0，未暂存 22，未跟踪 11。21 个产品及构建输入的 SHA-256 为 `c6f743a8b38dfdb0752ea053b49a1ee8e7384c7802fcf632ea57eba404ad422c`。B4 已核对该候选，补注释后的摘要见[本轮记录](#b4)。 |
 | 原 A3 候选 | Agent-A · A3，`v2.0@8e5ea46073da569911029a1bf8eab8fdf164c07b`，暂存 0，未暂存 22，未跟踪 11。21 个产品及构建输入的 SHA-256 为 `28544671eeb07e8428e180399e0a6d335a6ed6e4101c8288cf7648ef3899f7c8`。B3 以此为复验输入，补注释后的摘要见[本轮记录](#b3)。 |
@@ -94,7 +94,7 @@
 <a id="b5"></a>
 ### B5 · 独立复核 A5
 
-- **版本**　核对 [I02-D02-T03](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t03)、前置 T02、架构、设计、四份增量及直接消费者。写入前实跑 A5 `manifest.py`。`candidate.json` 的 SHA-256 为 `d5f981457d405434b729b215e980b4d12bdee9689b1e2548ceddce82454341e0`。分支、HEAD、暂存 0、未暂存 22、未跟踪 11、33 件输入及 504 项证据相符。A1 至 B4 原件按历轮摘要核对。相对 B4 只变更浏览器实现、运行指南、场景架构、设计及本单。
+- **版本**　核对 [I02-D02-T03](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t03)、前置 T02、架构、设计、四份增量及直接消费者。写入前实跑 A5 `manifest.py`。`candidate.json` 的 SHA-256 为 `d5f981457d405434b729b215e980b4d12bdee9689b1e2548ceddce82454341e0`。分支、HEAD、暂存 0、未暂存 22、未跟踪 11、33 件输入及 504 项证据相符。A1 至 B4 原件按历轮摘要核对。相对 B4 只变更浏览器实现、运行指南、场景架构、设计及本单。
 - **配置与实跑**　以下路径相对 `build/I02-D02-T03/B5/`。使用 A5 串行重试构建成功的 VS 2022 x64、C++20、Release、/MT 程序与库。复核了首次 C1001 和成功重试的原日志。正式 EXE SHA-256 为 `3e8315fbaf9119aae18a2e674abcda4bacacbc997fe7d0f4e6eaf9dbcc467b08`。独立项目重跑 30 个程序，6,118 项检查通过，含重建夹具后从 `regression/` 执行的 `references/decisions`。另跑越界默认项和 B5 新编的 `isolation.cpp`，后者 217 项通过。见 `prepare.log`、`check-*.log`、`isolation.log`。原观察程序另按实际状态、界面、历史和文件判定。
 - **取证区分**　干净副本生成的 82 份面板文本均与 A5 对应文件逐字节一致。首次比对预期多了三件，已单独核实 A5 根目录的 `order2mixedready.txt`、`order2singleready.txt`、`withPrepared.txt` 与其 `before/` 及 B4 失败现场完全一致。A5 拒绝了这些分支，复跑不再生成三件。仅作为修正前证据保留，见 `compare.py`、`compare.log`。
 - **窗口与复用**　交换 A5 专项后端，正式 OpenGL `RestoreGL` 和 Vulkan `RetryVK` 各在独立项目和设置下退出 0。检查 `actions.json`、33 张截图、视口、星号及 v1 文件。按 A5 的 `FullVK` 原件复算 `FullVK-observe.log`，三次启动和退出、排版、基色、位置、重建、保存两侧历史、失配拒写及冷重开均一致。排版不改视口，换色后左绿右红，移动后每侧着色像素从 13,556 降至 7,893。

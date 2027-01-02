@@ -9,7 +9,7 @@
 
 | 执行中的任务 | 已指定的下一项 | 活动 change | 下一步 |
 |---|---|---|---|
-| 无 | 无 | 无 | [I02-D02-T04](Iteration/Active/I02-ProjectAssets.md#i02-d02-t04) 已[验收归档](../openspec/changes/archive/2027-01-02-persist-main-view-shadow-settings/tasks.md#archive-result)。[I02-D02-T05](Iteration/Active/I02-ProjectAssets.md#i02-d02-t05) 前置已满足，待维护者调度。C 待同步[拾取等待决定](../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/design.md#cold-pick)和[英文验收范围](../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision) |
+| 无 | 无 | 无 | [I02-D02-T05](../openspec/changes/archive/2027-01-02-complete-screenshot-export-workflow/tasks.md#archive-result) 已归档，[I02](#i02) 整体验收完成。可由维护者调度 [I03-D01-T01](Iteration/Active/I03-EditorRendering.md#i03-d01-t01)，尚未启动。C 待同步[拾取等待决定](../openspec/changes/archive/2026-12-26-align-viewport-preview-and-selection/design.md#cold-pick)和[英文验收范围](../openspec/changes/archive/2026-12-21-improve-editor-readability-and-dpi/design.md#scope-decision) |
 
 已确认的计划见[迭代索引](#index)。维护者指定完整的 `Ixx-Dxx-Txx` 后才启动 A。审查期间从[本轮交接](CodeReview.md#handoff)查候选版本、轮次与责任人。
 
@@ -69,5 +69,5 @@
 | 计划 | 整体交付 | 启动前置 |
 |---|---|---|
 | <a id="i01"></a>[I01 · 编辑器工作区](Iteration/History/I01-EditorWorkspace.md) | D01 默认布局与视觉识别，D02 场景编辑与可视化检查 | 无 |
-| <a id="i02"></a>[I02 · 项目资产与作品管理](Iteration/Active/I02-ProjectAssets.md) | D01 从项目浏览、预览和放置资源，D02 刷新、保存、重开与导出 | I01-D02 整体验收 |
+| <a id="i02"></a>[I02 · 项目资产与作品管理](Iteration/History/I02-ProjectAssets.md) | D01 从项目浏览、预览和放置资源，D02 刷新、保存、重开与导出 | I01-D02 整体验收 |
 | <a id="i03"></a>[I03 · 默认世界与视口交付](Iteration/Active/I03-EditorRendering.md) | D01 日光、大气天空与环境贴图，D02 画质兑现和编辑器全流程验收 | I02-D02 整体验收 |

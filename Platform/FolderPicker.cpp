@@ -1,7 +1,7 @@
 #include "FolderPicker.hpp"
 
 /// @file
-/// @brief 文件夹对话框只在显式交互时创建, 关闭时释放本次取得的系统资源.
+/// @brief 仅在显式请求时进入系统目录对话框或定位本机文件. 每次调用独立管理 COM 和 Shell 对象.
 
 #include <memory>
 #include <string>
@@ -12,6 +12,7 @@
 #define NOMINMAX
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <Windows.h>
+#include <ShlObj.h>
 #include <ShObjIdl.h>
 #include <wrl/client.h>
 #include <GLFW/glfw3.h>
@@ -44,6 +45,53 @@ namespace Physara::Platform
                            MB_RETRYCANCEL | MB_ICONWARNING) == IDRETRY;
     }
 
+    // CoInitializeEx 返回 S_FALSE 也须配对释放. 所有 Shell 对象都在本次 apartment 引用前析构.
+    struct ShellApartment
+    {
+        HRESULT result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        ~ShellApartment()
+        {
+            if (SUCCEEDED(result))
+            {
+                CoUninitialize();
+            }
+        }
+    };
+
+    std::optional<Core::BoundedText> ShowFileInFolder(const std::filesystem::path &file) noexcept
+    {
+        // 取保存时的路径检查当前叶项. 文件可能已被移走, 拒绝目录和重解析点, 不改动磁盘内容.
+        const auto &path = file.native();
+        if (!file.is_absolute() || path.size() < 4 || path[1] != L':')
+        {
+            return Core::BoundedText("Expected a local file path.");
+        }
+        const auto attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES ||
+            (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+        {
+            return Core::BoundedText("Saved file is missing or unavailable. Check the original path.");
+        }
+        const ShellApartment apartment;
+        if (FAILED(apartment.result))
+        {
+            return Core::BoundedText("Cannot initialize the file manager.");
+        }
+        PIDLIST_ABSOLUTE item{};
+        if (FAILED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr)))
+        {
+            return Core::BoundedText("Cannot locate the saved file.");
+        }
+        // 子项数为零时交出完整文件标识. Shell 只在调用期间借用, 请求失败也要释放解析结果.
+        const auto result = SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+        CoTaskMemFree(item);
+        if (FAILED(result))
+        {
+            return Core::BoundedText("File manager could not show this file. Copy its path instead.");
+        }
+        return std::nullopt;
+    }
+
     FolderChoice ChooseProjectDirectory(DeviceHost &host)
     {
         const auto owner = DialogOwner(host);
@@ -51,15 +99,11 @@ namespace Physara::Platform
         {
             return Core::BoundedText("No active window for project selection");
         }
-        // S_FALSE 也需要配对释放. 对话框及其返回对象先于本次 apartment 引用析构.
-        if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)))
+        const ShellApartment apartment;
+        if (FAILED(apartment.result))
         {
             return Core::BoundedText("Cannot initialize the project folder dialog");
         }
-        struct Apartment
-        {
-            ~Apartment() { CoUninitialize(); }
-        } apartment;
         Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
         FILEOPENDIALOGOPTIONS options{};
         // 只接收文件系统目录. 对话框不切换进程工作目录, 最近项目由会话在成功进入后登记.

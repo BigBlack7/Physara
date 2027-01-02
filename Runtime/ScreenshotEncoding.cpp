@@ -1,11 +1,12 @@
 #include "ScreenshotEncoding.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <limits>
 #include <span>
 #include <string_view>
@@ -46,7 +47,7 @@ namespace Physara::Runtime
 
 namespace Physara::Runtime
 {
-    static constexpr std::size_t EncodedLimit = 128u * 1024 * 1024;
+    static constexpr std::size_t EncodedLimit = 128u * 1024 * 1024; // 限制交给文件层的整份编码结果.
     using Encoded = std::variant<std::vector<std::byte>, Core::BoundedText>;
 
     std::filesystem::path ScreenshotDirectory()
@@ -69,7 +70,7 @@ namespace Physara::Runtime
     }
 
     std::filesystem::path ScreenshotDestination(const std::filesystem::path &directory,
-                                               Editor::ScreenshotActivity request)
+                                               Editor::ScreenshotActivity request, const Editor::ScreenshotTitle &title)
     {
         const wchar_t *kind = L"FrameOutput";
         const wchar_t *extension = L".png";
@@ -82,8 +83,29 @@ namespace Physara::Runtime
         {
             kind = L"ViewOutput";
         }
-        const auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
-        return directory / (kind + (L"-" + std::to_wstring(stamp)) + L"-" +
+        // 只清理作品片段. 截短后可能露出尾点或空格, 剔除后为空才使用未命名标记.
+        std::wstring work(title.begin(), std::ranges::find(title, L'\0'));
+        for (auto &ch : work)
+        {
+            if (ch < L' ' || std::wstring_view(L"\\/:*?\"<>|").find(ch) != std::wstring_view::npos)
+            {
+                ch = L'_';
+            }
+        }
+        while (!work.empty() && (work.back() == L'.' || work.back() == L' '))
+        {
+            work.pop_back();
+        }
+        if (work.empty())
+        {
+            work = L"Untitled";
+        }
+        SYSTEMTIME now{};
+        GetLocalTime(&now);
+        wchar_t stamp[32]{};
+        std::swprintf(stamp, std::size(stamp), L"%04d%02d%02dT%02d%02d%02d", now.wYear, now.wMonth,
+                      now.wDay, now.wHour, now.wMinute, now.wSecond);
+        return directory / (kind + (L"-" + work) + L"-" + stamp + L"-" +
             std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(request.id) + extension);
     }
 
@@ -280,6 +302,7 @@ namespace Physara::Runtime
                 result.detail = Core::BoundedText("Screenshot cancelled");
                 return result;
             }
+            // 编码成功后才创建目录. 后续提交即使被撤销也可留下目录, 只清理本次临时文件.
             const auto directory = job.destination.parent_path();
             std::error_code directoryError;
             std::filesystem::create_directories(directory, directoryError);
@@ -299,6 +322,8 @@ namespace Physara::Runtime
             }
             result.activity.phase = Editor::ScreenshotPhase::Saved;
             result.path = std::move(path);
+            result.pixels = job.image.sourceRect.extent;
+            result.submission = job.image.submission;
         }
         catch (const std::exception &error)
         {

@@ -23,17 +23,45 @@
 #include "Utils.hpp"
 
 /// @file
-/// @brief 固定来源的描述构造, 字符串诊断和固定容量索引分配.
+/// @brief 固定来源的描述构造, 字符串诊断和固定容量索引分配, 以及本地 staging 行距规划.
 /// 附件清除辅助函数借用 Framebuffer 描述并把实际命令交给调用方的列表.
 
 #include <algorithm>
 #include <cassert>
 #include <limits>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
 
 namespace Physara::RHI::Utils
 {
+    // 分配与分配前的额度判断共用同一布局. 宽度为 32 位, 块边长和字节数为 8 位, 用 64 位完成两次上取整.
+    std::size_t StagingRowPitch(GraphicsAPI api, Format format, std::uint32_t width) noexcept
+    {
+        const auto &info = GetFormatInfo(format);
+        if (!width || !info.blockSize || !info.bytesPerBlock)
+        {
+            return 0;
+        }
+        std::uint64_t alignment;
+        if (api == GraphicsAPI::OpenGL)
+        {
+            alignment = 4; // PBO 以四字节对齐, 压缩格式按完整块行传输.
+        }
+        else if (api == GraphicsAPI::VULKAN && info.blockSize == 1)
+        {
+            // Vulkan 只规划未压缩格式. 行距须兼顾 64 字节对齐和整数个纹素, 才能换算为 bufferRowLength.
+            alignment = std::lcm(std::uint64_t{64}, info.bytesPerBlock);
+        }
+        else
+        {
+            return 0;
+        }
+        const auto blocks = (std::uint64_t{width} + info.blockSize - 1) / info.blockSize;
+        const auto pitch = (blocks * info.bytesPerBlock + alignment - 1) / alignment * alignment;
+        return pitch <= (std::numeric_limits<std::size_t>::max)() ? static_cast<std::size_t>(pitch) : 0;
+    }
+
     // 索引接口返回 int, 在实际分配前拒绝无法表示的容量, 避免后续窄化造成身份混淆.
     static size_t CheckedIndexCapacity(size_t capacity)
     {

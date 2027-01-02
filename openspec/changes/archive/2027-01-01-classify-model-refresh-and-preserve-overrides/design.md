@@ -2,7 +2,7 @@
 
 ## Context
 
-[I02-D02-T03](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t03) 关注用户刷新模型后能否保留已经完成的编辑。动机见[提案](proposal.md#why)。下表记录提案基准 `v2.0@8e5ea46` 时的行为，链接已定位到本次实现中的对应入口。
+[I02-D02-T03](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t03) 关注用户刷新模型后能否保留已经完成的编辑。动机见[提案](proposal.md#why)。下表记录提案基准 `v2.0@8e5ea46` 时的行为，链接已定位到本次实现中的对应入口。
 
 | 已有路径 | 对本次设计的约束 |
 |---|---|

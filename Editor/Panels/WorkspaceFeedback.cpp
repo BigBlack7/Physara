@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -47,7 +48,7 @@ namespace Physara::Editor::Detail
         return "";
     }
 
-    // 编号可能超过 32 位. 完整值进入控件身份, 同一槽被新请求占用时不接收上次按下.
+    // 活动槽和诊断记录的编号可能超过 32 位, 用完整十进制串区分. 截图结果行另由 BeginRow 分配作用域.
     static void PushOperation(std::uint64_t id)
     {
         char label[24];
@@ -128,16 +129,22 @@ namespace Physara::Editor::Detail
     }
 
     // 正文按传入范围复制, 绝不把文件名作为格式串或把显示转义写回剪贴板.
-    bool Workspace::Explain(const char *field, std::string_view reason, const char *caption, std::string_view display)
+    bool Workspace::Explain(const char *field, std::string_view reason, const char *caption, std::string_view display,
+                            const char *button, const ScreenshotActivity *capture)
     {
         if (reason.empty())
         {
             return false;
         }
-        // 字面 ### 也属于正文. 按下后内容被替换时不复制新消息.
+        // 普通诊断按原字节计算正文摘要, 包含字面的 ###. 截图行已逐字节核对正文并分配独立作用域.
+        // 同一秒的路径尾部也含请求号, 再将正文摘要叠加到请求号上可能使两个按钮得到相同 ID.
         ImGui::PushID(field);
-        ImGui::PushID(static_cast<int>(ImHashData(reason.data(), reason.size())));
-        if (ImGui::SmallButton("Copy"))
+        if (!capture)
+        {
+            ImGui::PushID(static_cast<int>(ImHashData(reason.data(), reason.size())));
+        }
+        const bool pressed = ImGui::SmallButton(button);
+        if (capture ? CaptureActivation(pressed, *capture) != nullptr : pressed)
         {
             // 写入回调没有成功返回值. 只在两个回调都存在时尝试, 读回串仅在这里比较.
             m_CopyResult = "Clipboard unavailable";
@@ -151,10 +158,16 @@ namespace Physara::Editor::Detail
             }
         }
         const bool copying = ImGui::IsItemActive();
+        if (!capture)
+        {
+            ImGui::PopID();
+        }
         ImGui::PopID();
-        ImGui::PopID();
-        ImGui::SameLine();
-        ImGui::TextUnformatted(caption ? caption : field);
+        if (!caption || *caption)
+        {
+            ImGui::SameLine();
+            ImGui::TextUnformatted(caption ? caption : field);
+        }
         // 缺字转义仅供查看. 复制按钮的身份和内容均取原始字节.
         const auto text = display.empty() ? reason : display;
         ImGui::TextUnformatted(text.data(), text.data() + text.size());
@@ -162,10 +175,10 @@ namespace Physara::Editor::Detail
     }
 
     // 内容缩短时 ImGui 会在下轮限制滚动量, 仅固定内容坐标仍会挪动已按下的按钮.
-    // 仅在滚动子窗口的正文全部提交且原按钮仍活动时调用. 松开或目标失效后恢复自然高度.
+    // 在滚动子窗口的正文全部提交且原操作仍排队或活动时调用. 松开或目标失效后恢复自然高度.
     static void PreserveScrollRange()
     {
-        // ContentSize 是上次布局的内容尺寸. 用本轮已计入滚动的起点换算到 CursorMaxPos 的屏幕坐标.
+        // ContentSize 是子窗口开始时采用的高度, 截图列表可在开始前指定. 此处只补足下沿, 不回写本轮偏移.
         const auto *window = ImGui::GetCurrentWindow();
         const auto bottom = window->DC.CursorStartPos.y + window->ContentSize.y;
         if (ImGui::GetScrollY() > 0.f && window->DC.CursorMaxPos.y < bottom)
@@ -176,8 +189,49 @@ namespace Physara::Editor::Detail
         }
     }
 
+    // 行序与滚动范围必须保护同一组操作. 菜单和详情各自判断, 不从另一个入口借用手势.
+    bool Workspace::CaptureListHeld(unsigned list) const noexcept
+    {
+        const auto inList = [list](const CapturePress &press) { return press.button.window == list; };
+        return m_CaptureShown.list == list && (inList(m_CaptureMouse) || inList(m_CaptureKey) ||
+            std::ranges::any_of(m_QueuedCapture, inList));
+    }
+
+    // BeginChild 在提交按钮之前就会按上轮 CPU 布局限制滚动量. 先查已交换的范围, 避免未显示的短列表移走目标.
+    // 只为同一入口的连续布局设置下一窗口参数. 子窗口 ID 还要与当前父窗口及页签的 ID 栈匹配.
+    void Workspace::PrepareCaptureScroll(const WorkspaceState &state, const char *child)
+    {
+        const auto &shown = m_CaptureShown;
+        if (!shown.list || shown.scrollY <= 0.f || shown.metricsRevision != state.metricsRevision)
+        {
+            return;
+        }
+        auto *window = ImGui::FindWindowByID(shown.list);
+        if (!window || window->ChildId != ImGui::GetID(child) || window->LastFrameActive != ImGui::GetFrameCount() - 1)
+        {
+            return;
+        }
+        // BeginChild 会消费滚轮和导航的滚动目标, 此处先记下. 滚动条直接调整偏移, 开始后再查活动状态.
+        m_CaptureScrollInput |= window->ScrollTarget.y < FLT_MAX;
+        // 已交换且空闲时允许自然收紧. 否则只补上次布局缩短的部分, 更高的内容仍由 ImGui 量测.
+        if (state.queuedAtSwap && !CaptureListHeld(shown.list))
+        {
+            return;
+        }
+        const float height = window->DC.CursorMaxPos.y - window->DC.CursorStartPos.y;
+        if (height < shown.contentHeight)
+        {
+            ImGui::SetNextWindowContentSize({0.f, shown.contentHeight});
+        }
+        // 补回高度只能防止继续收紧. 若偏移已在未交换的空闲布局中缩减, 且期间无主动滚动, 还要恢复纵向位置.
+        if (!m_CaptureScrollInput && window->Scroll.y < shown.scrollY)
+        {
+            ImGui::SetNextWindowScroll({-1.f, shown.scrollY});
+        }
+    }
+
     // 取消按钮在每个固定槽的行首, 不随阶段文字长度移动. 两个入口都只交出请求号.
-    void Workspace::DrawCaptureFeedback(const WorkspaceState &state, WorkspaceFrame &frame)
+    void Workspace::DrawCaptureFeedback(const WorkspaceState &state, WorkspaceFrame &frame, bool details)
     {
         if (!state.screenshots)
         {
@@ -185,6 +239,13 @@ namespace Physara::Editor::Detail
             return;
         }
         const auto &shots = *state.screenshots;
+        auto *window = ImGui::GetCurrentWindow();
+        m_CaptureDrawn.list = window->ID;
+        m_CaptureDrawn.scrollY = window->Scroll.y;
+        m_CaptureDrawn.contentHeight = window->ContentSize.y;
+        m_CaptureDrawn.metricsRevision = state.metricsRevision;
+        m_CaptureScrollInput |= ImGui::GetActiveID() == ImGui::GetWindowScrollbarID(window, ImGuiAxis_Y);
+        const bool held = CaptureListHeld(window->ID);
         bool cancelHeld = false;
         for (const auto &entry : shots.active)
         {
@@ -198,7 +259,7 @@ namespace Physara::Editor::Detail
             const bool canCancel = state.allowActions && entry.phase != ScreenshotPhase::Cancelling &&
                                    entry.phase != ScreenshotPhase::Failed;
             ImGui::BeginDisabled(!canCancel);
-            if (ImGui::Button("Cancel") && canCancel)
+            if (CaptureActivation(ImGui::Button("Cancel"), entry) && canCancel)
             {
                 frame.screenshots.cancel = entry.id;
             }
@@ -207,8 +268,11 @@ namespace Physara::Editor::Detail
             // 行高只由按钮决定. 窄行先显示编号和阶段, 悬停按钮或文字都能查完整来源和原文档提示.
             const auto id = static_cast<unsigned long long>(entry.id);
             char status[128];
+            const bool waiting = shots.waitingForMenu && entry.phase == ScreenshotPhase::Queued &&
+                                 entry.source == ScreenshotSource::FrameOutput;
             std::snprintf(status, sizeof(status), "#%llu %s / %s%s", id, ScreenshotName(entry.source),
-                ScreenshotPhaseName(entry.phase), SameDocument(state, entry) ? "" : " (previous scene)");
+                waiting ? "Waiting for File menu to close" : ScreenshotPhaseName(entry.phase),
+                SameDocument(state, entry) ? "" : " (previous scene)");
             const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
             const float width = right - ImGui::GetItemRectMax().x - ImGui::GetStyle().ItemSpacing.x;
             const bool clipped = ImGui::CalcTextSize(status).x > width;
@@ -221,7 +285,7 @@ namespace Physara::Editor::Detail
             ImGui::PushTextWrapPos(-1.f);
             if (clipped)
             {
-                ImGui::Text("#%llu %s", id, ScreenshotPhaseName(entry.phase, true));
+                ImGui::Text("#%llu %s", id, waiting ? "Menu open" : ScreenshotPhaseName(entry.phase, true));
                 PanelUi::Tooltip(status);
             }
             else
@@ -233,23 +297,12 @@ namespace Physara::Editor::Detail
         }
         ImGui::SeparatorText(shots.full ? "Capture queue full" : "Capture results");
 
-        // 两个入口各有自己的子窗口. 按住 Copy 期间先按原顺序匹配还存在的目标, 新到结果追加在后.
-        // 不缓存正文或操作权限. 已退役的行仅保留空位, 原按钮不再提交, 释放不能交给顶替项.
-        const auto &context = *ImGui::GetCurrentContext();
-        const bool held = m_CaptureCopy && context.ActiveId == m_CaptureCopy &&
-            context.ActiveIdWindow == ImGui::GetCurrentWindow();
-        if (!held)
-        {
-            m_CaptureRows.clear();
-            m_CaptureCopy = 0;
-        }
+        // 只在当前快照中读取状态和原文. 结果行在调用前已分配独立的控件作用域.
         const auto draw = [&](const ScreenshotResult *result, bool retained)
         {
             if (!result)
             {
                 const auto &entry = shots.rejected;
-                ImGui::PushID(static_cast<int>(entry.source));
-                PushOperation(entry.id);
                 if (entry.id)
                 {
                     ImGui::Text("Cancel declined for #%llu", static_cast<unsigned long long>(entry.id));
@@ -262,52 +315,70 @@ namespace Physara::Editor::Detail
                 {
                     ImGui::TextDisabled("Previous scene");
                 }
-                const bool copying = Explain("Request declined", shots.rejection->View());
-                ImGui::PopID();
-                ImGui::PopID();
-                return copying;
+                return Explain("Request declined", shots.rejection->View(), nullptr, {}, "Copy", &entry);
             }
             const auto &entry = result->activity;
-            PushOperation(entry.id);
             ImGui::Text("#%llu %s / %s%s", static_cast<unsigned long long>(entry.id),
                 ScreenshotName(entry.source), ScreenshotPhaseName(entry.phase),
                 SameDocument(state, entry) ? "" : " (previous scene)");
-            if (!result->path.empty())
+            if (entry.phase == ScreenshotPhase::Saved && !result->path.empty())
             {
-                ImGui::TextUnformatted(PanelUi::Display(result->path).c_str());
+                // 斜线用于路径展示, 避免把分隔符显示成转义对. 剪贴板保留系统原文.
+                auto display = result->path;
+                std::ranges::replace(display, '\\', '/');
+                display = PanelUi::Display(display);
+                if (!details)
+                {
+                    ImGui::TextUnformatted(display.c_str());
+                    return false;
+                }
+                ImGui::Text("%u x %u px / ticket %llu", result->pixels.width, result->pixels.height,
+                            static_cast<unsigned long long>(result->submission));
+                // 复制在本轮借用期内读取原路径. 定位要等呈现结束, 只交出编号让 Runtime 先留存路径.
+                const bool oneRow = ImGui::GetContentRegionAvail().x >
+                    ImGui::CalcTextSize("Show in folderCopy path").x + 4 * ImGui::GetStyle().FramePadding.x +
+                    ImGui::GetStyle().ItemSpacing.x;
+                ImGui::BeginDisabled(!state.allowActions);
+                if (CaptureActivation(ImGui::SmallButton("Show in folder"), entry) && state.allowActions)
+                {
+                    frame.screenshots.locate = entry.id;
+                    m_CopyResult = nullptr;
+                }
+                const bool locating = ImGui::IsItemActive();
+                if (oneRow)
+                {
+                    ImGui::SameLine();
+                }
+                const bool copying = Explain("File", result->path, "", display, "Copy path", &entry);
+                ImGui::EndDisabled();
+                return locating || copying;
             }
             // 最近记录转入同来源的未解决问题时, 操作仍属于同一请求和正文. 只换标题.
-            const bool copying = Explain("Capture details", result->detail.View(),
-                retained ? "Unresolved capture" : nullptr);
-            ImGui::PopID();
-            return copying;
+            return Explain("Capture details", result->detail.View(),
+                retained ? "Unresolved capture" : nullptr, {}, "Copy", &entry);
         };
-        // 新手势只需要保留到当前行的前缀. ID 为零的拒绝另由来源, 取消号和正文区分.
+        // 上次交换的布局只读. 按照实际绘制顺序重新登记每行, 包括按住或释放另一行时新出现的结果.
+        // 这样下一次按下即使紧跟释放, 也能查到完整的行序和操作位置.
         bool copying = false;
-        const auto submit = [&](const ScreenshotResult *result, bool retained)
+        const auto submit = [&](const ScreenshotResult *result, bool retained, bool pinned = false)
         {
             const auto id = result ? result->activity.id : 0;
-            if (held && std::ranges::find(m_CaptureRows, id, &CaptureRow::id) != m_CaptureRows.end())
+            const auto text = !result ? shots.rejection->View() : result->activity.phase == ScreenshotPhase::Saved ?
+                std::string_view(result->path) : result->detail.View();
+            const auto control = m_CaptureDrawn.BeginRow(m_CaptureShown, id, text, pinned);
+            if (!control)
             {
                 return;
             }
-            const auto top = ImGui::GetCursorPosY();
-            const bool active = draw(result, retained);
-            if (!held && !copying)
-            {
-                m_CaptureRows.push_back({id, ImGui::GetCursorPosY() - top});
-            }
-            if (active)
-            {
-                m_CaptureCopy = ImGui::GetActiveID();
-                copying = true;
-            }
+            ImGui::PushID(*control);
+            copying |= draw(result, retained);
+            ImGui::PopID();
         };
         if (held)
         {
-            // 前缀中的每行仍须绘制. 仅当本轮匹配的按钮仍活动时, 才在列表末尾保留滚动范围.
+            // 先按已交换的次序提交仍有效的行. 消失的记录不再登记, 后续行可按原内容坐标留出空隙.
             // recent 与 issues 可能指向同一请求的两份结果. 优先展示最近记录, 超出历史容量再查该来源.
-            for (const auto &row : m_CaptureRows)
+            for (const auto &row : m_CaptureShown.rows)
             {
                 const auto item = std::ranges::find_if(shots.recent, [&](const ScreenshotResult &result)
                 {
@@ -315,11 +386,11 @@ namespace Physara::Editor::Detail
                 });
                 if (item != shots.recent.end())
                 {
-                    copying |= draw(&*item, false);
+                    submit(&*item, false, true);
                 }
                 else if (!row.id && shots.rejection)
                 {
-                    copying |= draw(nullptr, false);
+                    submit(nullptr, false, true);
                 }
                 else
                 {
@@ -329,11 +400,7 @@ namespace Physara::Editor::Detail
                     });
                     if (issue != shots.issues.end())
                     {
-                        copying |= draw(*issue, true);
-                    }
-                    else
-                    {
-                        ImGui::Dummy({0.f, row.height - ImGui::GetStyle().ItemSpacing.y});
+                        submit(*issue, true, true);
                     }
                 }
             }
@@ -357,11 +424,63 @@ namespace Physara::Editor::Detail
         {
             submit(&result, false);
         }
+        // 定位回执可以晚于列表换序或淘汰. 单独展示原编号和原因, 保留各笔文件的保存结论.
+        if (details && shots.located)
+        {
+            ImGui::Text("Show in folder #%llu", static_cast<unsigned long long>(shots.located));
+            if (shots.locationError.empty())
+            {
+                ImGui::TextDisabled("Sent to File Explorer");
+            }
+            else
+            {
+                ImGui::TextUnformatted(shots.locationError.data(),
+                    shots.locationError.data() + shots.locationError.size());
+            }
+        }
         ImGui::TextDisabled("New capture: File > Capture Screenshot");
-        if (cancelHeld || copying)
+        if (held || cancelHeld || copying)
         {
             PreserveScrollRange();
         }
+    }
+
+    // 同一列表按请求号和原文延续控件, 拒因行统一用零号. 仅固定行序时沿用位置, 动作资格另由 CaptureActivation 核对.
+    std::optional<int> Workspace::CaptureLayout::BeginRow(const CaptureLayout &shown, std::uint64_t id,
+                                                          std::string_view text, bool pinned)
+    {
+        if (std::ranges::find(rows, id, &CaptureRow::id) != rows.end())
+        {
+            return std::nullopt; // 此行已随固定前缀提交.
+        }
+        const auto old = std::ranges::find(shown.rows, id, &CaptureRow::id);
+        const bool same = shown.list == list && old != shown.rows.end() && old->text == text;
+        if (pinned && !same)
+        {
+            return std::nullopt; // 正文已换, 作为新行排在仍有效的操作之后.
+        }
+
+        int control = 0;
+        if (same)
+        {
+            control = old->control;
+            if (pinned && ImGui::GetCursorPosY() < old->top)
+            {
+                // 前面的行已淘汰或变短. 只向下补足到本行的空隙, 避免回退光标覆盖前文.
+                ImGui::SetCursorPosY(old->top);
+            }
+        }
+        else
+        {
+            // 上次交换的行可能尚未轮到本次提交, 也可能仍有排队的输入. 新行避开两份布局的作用域, 每份至多七行.
+            while (std::ranges::find(shown.rows, control, &CaptureRow::control) != shown.rows.end() ||
+                   std::ranges::find(rows, control, &CaptureRow::control) != rows.end())
+            {
+                ++control;
+            }
+        }
+        rows.push_back({id, ImGui::GetCursorPosY(), control, std::string(text)});
+        return control;
     }
 
     /// @brief 在当前详情子窗口内保持有效操作的位置. 每轮仍按最新快照绘制, 不保存正文和资格.
@@ -1057,8 +1176,21 @@ namespace Physara::Editor::Detail
                 locate("Present", 3, stats->presentIssue);
             }
             const auto *hint = twoRows ? "Esc to close" : "Details  /  Esc to close";
-            ImGui::TextDisabled("%s", m_CopyResult ? m_CopyResult : hint);
+            // 固定提示行也显示定位结果, 不让长列表把失败原因完全挤到当前滚动范围外.
+            if (m_Page == Page::Capture && shots && shots->located && !m_CopyResult)
+            {
+                ImGui::TextDisabled("#%llu %s", static_cast<unsigned long long>(shots->located),
+                    shots->locationError.empty() ? "Sent to File Explorer" : "Locate failed - see below");
+            }
+            else
+            {
+                ImGui::TextDisabled("%s", m_CopyResult ? m_CopyResult : hint);
+            }
             ImGui::PushID(static_cast<int>(m_Page));
+            if (m_Page == Page::Capture)
+            {
+                PrepareCaptureScroll(state, "Body");
+            }
             if (ImGui::BeginChild("Body", {}, 0, ImGuiWindowFlags_AlwaysVerticalScrollbar))
             {
                 ImGui::PushTextWrapPos(0.f);
@@ -1066,7 +1198,7 @@ namespace Physara::Editor::Detail
                 {
                 case Page::Scene: DrawSceneFeedback(state, frame); break;
                 case Page::Frame: DrawFrameFeedback(state); break;
-                case Page::Capture: DrawCaptureFeedback(state, frame); break;
+                case Page::Capture: DrawCaptureFeedback(state, frame, true); break;
                 case Page::Window:
                     if (window)
                     {

@@ -1,6 +1,6 @@
 # Tasks
 
-[I02-D01-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01) · [提案](proposal.md) · [设计](design.md) · [前置验收](../2026-12-29-visualize-and-link-editor-diagnostics/tasks.md#d02-acceptance)
+[I02-D01-T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t01) · [提案](proposal.md) · [设计](design.md) · [前置验收](../2026-12-29-visualize-and-link-editor-diagnostics/tasks.md#d02-acceptance)
 
 2026-12-29 提案基线 `v2.0@8b4c04707303edd87dad40219dfbc8d557716164`，起始工作区干净，无活动 change。此 change 单独承接 T01。各阶段由责任会话取得相应证据后勾选。
 
@@ -133,6 +133,6 @@ Windows x64，MSVC 19.44 静态 CRT，RTX 4080 Laptop，OpenGL 621.01，Vulkan �
 
 - **规格同步**　按 status 列出的五份增量逐项对照原文，均需同步。编辑器与文档各新增 2 条要求，构建与采样各新增 1 条，运行入口新增 2 条并原位修改 3 条。五份主规格合计从 120 条要求、313 个场景变为 128 条、335 个场景。原有 Purpose、未修改的要求和原场景均保留。[回读对照](../../../../build/I02-D01-T01/Final/specs-check.json)确认 11 个目标正文及场景各匹配一次，待合入 0。单项 change、五份主规格分别通过严格校验，主规格 57/57，[归档前全量](../../../../build/I02-D01-T01/Final/synced-all.json) 58/58。
 - **归档**　[移动前跟踪](../../../../build/I02-D01-T01/Final/synced-progress.json)为 22/24，仅余 8.2 与 8.3。执行 `openspec archive select-and-switch-project-roots --skip-specs --yes --json`，[回执](../../../../build/I02-D01-T01/Final/archive.json)确认 `specsUpdated=false`。[移动前](../../../../build/I02-D01-T01/Final/before-move.json)与[移动后](../../../../build/I02-D01-T01/Final/after-move.json)的 10 份工件逐字节一致，含配置、提案、设计、任务、五份增量及阅读副本。随后只重定位文内链接与追加本次收尾记录。归档[双签副本](review-signed.md#b3-signoff) SHA-256 为 `1d0e02ab9641336274226bda79819dc906f462a7d1543c7b005a93d5e4811042`。
-- **承接**　[计划 T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01)仅由本 change 承接。[I01-D02 前置](../2026-12-29-visualize-and-link-editor-diagnostics/tasks.md#d02-acceptance)已通过。[I01-D01-T03 留下的跨项目核对](../2026-12-21-integrate-editor-icons/tasks.md#archive-result)已用工作区实际切根补齐，程序图标与项目素材来源分开。[I02-D01-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t02)可由维护者调度，承接场景浏览、检索筛选及打开入口。T03–T05 的预览、放置和指派仍待前置，D01 未到整体验收，I02 保留在活动计划。
+- **承接**　[计划 T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t01)仅由本 change 承接。[I01-D02 前置](../2026-12-29-visualize-and-link-editor-diagnostics/tasks.md#d02-acceptance)已通过。[I01-D01-T03 留下的跨项目核对](../2026-12-21-integrate-editor-icons/tasks.md#archive-result)已用工作区实际切根补齐，程序图标与项目素材来源分开。[I02-D01-T02](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t02)可由维护者调度，承接场景浏览、检索筛选及打开入口。T03–T05 的预览、放置和指派仍待前置，D01 未到整体验收，I02 保留在活动计划。
 - **移后复核**　[活动列表](../../../../build/I02-D01-T01/Final/archived-list.json)为空，[全量严格校验](../../../../build/I02-D01-T01/Final/archived-all.json) 57/57 通过。五份主规格和五份增量再次逐条匹配。已更新[当前工作](../../../../Docs/Iteration.md#current-stage)与 T01 计划行。[迭代更新后的检查](../../../../build/I02-D01-T01/Final/links-iteration.json)覆盖 23 份工件、说明及模板，725 处本地链接含 325 处锚点，未发现失效目标。迭代索引与后续任务状态不变。
 - **完成情况**　移后完成 8.2、8.3，24/24 项均有责任方记录。OpenSpec verify 的两项未完成提示已解除，未留阻断项、警告或建议。复位前再核对签收原件、产品与构建输入、Git 差异、工件、链接、任务数和严格校验。通过后用[模板](../../../../Docs/CodeReview.md.tpl)复位，Git 交维护者提交。

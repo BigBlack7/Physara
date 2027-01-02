@@ -2,7 +2,7 @@
 
 ## Context
 
-[I02-D01-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t02) 的[前置](../2026-12-29-select-and-switch-project-roots/tasks.md#archive-result)已把读写约束在一个确认的项目根内。以下是提案基线 `8fbbb5e` 的行为。
+[I02-D01-T02](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t02) 的[前置](../2026-12-29-select-and-switch-project-roots/tasks.md#archive-result)已把读写约束在一个确认的项目根内。以下是提案基线 `8fbbb5e` 的行为。
 
 | 位置 | 当前事实 | 本项要处理的后果 |
 |---|---|---|

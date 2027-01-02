@@ -2,7 +2,7 @@
 
 ## Why
 
-[I02-D02-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t02) 承接已[签收归档的 T01](../2026-12-31-unify-scene-save-workflow/tasks.md#archive-result)。现在撤销回刚保存的灯光或曝光，版本号仍会递增，工作区继续显示星号并询问是否放弃修改。用户需要知道哪些内容还没保存，同时要防止先前的关闭决定丢掉后来的编辑。
+[I02-D02-T02](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t02) 承接已[签收归档的 T01](../2026-12-31-unify-scene-save-workflow/tasks.md#archive-result)。现在撤销回刚保存的灯光或曝光，版本号仍会递增，工作区继续显示星号并询问是否放弃修改。用户需要知道哪些内容还没保存，同时要防止先前的关闭决定丢掉后来的编辑。
 
 ## What Changes
 
@@ -26,4 +26,4 @@
 
 [文档协调器](../../../../Editor/Session/SceneDocuments.cpp)持有保存点。[会话](../../../../Editor/Session/EditorSession.cpp)、[工作区](../../../../Editor/Panels/Workspace.cpp)、[确认弹窗](../../../../Editor/Panels/DocumentPanel.cpp)和 [Runtime 关闭入口](../../../../Runtime/Main.cpp)消费状态与操作结果。沿用 [Scene 版本](../../../specs/static-scene/spec.md#requirement-advance-distinct-revisions-on-accepted-state-changes)和[编辑历史](../../../specs/editor-domain-edits/spec.md#requirement-replay-completed-edits-with-undo-and-redo)，避免每帧序列化场景。无新依赖、文件字段或迁移，保留 v1 校验、源检查和 T01 文件保护。
 
-仅承接本 T 与[试用 14](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)。用可写副本对照可见星号、关闭结果、操作版本与实际文件。模型刷新分级、普通阴影持久化、导出和跨后端作品整体验收留在 [D02 后续任务](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02)。
+仅承接本 T 与[试用 14](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)。用可写副本对照可见星号、关闭结果、操作版本与实际文件。模型刷新分级、普通阴影持久化、导出和跨后端作品整体验收留在 [D02 后续任务](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02)。

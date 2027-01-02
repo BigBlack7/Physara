@@ -2,7 +2,7 @@
 
 ## Why
 
-[I02-D01-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t02) 承接[已归档的项目根切换](../2026-12-29-select-and-switch-project-roots/tasks.md#archive-result)。现在 [Assets](../../../../Editor/Panels/AssetPanel.cpp) 只列三类资源、固定显示五行，筛出模型后仍能卸载上一张贴图，[打开场景](../../../../Editor/Panels/DocumentPanel.cpp)还得先知道路径。
+[I02-D01-T02](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t02) 承接[已归档的项目根切换](../2026-12-29-select-and-switch-project-roots/tasks.md#archive-result)。现在 [Assets](../../../../Editor/Panels/AssetPanel.cpp) 只列三类资源、固定显示五行，筛出模型后仍能卸载上一张贴图，[打开场景](../../../../Editor/Panels/DocumentPanel.cpp)还得先知道路径。
 
 ## What Changes
 
@@ -27,4 +27,4 @@
 
 涉及 [Core 目录枚举](../../../../Engine/Core/ResourceIO.cpp)、[资产快照](../../../../Engine/Asset/AssetManager.cpp)、Editor 的浏览状态、面板、[会话交接](../../../../Editor/Session/EditorSession.cpp)及[随包指南](../../../../Runtime/Runtime.md#example)。不增加第三方依赖、程序素材或文档字段。项目根、v1、命令行与固定采样的含义不变。
 
-按[计划](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01)独立验收找场景、打开与防误操作。补齐 [I01 图标交付](../2026-12-21-integrate-editor-icons/tasks.md#archive-result)留下的文件夹和场景卡片，以及[试用 08、23](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)中免输路径、Enter 和筛选安全部分。首屏画面由 I03 承接。自动预览、三维缩略图、拖放与指派留在 T03–T05，保存交互和刷新策略留在 I02-D02。本项不做文件管理、跨项目索引或新资产数据库。
+按[计划](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01)独立验收找场景、打开与防误操作。补齐 [I01 图标交付](../2026-12-21-integrate-editor-icons/tasks.md#archive-result)留下的文件夹和场景卡片，以及[试用 08、23](../../../../Docs/Iteration/Active/I03-EditorRendering.md#experience-checks)中免输路径、Enter 和筛选安全部分。首屏画面由 I03 承接。自动预览、三维缩略图、拖放与指派留在 T03–T05，保存交互和刷新策略留在 I02-D02。本项不做文件管理、跨项目索引或新资产数据库。

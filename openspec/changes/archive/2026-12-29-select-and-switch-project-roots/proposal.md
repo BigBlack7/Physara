@@ -2,7 +2,7 @@
 
 ## Why
 
-[I02-D01-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01) 承接已通过的 [I01-D02 整体验收](../2026-12-29-visualize-and-link-editor-diagnostics/tasks.md#d02-acceptance)。当前 [Runtime](../../../../Runtime/Resources.cpp) 总从 exe 旁取项目，开发者要复制素材才能打开仓库场景，换一份同名项目时也无法确认正在读写哪一份。
+[I02-D01-T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t01) 承接已通过的 [I01-D02 整体验收](../2026-12-29-visualize-and-link-editor-diagnostics/tasks.md#d02-acceptance)。当前 [Runtime](../../../../Runtime/Resources.cpp) 总从 exe 旁取项目，开发者要复制素材才能打开仓库场景，换一份同名项目时也无法确认正在读写哪一份。
 
 ## What Changes
 
@@ -29,4 +29,4 @@
 
 涉及 [构建与安装](../../../../Runtime/CMakeLists.txt)、[主循环](../../../../Runtime/Main.cpp)、Platform 目录选择、Editor 工作区和文档、Core 文件边界、Asset 服务与[采样报告](../../../../Runtime/BenchmarkReport.cpp)。复用现有静态导入、文件格式和图形后端，目录选择使用 Windows 系统能力。同步面向开发者与随包用户的说明。
 
-以[计划](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01)中的项目定位、切换、重开及失败保护独立验收，补齐[图标交付留下的跨项目检查](../2026-12-21-integrate-editor-icons/tasks.md#archive-result)。只在本 T 覆盖现有入口。场景目录、预览、放置和指派归 T02–T05，保存交互改版、保存点判定与刷新策略归 I02-D02。无多根合并、外部搬运、通用文件管理或资产数据库。
+以[计划](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01)中的项目定位、切换、重开及失败保护独立验收，补齐[图标交付留下的跨项目检查](../2026-12-21-integrate-editor-icons/tasks.md#archive-result)。只在本 T 覆盖现有入口。场景目录、预览、放置和指派归 T02–T05，保存交互改版、保存点判定与刷新策略归 I02-D02。无多根合并、外部搬运、通用文件管理或资产数据库。

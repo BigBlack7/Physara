@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | **[B7 代码正确性和注释可读性均已签收](#b7-acceptance)**。CR-001 至 CR-007 全部关闭，无撤回。[7.1](tasks.md) 完成。交维护者调度 A 做最终核对、验证、同步及归档。 |
-| 完整任务编号、change 与审查边界 | [I02-D02-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t01) · [unify-scene-save-workflow](proposal.md) · [设计](design.md)。仅命名与保存、覆盖、失败恢复、原动作继续资格、提交后目录更新。保持 v1、原路径规则和 revision 判断。T02–T05 与 D02 整体验收未启动。 |
+| 完整任务编号、change 与审查边界 | [I02-D02-T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t01) · [unify-scene-save-workflow](proposal.md) · [设计](design.md)。仅命名与保存、覆盖、失败恢复、原动作继续资格、提交后目录更新。保持 v1、原路径规则和 revision 判断。T02–T05 与 D02 整体验收未启动。 |
 | A / B 会话及候选版本 | Agent-A 本轮 A7，实际配置待确认。Agent-B 首审 B1、复核 B2、B3、B4、B5、B6、B7。基准 `v2.0@dbfd08871a90e71eed7694d6c80aed209a87775d` 加 [A7 差异](#a7)和 B7 补注。[B7 签收清单](../../../../build/I02-D02-T01/B7/B7.json) · [A7 候选清单](../../../../build/I02-D02-T01/A7/A7.json) · [B6 补注后清单](../../../../build/I02-D02-T01/B6/B6.json) · [A6 候选清单](../../../../build/I02-D02-T01/A6/A6.json) · [B5 补注后清单](../../../../build/I02-D02-T01/B5/B5.json) · [A5 候选清单](../../../../build/I02-D02-T01/A5/A5.json) · [B4 补注后清单](../../../../build/I02-D02-T01/B4/B4.json) · [A4 候选清单](../../../../build/I02-D02-T01/A4/A4.json) · [B3 补注后清单](../../../../build/I02-D02-T01/B3/B3.json) · [A3 受审清单](../../../../build/I02-D02-T01/A3/A3.json) · [B2](../../../../build/I02-D02-T01/B2/B2.json) · [A2](../../../../build/I02-D02-T01/A2/A2.json) · [B1](../../../../build/I02-D02-T01/B1/B1.json) · [A1](../../../../build/I02-D02-T01/candidate.json)。 |
 | A 建议的审查档位 | 继续建议 **X · GPT-6.3 Astra · `max`**。同版保存结果可在轮询后、布局前改变退出选项。请交错双后端、按住跨帧、迟到按下和键盘导航，核对新 Close 的首次可用、仍有效的取消及失败后仍有修改时的放弃。误放行可能导致意外退出。 |
 | B 实际审查配置 | B1 首审、B2 至 B7 复核均为本 Codex 会话，档位、具体模型、推理级别均待确认。上行 X 为 A 建议。 |
@@ -237,7 +237,7 @@ Graphics 完成与 [DwmFlush](https://learn.microsoft.com/en-us/windows/win32/ap
 |---|---|
 | 未暂存 · 产品和构建 | `Engine/Core/ResourceIO.{hpp,cpp}` 的只新建、更新、确认覆盖及提交边界。其他本机写入保持只新建。`Editor/CMakeLists.txt` 登记下述新源文件。 |
 | 未暂存 · 编辑器 | `Editor/Panels/` 下 `DocumentPanel.{hpp,cpp}`、`Workspace.hpp`、`WorkspaceFeedback.cpp`。`Editor/Session/` 下 `AssetBrowser.{hpp,cpp}`、`EditorSession.{hpp,cpp}`、`SceneDocumentTypes.hpp`、`SceneDocuments.{hpp,cpp}`。核对文件槽、草稿、覆盖许可和跟进动作各自的失效条件。 |
-| 未暂存 · 说明与状态 | 随包 [Runtime/Runtime.md](../../../../Runtime/Runtime.md#example)、[架构](../../../../Docs/Architecture/Scene.md#asset-persistence)、[安装检查](../../../../Docs/Build.md#scene-files)、本问题单。沿用并更新提案时已有的 [Docs/Iteration.md](../../../../Docs/Iteration.md#current-stage) 和 [I02 计划](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t01)。 |
+| 未暂存 · 说明与状态 | 随包 [Runtime/Runtime.md](../../../../Runtime/Runtime.md#example)、[架构](../../../../Docs/Architecture/Scene.md#asset-persistence)、[安装检查](../../../../Docs/Build.md#scene-files)、本问题单。沿用并更新提案时已有的 [Docs/Iteration.md](../../../../Docs/Iteration.md#current-stage) 和 [I02 计划](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t01)。 |
 | 未跟踪 · 必查 | 本次新增 [Editor/Panels/DocumentSave.cpp](../../../../Editor/Panels/DocumentSave.cpp)，含命名、确认和失败恢复。提案时已有 [change 目录](./) 内 `.openspec.yaml`、proposal、design、tasks 及 [输入](specs/editor-session-input/spec.md)、[持久化](specs/scene-document-persistence/spec.md)、[浏览](specs/editor-asset-browser/spec.md)三份增量，本轮更新 tasks。主规格未同步。 |
 
 **直接消费者**　从 [File 与快捷键](../../../../Editor/Panels/Workspace.cpp)、[最近记录菜单](../../../../Editor/Panels/ProjectMenu.cpp)、[路径解析](../../../../Editor/Session/SceneDocumentRead.cpp)和[记录读写](../../../../Editor/Session/RecentProjects.cpp)追到 [EditorSession](../../../../Editor/Session/EditorSession.cpp)、[文档作业](../../../../Editor/Session/SceneDocuments.cpp)、[目录发布](../../../../Engine/Asset/AssetManager.cpp)及 [Runtime 的关闭与暂停轮次](../../../../Runtime/Main.cpp)。[截图编码](../../../../Runtime/ScreenshotEncoding.cpp)共享本机文件提交底层。
@@ -500,7 +500,7 @@ Graphics 完成与 [DwmFlush](https://learn.microsoft.com/en-us/windows/win32/ap
 <a id="b7-acceptance"></a>
 ### B7 最终签收
 
-- **代码正确性 · 已签收**　Agent-B 对 [I02-D02-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t01) 的 [unify-scene-save-workflow](proposal.md) 签收。覆盖命名、保存与覆盖授权、失败恢复、未保存时的处置、后续动作资格和提交后的目录更新。CR-001 至 CR-007 全部复核通过，无撤回，无未结正式问题。
+- **代码正确性 · 已签收**　Agent-B 对 [I02-D02-T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t01) 的 [unify-scene-save-workflow](proposal.md) 签收。覆盖命名、保存与覆盖授权、失败恢复、未保存时的处置、后续动作资格和提交后的目录更新。CR-001 至 CR-007 全部复核通过，无撤回，无未结正式问题。
 - **注释可读性 · 已签收**　Agent-B 已核对本轮涉及的完整第一方文件及直接消费者，补齐目标身份、条件、关键次序、失败与恢复说明。历次覆盖见上节。A7 至 B7 的两个源码差异仅为注释，L0 通过。
 - 两项签收均限 [B7 最终输入、实跑配置与限制](#b7)和[逐文件清单](../../../../build/I02-D02-T01/B7/B7.json)。B 的实际档位、具体模型和推理级别待确认。7.1 完成，交 A 核对签收输入并执行 8.1–8.3。产品或构建输入若再变更，受影响部分交回 B 复核。
 

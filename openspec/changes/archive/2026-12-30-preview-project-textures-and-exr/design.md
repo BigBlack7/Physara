@@ -2,7 +2,7 @@
 
 ## Context
 
-[提案](proposal.md)对应 [I02-D01-T03](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t03)。基线为 T02 提交 `92ecbb6e1d5832e004218863c06b8fbe1ac3e30b`。以下行号指向该基线。
+[提案](proposal.md)对应 [I02-D01-T03](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t03)。基线为 T02 提交 `92ecbb6e1d5832e004218863c06b8fbe1ac3e30b`。以下行号指向该基线。
 
 | 已有链路 | 本次要解决的问题 |
 |---|---|

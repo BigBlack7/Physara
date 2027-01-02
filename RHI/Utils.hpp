@@ -23,7 +23,7 @@
 #pragma once
 
 /// @file
-/// @brief 描述构造, 命令便利操作和固定容量 CPU 索引分配, 不拥有 Device/context 或原生资源缓存.
+/// @brief 描述构造, staging 行距规划, 命令便利操作和固定容量 CPU 索引分配, 不拥有设备或原生资源缓存.
 
 #include <cstddef>
 #include <cstdint>
@@ -35,6 +35,12 @@
 
 namespace Physara::RHI::Utils
 {
+    /// @brief 按指定后端的 staging 布局, 由本级像素宽度求整行或整块行的字节间距, 包括末尾填充.
+    /// @note 调用方按各级的实际高度计算块行数, 分层累计并检查容量. 部分复制仍按创建宽度跨行.
+    /// @return 无法表示, 未知布局或宽度为零时返回零. 非零值仅用于规划, 不授予格式或设备传输资格.
+    [[nodiscard]] PHYSARA_RHI_API std::size_t StagingRowPitch(GraphicsAPI api, Format format,
+                                                              std::uint32_t width) noexcept;
+
     /// @brief 构造使用指定因子的 Add 混合描述, 不创建或验证设备对象.
     PHYSARA_RHI_API BlendState::RenderTarget CreateAddBlendState(BlendFactor srcBlend, BlendFactor dstBlend);
 

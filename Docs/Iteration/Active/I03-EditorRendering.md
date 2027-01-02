@@ -9,6 +9,8 @@
 <a id="i03-d01"></a>
 ## I03-D01 · 新建日光世界与 EXR 环境切换
 
+**2027-01-02 · A 建议[开发 M 档](../AgentModels.md#development-tier)（GPT-6.3 Astra，`xhigh`）。** 日盘、直射、间接光和阴影要共同采用同一版太阳参数，避免重复计光。切换 EXR、撤销和重开还要核对旧资源退休及两端实际画面。[I02-D02 整体验收已通过](../../../openspec/changes/archive/2027-01-02-complete-screenshot-export-workflow/tasks.md#d02-acceptance)，[首项](#i03-d01-t01)待维护者调度。
+
 **问题与方案**　当前[背景着色器](../../../Shaders/Passes/Forward/Sky.frag)采样环境立方体。[场景环境](../../../Engine/Scene/Scene.hpp)有一份 EXR 来源、天空与照明开关，另有高度雾。现有[地面网格](../../../Shaders/Passes/EditorOverlay/Overlay.frag)能在正常画面上叠加，但空文档默认走测试画面。项目目前没有由太阳和大气参数求天空辐亮度的功能。
 
 只换一张晴天 EXR 最快，转动太阳后天色、日盘和阴影会分离。首选地面观察者的静态晴空。让太阳、天空和间接光能联动，保留 EXR 用于摄影环境、室内和棚拍。大气散射是本条目为默认世界纳入的一项**功能增强**，有独立的物理输出验收。只需要 HDRI 的作品可以完全关闭它。
@@ -114,7 +116,7 @@
 | 12 | 选灯编辑灯，环境、相机与效果各有明确入口，不重复维护曝光 | I01-D02-T04 |
 | 13 | 另存自动补后缀，失败保留草稿、原文件和原路径，修正后能保存 | I02-D02-T01 |
 | 14 | 撤销回已保存内容不再误报，重做、分支和异步保存仍保护新修改 | I02-D02-T02 |
-| 15 | 导出前可知三种内容和尺寸，窗口图不含触发菜单，完成后能定位 | I02-D02-T05 |
+| 15 | 导出前可知三种内容和尺寸，窗口图不含触发菜单，完成后能定位 | [I02-D02-T05](../../../openspec/changes/archive/2027-01-02-complete-screenshot-export-workflow/tasks.md#final-verify) · [窗口与定位](../../../openspec/changes/archive/2027-01-02-complete-screenshot-export-workflow/review-signed.md#b4) |
 | 16 | 异步状态更新时，展开菜单和活动字段不会从鼠标下跳走 | I01-D01-T04 |
 | 17 | 普通阴影、PCF 512 与接触阴影跨会话恢复，逐灯解释预算，指南入口与界面一致 | I02-D02-T04、I01-D02-T04 |
 | 18 | 阴影层及 AO 预览不被文字遮挡，查看范围可调且不改变创作值 | I01-D02-T05 |

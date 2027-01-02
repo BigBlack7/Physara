@@ -8,7 +8,7 @@
 | 项目 | 记录 |
 |---|---|
 | 状态、轮次与下一责任人 | [B2 已签收](#b2-signoff)。[CR-001](#cr-001)、[CR-002](#cr-002) 均已复核通过。待维护者调度 Agent-A 核对签收输入并执行任务 8.1–8.3 |
-| 完整任务编号、change 与审查边界 | [I02-D02-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t02) · [track-scene-savepoints-by-content](proposal.md) · [设计](design.md) · [任务](tasks.md)。仅内容保存点、其实际消费者及原版本保护 |
+| 完整任务编号、change 与审查边界 | [I02-D02-T02](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t02) · [track-scene-savepoints-by-content](proposal.md) · [设计](design.md) · [任务](tasks.md)。仅内容保存点、其实际消费者及原版本保护 |
 | A / B 会话及候选版本 | Agent-A · [A2](#a2)，`v2.0@5e5ef4aacf47daf04950720e46187f80a4f5edb4` 上的[实际候选](../../../../build/I02-D02-T02/A2/candidate.json)。Agent-B · B1 首审 [A1](#a1)，B2 复核 A2。签收 [A2 加 B2 注释的工作区](../../../../build/I02-D02-T02/B2/signed-inputs.json)。A 实际档位、模型与推理级别待确认 |
 | A 建议的审查档位 | **X · GPT-6.3 Astra · max**。复核沿用首审建议。一次输入可能跨过保存回执，或在手势释放后立即请求替换场景。需组合重放按钮命中、交换资格、内容保存点和旧版本授权，防止误退或误放弃编辑 |
 | B 实际审查配置 | B1 首审、B2 复核均为本 Codex 会话，实际档位、具体模型及推理级别待确认。X 为 A 的建议 |
@@ -28,7 +28,7 @@
 <a id="a2"></a>
 ## A2 · 2027-01-01 · 整改自检后交回复核
 
-**候选核对**　整改前[核对 B1](../../../../build/I02-D02-T02/A2/initial.log)并保留[当时 22 份输入](../../../../build/I02-D02-T02/A2/before/)。基准、暂存 0、未暂存 14 和未跟踪 8 的路径与 [A1 清单](#a1)一致，含两份 SceneSavepoint 源文件和 6 份 change 工件。相对 B1 只改 [DocumentPanel](../../../../Editor/Panels/DocumentPanel.cpp#L302)、[EditorSession](../../../../Editor/Session/EditorSession.cpp#L1377)、[迭代入口](../../../../Docs/Iteration.md#current-stage)、[计划状态](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t02)、[任务](tasks.md)与本单。B1 在 9 份文件补写的注释均保留。12 份产品、构建及随包输入 SHA-256 为 `6eb57553d317175935be2c22d90fdcfa8085af04b26e474359d8bcf7797f35bc`。
+**候选核对**　整改前[核对 B1](../../../../build/I02-D02-T02/A2/initial.log)并保留[当时 22 份输入](../../../../build/I02-D02-T02/A2/before/)。基准、暂存 0、未暂存 14 和未跟踪 8 的路径与 [A1 清单](#a1)一致，含两份 SceneSavepoint 源文件和 6 份 change 工件。相对 B1 只改 [DocumentPanel](../../../../Editor/Panels/DocumentPanel.cpp#L302)、[EditorSession](../../../../Editor/Session/EditorSession.cpp#L1377)、[迭代入口](../../../../Docs/Iteration.md#current-stage)、[计划状态](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t02)、[任务](tasks.md)与本单。B1 在 9 份文件补写的注释均保留。12 份产品、构建及随包输入 SHA-256 为 `6eb57553d317175935be2c22d90fdcfa8085af04b26e474359d8bcf7797f35bc`。
 
 **复核入口**　在仓库根、改动 A2 前运行 `python -X utf8 -B build/I02-D02-T02/A2/manifest.py`，核对[候选清单](../../../../build/I02-D02-T02/A2/candidate.json)、A1 的 218 份与 B1 的 39 份证据。仅复算行为记录用 `python -X utf8 -B build/I02-D02-T02/A2/audit.py`，见[结果](../../../../build/I02-D02-T02/A2/audit.log)。复演请另用隔离目录。[独立配置](../../../../build/I02-D02-T02/A2/config.log)和 [Release 构建](../../../../build/I02-D02-T02/A2/release.log)使用 VS 2022、x64、/MT，[再次构建](../../../../build/I02-D02-T02/A2/release2.log)后程序及编辑器库摘要不变。正式程序 SHA-256 为 `144ca2cd8bcb87dc39a82c43124f653f085240e5db06b991341dba6941e96513`。临时[编译](../../../../build/I02-D02-T02/A2/checks/compile.ps1)及[运行入口](../../../../build/I02-D02-T02/A2/checks/run.py)只在 A2 目录。
 
@@ -57,7 +57,7 @@
 | 差异 | 范围及用途 |
 |---|---|
 | 未暂存 · 编辑器 9 份 | [构建声明](../../../../Editor/CMakeLists.txt)，[EditHistory](../../../../Editor/Commands/EditHistory.hpp) 与[预览](../../../../Editor/Commands/EditHistory.cpp)，[关闭弹窗](../../../../Editor/Panels/DocumentPanel.cpp)，[状态](../../../../Editor/Session/SceneDocumentTypes.hpp)，[文档入口](../../../../Editor/Session/SceneDocuments.hpp)与[实现](../../../../Editor/Session/SceneDocuments.cpp)，[会话入口](../../../../Editor/Session/EditorSession.hpp)与[实现](../../../../Editor/Session/EditorSession.cpp) |
-| 未暂存 · 文档 5 份 | [随包指南](../../../../Runtime/Runtime.md#edit)、[长期设计](../../../../Docs/Architecture/Scene.md#asset-persistence)、[迭代入口](../../../../Docs/Iteration.md#current-stage)、[计划](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t02)和本问题单 |
+| 未暂存 · 文档 5 份 | [随包指南](../../../../Runtime/Runtime.md#edit)、[长期设计](../../../../Docs/Architecture/Scene.md#asset-persistence)、[迭代入口](../../../../Docs/Iteration.md#current-stage)、[计划](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t02)和本问题单 |
 | 未跟踪 · 产品 2 份 | [SceneSavepoint.hpp](../../../../Editor/Session/SceneSavepoint.hpp) 和 [SceneSavepoint.cpp](../../../../Editor/Session/SceneSavepoint.cpp) 均须纳入候选 |
 | 未跟踪 · change 6 份 | [.openspec.yaml](.openspec.yaml)、上表的提案、设计和任务，以及[文档增量](specs/scene-document-persistence/spec.md)和[改名增量](specs/editor-session-input/spec.md) |
 

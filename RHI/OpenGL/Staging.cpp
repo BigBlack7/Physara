@@ -7,7 +7,7 @@
 #include <new>
 
 #include "../Common/Transfer.hpp"
-#include "Upload.hpp"
+#include "../Utils.hpp"
 
 namespace Physara::RHI::OpenGL
 {
@@ -21,6 +21,7 @@ namespace Physara::RHI::OpenGL
         m_Device->ReleaseAllocation(std::move(m_Deletion), m_Published);
     }
 
+    // 先检查层和级别再展开缺省尺寸. 只有返回 true 时才能用 resolved 索引布局并访问对应矩形.
     bool ResolvePlanarSlice(const TextureDesc &desc, const TextureSlice &input, TextureSlice &resolved) noexcept
     {
         if (!Transfer::Planar(desc.dimension) || desc.sampleCount != 1 ||
@@ -96,18 +97,18 @@ namespace Physara::RHI::OpenGL
             return nullptr;
         }
 
-        // 同一 mip 的各层共用尺寸和行距. 先按像素块向上取整, 再按四字节对齐, 从剩余额度推导可容纳的行数.
+        // 同一 mip 的各层共用行距. 高度按块行向上取整, 末级不足一块也占整行. 先查所有层的剩余额度再累加.
         const std::size_t block = format.blockSize;
         std::array<StagingFootprint, 32> layouts{};
         std::size_t total = 0;
         for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip)
         {
-            const auto blocks = (std::size_t(Transfer::MipSize(desc.width, mip)) + block - 1) / block;
             const auto rows = (std::size_t(Transfer::MipSize(desc.height, mip)) + block - 1) / block;
             auto &layout = layouts[mip];
             layout.offset = total;
-            if (!CheckedAlign(blocks * format.bytesPerBlock, 4, layout.rowPitch) ||
-                layout.rowPitch > (StagingCapacityLimit - total) / rows / desc.arraySize)
+            const auto width = Transfer::MipSize(desc.width, mip);
+            layout.rowPitch = Utils::StagingRowPitch(GraphicsAPI::OpenGL, desc.format, width);
+            if (!layout.rowPitch || layout.rowPitch > (StagingCapacityLimit - total) / rows / desc.arraySize)
             {
                 Report(Operation, "CapacityExceeded: staging footprint", desc.debugName.c_str());
                 return nullptr;

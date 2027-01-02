@@ -394,7 +394,8 @@ namespace Physara::Runtime
                 return RuntimeFailure(benchmark,
                     host.FirstGraphicsError().value_or(Core::BoundedText("Fatal graphics diagnostic")));
             }
-            // 菜单只登记意图. 此处上一轮已结束且还没有输入借用或窗口目标.
+            // 上轮已交还呈现目标. 在新输入借用前消费定位路径, 避免 Shell 操作打断录制或重复执行.
+            screenshots.ShowRequestedFile();
             if (std::exchange(pickProject, false))
             {
                 // 弹窗中收到的回调留给随后一次轮询. 取消和失败同样要让会话丢弃这批交互.
@@ -530,7 +531,7 @@ namespace Physara::Runtime
                 return RuntimeFailure(benchmark,
                     host.FirstGraphicsError().value_or(Core::BoundedText("Fatal viewport pick readback")));
             }
-            // 已发布的取消及布局变化先于 Map 生效. 即使本轮没有呈现槽, 旧事件和文件结果也可推进.
+            // 先核对旧列表上的定位和取消, 再推进读回. 无槽时仍处理失效和完成, 有槽时才会实际选源.
             screenshots.Advance(host, input.window, windowSettings ? windowSettings->window : Platform::WindowId{},
                                 editor.ActiveScene(), view, frame.viewport, frame.screenshots);
             if (host.HasFatalGraphicsError())

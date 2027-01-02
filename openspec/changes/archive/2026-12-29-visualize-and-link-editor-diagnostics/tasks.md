@@ -73,7 +73,7 @@ A1 产品输入 `2ee001adaee964cd3acf771ccbf16190eb6d401bf41d89f86c100645fd00c67
 
 - [x] 8.1 核对双签与产品、构建输入，变化则保留现场交 B。保留签收原件与仅重定位链接的阅读副本。在本文件留存实际调度、签收版本、CR 处置、最终验证、覆盖和限制。核对签收候选上的 T05 与 5.3 联验，必要证明缺失保持待验收。
 - [x] 8.2 执行 OpenSpec verify，核对每项增量的实现、场景与设计。按已验证范围仅同步未合入内容，核对三份主规格、原有场景及严格校验，确认无重复再归档本 change。
-- [x] 8.3 移动后按[归档顺序](../../../../Docs/Iteration/Workflow.md#iteration-close)核对工件、阅读副本、链接、活动列表、严格校验与 T05 承接。记录归档结果。复查 T01–T05 和 D02 整体验收，全部通过才完成 D02，给 [I02-D01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01)开发档位建议。I01 全部 D 完成才移动原计划至 History、更新原索引及全部引用。全部成功后按模板复位问题单，失败保留现场。提交与下一次调度留给维护者。
+- [x] 8.3 移动后按[归档顺序](../../../../Docs/Iteration/Workflow.md#iteration-close)核对工件、阅读副本、链接、活动列表、严格校验与 T05 承接。记录归档结果。复查 T01–T05 和 D02 整体验收，全部通过才完成 D02，给 [I02-D01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01)开发档位建议。I01 全部 D 完成才移动原计划至 History、更新原索引及全部引用。全部成功后按模板复位问题单，失败保留现场。提交与下一次调度留给维护者。
 
 <a id="final-input"></a>
 ### 签收输入与复验 · 2026-12-29
@@ -121,7 +121,7 @@ A1 产品输入 `2ee001adaee964cd3acf771ccbf16190eb6d401bf41d89f86c100645fd00c67
 - [参考操作](../../../../build/I01-D02-T05/Final/flow.txt)在 1280×720、96 DPI 可见窗口执行，[OpenGL](../../../../build/I01-D02-T05/Final/FinalGL/actions.json)和 [Vulkan](../../../../build/I01-D02-T05/Final/FinalVK/actions.json)各 28 张。新增方向灯并命名 Key Light，拾取 Smooth dielectric 并聚焦。[粗糙度](../../../../build/I01-D02-T05/Final/FinalGL/rough.png)转到金属度后保持 0.85。[照度](../../../../build/I01-D02-T05/Final/FinalGL/intensity.png)改为 48 lux，[曝光补偿](../../../../build/I01-D02-T05/Final/FinalVK/exposure.png)改为 +2 EV。启用阴影，在默认底区看[可用方向灯的级联并放大两倍](../../../../build/I01-D02-T05/Final/FinalGL/magnified.png)，新增灯的预算限制单列。无需移动面板或改变场景来放大。查看[图、旧采样与消费者](../../../../build/I01-D02-T05/Final/FinalVK/graph.png)。撤销阴影、曝光后分别重做，取景区与撤销前逐像素一致。
 - 以客户区 `[265,842) × [140,476)` 对照。环绕、平移、飞行各有画面变化，Esc 后回到原图。相机捕获中最小化失焦再恢复也回到原图。按 W 交给手柄，拖动两端各改变 68,597 像素，撤销均归零。[混合与透射同屏](../../../../build/I01-D02-T05/Final/token.txt)的测试副本延迟首次读回 3.2 秒，[GL T170](../../../../build/I01-D02-T05/Final/DelayGL/stderr.txt) 和 [VK T210](../../../../build/I01-D02-T05/Final/DelayVK/stderr.txt) 的旧命中均被拒绝，保留[后选点光](../../../../build/I01-D02-T05/Final/DelayVK/late.png)。
 - Vulkan 正式版使用[隔离开发源根](../../../../build/I01-D02-T05/Final/hot.txt)。DisplayColorGrading 第 49 行报错时活动代 2 继续出图，复制原文含四条 include。修回原内容后[恢复于 T1245](../../../../build/I01-D02-T05/Final/ReloadFinal/matched.png)，取景区未变。旧 ScreenSurfacePreview 入口[被拒绝](../../../../build/I01-D02-T05/Final/ReloadFinal/incompatible.png)，修复后区分[程序就绪与画面未确认](../../../../build/I01-D02-T05/Final/ReloadFinal/accepted.png)。发布不同内容改变 155,272 像素，复原后差异为零。实际查看粗糙度后才[确认 T4485](../../../../build/I01-D02-T05/Final/ReloadFinal/confirmedTicket.png)。五个联验窗口均正常退出。
-- [D01 整体验收](../2026-12-22-unify-editor-actions-and-feedback/tasks.md#d01-acceptance)沿用已批准的英文范围。I01 的两个 D 和 9 个 T 均已通过。跨会话恢复仍由 [I02-D02-T04](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t04)承接。下一个可调度项为 [I02-D01-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01)，未启动。
+- [D01 整体验收](../2026-12-22-unify-editor-actions-and-feedback/tasks.md#d01-acceptance)沿用已批准的英文范围。I01 的两个 D 和 9 个 T 均已通过。跨会话恢复仍由 [I02-D02-T04](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t04)承接。下一个可调度项为 [I02-D01-T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t01)，未启动。
 
 <a id="iteration-result"></a>
 ### I01 归档与追溯

@@ -1,9 +1,10 @@
 #pragma once
 
 /// @file
-/// @brief 主窗口拥有的本机目录选择, 不向业务层泄漏 COM 或窗口句柄.
+/// @brief 宿主线程的项目目录选择与成品文件定位. 调用者只交接路径和诊断, 系统对象留在平台层.
 
 #include <filesystem>
+#include <optional>
 #include <variant>
 
 #include <Core/Error.hpp>
@@ -21,4 +22,9 @@ namespace Physara::Platform
     /// @brief 尚无可用项目时说明首因. 用户可改选或终止本次启动.
     /// @pre 同 ChooseProjectDirectory 的线程与呈现条件. 确认重试只授权再次询问目录.
     [[nodiscard]] bool RetryProjectDirectory(DeviceHost &host, const Core::BoundedText &reason);
+
+    /// @brief 请求资源管理器选中给定本机绝对路径的普通文件. 不执行文件, 不搜索同名项.
+    /// @pre 在宿主线程的两轮呈现之间调用, file 由调用者从成功记录取得, 仅在调用期间借用.
+    /// @return 文件不可用或系统拒绝时返回原因. 空值只表示 Shell 接受请求, 不跟踪后续窗口状态.
+    [[nodiscard]] std::optional<Core::BoundedText> ShowFileInFolder(const std::filesystem::path &file) noexcept;
 }

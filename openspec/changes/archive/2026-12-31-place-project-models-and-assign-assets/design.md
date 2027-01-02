@@ -2,7 +2,7 @@
 
 ## Context
 
-[I02-D01-T05](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t05) 的[目标](proposal.md#why)横跨浏览、视口和编辑事务。提案基准为 `v2.0@dcc89d6`。下表是现状，后文是拟议改动。
+[I02-D01-T05](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t05) 的[目标](proposal.md#why)横跨浏览、视口和编辑事务。提案基准为 `v2.0@dcc89d6`。下表是现状，后文是拟议改动。
 
 | 现有入口 | 消费者与缺口 |
 |---|---|

@@ -2,7 +2,7 @@
 
 ## Context
 
-[I02-D02-T02](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d02-t02) 的[目标与边界](proposal.md)涉及三处独立判断。以下是提案基准 `v2.0@5e5ef4a` 的源码观察。
+[I02-D02-T02](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d02-t02) 的[目标与边界](proposal.md)涉及三处独立判断。以下是提案基准 `v2.0@5e5ef4a` 的源码观察。
 
 | 入口 | 现状与影响 |
 |---|---|

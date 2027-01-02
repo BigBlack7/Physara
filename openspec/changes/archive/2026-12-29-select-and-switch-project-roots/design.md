@@ -2,7 +2,7 @@
 
 ## Context
 
-[提案](proposal.md)只承接 [I02-D01-T01](../../../../Docs/Iteration/Active/I02-ProjectAssets.md#i02-d01-t01)。有三处现状决定了切换边界。
+[提案](proposal.md)只承接 [I02-D01-T01](../../../../Docs/Iteration/History/I02-ProjectAssets.md#i02-d01-t01)。有三处现状决定了切换边界。
 
 - [资源定位](../../../../Runtime/Resources.cpp)和[构建规则](../../../../Runtime/CMakeLists.txt)已经能从实际 exe 定位同配置程序包。[主循环](../../../../Runtime/Main.cpp)还把同一个目录交给资产服务、文档和 [Shader 临时目录](../../../../Engine/Shader/Reload.cpp)。只改这一个路径会把热重载写入用户项目。
 - [EditorSession](../../../../Editor/Session/EditorSession.cpp) 首帧前只接一次文档。[SceneDocuments](../../../../Editor/Session/SceneDocuments.cpp) 在文件作业中持有根，[AssetBrowser](../../../../Editor/Session/AssetBrowser.cpp) 在确认采用前另用它核对依赖。[资产服务](../../../../Engine/Asset/AssetManager.cpp)的作业与登记随服务存活，旧目录不能在新根下解释。

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -270,7 +271,7 @@ namespace Physara::Editor::Detail
         bool manualImport{}, usingAsset{};
         /// 同轮卡片和大图的值需求. 在 ImGui 收集纹理前交给预览缓存, 文件动作在封存后才生效.
         std::vector<PreviewDemand> thumbnailDemand;
-        ScreenshotActions screenshots;
+        ScreenshotActions screenshots; ///< 菜单和详情只交值意图, 会话在文档意图生效前补入本批作品名.
         bool firstDecision{}; ///< 本轮有尚未取得显示回执的可见确认目标. 多个面板共用一次合成等待.
     };
 
@@ -314,6 +315,7 @@ namespace Physara::Editor::Detail
         const PlacementProbe *probe{}; ///< 仅供本轮布局借读, 可能仍是移动前的位置.
         std::optional<Platform::LogicalPoint> press, release;
         bool escape{};
+        std::uint64_t metricsRevision{}; ///< 截图菜单的预计尺寸与结果列表的滚动范围须匹配本轮窗口度量.
         /// 上一轮 UI 交换回执中的 ImGui 待处理事件数. 空值表示无回执, 与已交换且无积压的零值不同.
         /// 每个面板按自己的布局判断回执是否适用, 不从最近展示的诊断或主视口图像推算.
         std::optional<int> queuedAtSwap;
@@ -456,27 +458,93 @@ namespace Physara::Editor::Detail
         void DrawFeedback(const WorkspaceState &state, WorkspaceFrame &frame);
         /// @brief 展示文件与导入的独立进度. 可恢复延后的保存草稿或重开相应入口, 取消按当前操作号提交.
         void DrawSceneFeedback(const WorkspaceState &state, WorkspaceFrame &frame);
-        /// @brief 菜单和详情共用的截图快照与取消入口. 只有文件菜单可以发起新截图.
-        void DrawCaptureFeedback(const WorkspaceState &state, WorkspaceFrame &frame);
+        /// @brief 菜单和详情按槽显示活动请求, 按结束顺序显示最近结果. 两处都可按请求号取消.
+        /// @param details 为真时为成功项添加定位和路径复制, 不发起新截图.
+        void DrawCaptureFeedback(const WorkspaceState &state, WorkspaceFrame &frame, bool details = false);
+        /// @brief 在 File 弹层内请求测量, 用上轮回传的布局展示三个出口. 本轮最终目标由宿主复查.
         void DrawScreenshots(const WorkspaceState &state, WorkspaceFrame &frame);
         Page m_Page = Page::Scene;
         std::optional<Page> m_OpenDetails; ///< 顶栏和底栏在同一弹层作用域打开指定页, 消费后清空.
         const char *m_CopyResult = nullptr; ///< 仅指向静态结果文案, 不保存剪贴板内容.
         /// @brief 展示按长度借用的诊断原文, 用户请求复制后在本页反馈读回结果.
         /// @param display 可选的缺字显示文本, 只在本次调用期间借用, 复制仍取 reason.
-        /// @note 调用方为不同目标提供独立的 ID 作用域. 稳定字段名和正文摘要参与身份, 展示标题可变.
+        /// @param capture 仅截图详情和菜单传入. 当前按钮还须匹配原输入的操作号与来源.
+        /// @note 调用方为不同目标提供独立的 ID 作用域. 截图行已按原文分配作用域, 其它诊断另取正文摘要.
         /// @return Copy 是否正在接收本次激活, 供动态列表保持当前行序.
         bool Explain(const char *field, std::string_view reason, const char *caption = nullptr,
-                     std::string_view display = {});
+                     std::string_view display = {}, const char *button = "Copy",
+                     const ScreenshotActivity *capture = nullptr);
 
-        /// @brief 保存从列表起点到当前复制目标的行序. id 为零代表未受理或取消拒因.
+        /// @brief 记录本轮提交的结果行, 包括裁剪区外的行. 可命中的按钮另由 CaptureButton 登记.
         struct CaptureRow
         {
-            std::uint64_t id;
-            float height; ///< 当前字号下含行间距的高度. 目标消失后用来为后续行占位.
+            std::uint64_t id; ///< 零表示拒因行, 操作另查来源及被拒编号.
+            float top; ///< 行首相对子窗口的内容坐标, 单位为逻辑像素. 换算屏幕位置时还要扣除滚动量.
+            int control; ///< 行内控件共用的 ImGui 作用域, 可在旧行退出布局后复用. 不用于查找请求.
+            std::string text; ///< 自持成功路径或原因原文, 用于跨帧比较. 复制仍读当前快照.
         };
-        std::vector<CaptureRow> m_CaptureRows; ///< 上限为最近三条, 三种来源各一项和一条拒因.
-        unsigned m_CaptureCopy{}; ///< 当前 Copy 的 ImGui ID. 不持有上一帧的正文及请求.
+        /// @brief 由交换过的布局识别输入, 包括还在 ImGui 队列中的按下. 不借用历史列表和绘制数据.
+        struct CaptureButton
+        {
+            unsigned id{}, window{}; ///< 所属行与具体动作共同决定控件 ID. 行的原文改变时换用新的作用域.
+            std::uint64_t request{}; ///< 另核完整请求号. 菜单和入队拒因没有请求号.
+            ScreenshotSource source{};
+            bool choice{}, focused{};
+            float left{}, top{}, right{}, bottom{}; ///< 与子窗口裁剪区相交后的屏幕范围.
+            ActivationTime since; ///< 同一目标连续可用的起点. 鼠标看命中范围, 导航看焦点.
+            /// @brief 核对动作及所属入口和请求. 位置与焦点只用于认领按下, 不参与后续身份比较.
+            [[nodiscard]] bool Matches(const CaptureButton &other) const noexcept
+            {
+                return id == other.id && window == other.window && request == other.request &&
+                       source == other.source && choice == other.choice;
+            }
+        };
+        /// @brief 按下首次入队或被消费时绑定的值副本. 按钮 ID 为零时不允许激活截图操作.
+        struct CapturePress
+        {
+            std::uint32_t event{}; ///< ImGui 输入事件序号, 跨帧取回原按下时使用, 与截图请求号无关.
+            CaptureButton button;
+            ScreenshotTargets targets; ///< 菜单按下时的展示值, 释放时交 Runtime 复查.
+        };
+        /// @brief 一次布局的可操作范围和列表行序. 只有收到窗口交换回执的布局能认领新按下.
+        struct CaptureLayout
+        {
+            std::vector<CaptureButton> buttons;
+            ScreenshotTargets targets;
+            std::vector<CaptureRow> rows; ///< 最多三条最近结果, 三条未解决问题和一条拒因.
+            unsigned list{}, menu{}; ///< 反馈列表和截图子菜单的窗口 ID, 对应入口未绘制时为零.
+            float scrollY{}, contentHeight{}; ///< 子窗口开始时采用的偏移和内容高度, 单位为逻辑像素. 仅 list 非零时有效.
+            std::uint64_t metricsRevision{}; ///< 客户区度量变化后不把旧滚动范围移到新布局.
+            /// @brief 在结果子窗口当前行首登记本轮布局. shown 为最近一次已交换的布局, 本轮只读.
+            /// @param pinned 为真时只延续原行序中正文未变的记录, 为假时按快照顺序补齐尚未登记的行.
+            /// @return 重复行或无法延续的固定行返回空值. 否则调用方用返回值为整行配对 PushID 和 PopID, 零有效.
+            [[nodiscard]] std::optional<int> BeginRow(const CaptureLayout &shown, std::uint64_t id,
+                                                      std::string_view text, bool pinned);
+            /// @brief 本次交换成为输入依据. 目标, 位置和焦点与前一次分开比较.
+            void PresentedAfter(const CaptureLayout &prior, ActivationTime swap) noexcept;
+            /// @brief 从原按下位置或本布局的导航焦点取得值副本. 空白区域不授予操作.
+            [[nodiscard]] CapturePress Hit(std::uint32_t event, bool mouse, float x, float y,
+                                           const ActivationInput &input) const noexcept;
+            /// @brief 用当前可交互的入口及记录判断旧手势能否继续.
+            [[nodiscard]] bool Retains(const CapturePress &press) const noexcept;
+        };
+        /// @brief 每次布局前按原事件序号绑定主键和导航确认, 不消费或重新派发 ImGui 事件.
+        void BeginCaptureInput(const WorkspaceState &state);
+        /// @brief 判断是否为同一列表保留行序和滚动范围, 包括尚未派发到控件的按下.
+        /// @param list 反馈子窗口的非零 ID. 主键释放当轮仍需用原行序核对按钮.
+        [[nodiscard]] bool CaptureListHeld(unsigned list) const noexcept;
+        /// @brief 为连续显示的同一列表保留原命中范围. 度量变化或入口中断后由 ImGui 自然布局.
+        /// @pre 在与目标 BeginChild 相同的父窗口和 ID 栈中紧邻它调用, child 传入相同的子窗口名.
+        /// @note 滚轮, 导航或滚动条已有输入时不回写旧偏移. 目标是否仍可操作由 CaptureActivation 另行核对.
+        void PrepareCaptureScroll(const WorkspaceState &state, const char *child);
+        /// @brief 紧随控件提交调用. 登记可操作范围, 仅原按下仍匹配时返回本轮操作的来源.
+        [[nodiscard]] const CapturePress *CaptureActivation(bool pressed, const ScreenshotActivity &entry,
+                                                            bool choice = false);
+        CaptureLayout m_CaptureDrawn, m_CaptureShown; ///< 本轮收集的候选布局和最近一次确认交换的布局.
+        bool m_CaptureScrollInput{}; ///< 最近交换后列表收到滚动目标或滚动条操作, 不能恢复交换时的旧偏移.
+        std::vector<CapturePress> m_QueuedCapture; ///< 尚待 ImGui 消费且仍有对应入口的按下, 不保存事件指针.
+        CapturePress m_CaptureMouse, m_CaptureKey; ///< 主键可跨轮保留至释放, 导航只取本轮确认.
+        std::uint32_t m_CaptureFirst{}, m_CaptureCount{}; ///< 上轮剩余事件的序号范围, 包含未命中控件的按下.
 
         /// @brief 场景或帧详情中按住的字段及所属诊断组. 只保留身份和随滚动移动的内容坐标.
         struct FeedbackAnchor

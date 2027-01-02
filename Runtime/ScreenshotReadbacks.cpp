@@ -5,9 +5,11 @@
 #include <cstring>
 #include <exception>
 
+#include <FolderPicker.hpp>
 #include <Renderer/Paths/Forward.hpp>
 #include <Renderer/Prepare/ViewPreparation.hpp>
 #include <Scene/Scene.hpp>
+#include <Utils.hpp>
 
 /// @file
 /// @brief 在宿主线程将截图请求关联到图中的具体颜色版本和提交票据. 复制退休后才向编码队列交付独立像素.
@@ -21,13 +23,26 @@ namespace Physara::Runtime
     static constexpr std::size_t ImageLimit = 64u * 1024 * 1024;
     static constexpr std::size_t TotalLimit = 96u * 1024 * 1024;
 
-    /// @brief 当前颜色 profile 的像素大小. 两种布局的普通 staging 行已满足后端四字节对齐.
+    // 返回紧密像素的字节数. 原生 staging 可有额外行尾填充, 映射后按设备返回的步长逐行取出.
     static std::size_t PixelBytes(RHI::Format format) noexcept
     {
         return format == RHI::Format::RGBA16_FLOAT ? 8u : 4u;
     }
 
-    ScreenshotReadbacks::ScreenshotReadbacks() : m_Directory(ScreenshotDirectory()) {}
+    ScreenshotReadbacks::ScreenshotReadbacks()
+    {
+        try
+        {
+            m_Directory = ScreenshotDirectory();
+            const auto utf8 = m_Directory.generic_u8string();
+            m_DirectoryText.assign(utf8.begin(), utf8.end());
+        }
+        catch (const std::exception &)
+        {
+            // 本机配置不可用时禁用截图并通过菜单说明, 不改用工作目录或阻止编辑器启动.
+            m_Directory.clear();
+        }
+    }
 
     ScreenshotReadbacks::~ScreenshotReadbacks()
     {
@@ -56,6 +71,11 @@ namespace Physara::Runtime
     {
         Editor::ScreenshotSnapshot result;
         result.full = true;
+        result.measured = m_Measured;
+        result.directory = m_DirectoryText;
+        result.waitingForMenu = m_FileMenu;
+        result.located = m_Located;
+        result.locationError = m_LocationError.View();
         for (std::size_t i = 0; i < m_Slots.size(); ++i)
         {
             result.active[i] = m_Slots[i].activity;
@@ -74,6 +94,18 @@ namespace Physara::Runtime
         return result;
     }
 
+    void ScreenshotReadbacks::ShowRequestedFile() noexcept
+    {
+        if (!m_ShowFile.empty())
+        {
+            if (const auto reason = Platform::ShowFileInFolder(m_ShowFile))
+            {
+                m_LocationError = *reason;
+            }
+            m_ShowFile.clear(); // 成功和失败都消费这一次操作, 仅保留原编号和独立的定位回执.
+        }
+    }
+
     // 请求, GPU 复制和 CPU 像素分别结算. 空闲槽保留的 staging 仍占用设备预算.
     Editor::ScreenshotCapacityStatistics ScreenshotReadbacks::Statistics() const noexcept
     {
@@ -89,7 +121,7 @@ namespace Physara::Runtime
         return result;
     }
 
-    /// @brief 只在有主 View 截图消费者时复算共同的栅格合同, 无需场景提取或帧槽.
+    // 菜单测量和主路有效性复查共用当前相机的拟合规则. 文件相机缺失时不代入导航投影.
     static std::optional<Renderer::ViewLayouts> CurrentLayouts(const Scene::Scene &scene,
         const Renderer::View &view, const Renderer::ViewportRequest &area) noexcept
     {
@@ -102,7 +134,7 @@ namespace Physara::Runtime
         return camera ? Renderer::ResolveViewLayouts(camera->projection, area) : std::nullopt;
     }
 
-    // 先按本轮窗口和 View 撤销过期请求, 再轮询旧结果并受理新请求. 这一步不依赖取得新窗口图像.
+    // 每轮只接收一批 UI 事实. 本次取得即使多次重建图, 也须使用同一批弹层标记和作品名.
     void ScreenshotReadbacks::Advance(Platform::DeviceHost &host, const Platform::WindowState &window,
         Platform::WindowId windowId, const Scene::Scene *scene, const Renderer::View &view,
         const std::optional<Renderer::ViewportRequest> &area, Editor::ScreenshotActions actions) noexcept
@@ -111,7 +143,38 @@ namespace Physara::Runtime
         {
             return;
         }
-        const bool needsView = (actions.capture && *actions.capture != ScreenshotSource::FrameOutput) ||
+        m_FileMenu = actions.fileMenu;
+        m_Title = actions.title;
+        // 当前布局借用的是轮询完成前的列表. 在任何可能移动记录的取消或完成之前按完整编号核对.
+        if (actions.locate)
+        {
+            m_Located = actions.locate;
+            m_ShowFile.clear();
+            m_LocationError = {};
+            const auto recent = std::span(m_Recent).first(m_RecentCount);
+            const auto saved = std::ranges::find_if(recent, [&](const auto &result)
+            {
+                return result.activity.id == actions.locate && result.activity.phase == ScreenshotPhase::Saved;
+            });
+            if (saved == recent.end() || saved->path.empty())
+            {
+                m_LocationError.Assign("The saved capture is no longer listed");
+            }
+            else
+            {
+                try
+                {
+                    const auto &path = saved->path;
+                    m_ShowFile = std::filesystem::path(std::u8string(path.begin(), path.end()));
+                }
+                catch (const std::exception &)
+                {
+                    m_LocationError.Assign("Cannot resolve the saved path");
+                }
+            }
+        }
+        const bool needsView = actions.measure || (actions.capture &&
+            actions.capture->source != ScreenshotSource::FrameOutput) ||
             std::ranges::any_of(m_Slots, [](const Slot &slot)
             {
                 return slot.activity.id && !slot.discarded && slot.activity.source != ScreenshotSource::FrameOutput;
@@ -125,6 +188,11 @@ namespace Physara::Runtime
             }
         }
         const WindowTarget currentWindow{windowId, window.framebufferSizePixels, window.metricsRevision};
+        m_Measured.reset(); // 关闭菜单或暂停后清掉旧尺寸. 再次展开时先等下一份可用布局.
+        if (actions.measure && window.Renderable())
+        {
+            m_Measured = Editor::ScreenshotTargets{currentView, currentWindow};
+        }
         for (auto &slot : m_Slots)
         {
             if (!slot.activity.id || slot.discarded)
@@ -159,8 +227,8 @@ namespace Physara::Runtime
         {
             Accept(*actions.capture, currentView, currentWindow);
             // 缺少合格画布时 currentView 可能为空. 即时拒绝仍归属发起操作时的文档.
-            if (m_Rejection && m_Rejected.source == *actions.capture && !m_Rejected.id &&
-                *actions.capture != ScreenshotSource::FrameOutput && scene)
+            if (m_Rejection && m_Rejected.source == actions.capture->source && !m_Rejected.id &&
+                actions.capture->source != ScreenshotSource::FrameOutput && scene)
             {
                 m_Rejected.scene = scene->Id();
             }
@@ -168,9 +236,10 @@ namespace Physara::Runtime
     }
 
     /// @brief 软件准入完全在 owner 线程, 快速拒绝不分配 staging 或工作文件.
-    void ScreenshotReadbacks::Accept(ScreenshotSource source, const std::optional<ViewTarget> &view,
+    void ScreenshotReadbacks::Accept(const Editor::ScreenshotSelection &choice, const std::optional<ViewTarget> &view,
                                      const WindowTarget &window) noexcept
     {
+        const auto source = choice.source;
         const auto reject = [&](const char *reason)
         {
             m_Rejected = {0, source, ScreenshotPhase::Failed};
@@ -185,6 +254,12 @@ namespace Physara::Runtime
             (!window.window.IsValid() || !window.extent.width || !window.extent.height) : !view)
         {
             reject("The requested screenshot source is unavailable");
+            return;
+        }
+        // 展示后可能同轮重排, 切换文档或换窗. 仅比较所选一侧, 新目标必须重新选择.
+        if (source == ScreenshotSource::FrameOutput ? choice.shown.window != window : choice.shown.view != view)
+        {
+            reject("The capture target or size changed. Check the new size and choose again.");
             return;
         }
         auto found = std::ranges::find_if(m_Slots, [](const Slot &slot) { return !slot.activity.id; });
@@ -286,7 +361,7 @@ namespace Physara::Runtime
 
     // 先复用已退休的端点, 再按整块预算分配. 返回 false 且无错误表示暂时被其它复制占用.
     bool ScreenshotReadbacks::PrepareEndpoint(Platform::DeviceHost &host, Slot &slot, RHI::Format format,
-        Renderer::ViewExtent extent, std::size_t bytes, std::optional<Core::BoundedText> &error)
+        Renderer::ViewExtent extent, std::optional<Core::BoundedText> &error)
     {
         const auto fits = [&](const Endpoint &endpoint)
         {
@@ -312,6 +387,15 @@ namespace Physara::Runtime
             return true;
         }
 
+        // 单层单级的二维读回按整块缓冲准入. 先用分配端的行距检查独立上限, 不可满足的请求不能永久排队.
+        auto &device = *host.GetDevice();
+        const auto pitch = RHI::Utils::StagingRowPitch(device.GetGraphicsAPI(), format, extent.width);
+        if (!pitch || pitch > TotalLimit / extent.height)
+        {
+            error.emplace("Screenshot staging layout is unavailable or exceeds the buffer budget");
+            return false;
+        }
+        const auto bytes = pitch * extent.height;
         std::size_t occupied = 0;
         std::size_t inFlight = 0;
         for (const auto &entry : m_Slots)
@@ -322,7 +406,7 @@ namespace Physara::Runtime
                 inFlight += entry.endpoint.bytes;
             }
         }
-        // 即使收回全部空闲端点也无法满足时, 将它们留给后面能准入的请求.
+        // occupied 包含可淘汰端点, inFlight 只计尚不能回收的整块. 全部淘汰也不够时保留空闲端点供后项复用.
         if (bytes > TotalLimit - inFlight)
         {
             return false;
@@ -336,7 +420,6 @@ namespace Physara::Runtime
             }
         }
         const auto errors = host.CaptureRhiErrors();
-        auto &device = *host.GetDevice();
         auto staging = device.CreateStagingTexture(RHI::TextureDesc().SetFormat(format).SetWidth(extent.width)
             .SetHeight(extent.height), RHI::CpuAccessMode::Read);
         auto event = staging && errors.IsClear() ? device.CreateEventQuery() : RHI::EventQueryHandle{};
@@ -349,7 +432,7 @@ namespace Physara::Runtime
         return true;
     }
 
-    /// @brief 从候选的实际图版本构造复制和不可变来源数据.
+    // 窗口取整张合成色. 主路按输出角色选择雾前有效矩形或带留边的干净显示画布.
     static Renderer::TextureId SelectSource(ScreenshotSource kind, const ScreenshotSources &sources,
                                             ScreenshotImage &image) noexcept
     {
@@ -443,6 +526,11 @@ namespace Physara::Runtime
         std::ranges::sort(pending, {}, [](const Slot *slot) { return slot->activity.id; });
         for (auto *slot : pending)
         {
+            // 点击关闭时弹层仍在本批绘制数据中. 只跳过窗口请求, 不占端点, 不妨碍其它来源.
+            if (m_FileMenu && slot->activity.source == ScreenshotSource::FrameOutput)
+            {
+                continue;
+            }
             ScreenshotImage image;
             const auto source = SelectSource(slot->activity.source, sources, image);
             if (!source.IsValid())
@@ -482,6 +570,7 @@ namespace Physara::Runtime
                     Core::BoundedText("Screenshot source does not match its capture format or pixel range")};
             }
             image.format = desc.format;
+            image.title = m_Title; // 名称随本次生产者进入候选. 等待映射期间另存也不会重命名原图.
             const auto bpp = PixelBytes(desc.format);
             if (!rect.extent.width || !rect.extent.height || rect.extent.width > ImageLimit / bpp / rect.extent.height)
             {
@@ -490,13 +579,13 @@ namespace Physara::Runtime
             }
             const auto bytes = std::size_t(rect.extent.width) * rect.extent.height * bpp;
             std::optional<Core::BoundedText> error;
-            if (bytes <= TotalLimit - reserved && PrepareEndpoint(host, *slot, desc.format, rect.extent, bytes, error))
+            if (bytes <= TotalLimit - reserved && PrepareEndpoint(host, *slot, desc.format, rect.extent, error))
             {
                 copy.image = image;
                 copy.bytes = bytes;
                 return DeclareCopy(graph, source, *slot->endpoint.staging, copy);
             }
-            // 端点由截图队列按独立预算申请. 申请被拒时即使图尚有余量, 这笔复制也不能进入录制.
+            // reserved 只统计已预留的 CPU 紧密像素. 行尾填充在端点额度内单独计算, 端点被拒时不能进入录制.
             if (error)
             {
                 return Renderer::GraphError{Renderer::GraphErrorCode::SetupFailed, *error};
@@ -553,7 +642,7 @@ namespace Physara::Runtime
         Finish(slot, ScreenshotPhase::Failed, Core::BoundedText("Screenshot has no usable completion observation"));
     }
 
-    /// @brief 唯一的读取借用在此结束. 成功移交之后 staging 可退休复用而与编码无关.
+    // 查询已就绪. 先分配独立路径和缓冲再映射, 保持借用区间内只有无分配的拷行与解除映射.
     void ScreenshotReadbacks::CopyToJob(Platform::DeviceHost &host, Slot &slot) noexcept
     {
         try
@@ -561,7 +650,7 @@ namespace Physara::Runtime
             auto job = std::make_unique<ScreenshotJob>();
             job->request = slot.activity;
             job->image = slot.image;
-            job->destination = ScreenshotDestination(m_Directory, slot.activity);
+            job->destination = ScreenshotDestination(m_Directory, slot.activity, job->image.title);
             job->commit = std::make_shared<Core::ResourceCommit>();
             job->pixels.resize(slot.rawBytes);
 
@@ -572,10 +661,10 @@ namespace Physara::Runtime
                 slot.endpoint.staging, RHI::TextureSlice{}, RHI::CpuAccessMode::Read, &pitch));
             const auto &extent = slot.image.sourceRect.extent;
             const auto rowBytes = std::size_t(extent.width) * PixelBytes(slot.image.format);
-            const bool readable = rows && pitch >= rowBytes;
+            const bool readable = rows && pitch >= rowBytes && pitch <= slot.endpoint.bytes / extent.height;
             if (readable)
             {
-                // 原生步长属于整块 staging. 复制从端点原点开始, 文件只消费本次矩形宽度内的字节.
+                // 复用宽端点时实际行距可大于本次有效行宽. 从端点原点逐行取像素, 跳过行尾填充与未复制区域.
                 for (std::size_t y = 0; y < extent.height; ++y)
                 {
                     std::memcpy(job->pixels.data() + y * rowBytes, rows + y * pitch, rowBytes);
@@ -583,9 +672,9 @@ namespace Physara::Runtime
             }
             if (rows)
             {
-                device.UnmapStagingTexture(slot.endpoint.staging);
+                device.UnmapStagingTexture(slot.endpoint.staging); // 行距校验失败也须先结束成功的映射.
             }
-            slot.image = {};
+            slot.image = {}; // 复制已退休. CPU 像素仍占额度, 直到作业返回或本轮交接失败.
             if (!readable || !errors.IsClear())
             {
                 slot.endpoint = {};
